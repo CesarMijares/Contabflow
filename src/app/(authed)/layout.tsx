@@ -1,0 +1,166 @@
+'use client';
+
+import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar';
+import { MainSidebar } from '@/components/layout/main-sidebar';
+import { UserNav } from '@/components/layout/user-nav';
+import { Button } from '@/components/ui/button';
+import { Bell, HelpCircle, Calendar, Clock } from 'lucide-react';
+import { ProveedoresProvider } from '@/contexts/proveedores-context';
+import { useEffect, useState } from 'react';
+import { format } from 'date-fns';
+import { es } from 'date-fns/locale';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { useInactivityTimeout } from '@/hooks/use-inactivity-timeout';
+import { LockScreen } from '@/components/auth/lock-screen';
+import { AuthGuard } from '@/components/auth/auth-guard';
+import { useAuth } from '@/contexts/auth-context';
+import { useDoc, useFirebase, useMemoFirebase } from '@/firebase';
+import { doc } from 'firebase/firestore';
+import { Skeleton } from '@/components/ui/skeleton';
+
+type Company = {
+  id: string;
+  name: string;
+  plan: string;
+};
+
+export default function AuthedLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
+  const [isLocked, setIsLocked] = useState(false);
+
+  const { userProfile } = useAuth();
+  const { firestore } = useFirebase();
+
+  const companyDocRef = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.activeCompanyId) return null;
+    return doc(firestore, 'companies', userProfile.activeCompanyId);
+  }, [firestore, userProfile?.activeCompanyId]);
+
+  const { data: company, isLoading: isCompanyLoading } = useDoc<Company>(companyDocRef);
+
+  const handleTimeout = () => {
+    setIsLocked(true);
+  };
+
+  const handleUnlock = () => {
+    setIsLocked(false);
+  };
+
+  useInactivityTimeout(handleTimeout, 10 * 60 * 1000); // 10 minutos
+
+  useEffect(() => {
+    setCurrentDateTime(new Date());
+    const timer = setInterval(() => {
+      setCurrentDateTime(new Date());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return (
+    <AuthGuard>
+      <ProveedoresProvider>
+        <SidebarProvider>
+          <MainSidebar />
+          <SidebarInset>
+            {isLocked && <LockScreen onUnlock={handleUnlock} />}
+            <header className="sticky top-0 z-10 flex h-16 items-center justify-end gap-2 border-b bg-background/80 px-4 backdrop-blur-sm sm:gap-4 sm:px-6">
+              <div className="hidden items-center gap-4 text-sm text-muted-foreground lg:flex">
+                {currentDateTime && (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <Calendar className="h-4 w-4" />
+                      <span className="font-medium text-foreground">
+                        {format(currentDateTime, 'PPP', { locale: es })}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Clock className="h-4 w-4" />
+                      <span className="font-medium text-foreground">
+                        {format(currentDateTime, 'hh:mm:ss a', {
+                          locale: es,
+                        })}
+                      </span>
+                    </div>
+                  </>
+                )}
+              </div>
+              <div className="flex-grow" />
+              <div className="hidden text-sm capitalize text-muted-foreground sm:block">
+                Plan Actual:{' '}
+                {isCompanyLoading ? (
+                  <Skeleton className="inline-block h-4 w-12" />
+                ) : (
+                  <span className="font-semibold text-foreground">
+                    {company?.plan || '...'}
+                  </span>
+                )}
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 rounded-full"
+              >
+                <HelpCircle className="h-5 w-5" />
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="relative h-8 w-8 rounded-full"
+                  >
+                    <Bell className="h-5 w-5" />
+                    <div className="absolute right-0 top-0 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-xs font-bold text-white">
+                      3
+                    </div>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-80" align="end">
+                  <DropdownMenuLabel>Notificaciones</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem className="flex flex-col items-start gap-1">
+                    <div className="font-semibold">Factura vencida</div>
+                    <div className="text-xs text-muted-foreground">
+                      Factura #001-234 vence hoy
+                    </div>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="flex flex-col items-start gap-1">
+                    <div className="font-semibold">
+                      Conciliación pendiente
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      5 movimientos sin conciliar
+                    </div>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="flex flex-col items-start gap-1">
+                    <div className="font-semibold">Cierre mensual</div>
+                    <div className="text-xs text-muted-foreground">
+                      El periodo Dic-2024 está listo para cerrar
+                    </div>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem className="justify-center text-primary hover:!text-primary">
+                    Ver todas las notificaciones
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <UserNav />
+            </header>
+            <div className="flex-1">{children}</div>
+          </SidebarInset>
+        </SidebarProvider>
+      </ProveedoresProvider>
+    </AuthGuard>
+  );
+}

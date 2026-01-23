@@ -1,0 +1,341 @@
+{
+  "entities": {
+    "UserProfile": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "User Profile",
+      "type": "object",
+      "description": "Represents a user in the system, with a potential link to a primary company.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the user (matches Firebase Auth UID)."
+        },
+        "email": {
+          "type": "string",
+          "description": "The user's email address.",
+          "format": "email"
+        },
+        "name": {
+          "type": "string",
+          "description": "The user's full name."
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The user's role within the currently active company."
+        },
+        "companyIds": {
+          "type": "array",
+          "description": "A list of company IDs the user is a member of.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "activeCompanyId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The ID of the company the user is currently working on."
+        },
+        "createdAt": {
+          "type": "object",
+          "description": "Timestamp of user creation."
+        },
+        "status": {
+          "type": "string",
+          "description": "The status of the user account.",
+          "enum": [
+            "active",
+            "inactive"
+          ]
+        },
+        "wizard": {
+          "type": "object",
+          "description": "Temporary data for the company creation wizard.",
+          "properties": {
+            "step": {
+              "type": "number"
+            },
+            "data": {
+              "type": "object",
+              "properties": {
+                "companyName": {
+                  "type": "string"
+                },
+                "country": {
+                  "type": "string"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "plan": {
+                  "type": "string"
+                },
+                "ruc": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "id",
+        "email",
+        "name",
+        "createdAt",
+        "status"
+      ]
+    },
+    "Company": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Company",
+      "type": "object",
+      "description": "Represents a company within the system.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "ownerId": {
+          "type": "string"
+        },
+        "ruc": {
+          "type": "string"
+        },
+        "country": {
+          "type": "string"
+        },
+        "currency": {
+          "type": "string"
+        },
+        "plan": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "object"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "ownerId",
+        "createdAt",
+        "status",
+        "country",
+        "currency",
+        "plan"
+      ]
+    },
+    "CompanyUser": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "CompanyUser",
+      "type": "object",
+      "description": "Represents the relationship and role of a user within a company.",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "admin",
+            "accountant",
+            "user"
+          ]
+        },
+        "joinedAt": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "role",
+        "joinedAt"
+      ]
+    },
+    "ChartOfAccount": {
+      "title": "Chart of Accounts",
+      "description": "Defines an account in the company's chart of accounts.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "ASSET",
+            "LIABILITY",
+            "EQUITY",
+            "INCOME",
+            "EXPENSE"
+          ]
+        },
+        "nature": {
+          "type": "string",
+          "enum": [
+            "DEBIT",
+            "CREDIT"
+          ]
+        },
+        "parentId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "balance": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "code",
+        "name",
+        "type",
+        "nature",
+        "balance",
+        "currency",
+        "isActive",
+        "createdAt"
+      ]
+    },
+    "JournalEntry": {
+      "title": "Journal Entry",
+      "description": "Represents a single accounting entry (asiento contable).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "date": {
+          "type": "object"
+        },
+        "description": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "posted",
+            "voided"
+          ]
+        },
+        "reference": {
+          "type": "string"
+        },
+        "createdBy": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "date",
+        "description",
+        "status",
+        "createdBy",
+        "createdAt"
+      ]
+    },
+    "JournalLine": {
+      "title": "Journal Line",
+      "description": "A single line item within a journal entry.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "entryId": {
+          "type": "string"
+        },
+        "accountId": {
+          "type": "string"
+        },
+        "debit": {
+          "type": "number"
+        },
+        "credit": {
+          "type": "number"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "entryId",
+        "accountId",
+        "debit",
+        "credit"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password"
+    ]
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Stores public-facing user profile information."
+    },
+    "/companies/{companyId}": {
+      "schema": {
+        "$ref": "#/entities/Company"
+      },
+      "description": "Top-level documents for each company in the system."
+    },
+    "/companies/{companyId}/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/CompanyUser"
+      },
+      "description": "A subcollection that links users to companies and defines their roles."
+    },
+    "/companies/{companyId}/chart_of_accounts/{accountId}": {
+      "schema": {
+        "$ref": "#/entities/ChartOfAccount"
+      },
+      "description": "The chart of accounts for a specific company."
+    },
+    "/companies/{companyId}/journal_entries/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/JournalEntry"
+      },
+      "description": "A collection of all journal entries for a company."
+    },
+    "/companies/{companyId}/journal_lines/{lineId}": {
+      "schema": {
+        "$ref": "#/entities/JournalLine"
+      },
+      "description": "A collection of all line items for all journal entries in a company."
+    }
+  }
+}
