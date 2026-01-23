@@ -1,14 +1,21 @@
 {
   "name": "functions",
-  "main": "lib/index.js",
+  "description": "Cloud Functions for Firebase",
   "scripts": {
-    "build": "tsc"
+    "serve": "firebase emulators:start --only functions",
+    "shell": "firebase functions:shell",
+    "start": "npm run shell",
+    "deploy": "firebase deploy --only functions",
+    "logs": "firebase functions:log"
   },
+  "engines": {
+    "node": "18"
+  },
+  "main": "index.js",
   "dependencies": {
-    "firebase-admin": "^12.0.0",
-    "firebase-functions": "5.0.1"
+    "firebase-admin": "^11.11.0",
+    "firebase-functions": "^4.5.0",
+    "cors": "^2.8.5"
   },
-  "devDependencies": {
-    "typescript": "^5"
-  }
+  "private": true
 }
