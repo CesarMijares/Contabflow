@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Firebase Studio
 
 Este es un proyecto inicial de NextJS en Firebase Studio.
@@ -31,3 +32,7 @@ Navega al directorio `scripts` para ejecutar los comandos.
     ```
 
 Si estás usando un shell como **Git Bash** o **WSL (Windows Subsystem for Linux)** en Windows, también puedes usar el comando `./create_structure.sh`.
+=======
+# Contabflow
+SaaS contable automático 
+>>>>>>> 4df3c1ad039d295c816814b8d1b4befd0458098b
