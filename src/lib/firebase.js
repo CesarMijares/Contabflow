@@ -14,13 +14,9 @@ const firebaseConfig = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
 };
 
-// Evita reinicializar la app en Hot Reloads de Next.js
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
-
-// Inicializa los servicios
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 export const functions = getFunctions(app);
 export const storage = getStorage(app);
-
 export default app;
