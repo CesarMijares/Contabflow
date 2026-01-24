@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # Firebase Studio
 
 Este es un proyecto inicial de NextJS en Firebase Studio.
