@@ -24,7 +24,7 @@
 }
   },
 
-{
+
   "compilerOptions": {
     "paths": {
       "@/*": ["./src/*"]
