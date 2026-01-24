@@ -1,5 +1,10 @@
 'use client';
 
+export const useCollection = () => {
+  // Implementación básica temporal
+  console.log('useCollection hook');
+  return { data: null, loading: false, error: null };
+};
 import { useState, useEffect } from 'react';
 import {
   Query,
