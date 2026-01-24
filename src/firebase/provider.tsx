@@ -6,6 +6,7 @@ import { Firestore } from 'firebase/firestore';
 import { Auth, User, onAuthStateChanged } from 'firebase/auth';
 import { FirebaseErrorListener } from '@/components/FirebaseErrorListener';
 
+import {app, auth, db} from './init';
 interface FirebaseProviderProps {
   children: ReactNode;
   firebaseApp: FirebaseApp;
