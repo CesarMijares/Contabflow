@@ -62,7 +62,7 @@ export default function SignupForm() {
         </div>
         <CardTitle className="font-headline text-2xl">Crear Cuenta</CardTitle>
         <CardDescription>
-          Crea tu cuenta para empezar
+          Crea tu cuenta para empezar a automatizar tu contabilidad
         </CardDescription>
       </CardHeader>
       <CardContent>
