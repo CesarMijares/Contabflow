@@ -1,6 +1,6 @@
 'use client';
 
-import SignupForm from '../../../components/auth/signup-form';
+import SignupForm from '@/components/auth/signup-form';
 
 export default function SignupPage() {
   // The signup form now handles redirection after a successful signup.

@@ -54,18 +54,22 @@ export function LoginForm() {
 
   return (
     <Card className="mx-auto max-w-sm">
-      <CardHeader>
-        <div className="flex items-center justify-center gap-2 pb-4 lg:hidden">
-          <Logo className="h-7 w-7" />
-          <span className="font-headline text-2xl font-bold">
+      <CardHeader className="text-center space-y-6">
+        {/* Logo y nombre de Contabflow - CENTRADO y visible en TODOS los dispositivos */}
+        <div className="flex flex-col items-center justify-center gap-3">
+          <Logo className="h-12 w-12" />
+          <span className="font-headline text-3xl font-bold">
             <span className="text-[#4CAF50]">Contab</span>
             <span className="text-primary">Flow</span>
           </span>
         </div>
-        <CardTitle className="font-headline text-2xl">Iniciar Sesión</CardTitle>
-        <CardDescription>
-          Ingresa tu correo electrónico para acceder a tu cuenta
-        </CardDescription>
+
+        <div className="space-y-2">
+          <CardTitle className="font-headline text-2xl">Iniciar Sesión</CardTitle>
+          <CardDescription>
+            Ingresa tu correo electrónico para acceder a tu cuenta
+          </CardDescription>
+        </div>
       </CardHeader>
       <CardContent>
         <Form {...form}>
