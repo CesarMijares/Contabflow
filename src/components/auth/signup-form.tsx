@@ -27,11 +27,9 @@ import { signupSchema } from '@/lib/schemas';
 import { useAuth } from '@/contexts/auth-context';
 import { Logo } from '@/components/icons/logo';
 
-import SignupForm from '@/components/auth/signup-form';
-
 type SignupFormValues = z.infer<typeof signupSchema>;
 
-export function SignupForm() {
+export default function SignupForm() {
   const { signup } = useAuth();
   const router = useRouter();
   const form = useForm<SignupFormValues>({
