@@ -3,6 +3,8 @@ import type {Config} from 'tailwindcss';
 export default {
   darkMode: ['class'],
   content: [
+'./app/**/*.{js,ts,jsx,tsx,mdx}', // ← Cambiado de './src/app/'
+  // Si tienes componentes fuera de app, agrega sus rutas
     './src/pages/**/*.{js,ts,jsx,tsx,mdx}',
     './src/components/**/*.{js,ts,jsx,tsx,mdx}',
     './src/app/**/*.{js,ts,jsx,tsx,mdx}',
