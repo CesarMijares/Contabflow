@@ -43,84 +43,100 @@ export function LoginForm() {
   const onSubmit = async (data: LoginFormValues) => {
     try {
       await login(data.email, data.password);
-      // On successful login, redirect to the main dashboard.
-      // The AuthGuard will then handle any further logic, like
-      // sending the user to the company wizard if they don't have a company.
       router.replace('/dashboard');
     } catch (error) {
-      // The error is already handled and toasted within the `login` function in the auth context.
+      // Error manejado en el contexto de autenticación
     }
   };
 
   return (
-    <Card className="mx-auto max-w-sm">
-      <CardHeader className="text-center space-y-6">
-        {/* Logo y nombre de Contabflow - CENTRADO y visible en TODOS los dispositivos */}
-        <div className="flex flex-col items-center justify-center gap-3">
-          <Logo className="h-12 w-12" />
-          <span className="font-headline text-3xl font-bold">
+    <div className="flex min-h-screen items-center justify-center bg-gray-50 p-4">
+      <Card className="w-full max-w-md shadow-xl">
+        {/* LOGO GRANDE Y CENTRADO - CAMBIO VISIBLE */}
+        <div className="flex flex-col items-center justify-center pt-10 pb-4">
+          <div className="mb-4 rounded-full bg-gradient-to-r from-green-50 to-blue-50 p-4">
+            <Logo className="h-16 w-16 text-[#4CAF50]" />
+          </div>
+          <h1 className="text-4xl font-bold tracking-tight">
             <span className="text-[#4CAF50]">Contab</span>
-            <span className="text-primary">Flow</span>
-          </span>
+            <span className="text-blue-600">Flow</span>
+          </h1>
+          <p className="mt-2 text-sm text-gray-500">SaaS Contable Automático</p>
         </div>
 
-        <div className="space-y-2">
-          <CardTitle className="font-headline text-2xl">Iniciar Sesión</CardTitle>
-          <CardDescription>
-            Ingresa tu correo electrónico para acceder a tu cuenta
+        <CardHeader className="text-center pb-2">
+          <CardTitle className="text-2xl font-semibold">Iniciar Sesión</CardTitle>
+          <CardDescription className="mt-2">
+            Ingresa tus credenciales para acceder a tu cuenta
           </CardDescription>
-        </div>
-      </CardHeader>
-      <CardContent>
-        <Form {...form}>
-          <form
-            onSubmit={form.handleSubmit(onSubmit)}
-            className="space-y-4"
-          >
-            <FormField
-              control={form.control}
-              name="email"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Correo Electrónico</FormLabel>
-                  <FormControl>
-                    <Input placeholder="nombre@ejemplo.com" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="password"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Contraseña</FormLabel>
-                  <FormControl>
-                    <Input type="password" placeholder="********" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <Button
-              type="submit"
-              className="w-full"
-              disabled={form.formState.isSubmitting}
+        </CardHeader>
+
+        <CardContent className="pt-4">
+          <Form {...form}>
+            <form
+              onSubmit={form.handleSubmit(onSubmit)}
+              className="space-y-6"
             >
-              {form.formState.isSubmitting
-                ? 'Iniciando sesión...'
-                : 'Iniciar Sesión'}
-            </Button>
-          </form>
-        </Form>
-        <div className="mt-4 text-center text-sm">
-          ¿No tienes una cuenta?{' '}
-          <Link href="/signup" className="underline">
-            Regístrate
-          </Link>
-        </div>
-      </CardContent>
-    </Card>
+              <FormField
+                control={form.control}
+                name="email"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-sm font-medium">Correo Electrónico</FormLabel>
+                    <FormControl>
+                      <Input 
+                        placeholder="nombre@ejemplo.com" 
+                        className="h-11" 
+                        {...field} 
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="password"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel className="text-sm font-medium">Contraseña</FormLabel>
+                    <FormControl>
+                      <Input 
+                        type="password" 
+                        placeholder="********" 
+                        className="h-11"
+                        {...field} 
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <Button
+                type="submit"
+                className="w-full h-11 text-base bg-gradient-to-r from-[#4CAF50] to-blue-600 hover:from-[#3d8b40] hover:to-blue-700"
+                disabled={form.formState.isSubmitting}
+              >
+                {form.formState.isSubmitting
+                  ? 'Iniciando sesión...'
+                  : 'Iniciar Sesión'}
+              </Button>
+            </form>
+          </Form>
+          
+          <div className="mt-8 pt-6 border-t text-center">
+            <p className="text-sm text-gray-600">
+              ¿No tienes una cuenta?{' '}
+              <Link 
+                href="/signup" 
+                className="font-semibold text-[#4CAF50] hover:underline"
+              >
+                Crear cuenta
+              </Link>
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
   );
 }
