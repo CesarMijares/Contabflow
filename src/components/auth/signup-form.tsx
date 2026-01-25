@@ -44,11 +44,9 @@ export default function SignupForm() {
   const onSubmit = async (data: SignupFormValues) => {
     try {
       await signup(data.name, data.email, data.password);
-      // On successful signup, redirect a new user to the company creation wizard.
-      // The AuthGuard will protect this route and handle logic from there.
       router.replace('/company');
     } catch (error) {
-      // The error is already handled and toasted within the `signup` function in the auth context.
+      // El error ya se maneja en el contexto de autenticación
     }
   };
 
