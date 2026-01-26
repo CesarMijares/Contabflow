@@ -1,10 +1,9 @@
-import type {Config} from 'tailwindcss';
+import type { Config } from 'tailwindcss'
 
-export default {
+const config = {
   darkMode: ['class'],
   content: [
-'./app/**/*.{js,ts,jsx,tsx,mdx}', // ← Cambiado de './src/app/'
-  // Si tienes componentes fuera de app, agrega sus rutas
+    './app/**/*.{js,ts,jsx,tsx,mdx}',
     './src/pages/**/*.{js,ts,jsx,tsx,mdx}',
     './src/components/**/*.{js,ts,jsx,tsx,mdx}',
     './src/app/**/*.{js,ts,jsx,tsx,mdx}',
@@ -98,4 +97,6 @@ export default {
     },
   },
   plugins: [require('tailwindcss-animate')],
-} satisfies Config;
+} satisfies Config
+
+export default config
