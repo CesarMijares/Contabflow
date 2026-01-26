@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import Image from 'next/image'; // Importa Image de next/image
+import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -70,15 +70,13 @@ export function LoginForm() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-gray-50 to-blue-50 p-4">
-      <Card className="w-full max-w-md shadow-2xl border-0 overflow-hidden">
-        {/* Logo de ContabFlow con estilo de botón */}
-        <div className="relative h-40 bg-gradient-to-r from-blue-600 to-blue-800 flex items-center justify-center">
-          <div className="absolute inset-0 bg-black/10"></div>
-          <div className="relative z-10 flex flex-col items-center">
-            {/* Contenedor del logo con efecto 3D y sombras */}
-            <div className="relative w-28 h-28 mb-4">
-              <div className="absolute inset-0 bg-gradient-to-br from-white/20 to-transparent rounded-2xl blur-sm"></div>
-              <div className="relative w-full h-full rounded-2xl overflow-hidden border-4 border-white/30 shadow-2xl transition-all duration-300 hover:scale-105 hover:shadow-3xl hover:border-white/50">
+      <Card className="w-full max-w-md shadow-2xl border-0">
+        <CardHeader className="text-center pt-8 pb-4">
+          {/* Logo de ContabFlow - Versión mejorada */}
+          <div className="flex flex-col items-center mb-6">
+            <div className="relative w-28 h-28 mb-3">
+              {/* Contenedor del logo con borde fino */}
+              <div className="relative w-full h-full rounded-2xl overflow-hidden border border-blue-200 shadow-md transition-all duration-300 hover:shadow-lg">
                 <Image
                   src="/imagenes/contabflow_original.jpeg"
                   alt="Logo de ContabFlow"
@@ -88,26 +86,16 @@ export function LoginForm() {
                   priority
                 />
               </div>
-              {/* Efecto de brillo */}
-              <div className="absolute inset-0 rounded-2xl bg-gradient-to-br from-white/0 via-white/10 to-white/0 pointer-events-none"></div>
-            </div>
-            
-            {/* Nombre de la marca */}
-            <div className="text-center">
-              <h1 className="text-3xl font-bold text-white tracking-tight">ContabFlow</h1>
-              <p className="text-white/90 text-sm font-medium mt-1">Plataforma de Contabilidad Inteligente</p>
             </div>
           </div>
-        </div>
 
-        <CardHeader className="text-center space-y-2 pt-8">
           <CardTitle className="text-2xl font-bold text-gray-800">Iniciar Sesión</CardTitle>
-          <CardDescription className="text-gray-600 text-base">
+          <CardDescription className="text-gray-600 text-base mt-2">
             Ingresa tu correo electrónico para acceder a tu cuenta
           </CardDescription>
         </CardHeader>
         
-        <CardContent className="space-y-6 pb-8">
+        <CardContent className="space-y-6">
           {/* Mensaje de error */}
           {error && (
             <div className="flex items-center gap-3 bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl">
