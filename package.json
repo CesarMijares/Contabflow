@@ -65,6 +65,6 @@
     "genkit-cli": "^1.20.0",
     "postcss": "^8.4.38",
     "tailwindcss": "^3.4.1",
-    "typescript": "^5"
+    "typescript": "^5.0.0"  
   }
 }
