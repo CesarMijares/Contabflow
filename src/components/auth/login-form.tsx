@@ -220,7 +220,7 @@ export function LoginForm() {
             <p className="text-gray-600">
               ¿No tienes una cuenta?{' '}
               <Link 
-                href="/registro" 
+                href="/signup" 
                 className="font-semibold text-blue-600 hover:text-blue-800 transition-colors"
               >
                 Regístrate
