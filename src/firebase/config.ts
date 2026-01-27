@@ -1,6 +1,6 @@
   export const firebaseConfig ={
   apiKey: "AIzaSyBZBCAfSOnWV-q_J8f35SCeTAHJBTVzsvY",
-  authDomain: "contabflow.firebaseapp.com",
+  authDomain: "ventafacil-i85em.firebaseapp.com",
   projectId: "ventafacil-i85em,
   storageBucket: "ventafacil-i85em.firebasestorage.app",
   messagingSenderId: "120166344626",
