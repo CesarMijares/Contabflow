@@ -311,5 +311,7 @@ export default function AuthedLayout({
         </SidebarInset>
       </SidebarProvider>
     </ProveedoresProvider>
-  );
+    );
+  }
+}
 }
