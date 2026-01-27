@@ -9,7 +9,6 @@ import { ProveedoresProvider } from '@/contexts/proveedores-context';
 import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { getDoc } from 'firebase/firestore';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -22,7 +21,7 @@ import { useInactivityTimeout } from '@/hooks/use-inactivity-timeout';
 import { LockScreen } from '@/components/auth/lock-screen';
 import { useRouter } from 'next/navigation';
 import { useDoc, useFirebase, useMemoFirebase } from '@/firebase';
-import { doc } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { LogOut, User, Settings, Shield, CreditCard, TrendingUp } from 'lucide-react';
