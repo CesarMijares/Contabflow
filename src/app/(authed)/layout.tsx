@@ -314,4 +314,4 @@ export default function AuthedLayout({
     </ProveedoresProvider>
   );
 }
-}
+};
