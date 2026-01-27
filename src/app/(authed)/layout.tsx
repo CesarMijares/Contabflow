@@ -2,7 +2,6 @@
 
 import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar';
 import { MainSidebar } from '@/components/layout/main-sidebar';
-import { UserNav } from '@/components/layout/user-nav';
 import { Button } from '@/components/ui/button';
 import { Bell, HelpCircle, Calendar, Clock } from 'lucide-react';
 import { ProveedoresProvider } from '@/contexts/proveedores-context';
@@ -53,7 +52,7 @@ export default function AuthedLayout({
       if (user) {
         try {
           // Obtener perfil del usuario desde Firestore
-          const userDoc = await doc(db, 'users', user.uid);
+          const userDoc = doc(db, 'users', user.uid);
           const userSnap = await getDoc(userDoc);
           
           if (userSnap.exists()) {
