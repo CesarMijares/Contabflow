@@ -62,7 +62,7 @@ export const createCompany = functions.https.onCall(
       let defaultChartOfAccounts: any[] = [];
       
       try {
-        defaultChartOfAccounts = require("./default-chart-of-accounts.json");
+        defaultChartOfAccounts = require("./data/default-chart-of-accounts.json");
         console.log("✅ Cuentas cargadas:", defaultChartOfAccounts.length);
       } catch (jsonError: any) {
         console.error("❌ Error cargando JSON:", jsonError);
