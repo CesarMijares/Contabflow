@@ -7,6 +7,9 @@ import { FirebaseClientProvider } from '@/firebase';
 export const metadata: Metadata = {
   title: 'Contabflow',
   description: 'Software de contabilidad moderno',
+  icons: {
+    icon: '/imagenes/favicon.ico', // Ruta desde la raíz del proyecto (public/favicon.ico)
+  },
 };
 
 export default function RootLayout({
