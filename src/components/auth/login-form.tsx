@@ -72,7 +72,7 @@ export function LoginForm() {
         router.push('/dashboard');
       } else {
         console.log('⚠️ Usuario NO tiene empresa. Redirigiendo a wizard...');
-        router.push('/onboarding');
+        router.push('/company');
       }
       
     } catch (error: any) {
