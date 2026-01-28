@@ -1,14 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { AlertCircle, Eye, EyeOff, Mail, Lock } from 'lucide-react';
+import { AlertCircle, Eye, EyeOff, Mail, Lock, Loader2 } from 'lucide-react';
 import { signInWithEmailAndPassword } from 'firebase/auth';
-import { auth } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
+import { doc, getDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
@@ -18,6 +19,7 @@ export function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [verifyingProfile, setVerifyingProfile] = useState(false);
   const router = useRouter();
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -35,17 +37,47 @@ export function LoginForm() {
         throw new Error('Por favor, ingresa un correo válido');
       }
 
+      console.log('🔐 Iniciando autenticación...');
+      
       // Autenticación con Firebase
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
       const user = userCredential.user;
       
       console.log('✅ Usuario autenticado:', user.email);
       
-      // Redirigir al dashboard
-      router.push('/dashboard');
+      // Ahora verificar el perfil en Firestore
+      setVerifyingProfile(true);
+      console.log('🔍 Verificando perfil en Firestore...');
+      
+      const userDocRef = doc(db, 'users', user.uid);
+      const userDoc = await getDoc(userDocRef);
+      
+      if (!userDoc.exists()) {
+        // El usuario no existe en Firestore (esto no debería pasar)
+        console.error('❌ El usuario no existe en Firestore');
+        throw new Error('Error: perfil de usuario no encontrado. Contacta al soporte.');
+      }
+      
+      const userData = userDoc.data();
+      console.log('📄 Perfil obtenido:', userData);
+      
+      // Actualizar lastLoginAt
+      await updateDoc(userDocRef, {
+        lastLoginAt: serverTimestamp()
+      });
+      
+      // Verificar si tiene empresa activa
+      if (userData.activeCompanyId) {
+        console.log('✅ Usuario tiene empresa activa. Redirigiendo a dashboard...');
+        router.push('/dashboard');
+      } else {
+        console.log('⚠️ Usuario NO tiene empresa. Redirigiendo a wizard...');
+        router.push('/onboarding');
+      }
       
     } catch (error: any) {
       console.error('❌ Error en login:', error);
+      setVerifyingProfile(false);
       
       // Manejo de errores de Firebase
       if (error.code === 'auth/invalid-credential') {
@@ -72,10 +104,9 @@ export function LoginForm() {
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-gray-50 to-blue-50 p-4">
       <Card className="w-full max-w-md shadow-2xl border-0">
         <CardHeader className="text-center pt-8 pb-4">
-          {/* Logo de ContabFlow - Versión mejorada */}
+          {/* Logo de ContabFlow */}
           <div className="flex flex-col items-center mb-6">
             <div className="relative w-28 h-28 mb-3">
-              {/* Contenedor del logo con borde fino */}
               <div className="relative w-full h-full rounded-2xl overflow-hidden border border-blue-200 shadow-md transition-all duration-300 hover:shadow-lg">
                 <Image
                   src="/imagenes/contabflow_original.jpeg"
@@ -101,6 +132,14 @@ export function LoginForm() {
             <div className="flex items-center gap-3 bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl">
               <AlertCircle className="w-5 h-5 flex-shrink-0" />
               <span className="text-sm font-medium">{error}</span>
+            </div>
+          )}
+
+          {/* Mensaje de verificación de perfil */}
+          {verifyingProfile && (
+            <div className="flex items-center gap-3 bg-blue-50 border border-blue-200 text-blue-700 p-4 rounded-xl">
+              <Loader2 className="w-5 h-5 flex-shrink-0 animate-spin" />
+              <span className="text-sm font-medium">Verificando tu perfil...</span>
             </div>
           )}
 
@@ -140,7 +179,7 @@ export function LoginForm() {
                   ¿Olvidaste tu contraseña?
                 </Link>
               </div>
-              <div>
+              <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                   <Lock className="h-5 w-5 text-gray-400" />
                 </div>
@@ -177,8 +216,8 @@ export function LoginForm() {
             >
               {loading ? (
                 <div className="flex items-center justify-center">
-                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin mr-2"></div>
-                  Iniciando sesión...
+                  <Loader2 className="w-5 h-5 animate-spin mr-2" />
+                  {verifyingProfile ? 'Verificando perfil...' : 'Iniciando sesión...'}
                 </div>
               ) : (
                 'Iniciar Sesión'
