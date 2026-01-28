@@ -6,9 +6,11 @@ import { defaultChartOfAccounts } from "./data/default-chart-of-accounts";
 admin.initializeApp();
 const db = admin.firestore();
 
-export const createCompany = functions.https.onCall(
-  async (_, context) => {
+export const createCompany = functions
+  .region('us-central1')
+  .https.onCall(async (data, context) => {
     console.log("🚀 === INICIO createCompany ===");
+    console.log("📦 Data recibida del cliente:", data);
     
     try {
       // 1. VERIFICACIÓN DE SEGURIDAD
@@ -24,39 +26,50 @@ export const createCompany = functions.https.onCall(
       const uid = context.auth.uid;
       console.log("✅ Usuario autenticado:", uid);
 
-      // 2. LEER PERFIL DEL USUARIO
-      console.log("2️⃣ Leyendo perfil del usuario...");
-      const userRef = db.collection("users").doc(uid);
-      const userSnap = await userRef.get();
-
-      if (!userSnap.exists) {
-        console.error("❌ Perfil no encontrado para UID:", uid);
-        throw new functions.https.HttpsError(
-          "not-found",
-          "Perfil de usuario no encontrado."
-        );
-      }
-
-      const userData = userSnap.data();
-      console.log("✅ Perfil encontrado:", {
-        email: userData?.email,
-        name: userData?.name,
-        hasWizard: !!userData?.wizard,
-      });
-
-      // 3. VALIDAR DATOS DEL WIZARD
-      console.log("3️⃣ Validando datos del wizard...");
-      const wizard = userData?.wizard;
+      // 2. OBTENER DATOS DE LA EMPRESA DEL PARÁMETRO O DEL PERFIL
+      console.log("2️⃣ Obteniendo datos de la empresa...");
       
-      if (!wizard?.data?.companyName) {
-        console.error("❌ Falta companyName en wizard");
+      let companyData = data;
+      
+      // Si no vienen datos en el parámetro, intentar leer del perfil
+      if (!companyData || !companyData.companyName) {
+        console.log("⚠️ No hay datos en el parámetro, leyendo del perfil...");
+        const userRef = db.collection("users").doc(uid);
+        const userSnap = await userRef.get();
+
+        if (!userSnap.exists) {
+          console.error("❌ Perfil no encontrado para UID:", uid);
+          throw new functions.https.HttpsError(
+            "not-found",
+            "Perfil de usuario no encontrado."
+          );
+        }
+
+        const userData = userSnap.data();
+        const wizard = userData?.wizard;
+        
+        if (!wizard?.data?.companyName) {
+          console.error("❌ Falta companyName en wizard del perfil");
+          throw new functions.https.HttpsError(
+            "failed-precondition",
+            "Falta el nombre de la empresa en el wizard."
+          );
+        }
+        
+        companyData = wizard.data;
+      }
+      
+      console.log("✅ Datos de la empresa:", companyData);
+
+      // 3. VALIDAR DATOS OBLIGATORIOS
+      console.log("3️⃣ Validando datos obligatorios...");
+      if (!companyData.companyName) {
+        console.error("❌ Falta companyName");
         throw new functions.https.HttpsError(
-          "failed-precondition",
-          "Falta el nombre de la empresa en el wizard."
+          "invalid-argument",
+          "El nombre de la empresa es obligatorio."
         );
       }
-
-      console.log("✅ Datos del wizard:", wizard.data);
 
       // 4. PLAN DE CUENTAS (ya importado al inicio)
       console.log("4️⃣ Usando plan de cuentas importado...");
@@ -69,11 +82,11 @@ export const createCompany = functions.https.onCall(
 
       await companyRef.set({
         id: companyId,
-        name: wizard.data.companyName,
-        country: wizard.data.country || "EC",
-        currency: wizard.data.currency || "USD",
-        plan: wizard.data.plan || "trial",
-        ruc: wizard.data.ruc || "",
+        name: companyData.companyName,
+        country: companyData.country || "EC",
+        currency: companyData.currency || "USD",
+        plan: companyData.plan || "trial",
+        ruc: companyData.ruc || "",
         ownerId: uid,
         status: "active",
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -96,7 +109,7 @@ export const createCompany = functions.https.onCall(
           name: account.name,
           type: account.type,
           balance: account.balance || 0,
-          currency: wizard.data.currency || "USD",
+          currency: companyData.currency || "USD",
           isActive: true,
           createdAt: admin.firestore.FieldValue.serverTimestamp(),
         });
@@ -105,6 +118,7 @@ export const createCompany = functions.https.onCall(
 
       // 8. ACTUALIZAR USUARIO
       console.log("8️⃣ Actualizando usuario...");
+      const userRef = db.collection("users").doc(uid);
       await userRef.update({
         companyIds: admin.firestore.FieldValue.arrayUnion(companyId),
         activeCompanyId: companyId,
@@ -126,8 +140,7 @@ export const createCompany = functions.https.onCall(
         `Error: ${error.message}`
       );
     }
-  }
-);
+  });
 
 
 export { onUserCreate } from "./auth";
