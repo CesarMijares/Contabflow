@@ -34,7 +34,7 @@ export function Logo({
     return (
       <div className={`relative ${className}`} style={{ width: '100%', height: '100%' }}>
         <Image
-          src="publib/imagenes/banner_contabflow.png"
+          src="public/imagenes/banner_contabflow.png"
           alt="ContabFlow - Automatiza tu contabilidad"
           fill
           className="object-contain"
