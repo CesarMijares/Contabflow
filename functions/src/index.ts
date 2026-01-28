@@ -1,7 +1,7 @@
 
 import * as admin from "firebase-admin";
 import * as functions from "firebase-functions";
-import { defaultChartOfAccounts } from "./data/default-chart-of-accounts";  // ← AGREGAR ESTA LÍNEA
+import { defaultChartOfAccounts } from "./data/default-chart-of-accounts";
 
 admin.initializeApp();
 const db = admin.firestore();
