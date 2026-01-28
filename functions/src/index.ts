@@ -1,6 +1,7 @@
 
 import * as admin from "firebase-admin";
 import * as functions from "firebase-functions";
+import { defaultChartOfAccounts } from "./data/default-chart-of-accounts";  // ← AGREGAR ESTA LÍNEA
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -57,20 +58,9 @@ export const createCompany = functions.https.onCall(
 
       console.log("✅ Datos del wizard:", wizard.data);
 
-      // 4. CARGAR PLAN DE CUENTAS
-      console.log("4️⃣ Cargando plan de cuentas...");
-      let defaultChartOfAccounts: any[] = [];
-      
-      try {
-        defaultChartOfAccounts = require("./data/default-chart-of-accounts.json");
-        console.log("✅ Cuentas cargadas:", defaultChartOfAccounts.length);
-      } catch (jsonError: any) {
-        console.error("❌ Error cargando JSON:", jsonError);
-        throw new functions.https.HttpsError(
-          "internal",
-          `Error cargando plan de cuentas: ${jsonError.message}`
-        );
-      }
+      // 4. PLAN DE CUENTAS (ya importado al inicio)
+      console.log("4️⃣ Usando plan de cuentas importado...");
+      console.log("✅ Cuentas disponibles:", defaultChartOfAccounts.length);
 
       // 5. CREAR EMPRESA
       console.log("5️⃣ Creando empresa...");
