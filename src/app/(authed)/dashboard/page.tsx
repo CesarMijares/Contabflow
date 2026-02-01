@@ -160,7 +160,7 @@ export default function DashboardPage() {
                 </div>
                 <div className="flex flex-col sm:flex-row gap-3">
                   <Button 
-                    onClick={() => router.push('/company')} 
+                    onClick={() => router.push('/empresas')} 
                     className="bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800"
                   >
                     <Building className="mr-2 h-4 w-4" />
