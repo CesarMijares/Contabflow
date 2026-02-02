@@ -1,59 +1,105 @@
 'use client';
+import { initializeFirebase } from '@/firebase/init';
 
-import { getFunctions, httpsCallable } from 'firebase/functions';
-import { initializeFirebase } from '@/firebase';
-
-// Helper to get Firebase Functions instance
-function getFirebaseFunctions() {
-  const { firebaseApp } = initializeFirebase();
-  return getFunctions(firebaseApp, 'us-central1'); // Specify region if necessary
+interface JournalLine {
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  debe: number;
+  haber: number;
 }
 
-// Interface for the data sent to the postJournalEntry function
-interface PostJournalEntryData {
+interface JournalEntryData {
   companyId: string;
   date: string;
   description: string;
-  reference: {
-    module: string;
-    operationId: string;
-  };
-  lines: {
-    accountId: string;
-    accountCode: string;
-    accountName: string;
-    debe: number;
-    haber: number;
-  }[];
+  reference?: any;
+  lines: JournalLine[];
 }
 
-// Interface for the data sent to the reverseJournalEntry function
-interface ReverseJournalEntryData {
-    companyId: string;
-    entryId: string;
+interface ReverseEntryData {
+  companyId: string;
+  entryId: string;
 }
 
 /**
- * Calls the `postJournalEntry` Cloud Function to create a new accounting entry.
- * @param data The journal entry data.
- * @returns A promise that resolves with the result of the function call.
+ * Registra un nuevo asiento contable
  */
-export async function postJournalEntry(data: PostJournalEntryData) {
-  const functions = getFirebaseFunctions();
-  const callable = httpsCallable<PostJournalEntryData, { success: boolean; entryId: string }>(functions, 'postJournalEntry');
-  const result = await callable(data);
-  return result.data;
+export async function postJournalEntry(data: JournalEntryData) {
+  const { auth } = initializeFirebase();
+  const user = auth.currentUser;
+  
+  if (!user) {
+    throw new Error('Usuario no autenticado');
+  }
+  
+  const token = await user.getIdToken();
+  
+  try {
+    console.log('🔵 Llamando a API /api/accounting/post-entry con:', data);
+    
+    const response = await fetch('/api/accounting/post-entry', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+      body: JSON.stringify(data),
+    });
+    
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(errorData.error || 'Error al registrar el asiento contable');
+    }
+    
+    const result = await response.json();
+    console.log('✅ Asiento contable creado:', result);
+    
+    return result;
+    
+  } catch (error: any) {
+    console.error("❌ Error al registrar asiento:", error);
+    throw error;
+  }
 }
 
-
 /**
- * Calls the `reverseJournalEntry` Cloud Function to reverse an existing accounting entry.
- * @param data The data containing companyId and the entryId to reverse.
- * @returns A promise that resolves with the result of the function call.
+ * Revierte un asiento contable existente
  */
-export async function reverseJournalEntry(data: ReverseJournalEntryData) {
-    const functions = getFirebaseFunctions();
-    const callable = httpsCallable<ReverseJournalEntryData, { success: boolean; newEntryId: string }>(functions, 'reverseJournalEntry');
-    const result = await callable(data);
-    return result.data;
+export async function reverseJournalEntry(data: ReverseEntryData) {
+  const { auth } = initializeFirebase();
+  const user = auth.currentUser;
+  
+  if (!user) {
+    throw new Error('Usuario no autenticado');
+  }
+  
+  const token = await user.getIdToken();
+  
+  try {
+    console.log('🔵 Llamando a API /api/accounting/reverse-entry con:', data);
+    
+    const response = await fetch('/api/accounting/reverse-entry', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      },
+      body: JSON.stringify(data),
+    });
+    
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(errorData.error || 'Error al revertir el asiento');
+    }
+    
+    const result = await response.json();
+    console.log('✅ Asiento revertido:', result);
+    
+    return result;
+    
+  } catch (error: any) {
+    console.error("❌ Error al revertir asiento:", error);
+    throw error;
+  }
 }
