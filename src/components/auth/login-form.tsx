@@ -22,7 +22,7 @@ export function LoginForm() {
   const [verifyingProfile, setVerifyingProfile] = useState(false);
   const router = useRouter();
 
-  const handleSubmit = async (e: React.FormEvent) => {
+const handleSubmit = async (e: React.FormEvent) => {
   e.preventDefault();
   setLoading(true);
   setError('');
@@ -38,32 +38,13 @@ export function LoginForm() {
 
     console.log('🔐 Iniciando autenticación...');
     
-    // 1. Autenticación con Firebase
-    const userCredential = await signInWithEmailAndPassword(auth, email, password);
-    const user = userCredential.user;
+    // Usar el login del AuthContext
+    await login(email, password);
     
-    console.log('✅ Usuario autenticado:', user.email);
+    console.log('✅ Login exitoso, redirigiendo...');
     
-    // 2. Verificar perfil en Firestore
-    console.log('🔍 Verificando perfil en Firestore...');
-    const userDocRef = doc(db, 'users', user.uid);
-    const userDoc = await getDoc(userDocRef);
-    
-    if (!userDoc.exists()) {
-      throw new Error('Error: perfil de usuario no encontrado.');
-    }
-    
-    const userData = userDoc.data();
-    console.log('📄 Perfil obtenido:', userData);
-    
-    // 3. Actualizar lastLoginAt
-    await updateDoc(userDocRef, {
-      lastLoginAt: serverTimestamp()
-    });
-    
-    // 4. Siempre ir al dashboard (el dashboard manejará si necesita crear empresa)
-    console.log('✅ Redirigiendo a dashboard...');
-    router.push('/dashboard');
+    // Usar replace para no dejar login en el historial
+    router.replace('/dashboard');
     
   } catch (error: any) {
     console.error('❌ Error en login:', error);
@@ -83,11 +64,11 @@ export function LoginForm() {
     } else {
       setError(error.message || 'Error al iniciar sesión');
     }
-  } finally {
+    
     setLoading(false);
   }
 };
-
+  
   return (
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-gray-50 to-blue-50 p-4">
       <Card className="w-full max-w-md shadow-2xl border-0">
