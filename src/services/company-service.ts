@@ -1,4 +1,4 @@
-'use client';
+'use client'; 
 import { initializeFirebase } from '@/firebase/init';
 
 interface CompanyData {
