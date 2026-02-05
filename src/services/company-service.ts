@@ -25,8 +25,6 @@ export async function saveCompanyWizardStep(step: number, payload: any) {
   
   return { success: true };
 }
-'use client'; 
-import { initializeFirebase } from '@/firebase/init';
 
 interface CompanyData {
   companyName: string;
@@ -46,17 +44,11 @@ export async function createCompany(companyData: CompanyData) {
     throw new Error('Usuario no autenticado');
   }
   
-  // Obtener el token de autenticación
-  const token = await user.getIdToken();
-  
-  try {
+    try {
+      const token = await user.getIdToken();
+      console.log('🔵 Llamando a API /api/company/create con:', companyData);
+
     const response = await fetch('/api/company/create', {
-    const token = await user.getIdToken();
-  
-  try {
-    console.log('🔵 Llamando a API /api/companies/create con:', companyData);
-    
-    const response = await fetch('/api/companies/create', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -70,15 +62,7 @@ export async function createCompany(companyData: CompanyData) {
       throw new Error(errorData.error || 'Error al crear la empresa');
     }
     
-    const result = await response.json();
-    return result;
-    
-  } catch (error: any) {
-    console.error("Error al llamar a la API de crear empresa:", error);
-    console.log('✅ Empresa creada exitosamente:', result);
-    
-    return result;
-    
+     return await response.json();   
   } catch (error: any) {
     console.error("❌ Error al llamar a la API de crear empresa:", error);
     throw error;
