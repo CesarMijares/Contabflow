@@ -1,8 +1,20 @@
 import Stripe from 'stripe';
 
-export const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: '2024-12-18.acacia',
-});
+let stripeClient: Stripe | null = null;
+
+export const getStripe = () => {
+  if (!stripeClient) {
+    const apiKey = process.env.STRIPE_SECRET_KEY;
+    if (!apiKey) {
+      throw new Error('STRIPE_SECRET_KEY is not set');
+    }
+    stripeClient = new Stripe(apiKey, {
+      apiVersion: '2024-12-18.acacia',
+    });
+  }
+
+  return stripeClient;
+};
 
 // Planes de ContabFlow
 export const PLANS = {
@@ -41,3 +53,4 @@ export const PLANS = {
       'Multi-usuario',
     ],
   },
+};

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { stripe, PLANS } from '@/lib/stripe';
+import { getStripe, PLANS } from '@/lib/stripe';
 import { adminAuth } from '@/lib/firebase-admin';
 
 export async function POST(request: NextRequest) {
@@ -27,6 +27,7 @@ export async function POST(request: NextRequest) {
     const selectedPlan = PLANS[plan as 'basic' | 'pro'];
 
     // 3. Crear sesión de checkout
+    const stripe = getStripe();
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
       mode: 'subscription',
@@ -55,4 +56,3 @@ export async function POST(request: NextRequest) {
     );
   }
 }
-
