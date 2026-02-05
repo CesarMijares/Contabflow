@@ -25,7 +25,6 @@ export async function saveCompanyWizardStep(step: number, payload: any) {
   
   return { success: true };
 }
-=======
 'use client'; 
 import { initializeFirebase } from '@/firebase/init';
 
