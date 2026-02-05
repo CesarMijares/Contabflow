@@ -3,6 +3,8 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
+import { getStorage } from 'firebase/storage';
+import { getFunctions } from 'firebase/functions';  // ← AGREGAR
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -17,8 +19,10 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const storage = getStorage(app);
+const functions = getFunctions(app, 'us-central1');  // ← AGREGAR
 
-export { app, auth, db };
+export { app, auth, db, storage, functions };  // ← AGREGAR functions
 
 // Función para inicialización condicional (para App Hosting)
 export function initializeFirebase() {
@@ -42,6 +46,7 @@ export function getSdks(firebaseApp: FirebaseApp) {
   return {
     firebaseApp,
     auth: getAuth(firebaseApp),
-    firestore: getFirestore(firebaseApp)
+    firestore: getFirestore(firebaseApp),
+    functions: getFunctions(firebaseApp, 'us-central1')  // ← AGREGAR
   };
 }

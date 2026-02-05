@@ -2,7 +2,11 @@
   "name": "functions",
   "description": "Cloud Functions for Firebase",
   "scripts": {
+<<<<<<< HEAD
 	"build": "tsc",
+=======
+    "build": "tsc",
+>>>>>>> 8fbbc6de7a74fdbb2b7a17508da70773daa9ba72
     "serve": "firebase emulators:start --only functions",
     "shell": "firebase functions:shell",
     "start": "npm run shell",
