@@ -1,5 +1,5 @@
 'use client';
-
+import { useAuth } from '@/contexts/auth-context';
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
 export function LoginForm() {
+  const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -22,84 +23,53 @@ export function LoginForm() {
   const [verifyingProfile, setVerifyingProfile] = useState(false);
   const router = useRouter();
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setError('');
+const handleSubmit = async (e: React.FormEvent) => {
+  e.preventDefault();
+  setLoading(true);
+  setError('');
 
-    try {
-      // Validación básica
-      if (!email || !password) {
-        throw new Error('Por favor, completa todos los campos');
-      }
-
-      if (!email.includes('@')) {
-        throw new Error('Por favor, ingresa un correo válido');
-      }
-
-      console.log('🔐 Iniciando autenticación...');
-      
-      // Autenticación con Firebase
-      const userCredential = await signInWithEmailAndPassword(auth, email, password);
-      const user = userCredential.user;
-      
-      console.log('✅ Usuario autenticado:', user.email);
-      
-      // Ahora verificar el perfil en Firestore
-      setVerifyingProfile(true);
-      console.log('🔍 Verificando perfil en Firestore...');
-      
-      const userDocRef = doc(db, 'users', user.uid);
-      const userDoc = await getDoc(userDocRef);
-      
-      if (!userDoc.exists()) {
-        // El usuario no existe en Firestore (esto no debería pasar)
-        console.error('❌ El usuario no existe en Firestore');
-        throw new Error('Error: perfil de usuario no encontrado. Contacta al soporte.');
-      }
-      
-      const userData = userDoc.data();
-      console.log('📄 Perfil obtenido:', userData);
-      
-      // Actualizar lastLoginAt
-      await updateDoc(userDocRef, {
-        lastLoginAt: serverTimestamp()
-      });
-      
-      // Verificar si tiene empresa activa
-      if (userData.activeCompanyId) {
-        console.log('✅ Usuario tiene empresa activa. Redirigiendo a dashboard...');
-        router.push('/dashboard');
-      } else {
-        console.log('⚠️ Usuario NO tiene empresa. Redirigiendo a wizard...');
-        router.push('/company');
-      }
-      
-    } catch (error: any) {
-      console.error('❌ Error en login:', error);
-      setVerifyingProfile(false);
-      
-      // Manejo de errores de Firebase
-      if (error.code === 'auth/invalid-credential') {
-        setError('Correo o contraseña incorrectos');
-      } else if (error.code === 'auth/too-many-requests') {
-        setError('Demasiados intentos. Intenta más tarde');
-      } else if (error.code === 'auth/user-not-found') {
-        setError('No existe una cuenta con este correo');
-      } else if (error.code === 'auth/wrong-password') {
-        setError('Contraseña incorrecta');
-      } else if (error.code === 'auth/user-disabled') {
-        setError('Esta cuenta ha sido deshabilitada');
-      } else if (error.code === 'auth/network-request-failed') {
-        setError('Error de conexión. Verifica tu internet');
-      } else {
-        setError(error.message || 'Error al iniciar sesión');
-      }
-    } finally {
-      setLoading(false);
+  try {
+    if (!email || !password) {
+      throw new Error('Por favor, completa todos los campos');
     }
-  };
 
+    if (!email.includes('@')) {
+      throw new Error('Por favor, ingresa un correo válido');
+    }
+
+    console.log('🔐 Iniciando autenticación...');
+    
+    // Usar el login del AuthContext
+    await login(email, password);
+    
+    console.log('✅ Login exitoso, redirigiendo...');
+    
+    // Usar replace para no dejar login en el historial
+    router.replace('/dashboard');
+    
+  } catch (error: any) {
+    console.error('❌ Error en login:', error);
+    
+    if (error.code === 'auth/invalid-credential') {
+      setError('Correo o contraseña incorrectos');
+    } else if (error.code === 'auth/too-many-requests') {
+      setError('Demasiados intentos. Intenta más tarde');
+    } else if (error.code === 'auth/user-not-found') {
+      setError('No existe una cuenta con este correo');
+    } else if (error.code === 'auth/wrong-password') {
+      setError('Contraseña incorrecta');
+    } else if (error.code === 'auth/user-disabled') {
+      setError('Esta cuenta ha sido deshabilitada');
+    } else if (error.code === 'auth/network-request-failed') {
+      setError('Error de conexión. Verifica tu internet');
+    } else {
+      setError(error.message || 'Error al iniciar sesión');
+    }
+    
+    setLoading(false);
+  }
+};
+  
   return (
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-gray-50 to-blue-50 p-4">
       <Card className="w-full max-w-md shadow-2xl border-0">

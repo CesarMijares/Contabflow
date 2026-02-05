@@ -22,4 +22,8 @@ if (!admin.apps.length) {
 
 export const adminDb = admin.firestore();
 export const adminAuth = admin.auth();
+<<<<<<< HEAD
 export const adminApp = admin.app();
+=======
+export const adminApp = admin.app();
+>>>>>>> bc9a8422f1bf8f5b84828ff968cc40a2c8cceb8c

@@ -65,45 +65,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const signup = async (
-    name: string,
-    email: string,
-    password: string
-  ): Promise<void> => {
-    if (!auth || !firestore) return;
-    try {
-      const userCredential = await createUserWithEmailAndPassword(
-        auth,
-        email,
-        password
-      );
-      const newUser = userCredential.user;
-      // First, update the auth profile
-      await updateProfile(newUser, { displayName: name });
-      // Then, explicitly create the user document in Firestore
-      const userRef = doc(firestore, 'users', newUser.uid);
-      await setDoc(userRef, {
-        id: newUser.uid,
-        email: newUser.email,
-        name: name,
-        companyIds: [],
-        activeCompanyId: null,
-        role: null,
-        createdAt: serverTimestamp(),
-        status: 'active',
-      });
-    } catch (error: any) {
-      console.error('Signup Error: ', error);
-      toast({
-        variant: 'destructive',
-        title: 'Error en el registro',
-        description:
-          'No se pudo crear la cuenta. Puede que el correo ya esté en uso.',
-      });
-      throw error; // Re-throw to be caught by the form
-    }
-  };
-
+ const signup = async (
+  name: string,
+  email: string,
+  password: string
+): Promise<void> => {
+  if (!auth || !firestore) return;
+  try {
+    console.log('📝 Creando usuario...');
+    const userCredential = await createUserWithEmailAndPassword(
+      auth,
+      email,
+      password
+    );
+    const newUser = userCredential.user;
+    
+    console.log('✅ Usuario autenticado creado:', newUser.uid);
+    
+    // Actualizar perfil de Auth
+    await updateProfile(newUser, { displayName: name });
+    console.log('✅ DisplayName actualizado');
+    
+    // Crear documento en Firestore
+    const userRef = doc(firestore, 'users', newUser.uid);
+    await setDoc(userRef, {
+      id: newUser.uid,
+      email: newUser.email,
+      name: name,
+      companyIds: [],
+      activeCompanyId: null,
+      role: null,
+      createdAt: serverTimestamp(),
+      status: 'active',
+    });
+    
+    console.log('✅ Perfil creado en Firestore');
+    
+  } catch (error: any) {
+    console.error('❌ Signup Error: ', error);
+    toast({
+      variant: 'destructive',
+      title: 'Error en el registro',
+      description:
+        'No se pudo crear la cuenta. Puede que el correo ya esté en uso.',
+    });
+    throw error;
+  }
+}; 
   const logout = () => {
     if (!auth) return;
     signOut(auth).then(() => {

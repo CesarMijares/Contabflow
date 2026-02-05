@@ -1,51 +1,47 @@
 // src/app/dashboard/page.tsx - Versión actualizada
+
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
-import { auth, db } from '@/lib/firebase';
+import { useAuth } from '@/contexts/auth-context';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { RecentTransactions } from './recent-transactions';
 import { StatsCards } from './stats-cards';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { LogOut, User, Settings, Bell, Building, CreditCard, TrendingUp } from 'lucide-react';
 
 export default function DashboardPage() {
-  const [userProfile, setUserProfile] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const { user, userProfile, isLoading, logout } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        try {
-          const userDoc = await getDoc(doc(db, 'users', user.uid));
-          if (userDoc.exists()) {
-            setUserProfile({ ...userDoc.data(), email: user.email });
-          } else {
-            router.push('/complete-profile');
-          }
-        } catch (error) {
-          console.error('Error al obtener perfil:', error);
-        }
-      } else {
-        router.push('/login');
-      }
-      setLoading(false);
-    });
+    // Si está cargando, esperar
+    if (isLoading) return;
 
-    return () => unsubscribe();
-  }, [router]);
+    // Si no hay usuario, redirigir al login
+    if (!user) {
+      console.log('❌ No hay usuario, redirigiendo al login');
+      router.push('/login');
+      return;
+    }
+
+    // Si hay usuario pero no perfil, esperar un poco más o crear perfil básico
+    if (!userProfile) {
+      console.log('⚠️ Usuario sin perfil, esperando...');
+      // No redirigir inmediatamente, dar tiempo a que cargue
+      return;
+    }
+
+    console.log('✅ Usuario y perfil cargados:', { user: user.email, profile: userProfile });
+  }, [user, userProfile, isLoading, router]);
 
   const handleLogout = async () => {
     try {
-      await signOut(auth);
-      router.push('/login');
+      await logout();
     } catch (error) {
       console.error('Error al cerrar sesión:', error);
     }
@@ -60,12 +56,30 @@ export default function DashboardPage() {
       .substring(0, 2);
   };
 
-  if (loading) {
+  // Mostrar loading mientras carga
+  if (isLoading) {
     return (
       <div className="flex h-screen items-center justify-center bg-gradient-to-br from-gray-50 to-blue-50">
         <div className="text-center">
           <div className="w-16 h-16 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
           <p className="text-gray-600 font-medium">Cargando dashboard...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Si no hay usuario después de cargar, no mostrar nada (redirigirá)
+  if (!user) {
+    return null;
+  }
+
+  // Si hay usuario pero no perfil, mostrar mensaje
+  if (!userProfile) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-gradient-to-br from-gray-50 to-blue-50">
+        <div className="text-center">
+          <div className="w-16 h-16 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+          <p className="text-gray-600 font-medium">Cargando perfil...</p>
         </div>
       </div>
     );
@@ -90,7 +104,7 @@ export default function DashboardPage() {
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" className="relative h-10 w-10 rounded-full">
                 <Avatar className="h-10 w-10 border-2 border-blue-100">
-                  <AvatarImage src={userProfile?.photoURL || ''} alt={userProfile?.name} />
+                  <AvatarImage src={user?.photoURL || ''} alt={userProfile?.name} />
                   <AvatarFallback 
                     className="bg-gradient-to-r from-blue-500 to-blue-600 text-white font-semibold"
                   >
@@ -104,7 +118,7 @@ export default function DashboardPage() {
                 <div className="flex flex-col space-y-1">
                   <p className="text-sm font-medium leading-none">{userProfile?.name || 'Usuario'}</p>
                   <p className="text-xs leading-none text-gray-500">
-                    {userProfile?.email || 'No disponible'}
+                    {userProfile?.email || user?.email || 'No disponible'}
                   </p>
                 </div>
               </DropdownMenuLabel>
@@ -149,18 +163,13 @@ export default function DashboardPage() {
                     </span>
                     <span className="flex items-center gap-1">
                       <Building className="h-4 w-4" />
-                      Miembro desde {userProfile?.createdAt ? 
-                        new Date(userProfile.createdAt).toLocaleDateString('es-ES', { 
-                          day: 'numeric',
-                          month: 'short', 
-                          year: 'numeric'
-                        }) : 'N/A'}
+                      Usuario activo
                     </span>
                   </div>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-3">
                   <Button 
-                    onClick={() => router.push('/company')} 
+                    onClick={() => router.push('/empresas')}
                     className="bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800"
                   >
                     <Building className="mr-2 h-4 w-4" />
@@ -185,7 +194,7 @@ export default function DashboardPage() {
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm font-medium text-gray-500">Empresas Activas</p>
-                    <p className="text-2xl font-bold mt-2">3</p>
+                    <p className="text-2xl font-bold mt-2">{userProfile?.companyIds?.length || 0}</p>
                   </div>
                   <div className="h-12 w-12 rounded-full bg-blue-100 flex items-center justify-center">
                     <Building className="h-6 w-6 text-blue-600" />
@@ -232,81 +241,6 @@ export default function DashboardPage() {
               <RecentTransactions />
             </div>
           </div>
-
-          {/* User Info Card */}
-          <Card>
-            <CardHeader>
-              <CardTitle>Información de tu Cuenta</CardTitle>
-              <CardDescription>Detalles de tu perfil y preferencias</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="space-y-4">
-                  <div>
-                    <p className="text-sm font-medium text-gray-500 mb-2">Información Personal</p>
-                    <div className="space-y-3">
-                      <div className="flex items-center gap-3">
-                        <Avatar className="h-10 w-10">
-                          <AvatarFallback className="bg-gradient-to-r from-blue-500 to-blue-600 text-white">
-                            {userProfile?.name ? getInitials(userProfile.name) : 'CF'}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div>
-                          <p className="font-medium">{userProfile?.name || 'No especificado'}</p>
-                          <p className="text-sm text-gray-500">{userProfile?.email || 'No especificado'}</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm text-gray-600">Rol</span>
-                        <span className={`px-3 py-1 rounded-full text-xs font-medium ${
-                          userProfile?.role === 'admin' 
-                            ? 'bg-purple-100 text-purple-800' 
-                            : 'bg-blue-100 text-blue-800'
-                        }`}>
-                          {userProfile?.role === 'admin' ? 'Administrador' : 'Usuario'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                
-                <div className="space-y-4">
-                  <div>
-                    <p className="text-sm font-medium text-gray-500 mb-2">Estado de la Cuenta</p>
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm text-gray-600">Estado</span>
-                        <span className={`px-3 py-1 rounded-full text-xs font-medium ${
-                          userProfile?.status === 'active' 
-                            ? 'bg-green-100 text-green-800' 
-                            : 'bg-yellow-100 text-yellow-800'
-                        }`}>
-                          {userProfile?.status === 'active' ? 'Activo' : 'Pendiente'}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm text-gray-600">Email Verificado</span>
-                        <span className={`px-3 py-1 rounded-full text-xs font-medium ${
-                          userProfile?.emailVerified 
-                            ? 'bg-green-100 text-green-800' 
-                            : 'bg-red-100 text-red-800'
-                        }`}>
-                          {userProfile?.emailVerified ? 'Verificado' : 'No verificado'}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm text-gray-600">Última actualización</span>
-                        <span className="text-sm text-gray-900">
-                          {userProfile?.updatedAt ? 
-                            new Date(userProfile.updatedAt).toLocaleDateString('es-ES') : 'N/A'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
         </div>
       </main>
     </div>
