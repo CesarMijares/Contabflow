@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { CheckCircle, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
-export default function PaymentSuccessPage() {
+function PaymentSuccessContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -13,9 +13,11 @@ export default function PaymentSuccessPage() {
 
   useEffect(() => {
     // Simular verificación
-    setTimeout(() => {
+    const timer = setTimeout(() => {
       setLoading(false);
     }, 2000);
+
+    return () => clearTimeout(timer);
   }, []);
 
   if (loading) {
@@ -61,10 +63,22 @@ export default function PaymentSuccessPage() {
 
         {sessionId && (
           <p className="mt-6 text-xs text-gray-400">
-            ID de sesión: {sessionId}
+            ID de sesión: {sessionId.substring(0, 20)}...
           </p>
         )}
       </div>
     </div>
+  );
+}
+
+export default function PaymentSuccessPage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <Loader2 className="h-16 w-16 animate-spin text-blue-600" />
+      </div>
+    }>
+      <PaymentSuccessContent />
+    </Suspense>
   );
 }
