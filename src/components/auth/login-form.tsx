@@ -24,12 +24,13 @@ export function LoginForm() {
   const router = useRouter();
 
 const handleSubmit = async (e: React.FormEvent) => {
- useEffect(() {
-  e.preventDefault();
-  setLoading(false);
-  setError('');
-}, []);
-
+  useEffect(() => {
+      setLoading(false);
+      setError('');
+         }, 
+      []
+     );
+  
   try {
     if (!email || !password) {
       throw new Error('Por favor, completa todos los campos');
