@@ -24,9 +24,11 @@ export function LoginForm() {
   const router = useRouter();
 
 const handleSubmit = async (e: React.FormEvent) => {
+ useEffect(() {
   e.preventDefault();
-  setLoading(true);
+  setLoading(false);
   setError('');
+}, []);
 
   try {
     if (!email || !password) {
