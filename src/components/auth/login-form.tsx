@@ -24,21 +24,15 @@ export function LoginForm() {
   const router = useRouter();
 
 const handleSubmit = async (e: React.FormEvent) => {
-<<<<<<< HEAD
+
     useEffect(() => {
-=======
-  useEffect(() => {
->>>>>>> f4e034969fc38b92c54704494bf838ec6d0b3784
+
       setLoading(false);
       setError('');
          }, 
       []
      );
-<<<<<<< HEAD
 
-=======
-  
->>>>>>> f4e034969fc38b92c54704494bf838ec6d0b3784
   try {
     if (!email || !password) {
       throw new Error('Por favor, completa todos los campos');
@@ -47,7 +41,7 @@ const handleSubmit = async (e: React.FormEvent) => {
     if (!email.includes('@')) {
       throw new Error('Por favor, ingresa un correo válido');
     }
-
+ 
     console.log('🔐 Iniciando autenticación...');
     
     // Usar el login del AuthContext
