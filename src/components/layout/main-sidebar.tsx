@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  CreditCard,
   Users,
   ShoppingCart,
   ClipboardList,
@@ -106,6 +107,7 @@ const configuracionMenu = [
   { href: '/seguridad', label: 'Seguridad', icon: Shield },
   { href: '/auditoria', label: 'Auditoría', icon: History },
   { href: '/settings', label: 'Configuración General', icon: Settings },
+  { href: '/Planes', label:'planes',icon: CreditCard },
 ];
 
 type Company = {
