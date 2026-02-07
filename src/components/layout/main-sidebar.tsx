@@ -60,9 +60,20 @@ const contabilidadMenu = [
     label: 'Plan de Cuentas',
     icon: BookCopy,
   },
-  { href: '/libro-diario', label: 'Libro Diario', icon: BookOpen },
-  { href: '/libro-mayor', label: 'Libro Mayor', icon: Book },
-  { href: '/asientos', label: 'Asientos', icon: ClipboardPlus },
+  {
+    href: '/libro-diario', 
+    label: 'Libro Diario', 
+    icon: BookOpen 
+   },
+  { href: '/libro-mayor', 
+    label: 'Libro Mayor',
+    icon: Book
+   },
+  {
+    href: '/asientos',
+    label: 'Asientos', 
+    icon: ClipboardPlus
+   },
   {
     href: '/balance-comprobacion',
     label: 'Balance de Comprobación',
@@ -78,13 +89,27 @@ const contabilidadMenu = [
     label: 'Notas de Crédito',
     icon: FileMinus,
   },
-  { href: '/periodos', label: 'Periodos', icon: CalendarDays },
+  {
+     href: '/periodos',
+     label: 'Periodos', 
+     icon: CalendarDays  
+   },
 ];
 
 const operacionesMenu = [
-  { href: '/clientes', label: 'Clientes', icon: Users },
-  { href: '/proveedores', label: 'Proveedores', icon: ShoppingCart },
-  { href: '/inventario', label: 'Inventario', icon: Package },
+  {
+   href: '/clientes', 
+   label: 'Clientes',
+   icon: Users 
+  },
+  { 
+   href: '/proveedores', 
+   label: 'Proveedores',
+   icon: ShoppingCart 
+  },
+  {
+   href: '/inventario',                 label:'Inventario', 
+icon: Package },
   { href: '/produccion', label: 'Producción', icon: FlaskConical },
   { href: '/facturacion', label: 'Fact. Electrónica', icon: ClipboardList },
   { href: '/facturacion-fisica', label: 'Fact. Física', icon: Printer },
