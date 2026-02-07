@@ -53,5 +53,5 @@ export async function POST(request: NextRequest) {
       { error: error.message || 'Error al crear sesión de pago' },
       { status: 500 }
     );
-  };
+  }
 } // ← Esta es la llave que faltaba para cerrar la función POST
