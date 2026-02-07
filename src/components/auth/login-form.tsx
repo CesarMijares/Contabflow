@@ -1,4 +1,5 @@
 'use client';
+
 import { useAuth } from '@/contexts/auth-context';
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
@@ -19,7 +20,6 @@ export function LoginForm() {
   const [error, setError] = useState('');
   const router = useRouter();
 
-  // ✅ useEffect FUERA de handleSubmit, al nivel del componente
   useEffect(() => {
     setLoading(false);
     setError('');
@@ -39,18 +39,13 @@ export function LoginForm() {
         throw new Error('Por favor, ingresa un correo válido');
       }
    
-      console.log('🔐 Iniciando autenticación...');
-      
-      // Usar el login del AuthContext
+      console.log('Iniciando autenticación');
       await login(email, password);
-      
-      console.log('✅ Login exitoso, redirigiendo...');
-      
-      // Usar replace para no dejar login en el historial
+      console.log('Login exitoso');
       router.replace('/dashboard');
       
     } catch (error: any) {
-      console.error('❌ Error en login:', error);
+      console.error('Error en login:', error);
       
       if (error.code === 'auth/invalid-credential') {
         setError('Correo o contraseña incorrectos');
