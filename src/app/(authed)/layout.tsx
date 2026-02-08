@@ -1,4 +1,4 @@
-'use client';
+  'use client';
 
 import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar';
 import { MainSidebar } from '@/components/layout/main-sidebar';
@@ -57,7 +57,7 @@ export default function AuthedLayout({
     setIsLocked(false);
   };
 
-  useInactivityTimeout(handleTimeout, 10 * 60 * 1000); // 10 minutos
+  useInactivityTimeout(handleTimeout, 10 * 60 * 1000);
 
   useEffect(() => {
     setCurrentDateTime(new Date());
@@ -70,7 +70,7 @@ export default function AuthedLayout({
   return (
     <AuthGuard>
       <ProveedoresProvider>
-        <SidebarProvider>
+        <SidebarProvider defaultOpen={true}>
           <MainSidebar />
           <SidebarInset>
             {isLocked && <LockScreen onUnlock={handleUnlock} />}
@@ -164,4 +164,3 @@ export default function AuthedLayout({
     </AuthGuard>
   );
 }
-
