@@ -54,4 +54,4 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   }
-}
+} // ← Esta es la llave que faltaba para cerrar la función POST
