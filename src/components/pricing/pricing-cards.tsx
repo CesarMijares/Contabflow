@@ -93,7 +93,6 @@ export function PricingCards() {
       return;
     }
 
-    // Si ya tiene este plan
     const currentPlan = userProfile?.plan || 'trial';
     if (currentPlan === planId) {
       toast({
@@ -123,8 +122,6 @@ export function PricingCards() {
       }
 
       const { url } = await response.json();
-      
-      // Redirigir a Stripe Checkout
       window.location.href = url;
 
     } catch (error: any) {
@@ -155,7 +152,6 @@ export function PricingCards() {
                 : 'border border-gray-200 hover:border-blue-300'
             }`}
           >
-            {/* Badge de plan popular */}
             {plan.highlighted && (
               <div className="absolute top-0 right-0 m-4">
                 <Badge className="bg-gradient-to-r from-purple-500 to-pink-500 text-white border-0">
@@ -164,7 +160,6 @@ export function PricingCards() {
               </div>
             )}
 
-            {/* Fondo degradado superior */}
             <div className={`h-2 bg-gradient-to-r ${plan.color}`} />
 
             <CardHeader className="pb-4">

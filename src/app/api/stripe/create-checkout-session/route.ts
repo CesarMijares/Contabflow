@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getStripe, PLANS } from '@/lib/stripe' ;
- 
+import { getStripe, PLANS } from '@/lib/stripe';
 import { adminAuth } from '@/lib/firebase-admin';
 
 export async function POST(request: NextRequest) {
   try {
-    // 1. Verificar autenticación
     const authHeader = request.headers.get('authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
@@ -15,7 +13,6 @@ export async function POST(request: NextRequest) {
     const decodedToken = await adminAuth.verifyIdToken(token);
     const userId = decodedToken.uid;
 
-    // 2. Obtener plan seleccionado
     const { plan } = await request.json();
 
     if (!plan || !['basic', 'pro'].includes(plan)) {
@@ -27,7 +24,9 @@ export async function POST(request: NextRequest) {
 
     const selectedPlan = PLANS[plan as 'basic' | 'pro'];
 
-    // 3. Crear sesión de checkout
+    // Obtener la instancia de Stripe
+    const stripe = getStripe();
+
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
       mode: 'subscription',
