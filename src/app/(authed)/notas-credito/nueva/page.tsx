@@ -64,7 +64,6 @@ export default function NuevaNotaCreditoPage() {
   const { userProfile, user } = useAuth();
   const { toast } = useToast();
 
-  // Estados principales
   const [loading, setLoading] = useState(false);
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [clienteSeleccionado, setClienteSeleccionado] = useState('');
@@ -85,7 +84,6 @@ export default function NuevaNotaCreditoPage() {
     },
   ]);
 
-  // Cargar clientes
   useEffect(() => {
     if (userProfile?.activeCompanyId) {
       loadClientes();
@@ -117,7 +115,6 @@ export default function NuevaNotaCreditoPage() {
     }
   };
 
-  // Agregar nuevo item
   const addItem = () => {
     const newItem: ItemNC = {
       id: Date.now().toString(),
@@ -131,19 +128,16 @@ export default function NuevaNotaCreditoPage() {
     setItems([...items, newItem]);
   };
 
-  // Eliminar item
   const removeItem = (id: string) => {
     if (items.length > 1) {
       setItems(items.filter(item => item.id !== id));
     }
   };
 
-  // Actualizar item
   const updateItem = (id: string, field: keyof ItemNC, value: any) => {
     setItems(items.map(item => {
       if (item.id === id) {
         const updatedItem = { ...item, [field]: value };
-        // Recalcular total del item
         const subtotal = updatedItem.cantidad * updatedItem.precioUnitario;
         const descuento = (subtotal * updatedItem.descuento) / 100;
         const baseImponible = subtotal - descuento;
@@ -155,7 +149,6 @@ export default function NuevaNotaCreditoPage() {
     }));
   };
 
-  // Calcular totales
   const calcularTotales = () => {
     const subtotal = items.reduce((sum, item) => {
       return sum + (item.cantidad * item.precioUnitario);
@@ -188,7 +181,6 @@ export default function NuevaNotaCreditoPage() {
 
   const totales = calcularTotales();
 
-  // Generar número de nota de crédito
   const generarNumeroNC = async () => {
     if (!userProfile?.activeCompanyId) return 'NC-2026-001';
 
@@ -205,7 +197,6 @@ export default function NuevaNotaCreditoPage() {
     }
   };
 
-  // Generar asiento contable
   const generarAsientoContable = async (notaCreditoId: string, numero: string) => {
     if (!userProfile?.activeCompanyId || !user) return null;
 
@@ -224,25 +215,22 @@ export default function NuevaNotaCreditoPage() {
         createdAt: serverTimestamp(),
         estado: 'registrado',
         movimientos: [
-          // Débito: Devoluciones sobre ventas / Ventas devueltas
           {
-            cuenta: '4105', // Devoluciones en ventas
+            cuenta: '4105',
             nombreCuenta: 'Devoluciones en Ventas',
             debe: totales.baseImponible,
             haber: 0,
             descripcion: `NC ${numero} - Devolución`,
           },
-          // Débito: IVA en Ventas
           {
-            cuenta: '2408', // IVA por pagar
+            cuenta: '2408',
             nombreCuenta: 'IVA por Pagar',
             debe: totales.ivaTotal,
             haber: 0,
             descripcion: `NC ${numero} - IVA`,
           },
-          // Crédito: Cuentas por Cobrar
           {
-            cuenta: '1305', // Clientes
+            cuenta: '1305',
             nombreCuenta: 'Cuentas por Cobrar - Clientes',
             debe: 0,
             haber: totales.total,
@@ -259,9 +247,7 @@ export default function NuevaNotaCreditoPage() {
     }
   };
 
-  // Guardar nota de crédito
   const handleSubmit = async (estado: 'borrador' | 'emitida') => {
-    // Validaciones
     if (!clienteSeleccionado) {
       toast({
         variant: 'destructive',
@@ -313,7 +299,6 @@ export default function NuevaNotaCreditoPage() {
       const numero = await generarNumeroNC();
       const cliente = clientes.find(c => c.id === clienteSeleccionado);
 
-      // Crear nota de crédito
       const notaCredito = {
         numero,
         fecha: new Date(fecha),
@@ -345,10 +330,8 @@ export default function NuevaNotaCreditoPage() {
 
       const docRef = await addDoc(collection(db, 'notasCredito'), notaCredito);
 
-      // Si está emitida, generar asiento contable
-      let asientoId = null;
       if (estado === 'emitida') {
-        asientoId = await generarAsientoContable(docRef.id, numero);
+        await generarAsientoContable(docRef.id, numero);
       }
 
       toast({
@@ -387,7 +370,6 @@ export default function NuevaNotaCreditoPage() {
 
   return (
     <div className="flex h-full flex-col p-6 space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-4">
           <Button
@@ -407,9 +389,7 @@ export default function NuevaNotaCreditoPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        {/* Formulario Principal */}
         <div className="lg:col-span-2 space-y-6">
-          {/* Información General */}
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
@@ -489,7 +469,6 @@ export default function NuevaNotaCreditoPage() {
             </CardContent>
           </Card>
 
-          {/* Items */}
           <Card>
             <CardHeader>
               <div className="flex items-center justify-between">
@@ -593,7 +572,6 @@ export default function NuevaNotaCreditoPage() {
             </CardContent>
           </Card>
 
-          {/* Notas Adicionales */}
           <Card>
             <CardHeader>
               <CardTitle>Notas Adicionales</CardTitle>
@@ -609,7 +587,6 @@ export default function NuevaNotaCreditoPage() {
           </Card>
         </div>
 
-        {/* Resumen */}
         <div className="space-y-6">
           <Card className="sticky top-6">
             <CardHeader>
@@ -617,4 +594,71 @@ export default function NuevaNotaCreditoPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-3">
-                <div className="flex justify-betwe
+                <div className="flex justify-between text-sm">
+                  <span className="text-muted-foreground">Subtotal:</span>
+                  <span className="font-medium">${totales.subtotal.toFixed(2)}</span>
+                </div>
+                
+                <div className="flex justify-between text-sm">
+                  <span className="text-muted-foreground">Descuento:</span>
+                  <span className="font-medium text-red-600">
+                    -${totales.descuentoTotal.toFixed(2)}
+                  </span>
+                </div>
+                
+                <div className="flex justify-between text-sm">
+                  <span className="text-muted-foreground">Base Imponible:</span>
+                  <span className="font-medium">${totales.baseImponible.toFixed(2)}</span>
+                </div>
+                
+                <div className="flex justify-between text-sm">
+                  <span className="text-muted-foreground">IVA:</span>
+                  <span className="font-medium">${totales.ivaTotal.toFixed(2)}</span>
+                </div>
+                
+                <div className="border-t pt-3">
+                  <div className="flex justify-between">
+                    <span className="font-semibold text-lg">Total:</span>
+                    <span className="font-bold text-2xl text-primary">
+                      ${totales.total.toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-4 space-y-3">
+                <Button
+                  className="w-full bg-gradient-to-r from-blue-600 to-blue-700"
+                  onClick={() => handleSubmit('emitida')}
+                  disabled={loading}
+                >
+                  <Save className="mr-2 h-4 w-4" />
+                  {loading ? 'Guardando...' : 'Emitir Nota de Crédito'}
+                </Button>
+                
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => handleSubmit('borrador')}
+                  disabled={loading}
+                >
+                  <FileText className="mr-2 h-4 w-4" />
+                  Guardar como Borrador
+                </Button>
+                
+                <Button
+                  variant="ghost"
+                  className="w-full"
+                  onClick={() => router.push('/notas-credito')}
+                  disabled={loading}
+                >
+                  Cancelar
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
