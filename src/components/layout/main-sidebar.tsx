@@ -28,6 +28,8 @@ import {
   FlaskConical,
   History,
   FileMinus,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 
 import {
@@ -40,13 +42,14 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupLabel,
+  useSidebar,
 } from '@/components/ui/sidebar';
 import { Logo } from '../icons/logo';
 import { useAuth } from '@/contexts/auth-context';
 import { doc } from 'firebase/firestore';
 import { useDoc, useFirebase, useMemoFirebase } from '@/firebase';
 import { Skeleton } from '../ui/skeleton';
-import { Badge } from '../ui/badge';
+import { Button } from '../ui/button';
 
 const principalMenu = [{ href: '/dashboard', label: 'Resumen', icon: Home }];
 
@@ -96,6 +99,8 @@ export function MainSidebar() {
   const pathname = usePathname();
   const { userProfile } = useAuth();
   const { firestore } = useFirebase();
+  const { state, toggleSidebar } = useSidebar();
+  const isCollapsed = state === 'collapsed';
 
   const companyDocRef = useMemoFirebase(() => {
     if (!firestore || !userProfile?.activeCompanyId) return null;
@@ -119,12 +124,12 @@ export function MainSidebar() {
 
   return (
     <Sidebar collapsible="icon" className="border-r border-gray-200" variant="inset">
-      {/* Header con Logo */}
+      {/* Header con Logo y Botón Toggle */}
       <SidebarHeader className="border-b border-gray-100 bg-white">
-        <div className="flex items-center justify-center py-6 px-4">
+        <div className="flex items-center justify-between py-6 px-4">
           <div className="flex items-center gap-3 group-data-[collapsible=icon]:justify-center">
             <div className="relative">
-              <Logo className="h-12 w-12 text-primary transition-all group-data-[collapsible=icon]:h-10 group-data-[collapsible=icon]:w-10" />
+              <Logo className="h-12 w-12 text-primary transition-all group-data-[collapsible=icon]:h-8 group-data-[collapsible=icon]:w-8" />
             </div>
             <div className="flex flex-col group-data-[collapsible=icon]:hidden">
               <h1 className="font-headline text-2xl font-bold">
@@ -134,6 +139,20 @@ export function MainSidebar() {
               <p className="text-xs text-gray-500 font-medium">Contabilidad Automática</p>
             </div>
           </div>
+          
+          {/* Botón Toggle para Desktop */}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 rounded-full hover:bg-gray-100 transition-colors"
+            onClick={toggleSidebar}
+          >
+            {isCollapsed ? (
+              <ChevronRight className="h-5 w-5 text-gray-600" />
+            ) : (
+              <ChevronLeft className="h-5 w-5 text-gray-600" />
+            )}
+          </Button>
         </div>
 
         {/* Badge del Plan Actual */}
