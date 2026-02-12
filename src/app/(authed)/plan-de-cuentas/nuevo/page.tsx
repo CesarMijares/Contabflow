@@ -28,7 +28,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { addDoc, collection, serverTimestamp, query, where, getDocs } from 'firebase/firestore';
+import { addDoc, collection, serverTimestamp, query, where, getDocs, orderBy } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
 
@@ -49,7 +49,7 @@ export default function NuevaCuentaPage() {
   const [nombre, setNombre] = useState('');
   const [tipoCuenta, setTipoCuenta] = useState('');
   const [cuentaPadreId, setCuentaPadreId] = useState('');
-  const [nivelCuenta, setNivelCuenta] = useState('detalle'); // 'grupo' o 'detalle'
+  const [nivelCuenta, setNivelCuenta] = useState('detalle');
   const [descripcion, setDescripcion] = useState('');
   const [cuentasPadre, setCuentasPadre] = useState<CuentaPadre[]>([]);
 
@@ -58,7 +58,7 @@ export default function NuevaCuentaPage() {
     if (userProfile?.activeCompanyId) {
       loadCuentasPadre();
     }
-  }, [userProfile]);
+  }, [userProfile?.activeCompanyId]);
 
   const loadCuentasPadre = async () => {
     if (!userProfile?.activeCompanyId) return;
@@ -67,7 +67,8 @@ export default function NuevaCuentaPage() {
       const q = query(
         collection(db, 'planCuentas'),
         where('companyId', '==', userProfile.activeCompanyId),
-        where('esAcumulativa', '==', true) // Solo cuentas que pueden tener hijos
+        where('esAcumulativa', '==', true),
+        orderBy('codigo', 'asc')
       );
 
       const snapshot = await getDocs(q);
@@ -77,7 +78,7 @@ export default function NuevaCuentaPage() {
         nombre: doc.data().nombre,
       })) as CuentaPadre[];
 
-      setCuentasPadre(cuentas.sort((a, b) => a.codigo.localeCompare(b.codigo)));
+      setCuentasPadre(cuentas);
     } catch (error) {
       console.error('Error cargando cuentas padre:', error);
     }
@@ -183,6 +184,29 @@ export default function NuevaCuentaPage() {
     }
   };
 
+  // Si no hay empresa activa, mostrar mensaje
+  if (!userProfile?.activeCompanyId) {
+    return (
+      <div className="flex min-h-screen w-full items-center justify-center bg-muted/40">
+        <Card className="w-96">
+          <CardHeader>
+            <CardTitle>No hay empresa activa</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-muted-foreground">
+              Selecciona una empresa para crear cuentas contables.
+            </p>
+          </CardContent>
+          <CardFooter>
+            <Button onClick={() => router.push('/dashboard')} className="w-full">
+              Ir al Dashboard
+            </Button>
+          </CardFooter>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-screen w-full flex-col bg-muted/40">
       <div className="flex-1 space-y-6 p-4 sm:p-6 md:p-8">
@@ -286,13 +310,13 @@ export default function NuevaCuentaPage() {
                   disabled={loading}
                 >
                   <div className="flex items-center space-x-2">
-                    <RadioGroupItem value="grupo" id="grupo" />
+                    <RadioGroupItem value="grupo" id="grupo" disabled={loading} />
                     <Label htmlFor="grupo" className="font-normal cursor-pointer">
                       Cuenta de Grupo
                     </Label>
                   </div>
                   <div className="flex items-center space-x-2">
-                    <RadioGroupItem value="detalle" id="detalle" />
+                    <RadioGroupItem value="detalle" id="detalle" disabled={loading} />
                     <Label htmlFor="detalle" className="font-normal cursor-pointer">
                       Cuenta de Detalle
                     </Label>
@@ -324,6 +348,7 @@ export default function NuevaCuentaPage() {
                 </Link>
               </Button>
               <Button 
+                type="button"
                 className="bg-[#1e61f0] hover:bg-[#1e61f0]/90"
                 onClick={handleSubmit}
                 disabled={loading}
@@ -337,4 +362,4 @@ export default function NuevaCuentaPage() {
       </div>
     </div>
   );
-}
+  }
