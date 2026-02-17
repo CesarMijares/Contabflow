@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
   BookCopy,
+  Save,
   X,
   FileCheck2,
 } from 'lucide-react';
@@ -28,6 +29,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { useToast } from '@/hooks/use-toast';
 
 export default function NuevaCuentaPage() {
@@ -35,6 +37,7 @@ export default function NuevaCuentaPage() {
   const { userProfile, user } = useAuth();
   const { toast } = useToast();
 
+  // Estados para los campos del formulario
   const [loading, setLoading] = useState(false);
   const [codigo, setCodigo] = useState('');
   const [nombre, setNombre] = useState('');
@@ -43,8 +46,9 @@ export default function NuevaCuentaPage() {
   const [nivelCuenta, setNivelCuenta] = useState('detalle');
   const [descripcion, setDescripcion] = useState('');
 
+  // Función para guardar en la API
   const handleGuardar = async () => {
-    // Validaciones básicas
+    // Validaciones
     if (!codigo.trim() || !nombre.trim() || !tipoCuenta) {
       toast({
         variant: 'destructive',
@@ -58,7 +62,7 @@ export default function NuevaCuentaPage() {
       toast({
         variant: 'destructive',
         title: 'Error',
-        description: 'No hay empresa activa. Por favor selecciona una empresa.',
+        description: 'No hay empresa activa',
       });
       return;
     }
@@ -66,10 +70,8 @@ export default function NuevaCuentaPage() {
     setLoading(true);
 
     try {
-      // Obtener token de autenticación
       const token = await user.getIdToken();
 
-      // Llamar a la API route
       const response = await fetch('/api/plan-cuentas', {
         method: 'POST',
         headers: {
@@ -90,26 +92,24 @@ export default function NuevaCuentaPage() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Error al guardar la cuenta');
+        throw new Error(data.error || 'Error al guardar');
       }
 
-      // Éxito
       toast({
-        title: '✅ Cuenta creada correctamente',
-        description: `La cuenta ${codigo} - ${nombre} fue guardada exitosamente`,
+        title: 'Éxito',
+        description: `Cuenta ${codigo} creada correctamente`,
       });
 
-      // Redirigir al listado
       setTimeout(() => {
         router.push('/plan-de-cuentas');
       }, 1000);
 
     } catch (error: any) {
-      console.error('Error guardando cuenta:', error);
+      console.error('Error:', error);
       toast({
         variant: 'destructive',
-        title: '❌ Error al guardar',
-        description: error.message || 'No se pudo guardar la cuenta. Intente nuevamente.',
+        title: 'Error',
+        description: error.message || 'No se pudo guardar la cuenta',
       });
     } finally {
       setLoading(false);
@@ -144,11 +144,11 @@ export default function NuevaCuentaPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="grid gap-6 md:grid-cols-2">
+            <form className="grid gap-6 md:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="codigo">Código de la Cuenta *</Label>
-                <Input
-                  id="codigo"
+                <Input 
+                  id="codigo" 
                   placeholder="Ej: 1.1.01.001"
                   value={codigo}
                   onChange={(e) => setCodigo(e.target.value)}
@@ -156,8 +156,8 @@ export default function NuevaCuentaPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="nombre">Nombre de la Cuenta *</Label>
-                <Input
-                  id="nombre"
+                <Input 
+                  id="nombre" 
                   placeholder="Ej: Caja General"
                   value={nombre}
                   onChange={(e) => setNombre(e.target.value)}
@@ -218,7 +218,7 @@ export default function NuevaCuentaPage() {
                   onChange={(e) => setDescripcion(e.target.value)}
                 />
               </div>
-            </div>
+            </form>
           </CardContent>
           <CardFooter className="border-t px-6 py-4">
             <div className="flex w-full justify-end gap-3">
@@ -227,8 +227,7 @@ export default function NuevaCuentaPage() {
                   Cancelar
                 </Link>
               </Button>
-              <Button
-                type="button"
+              <Button 
                 className="bg-[#1e61f0] hover:bg-[#1e61f0]/90"
                 onClick={handleGuardar}
                 disabled={loading}
@@ -242,4 +241,4 @@ export default function NuevaCuentaPage() {
       </div>
     </div>
   );
-    }                          
+  }
