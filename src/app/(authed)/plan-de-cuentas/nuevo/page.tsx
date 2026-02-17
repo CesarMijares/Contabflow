@@ -1,8 +1,5 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { useAuth } from '@/contexts/auth-context';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import {
@@ -17,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
   BookCopy,
+  Save,
   X,
   FileCheck2,
 } from 'lucide-react';
@@ -27,108 +25,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
-import { useToast } from '@/hooks/use-toast';
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+
 
 export default function NuevaCuentaPage() {
-  const router = useRouter();
-  const { userProfile, user } = useAuth();
-  const { toast } = useToast();
-
-  const [loading, setLoading] = useState(false);
-  const [codigo, setCodigo] = useState('');
-  const [nombre, setNombre] = useState('');
-  const [tipoCuenta, setTipoCuenta] = useState('');
-  const [cuentaPadre, setCuentaPadre] = useState('');
-  const [nivelCuenta, setNivelCuenta] = useState('detalle');
-  const [descripcion, setDescripcion] = useState('');
-
-  const getNaturaleza = (tipo: string) => {
-    const map: Record<string, string> = {
-      activo: 'deudora',
-      gasto: 'deudora',
-      pasivo: 'acreedora',
-      patrimonio: 'acreedora',
-      ingreso: 'acreedora',
-    };
-    return map[tipo] || 'deudora';
-  };
-
-  const handleGuardar = async () => {
-    console.log('🔵 Función handleGuardar ejecutada');
-    console.log('📋 Datos:', { codigo, nombre, tipoCuenta, userProfile, user });
-
-    // Validaciones
-    if (!codigo || !nombre || !tipoCuenta) {
-      console.log('❌ Validación fallida: campos vacíos');
-      toast({
-        variant: 'destructive',
-        title: 'Error',
-        description: 'Complete los campos requeridos (Código, Nombre y Tipo)',
-      });
-      return;
-    }
-
-    if (!userProfile?.activeCompanyId || !user) {
-      console.log('❌ No hay empresa activa o usuario');
-      toast({
-        variant: 'destructive',
-        title: 'Error',
-        description: 'No hay empresa activa',
-      });
-      return;
-    }
-
-    setLoading(true);
-    console.log('⏳ Iniciando guardado...');
-
-    try {
-      const nuevaCuenta = {
-        codigo: codigo.trim(),
-        nombre: nombre.trim(),
-        tipoCuenta,
-        naturaleza: getNaturaleza(tipoCuenta),
-        nivel: codigo.split('.').length,
-        cuentaPadre: cuentaPadre || null,
-        esAcumulativa: nivelCuenta === 'grupo',
-        estado: 'activa',
-        saldo: 0,
-        descripcion: descripcion.trim() || null,
-        companyId: userProfile.activeCompanyId,
-        createdBy: user.uid,
-        createdAt: serverTimestamp(),
-      };
-
-      console.log('📤 Guardando en Firestore:', nuevaCuenta);
-
-      const docRef = await addDoc(collection(db, 'planCuentas'), nuevaCuenta);
-
-      console.log('✅ Guardado exitoso. ID:', docRef.id);
-
-      toast({
-        title: 'Éxito',
-        description: `Cuenta ${codigo} creada correctamente`,
-      });
-
-      // Redirigir después de 1 segundo
-      setTimeout(() => {
-        router.push('/plan-de-cuentas');
-      }, 1000);
-
-    } catch (error) {
-      console.error('❌ Error guardando:', error);
-      toast({
-        variant: 'destructive',
-        title: 'Error al guardar',
-        description: error instanceof Error ? error.message : 'No se pudo guardar la cuenta',
-      });
-    } finally {
-      setLoading(false);
-      console.log('🏁 Proceso finalizado');
-    }
-  };
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-muted/40">
@@ -158,29 +59,18 @@ export default function NuevaCuentaPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            {/* IMPORTANTE: Cambiado de <form> a <div> para evitar el submit */}
-            <div className="grid gap-6 md:grid-cols-2">
+            <form className="grid gap-6 md:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="codigo">Código de la Cuenta *</Label>
-                <Input 
-                  id="codigo" 
-                  placeholder="Ej: 1.1.01.001" 
-                  value={codigo}
-                  onChange={(e) => setCodigo(e.target.value)}
-                />
+                <Input id="codigo" placeholder="Ej: 1.1.01.001" />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="nombre">Nombre de la Cuenta *</Label>
-                <Input 
-                  id="nombre" 
-                  placeholder="Ej: Caja General" 
-                  value={nombre}
-                  onChange={(e) => setNombre(e.target.value)}
-                />
+                <Input id="nombre" placeholder="Ej: Caja General" />
               </div>
               <div className="space-y-2">
                 <Label>Tipo de Cuenta *</Label>
-                <Select value={tipoCuenta} onValueChange={setTipoCuenta}>
+                <Select>
                   <SelectTrigger>
                     <SelectValue placeholder="Seleccione un tipo" />
                   </SelectTrigger>
@@ -193,14 +83,13 @@ export default function NuevaCuentaPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
+               <div className="space-y-2">
                 <Label>Cuenta Padre (Opcional)</Label>
-                <Select value={cuentaPadre} onValueChange={setCuentaPadre}>
+                <Select>
                   <SelectTrigger>
                     <SelectValue placeholder="Seleccione una cuenta padre" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">Sin cuenta padre</SelectItem>
                     <SelectItem value="1.2.01">1.2.01 - Inventario</SelectItem>
                     <SelectItem value="1.1.01">1.1.01 - Caja y Bancos</SelectItem>
                     <SelectItem value="2.1.01">2.1.01 - Cuentas por Pagar</SelectItem>
@@ -209,7 +98,7 @@ export default function NuevaCuentaPage() {
               </div>
               <div className="space-y-2 md:col-span-2">
                 <Label>Nivel de la Cuenta *</Label>
-                <RadioGroup value={nivelCuenta} onValueChange={setNivelCuenta} className="flex gap-4">
+                <RadioGroup defaultValue="detalle" className="flex gap-4">
                   <div className="flex items-center space-x-2">
                     <RadioGroupItem value="grupo" id="grupo" />
                     <Label htmlFor="grupo" className="font-normal">Cuenta de Grupo</Label>
@@ -219,8 +108,8 @@ export default function NuevaCuentaPage() {
                     <Label htmlFor="detalle" className="font-normal">Cuenta de Detalle</Label>
                   </div>
                 </RadioGroup>
-                <p className="text-xs text-muted-foreground mt-2">
-                  Las cuentas de grupo contienen otras cuentas, mientras que las de detalle reciben movimientos.
+                 <p className="text-xs text-muted-foreground mt-2">
+                    Las cuentas de grupo contienen otras cuentas, mientras que las de detalle reciben movimientos.
                 </p>
               </div>
               <div className="space-y-2 md:col-span-2">
@@ -229,28 +118,21 @@ export default function NuevaCuentaPage() {
                   id="descripcion"
                   placeholder="Describe el propósito de esta cuenta"
                   className="min-h-[100px]"
-                  value={descripcion}
-                  onChange={(e) => setDescripcion(e.target.value)}
                 />
               </div>
-            </div>
+            </form>
           </CardContent>
           <CardFooter className="border-t px-6 py-4">
             <div className="flex w-full justify-end gap-3">
-              <Button variant="ghost" asChild>
-                <Link href="/plan-de-cuentas">
-                  Cancelar
-                </Link>
-              </Button>
-              <Button 
-                type="button"
-                className="bg-[#1e61f0] hover:bg-[#1e61f0]/90"
-                onClick={handleGuardar}
-                disabled={loading}
-              >
-                <FileCheck2 className="mr-2 h-4 w-4" />
-                {loading ? 'Guardando...' : 'Guardar Cuenta'}
-              </Button>
+                 <Button variant="ghost" asChild>
+                    <Link href="/plan-de-cuentas">
+                      Cancelar
+                    </Link>
+                  </Button>
+                  <Button className="bg-[#1e61f0] hover:bg-[#1e61f0]/90">
+                    <FileCheck2 className="mr-2 h-4 w-4" />
+                    Guardar Cuenta
+                  </Button>
             </div>
           </CardFooter>
         </Card>
