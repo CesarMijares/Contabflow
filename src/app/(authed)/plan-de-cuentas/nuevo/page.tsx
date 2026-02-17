@@ -57,16 +57,22 @@ export default function NuevaCuentaPage() {
   };
 
   const handleGuardar = async () => {
+    console.log('🔵 Función handleGuardar ejecutada');
+    console.log('📋 Datos:', { codigo, nombre, tipoCuenta, userProfile, user });
+
+    // Validaciones
     if (!codigo || !nombre || !tipoCuenta) {
+      console.log('❌ Validación fallida: campos vacíos');
       toast({
         variant: 'destructive',
         title: 'Error',
-        description: 'Complete los campos requeridos',
+        description: 'Complete los campos requeridos (Código, Nombre y Tipo)',
       });
       return;
     }
 
     if (!userProfile?.activeCompanyId || !user) {
+      console.log('❌ No hay empresa activa o usuario');
       toast({
         variant: 'destructive',
         title: 'Error',
@@ -76,9 +82,10 @@ export default function NuevaCuentaPage() {
     }
 
     setLoading(true);
+    console.log('⏳ Iniciando guardado...');
 
     try {
-      await addDoc(collection(db, 'planCuentas'), {
+      const nuevaCuenta = {
         codigo: codigo.trim(),
         nombre: nombre.trim(),
         tipoCuenta,
@@ -92,23 +99,34 @@ export default function NuevaCuentaPage() {
         companyId: userProfile.activeCompanyId,
         createdBy: user.uid,
         createdAt: serverTimestamp(),
-      });
+      };
+
+      console.log('📤 Guardando en Firestore:', nuevaCuenta);
+
+      const docRef = await addDoc(collection(db, 'planCuentas'), nuevaCuenta);
+
+      console.log('✅ Guardado exitoso. ID:', docRef.id);
 
       toast({
         title: 'Éxito',
-        description: 'Cuenta creada correctamente',
+        description: `Cuenta ${codigo} creada correctamente`,
       });
 
-      router.push('/plan-de-cuentas');
+      // Redirigir después de 1 segundo
+      setTimeout(() => {
+        router.push('/plan-de-cuentas');
+      }, 1000);
+
     } catch (error) {
-      console.error('Error:', error);
+      console.error('❌ Error guardando:', error);
       toast({
         variant: 'destructive',
-        title: 'Error',
-        description: 'No se pudo guardar la cuenta',
+        title: 'Error al guardar',
+        description: error instanceof Error ? error.message : 'No se pudo guardar la cuenta',
       });
     } finally {
       setLoading(false);
+      console.log('🏁 Proceso finalizado');
     }
   };
 
@@ -140,7 +158,8 @@ export default function NuevaCuentaPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <form className="grid gap-6 md:grid-cols-2">
+            {/* IMPORTANTE: Cambiado de <form> a <div> para evitar el submit */}
+            <div className="grid gap-6 md:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="codigo">Código de la Cuenta *</Label>
                 <Input 
@@ -214,7 +233,7 @@ export default function NuevaCuentaPage() {
                   onChange={(e) => setDescripcion(e.target.value)}
                 />
               </div>
-            </form>
+            </div>
           </CardContent>
           <CardFooter className="border-t px-6 py-4">
             <div className="flex w-full justify-end gap-3">
@@ -224,6 +243,7 @@ export default function NuevaCuentaPage() {
                 </Link>
               </Button>
               <Button 
+                type="button"
                 className="bg-[#1e61f0] hover:bg-[#1e61f0]/90"
                 onClick={handleGuardar}
                 disabled={loading}
