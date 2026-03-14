@@ -8,7 +8,6 @@ import {
   ShoppingCart,
   ClipboardList,
   Wallet,
-  FileText,
   Building,
   Home,
   ArrowRightLeft,
@@ -44,6 +43,7 @@ import {
   SidebarGroupLabel,
   useSidebar,
 } from '@/components/ui/sidebar';
+
 import { Logo } from '../icons/logo';
 import { useAuth } from '@/contexts/auth-context';
 import { doc } from 'firebase/firestore';
@@ -100,6 +100,7 @@ export function MainSidebar() {
   const { userProfile } = useAuth();
   const { firestore } = useFirebase();
   const { state, toggleSidebar } = useSidebar();
+
   const isCollapsed = state === 'collapsed';
 
   const companyDocRef = useMemoFirebase(() => {
@@ -123,29 +124,32 @@ export function MainSidebar() {
   };
 
   return (
-    <Sidebar collapsible="icon" className="border-r border-gray-200" variant="inset">
-      {/* Header con Logo y Botón Toggle */}
-      <SidebarHeader className="border-b border-gray-100 bg-white">
-        <div className="flex items-center justify-between py-6 px-4">
+    <Sidebar collapsible="icon" className="border-r border-gray-200 bg-white">
+
+      {/* HEADER */}
+      <SidebarHeader className="border-b border-gray-100">
+        <div className="flex items-center justify-between py-4 px-4">
+
           <div className="flex items-center gap-3 group-data-[collapsible=icon]:justify-center">
-            <div className="relative">
-              <Logo className="h-12 w-12 text-primary transition-all group-data-[collapsible=icon]:h-8 group-data-[collapsible=icon]:w-8" />
-            </div>
+            <Logo className="h-10 w-10 text-primary transition-all group-data-[collapsible=icon]:h-8 group-data-[collapsible=icon]:w-8" />
+
             <div className="flex flex-col group-data-[collapsible=icon]:hidden">
-              <h1 className="font-headline text-2xl font-bold">
+              <h1 className="font-headline text-xl font-bold">
                 <span className="text-[#4CAF50]">Contab</span>
                 <span className="text-primary">Flow</span>
               </h1>
-              <p className="text-xs text-gray-500 font-medium">Contabilidad Automática</p>
+              <p className="text-xs text-gray-500 font-medium">
+                Contabilidad Automática
+              </p>
             </div>
           </div>
-          
-          {/* Botón Toggle para Desktop */}
+
+          {/* BOTON TOGGLE */}
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8 rounded-full hover:bg-gray-100 transition-colors"
             onClick={toggleSidebar}
+            className="h-8 w-8 rounded-md hover:bg-gray-100 transition-all"
           >
             {isCollapsed ? (
               <ChevronRight className="h-5 w-5 text-gray-600" />
@@ -153,16 +157,19 @@ export function MainSidebar() {
               <ChevronLeft className="h-5 w-5 text-gray-600" />
             )}
           </Button>
+
         </div>
 
-        {/* Badge del Plan Actual */}
+        {/* PLAN BADGE */}
         {!isCompanyLoading && company && (
           <div className="px-4 pb-4 group-data-[collapsible=icon]:hidden">
             <div className={`${getPlanColor(company.plan)} rounded-lg p-3 shadow-md`}>
               <div className="flex items-center justify-between">
-                <div className="flex-1">
-                  <p className="text-xs text-white/80 font-medium">Plan Actual</p>
-                  <p className="text-lg font-bold text-white capitalize">{company.plan}</p>
+                <div>
+                  <p className="text-xs text-white/80">Plan Actual</p>
+                  <p className="text-lg font-bold text-white capitalize">
+                    {company.plan}
+                  </p>
                 </div>
                 <CreditCard className="h-6 w-6 text-white/80" />
               </div>
@@ -171,34 +178,20 @@ export function MainSidebar() {
         )}
       </SidebarHeader>
 
-      <SidebarContent className="bg-white">
-        {/* Principal */}
+      {/* CONTENT */}
+      <SidebarContent>
+
+        {/* PRINCIPAL */}
         <SidebarGroup>
-          <SidebarGroupLabel className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-4 py-2">
-            Principal
-          </SidebarGroupLabel>
+          <SidebarGroupLabel>Principal</SidebarGroupLabel>
           <SidebarMenu>
             {principalMenu.map((item) => (
               <SidebarMenuItem key={item.href}>
-                <Link href={item.href} passHref>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={pathname === item.href}
-                    className={`
-                      mx-2 rounded-lg transition-all
-                      ${pathname === item.href
-                        ? 'bg-gradient-to-r from-blue-50 to-blue-100 text-blue-700 font-semibold shadow-sm'
-                        : 'text-gray-700 hover:bg-gray-50'
-                      }
-                    `}
-                    tooltip={{
-                      children: item.label,
-                      className: 'bg-gray-900 text-white',
-                    }}
-                  >
-                    <span className="flex items-center gap-3 py-2.5">
-                      <item.icon className="h-5 w-5" />
-                      <span>{item.label}</span>
+                <Link href={item.href}>
+                  <SidebarMenuButton isActive={pathname === item.href}>
+                    <item.icon className="h-5 w-5" />
+                    <span className="group-data-[collapsible=icon]:hidden">
+                      {item.label}
                     </span>
                   </SidebarMenuButton>
                 </Link>
@@ -207,33 +200,17 @@ export function MainSidebar() {
           </SidebarMenu>
         </SidebarGroup>
 
-        {/* Contabilidad */}
+        {/* CONTABILIDAD */}
         <SidebarGroup>
-          <SidebarGroupLabel className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-4 py-2">
-            Contabilidad
-          </SidebarGroupLabel>
+          <SidebarGroupLabel>Contabilidad</SidebarGroupLabel>
           <SidebarMenu>
             {contabilidadMenu.map((item) => (
               <SidebarMenuItem key={item.href}>
-                <Link href={item.href} passHref>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={pathname.startsWith(item.href)}
-                    className={`
-                      mx-2 rounded-lg transition-all
-                      ${pathname.startsWith(item.href)
-                        ? 'bg-gradient-to-r from-blue-50 to-blue-100 text-blue-700 font-semibold shadow-sm'
-                        : 'text-gray-700 hover:bg-gray-50'
-                      }
-                    `}
-                    tooltip={{
-                      children: item.label,
-                      className: 'bg-gray-900 text-white',
-                    }}
-                  >
-                    <span className="flex items-center gap-3 py-2.5">
-                      <item.icon className="h-5 w-5" />
-                      <span>{item.label}</span>
+                <Link href={item.href}>
+                  <SidebarMenuButton isActive={pathname.startsWith(item.href)}>
+                    <item.icon className="h-5 w-5" />
+                    <span className="group-data-[collapsible=icon]:hidden">
+                      {item.label}
                     </span>
                   </SidebarMenuButton>
                 </Link>
@@ -242,33 +219,17 @@ export function MainSidebar() {
           </SidebarMenu>
         </SidebarGroup>
 
-        {/* Operaciones */}
+        {/* OPERACIONES */}
         <SidebarGroup>
-          <SidebarGroupLabel className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-4 py-2">
-            Operaciones
-          </SidebarGroupLabel>
+          <SidebarGroupLabel>Operaciones</SidebarGroupLabel>
           <SidebarMenu>
             {operacionesMenu.map((item) => (
               <SidebarMenuItem key={item.href}>
-                <Link href={item.href} passHref>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={pathname.startsWith(item.href)}
-                    className={`
-                      mx-2 rounded-lg transition-all
-                      ${pathname.startsWith(item.href)
-                        ? 'bg-gradient-to-r from-blue-50 to-blue-100 text-blue-700 font-semibold shadow-sm'
-                        : 'text-gray-700 hover:bg-gray-50'
-                      }
-                    `}
-                    tooltip={{
-                      children: item.label,
-                      className: 'bg-gray-900 text-white',
-                    }}
-                  >
-                    <span className="flex items-center gap-3 py-2.5">
-                      <item.icon className="h-5 w-5" />
-                      <span>{item.label}</span>
+                <Link href={item.href}>
+                  <SidebarMenuButton isActive={pathname.startsWith(item.href)}>
+                    <item.icon className="h-5 w-5" />
+                    <span className="group-data-[collapsible=icon]:hidden">
+                      {item.label}
                     </span>
                   </SidebarMenuButton>
                 </Link>
@@ -277,33 +238,17 @@ export function MainSidebar() {
           </SidebarMenu>
         </SidebarGroup>
 
-        {/* Reportes */}
+        {/* REPORTES */}
         <SidebarGroup>
-          <SidebarGroupLabel className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-4 py-2">
-            Reportes
-          </SidebarGroupLabel>
+          <SidebarGroupLabel>Reportes</SidebarGroupLabel>
           <SidebarMenu>
             {reportesMenu.map((item) => (
               <SidebarMenuItem key={item.href}>
-                <Link href={item.href} passHref>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={pathname.startsWith(item.href)}
-                    className={`
-                      mx-2 rounded-lg transition-all
-                      ${pathname.startsWith(item.href)
-                        ? 'bg-gradient-to-r from-blue-50 to-blue-100 text-blue-700 font-semibold shadow-sm'
-                        : 'text-gray-700 hover:bg-gray-50'
-                      }
-                    `}
-                    tooltip={{
-                      children: item.label,
-                      className: 'bg-gray-900 text-white',
-                    }}
-                  >
-                    <span className="flex items-center gap-3 py-2.5">
-                      <item.icon className="h-5 w-5" />
-                      <span>{item.label}</span>
+                <Link href={item.href}>
+                  <SidebarMenuButton isActive={pathname.startsWith(item.href)}>
+                    <item.icon className="h-5 w-5" />
+                    <span className="group-data-[collapsible=icon]:hidden">
+                      {item.label}
                     </span>
                   </SidebarMenuButton>
                 </Link>
@@ -312,33 +257,17 @@ export function MainSidebar() {
           </SidebarMenu>
         </SidebarGroup>
 
-        {/* Configuración */}
+        {/* CONFIGURACION */}
         <SidebarGroup>
-          <SidebarGroupLabel className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-4 py-2">
-            Configuración
-          </SidebarGroupLabel>
+          <SidebarGroupLabel>Configuración</SidebarGroupLabel>
           <SidebarMenu>
             {configuracionMenu.map((item) => (
               <SidebarMenuItem key={item.href}>
-                <Link href={item.href} passHref>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={pathname.startsWith(item.href)}
-                    className={`
-                      mx-2 rounded-lg transition-all
-                      ${pathname.startsWith(item.href)
-                        ? 'bg-gradient-to-r from-blue-50 to-blue-100 text-blue-700 font-semibold shadow-sm'
-                        : 'text-gray-700 hover:bg-gray-50'
-                      }
-                    `}
-                    tooltip={{
-                      children: item.label,
-                      className: 'bg-gray-900 text-white',
-                    }}
-                  >
-                    <span className="flex items-center gap-3 py-2.5">
-                      <item.icon className="h-5 w-5" />
-                      <span>{item.label}</span>
+                <Link href={item.href}>
+                  <SidebarMenuButton isActive={pathname.startsWith(item.href)}>
+                    <item.icon className="h-5 w-5" />
+                    <span className="group-data-[collapsible=icon]:hidden">
+                      {item.label}
                     </span>
                   </SidebarMenuButton>
                 </Link>
@@ -346,34 +275,31 @@ export function MainSidebar() {
             ))}
           </SidebarMenu>
         </SidebarGroup>
+
       </SidebarContent>
 
-      {/* Footer con Empresa Activa */}
-      <SidebarFooter className="border-t border-gray-100 bg-white p-4">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            {isCompanyLoading ? (
-              <div className="flex items-center gap-3">
-                <Skeleton className="h-10 w-10 rounded-lg" />
-                <div className="flex-1 space-y-2 group-data-[collapsible=icon]:hidden">
-                  <Skeleton className="h-4 w-3/4" />
-                  <Skeleton className="h-3 w-1/2" />
-                </div>
-              </div>
-            ) : company ? (
-              <div className="flex items-center gap-3 p-2 rounded-lg bg-gray-50">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-gradient-to-br from-blue-500 to-blue-600">
-                  <Building className="h-5 w-5 text-white" />
-                </div>
-                <div className="flex-1 group-data-[collapsible=icon]:hidden">
-                  <p className="text-sm font-semibold text-gray-900 truncate">{company.name}</p>
-                  <p className="text-xs text-gray-500 capitalize">Plan {company.plan}</p>
-                </div>
-              </div>
-            ) : null}
-          </SidebarMenuItem>
-        </SidebarMenu>
+      {/* FOOTER */}
+      <SidebarFooter className="border-t border-gray-100 p-4">
+        {isCompanyLoading ? (
+          <Skeleton className="h-10 w-full rounded-lg" />
+        ) : company ? (
+          <div className="flex items-center gap-3 p-2 rounded-lg bg-gray-50">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-500">
+              <Building className="h-5 w-5 text-white" />
+            </div>
+
+            <div className="group-data-[collapsible=icon]:hidden">
+              <p className="text-sm font-semibold text-gray-900 truncate">
+                {company.name}
+              </p>
+              <p className="text-xs text-gray-500">
+                Plan {company.plan}
+              </p>
+            </div>
+          </div>
+        ) : null}
       </SidebarFooter>
+
     </Sidebar>
   );
 }
