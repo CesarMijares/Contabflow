@@ -1,6 +1,6 @@
-  'use client';
+'use client';
 
-import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar';
+import { SidebarProvider, SidebarInset, SidebarTrigger } from '@/components/ui/sidebar';
 import { MainSidebar } from '@/components/layout/main-sidebar';
 import { UserNav } from '@/components/layout/user-nav';
 import { Button } from '@/components/ui/button';
@@ -47,7 +47,8 @@ export default function AuthedLayout({
     return doc(firestore, 'companies', userProfile.activeCompanyId);
   }, [firestore, userProfile?.activeCompanyId]);
 
-  const { data: company, isLoading: isCompanyLoading } = useDoc<Company>(companyDocRef);
+  const { data: company, isLoading: isCompanyLoading } =
+    useDoc<Company>(companyDocRef);
 
   const handleTimeout = () => {
     setIsLocked(true);
@@ -64,6 +65,7 @@ export default function AuthedLayout({
     const timer = setInterval(() => {
       setCurrentDateTime(new Date());
     }, 1000);
+
     return () => clearInterval(timer);
   }, []);
 
@@ -71,10 +73,18 @@ export default function AuthedLayout({
     <AuthGuard>
       <ProveedoresProvider>
         <SidebarProvider defaultOpen={true}>
+
           <MainSidebar />
+
           <SidebarInset>
+
             {isLocked && <LockScreen onUnlock={handleUnlock} />}
-            <header className="sticky top-0 z-10 flex h-16 items-center justify-end gap-2 border-b bg-background/80 px-4 backdrop-blur-sm sm:gap-4 sm:px-6">
+
+            <header className="sticky top-0 z-10 flex h-16 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur-sm sm:gap-4 sm:px-6">
+
+              {/* BOTÓN SIDEBAR DESKTOP */}
+              <SidebarTrigger className="hidden md:flex" />
+
               <div className="hidden items-center gap-4 text-sm text-muted-foreground lg:flex">
                 {currentDateTime && (
                   <>
@@ -84,6 +94,7 @@ export default function AuthedLayout({
                         {format(currentDateTime, 'PPP', { locale: es })}
                       </span>
                     </div>
+
                     <div className="flex items-center gap-2">
                       <Clock className="h-4 w-4" />
                       <span className="font-medium text-foreground">
@@ -95,7 +106,9 @@ export default function AuthedLayout({
                   </>
                 )}
               </div>
+
               <div className="flex-grow" />
+
               <div className="hidden text-sm capitalize text-muted-foreground sm:block">
                 Plan Actual:{' '}
                 {isCompanyLoading ? (
@@ -106,6 +119,7 @@ export default function AuthedLayout({
                   </span>
                 )}
               </div>
+
               <Button
                 variant="ghost"
                 size="icon"
@@ -113,6 +127,7 @@ export default function AuthedLayout({
               >
                 <HelpCircle className="h-5 w-5" />
               </Button>
+
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -126,15 +141,18 @@ export default function AuthedLayout({
                     </div>
                   </Button>
                 </DropdownMenuTrigger>
+
                 <DropdownMenuContent className="w-80" align="end">
                   <DropdownMenuLabel>Notificaciones</DropdownMenuLabel>
                   <DropdownMenuSeparator />
+
                   <DropdownMenuItem className="flex flex-col items-start gap-1">
                     <div className="font-semibold">Factura vencida</div>
                     <div className="text-xs text-muted-foreground">
                       Factura #001-234 vence hoy
                     </div>
                   </DropdownMenuItem>
+
                   <DropdownMenuItem className="flex flex-col items-start gap-1">
                     <div className="font-semibold">
                       Conciliación pendiente
@@ -143,22 +161,32 @@ export default function AuthedLayout({
                       5 movimientos sin conciliar
                     </div>
                   </DropdownMenuItem>
+
                   <DropdownMenuItem className="flex flex-col items-start gap-1">
                     <div className="font-semibold">Cierre mensual</div>
                     <div className="text-xs text-muted-foreground">
                       El periodo Dic-2024 está listo para cerrar
                     </div>
                   </DropdownMenuItem>
+
                   <DropdownMenuSeparator />
+
                   <DropdownMenuItem className="justify-center text-primary hover:!text-primary">
                     Ver todas las notificaciones
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+
               <UserNav />
+
             </header>
-            <div className="flex-1">{children}</div>
+
+            <div className="flex-1">
+              {children}
+            </div>
+
           </SidebarInset>
+
         </SidebarProvider>
       </ProveedoresProvider>
     </AuthGuard>
