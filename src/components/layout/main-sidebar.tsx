@@ -1,45 +1,106 @@
-import type { Metadata } from 'next';
-import './globals.css';
-import { AuthProvider } from '@/contexts/auth-context';
-import { Toaster } from '@/components/ui/toaster';
-import { FirebaseClientProvider } from '@/firebase';
+'use client'
 
-export const metadata: Metadata = {
-  title: 'Contabflow',
-  description: 'Software de contabilidad moderno',
-  icons: {
-    icon: '/imagenes/favicon.ico',
-  },
-};
+import Link from 'next/link'
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuItem,
+  SidebarMenuButton,
+} from '@/components/ui/sidebar'
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+import {
+  LayoutDashboard,
+  Building2,
+  CreditCard,
+  Scale,
+  FileText,
+  Users,
+  Settings,
+} from 'lucide-react'
+
+export function MainSidebar() {
   return (
-    <html lang="es" suppressHydrationWarning>
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link
-          rel="preconnect"
-          href="https://fonts.gstatic.com"
-          crossOrigin="anonymous"
-        />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;700&family=Source+Code+Pro:wght@400;500;600&display=swap"
-          rel="stylesheet"
-        />
-      </head>
+    <Sidebar collapsible="icon">
 
-      <body className="font-body antialiased">
-        <FirebaseClientProvider>
-          <AuthProvider>
-            {children}
-            <Toaster />
-          </AuthProvider>
-        </FirebaseClientProvider>
-      </body>
-    </html>
-  );
+      <SidebarHeader>
+        <div className="flex items-center gap-2 px-2 py-2 text-lg font-semibold">
+          Contabflow
+        </div>
+      </SidebarHeader>
+
+      <SidebarContent>
+
+        <SidebarMenu>
+
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="Dashboard">
+              <Link href="/dashboard">
+                <LayoutDashboard />
+                <span>Dashboard</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="Empresas">
+              <Link href="/empresas">
+                <Building2 />
+                <span>Empresas</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="Bancos">
+              <Link href="/bancos">
+                <CreditCard />
+                <span>Bancos</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="Contabilidad">
+              <Link href="/contabilidad">
+                <Scale />
+                <span>Contabilidad</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="Facturación">
+              <Link href="/facturacion">
+                <FileText />
+                <span>Facturación</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="Usuarios">
+              <Link href="/usuarios">
+                <Users />
+                <span>Usuarios</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="Configuración">
+              <Link href="/settings">
+                <Settings />
+                <span>Configuración</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+
+        </SidebarMenu>
+
+      </SidebarContent>
+
+    </Sidebar>
+  )
 }
