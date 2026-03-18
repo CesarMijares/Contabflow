@@ -1,6 +1,6 @@
-  'use client';
+ 'use client';
 
-import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar';
+import { SidebarProvider, SidebarInset, SidebarTrigger } from '@/components/ui/sidebar';
 import { MainSidebar } from '@/components/layout/main-sidebar';
 import { UserNav } from '@/components/layout/user-nav';
 import { Button } from '@/components/ui/button';
@@ -49,32 +49,37 @@ export default function AuthedLayout({
 
   const { data: company, isLoading: isCompanyLoading } = useDoc<Company>(companyDocRef);
 
-  const handleTimeout = () => {
-    setIsLocked(true);
-  };
-
-  const handleUnlock = () => {
-    setIsLocked(false);
-  };
+  const handleTimeout = () => setIsLocked(true);
+  const handleUnlock = () => setIsLocked(false);
 
   useInactivityTimeout(handleTimeout, 10 * 60 * 1000);
 
   useEffect(() => {
+    // Forzar cookie a true para que el sidebar siempre arranque expandido
+    document.cookie = 'sidebar_state=true; path=/; max-age=604800';
+
     setCurrentDateTime(new Date());
-    const timer = setInterval(() => {
-      setCurrentDateTime(new Date());
-    }, 1000);
+    const timer = setInterval(() => setCurrentDateTime(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
 
   return (
     <AuthGuard>
       <ProveedoresProvider>
+        {/* defaultOpen={true} — siempre expandido al cargar */}
         <SidebarProvider defaultOpen={true}>
           <MainSidebar />
           <SidebarInset>
             {isLocked && <LockScreen onUnlock={handleUnlock} />}
-            <header className="sticky top-0 z-10 flex h-16 items-center justify-end gap-2 border-b bg-background/80 px-4 backdrop-blur-sm sm:gap-4 sm:px-6">
+
+            <header className="sticky top-0 z-10 flex h-16 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur-sm sm:px-6">
+
+              {/* Trigger visible siempre */}
+              <SidebarTrigger className="shrink-0" />
+
+              <div className="hidden h-5 w-px bg-border md:block" />
+
+              {/* Fecha y hora */}
               <div className="hidden items-center gap-4 text-sm text-muted-foreground lg:flex">
                 {currentDateTime && (
                   <>
@@ -87,39 +92,33 @@ export default function AuthedLayout({
                     <div className="flex items-center gap-2">
                       <Clock className="h-4 w-4" />
                       <span className="font-medium text-foreground">
-                        {format(currentDateTime, 'hh:mm:ss a', {
-                          locale: es,
-                        })}
+                        {format(currentDateTime, 'hh:mm:ss a', { locale: es })}
                       </span>
                     </div>
                   </>
                 )}
               </div>
-              <div className="flex-grow" />
-              <div className="hidden text-sm capitalize text-muted-foreground sm:block">
+
+              <div className="flex-1" />
+
+              <div className="hidden text-sm capitalize text-muted-foreground md:block">
                 Plan Actual:{' '}
                 {isCompanyLoading ? (
-                  <Skeleton className="inline-block h-4 w-12" />
+                  <Skeleton className="inline-block h-4 w-16" />
                 ) : (
                   <span className="font-semibold text-foreground">
-                    {company?.plan || '...'}
+                    {company?.plan || 'Trial'}
                   </span>
                 )}
               </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 rounded-full"
-              >
+
+              <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full">
                 <HelpCircle className="h-5 w-5" />
               </Button>
+
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="relative h-8 w-8 rounded-full"
-                  >
+                  <Button variant="ghost" size="icon" className="relative h-8 w-8 rounded-full">
                     <Bell className="h-5 w-5" />
                     <div className="absolute right-0 top-0 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-xs font-bold text-white">
                       3
@@ -131,23 +130,15 @@ export default function AuthedLayout({
                   <DropdownMenuSeparator />
                   <DropdownMenuItem className="flex flex-col items-start gap-1">
                     <div className="font-semibold">Factura vencida</div>
-                    <div className="text-xs text-muted-foreground">
-                      Factura #001-234 vence hoy
-                    </div>
+                    <div className="text-xs text-muted-foreground">Factura #001-234 vence hoy</div>
                   </DropdownMenuItem>
                   <DropdownMenuItem className="flex flex-col items-start gap-1">
-                    <div className="font-semibold">
-                      Conciliación pendiente
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      5 movimientos sin conciliar
-                    </div>
+                    <div className="font-semibold">Conciliación pendiente</div>
+                    <div className="text-xs text-muted-foreground">5 movimientos sin conciliar</div>
                   </DropdownMenuItem>
                   <DropdownMenuItem className="flex flex-col items-start gap-1">
                     <div className="font-semibold">Cierre mensual</div>
-                    <div className="text-xs text-muted-foreground">
-                      El periodo Dic-2024 está listo para cerrar
-                    </div>
+                    <div className="text-xs text-muted-foreground">El periodo Dic-2024 está listo para cerrar</div>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem className="justify-center text-primary hover:!text-primary">
@@ -155,8 +146,10 @@ export default function AuthedLayout({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+
               <UserNav />
             </header>
+
             <div className="flex-1">{children}</div>
           </SidebarInset>
         </SidebarProvider>
