@@ -1,5 +1,6 @@
 'use client';
 
+import { SidebarProvider } from '@/components/ui/sidebar';
 import { MainSidebar } from '@/components/layout/main-sidebar';
 import { UserNav } from '@/components/layout/user-nav';
 import { Button } from '@/components/ui/button';
@@ -24,7 +25,7 @@ type Company = { id: string; name: string; plan: string };
 
 export default function AuthedLayout({ children }: { children: React.ReactNode }) {
   const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
-  const [isLocked, setIsLocked]   = useState(false);
+  const [isLocked, setIsLocked]       = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const { userProfile } = useAuth();
@@ -48,127 +49,128 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
   return (
     <AuthGuard>
       <ProveedoresProvider>
-        <div className="flex min-h-screen w-full bg-background">
+        {/* SidebarProvider se mantiene para que useSidebar() no crashee en otros componentes */}
+        <SidebarProvider>
+          <div className="flex min-h-screen w-full bg-background">
 
-          {/* ── Overlay mobile ── */}
-          {sidebarOpen && (
+            {/* Overlay mobile */}
+            {sidebarOpen && (
+              <div
+                className="fixed inset-0 z-20 bg-black/50 md:hidden"
+                onClick={() => setSidebarOpen(false)}
+              />
+            )}
+
+            {/* Sidebar */}
+            <aside
+              className={[
+                'fixed inset-y-0 left-0 z-30 flex flex-col',
+                'w-64 bg-white border-r border-gray-200',
+                'transition-transform duration-200 ease-in-out',
+                sidebarOpen ? 'translate-x-0' : '-translate-x-full',
+              ].join(' ')}
+            >
+              <MainSidebar />
+            </aside>
+
+            {/* Contenido principal */}
             <div
-              className="fixed inset-0 z-20 bg-black/50 md:hidden"
-              onClick={() => setSidebarOpen(false)}
-            />
-          )}
+              className={[
+                'flex flex-1 flex-col min-w-0 min-h-screen',
+                'transition-all duration-200 ease-in-out',
+                sidebarOpen ? 'md:ml-64' : 'ml-0',
+              ].join(' ')}
+            >
+              {isLocked && <LockScreen onUnlock={() => setIsLocked(false)} />}
 
-          {/* ── Sidebar ── */}
-          <aside
-            className={`
-              fixed inset-y-0 left-0 z-30 flex flex-col
-              w-64 bg-white border-r border-gray-200
-              transition-transform duration-200 ease-in-out
-              ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}
-            `}
-          >
-            <MainSidebar onClose={() => setSidebarOpen(false)} />
-          </aside>
+              {/* Header */}
+              <header className="sticky top-0 z-10 flex h-16 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur-sm sm:px-6">
 
-          {/* ── Contenido principal ── */}
-          <div
-            className={`
-              flex flex-1 flex-col min-w-0
-              transition-all duration-200 ease-in-out
-              ${sidebarOpen ? 'md:ml-64' : 'ml-0'}
-            `}
-          >
-            {isLocked && <LockScreen onUnlock={() => setIsLocked(false)} />}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 shrink-0"
+                  onClick={() => setSidebarOpen(v => !v)}
+                >
+                  <PanelLeft className="h-5 w-5" />
+                </Button>
 
-            {/* Header */}
-            <header className="sticky top-0 z-10 flex h-16 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur-sm sm:px-6">
+                <div className="hidden h-5 w-px bg-border md:block" />
 
-              {/* Toggle */}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 shrink-0"
-                onClick={() => setSidebarOpen(!sidebarOpen)}
-              >
-                <PanelLeft className="h-5 w-5" />
-              </Button>
+                <div className="hidden items-center gap-4 text-sm text-muted-foreground lg:flex">
+                  {currentDateTime && (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <Calendar className="h-4 w-4" />
+                        <span className="font-medium text-foreground">
+                          {format(currentDateTime, 'PPP', { locale: es })}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Clock className="h-4 w-4" />
+                        <span className="font-medium text-foreground">
+                          {format(currentDateTime, 'hh:mm:ss a', { locale: es })}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </div>
 
-              <div className="hidden h-5 w-px bg-border md:block" />
+                <div className="flex-1" />
 
-              {/* Fecha y hora */}
-              <div className="hidden items-center gap-4 text-sm text-muted-foreground lg:flex">
-                {currentDateTime && (
-                  <>
-                    <div className="flex items-center gap-2">
-                      <Calendar className="h-4 w-4" />
-                      <span className="font-medium text-foreground">
-                        {format(currentDateTime, 'PPP', { locale: es })}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Clock className="h-4 w-4" />
-                      <span className="font-medium text-foreground">
-                        {format(currentDateTime, 'hh:mm:ss a', { locale: es })}
-                      </span>
-                    </div>
-                  </>
-                )}
-              </div>
+                <div className="hidden text-sm capitalize text-muted-foreground md:block">
+                  Plan Actual:{' '}
+                  {isCompanyLoading ? (
+                    <Skeleton className="inline-block h-4 w-16" />
+                  ) : (
+                    <span className="font-semibold text-foreground">
+                      {company?.plan || 'Trial'}
+                    </span>
+                  )}
+                </div>
 
-              <div className="flex-1" />
+                <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full">
+                  <HelpCircle className="h-5 w-5" />
+                </Button>
 
-              {/* Plan */}
-              <div className="hidden text-sm capitalize text-muted-foreground md:block">
-                Plan Actual:{' '}
-                {isCompanyLoading ? (
-                  <Skeleton className="inline-block h-4 w-16" />
-                ) : (
-                  <span className="font-semibold text-foreground">{company?.plan || 'Trial'}</span>
-                )}
-              </div>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" className="relative h-8 w-8 rounded-full">
+                      <Bell className="h-5 w-5" />
+                      <div className="absolute right-0 top-0 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-xs font-bold text-white">
+                        3
+                      </div>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent className="w-80" align="end">
+                    <DropdownMenuLabel>Notificaciones</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="flex flex-col items-start gap-1">
+                      <div className="font-semibold">Factura vencida</div>
+                      <div className="text-xs text-muted-foreground">Factura #001-234 vence hoy</div>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="flex flex-col items-start gap-1">
+                      <div className="font-semibold">Conciliación pendiente</div>
+                      <div className="text-xs text-muted-foreground">5 movimientos sin conciliar</div>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="flex flex-col items-start gap-1">
+                      <div className="font-semibold">Cierre mensual</div>
+                      <div className="text-xs text-muted-foreground">El periodo Dic-2024 está listo para cerrar</div>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem className="justify-center text-primary hover:!text-primary">
+                      Ver todas las notificaciones
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
 
-              <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full">
-                <HelpCircle className="h-5 w-5" />
-              </Button>
+                <UserNav />
+              </header>
 
-              {/* Notificaciones */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="relative h-8 w-8 rounded-full">
-                    <Bell className="h-5 w-5" />
-                    <div className="absolute right-0 top-0 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-xs font-bold text-white">
-                      3
-                    </div>
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent className="w-80" align="end">
-                  <DropdownMenuLabel>Notificaciones</DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem className="flex flex-col items-start gap-1">
-                    <div className="font-semibold">Factura vencida</div>
-                    <div className="text-xs text-muted-foreground">Factura #001-234 vence hoy</div>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem className="flex flex-col items-start gap-1">
-                    <div className="font-semibold">Conciliación pendiente</div>
-                    <div className="text-xs text-muted-foreground">5 movimientos sin conciliar</div>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem className="flex flex-col items-start gap-1">
-                    <div className="font-semibold">Cierre mensual</div>
-                    <div className="text-xs text-muted-foreground">El periodo Dic-2024 está listo para cerrar</div>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem className="justify-center text-primary hover:!text-primary">
-                    Ver todas las notificaciones
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-
-              <UserNav />
-            </header>
-
-            <div className="flex-1 overflow-auto">{children}</div>
+              <div className="flex-1 overflow-auto">{children}</div>
+            </div>
           </div>
-        </div>
+        </SidebarProvider>
       </ProveedoresProvider>
     </AuthGuard>
   );
