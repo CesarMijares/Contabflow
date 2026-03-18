@@ -25,19 +25,13 @@ import { useDoc, useFirebase, useMemoFirebase } from '@/firebase';
 import { doc } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 
-type Company = {
-  id: string;
-  name: string;
-  plan: string;
-};
+type Company = { id: string; name: string; plan: string };
 
-export default function AuthedLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function AuthedLayout({ children }: { children: React.ReactNode }) {
   const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
   const [isLocked, setIsLocked] = useState(false);
+  // Estado controlado — arranca siempre abierto, el usuario puede cerrar con el trigger
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const { userProfile } = useAuth();
   const { firestore } = useFirebase();
@@ -49,15 +43,11 @@ export default function AuthedLayout({
 
   const { data: company, isLoading: isCompanyLoading } = useDoc<Company>(companyDocRef);
 
-  const handleTimeout = () => setIsLocked(true);
-  const handleUnlock = () => setIsLocked(false);
-
-  useInactivityTimeout(handleTimeout, 10 * 60 * 1000);
+  useInactivityTimeout(() => setIsLocked(true), 10 * 60 * 1000);
 
   useEffect(() => {
-    // Forzar cookie a true para que el sidebar siempre arranque expandido
+    // Limpiar cookie para que no interfiera
     document.cookie = 'sidebar_state=true; path=/; max-age=604800';
-
     setCurrentDateTime(new Date());
     const timer = setInterval(() => setCurrentDateTime(new Date()), 1000);
     return () => clearInterval(timer);
@@ -66,20 +56,15 @@ export default function AuthedLayout({
   return (
     <AuthGuard>
       <ProveedoresProvider>
-        {/* defaultOpen={true} — siempre expandido al cargar */}
-        <SidebarProvider defaultOpen={true}>
+        <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen}>
           <MainSidebar />
           <SidebarInset>
-            {isLocked && <LockScreen onUnlock={handleUnlock} />}
+            {isLocked && <LockScreen onUnlock={() => setIsLocked(false)} />}
 
             <header className="sticky top-0 z-10 flex h-16 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur-sm sm:px-6">
-
-              {/* Trigger visible siempre */}
               <SidebarTrigger className="shrink-0" />
-
               <div className="hidden h-5 w-px bg-border md:block" />
 
-              {/* Fecha y hora */}
               <div className="hidden items-center gap-4 text-sm text-muted-foreground lg:flex">
                 {currentDateTime && (
                   <>
@@ -106,9 +91,7 @@ export default function AuthedLayout({
                 {isCompanyLoading ? (
                   <Skeleton className="inline-block h-4 w-16" />
                 ) : (
-                  <span className="font-semibold text-foreground">
-                    {company?.plan || 'Trial'}
-                  </span>
+                  <span className="font-semibold text-foreground">{company?.plan || 'Trial'}</span>
                 )}
               </div>
 
