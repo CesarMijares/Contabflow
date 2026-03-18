@@ -1,21 +1,16 @@
 'use client';
 
-import { SidebarProvider, SidebarInset, SidebarTrigger } from '@/components/ui/sidebar';
 import { MainSidebar } from '@/components/layout/main-sidebar';
 import { UserNav } from '@/components/layout/user-nav';
 import { Button } from '@/components/ui/button';
-import { Bell, HelpCircle, Calendar, Clock } from 'lucide-react';
+import { Bell, HelpCircle, Calendar, Clock, PanelLeft } from 'lucide-react';
 import { ProveedoresProvider } from '@/contexts/proveedores-context';
 import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useInactivityTimeout } from '@/hooks/use-inactivity-timeout';
 import { LockScreen } from '@/components/auth/lock-screen';
@@ -29,12 +24,11 @@ type Company = { id: string; name: string; plan: string };
 
 export default function AuthedLayout({ children }: { children: React.ReactNode }) {
   const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
-  const [isLocked, setIsLocked] = useState(false);
-  // Estado controlado — arranca siempre abierto, el usuario puede cerrar con el trigger
+  const [isLocked, setIsLocked]   = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const { userProfile } = useAuth();
-  const { firestore } = useFirebase();
+  const { firestore }   = useFirebase();
 
   const companyDocRef = useMemoFirebase(() => {
     if (!firestore || !userProfile?.activeCompanyId) return null;
@@ -46,8 +40,6 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
   useInactivityTimeout(() => setIsLocked(true), 10 * 60 * 1000);
 
   useEffect(() => {
-    // Limpiar cookie para que no interfiera
-    document.cookie = 'sidebar_state=true; path=/; max-age=604800';
     setCurrentDateTime(new Date());
     const timer = setInterval(() => setCurrentDateTime(new Date()), 1000);
     return () => clearInterval(timer);
@@ -56,15 +48,54 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
   return (
     <AuthGuard>
       <ProveedoresProvider>
-        <SidebarProvider open={sidebarOpen} onOpenChange={setSidebarOpen}>
-          <MainSidebar />
-          <SidebarInset>
+        <div className="flex min-h-screen w-full bg-background">
+
+          {/* ── Overlay mobile ── */}
+          {sidebarOpen && (
+            <div
+              className="fixed inset-0 z-20 bg-black/50 md:hidden"
+              onClick={() => setSidebarOpen(false)}
+            />
+          )}
+
+          {/* ── Sidebar ── */}
+          <aside
+            className={`
+              fixed inset-y-0 left-0 z-30 flex flex-col
+              w-64 bg-white border-r border-gray-200
+              transition-transform duration-200 ease-in-out
+              ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}
+            `}
+          >
+            <MainSidebar onClose={() => setSidebarOpen(false)} />
+          </aside>
+
+          {/* ── Contenido principal ── */}
+          <div
+            className={`
+              flex flex-1 flex-col min-w-0
+              transition-all duration-200 ease-in-out
+              ${sidebarOpen ? 'md:ml-64' : 'ml-0'}
+            `}
+          >
             {isLocked && <LockScreen onUnlock={() => setIsLocked(false)} />}
 
+            {/* Header */}
             <header className="sticky top-0 z-10 flex h-16 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur-sm sm:px-6">
-              <SidebarTrigger className="shrink-0" />
+
+              {/* Toggle */}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0"
+                onClick={() => setSidebarOpen(!sidebarOpen)}
+              >
+                <PanelLeft className="h-5 w-5" />
+              </Button>
+
               <div className="hidden h-5 w-px bg-border md:block" />
 
+              {/* Fecha y hora */}
               <div className="hidden items-center gap-4 text-sm text-muted-foreground lg:flex">
                 {currentDateTime && (
                   <>
@@ -86,6 +117,7 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
 
               <div className="flex-1" />
 
+              {/* Plan */}
               <div className="hidden text-sm capitalize text-muted-foreground md:block">
                 Plan Actual:{' '}
                 {isCompanyLoading ? (
@@ -99,6 +131,7 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
                 <HelpCircle className="h-5 w-5" />
               </Button>
 
+              {/* Notificaciones */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon" className="relative h-8 w-8 rounded-full">
@@ -133,9 +166,9 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
               <UserNav />
             </header>
 
-            <div className="flex-1">{children}</div>
-          </SidebarInset>
-        </SidebarProvider>
+            <div className="flex-1 overflow-auto">{children}</div>
+          </div>
+        </div>
       </ProveedoresProvider>
     </AuthGuard>
   );
