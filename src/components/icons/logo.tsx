@@ -6,6 +6,7 @@ interface LogoProps {
   width?: number;
   height?: number;
   className?: string;
+  imageClassName?: string;
   fill?: boolean;
   priority?: boolean;
   size?: 'sm' | 'md' | 'lg' | 'xl';
@@ -15,6 +16,7 @@ export function Logo({
   width, 
   height, 
   className = '', 
+  imageClassName = '',
   fill = false,
   priority = false,
   size
@@ -34,10 +36,10 @@ export function Logo({
     return (
       <div className={`relative ${className}`} style={{ width: '100%', height: '100%' }}>
         <Image
-          src="/imagenes/banner_contabflow.png"
+          src="/imagenes/banner_contabflow_transparente.png"
           alt="ContabFlow - Automatiza tu contabilidad"
           fill
-          className="object-contain"
+          className={`object-contain ${imageClassName}`}
           priority={priority}
           sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
         />
@@ -48,11 +50,11 @@ export function Logo({
   return (
     <div className={`relative ${className}`}>
       <Image
-        src="/imagenes/banner_contabflow.png"
+        src="/imagenes/banner_contabflow_transparente.png"
         alt="ContabFlow - Automatiza tu contabilidad"
         width={dimensions.width}
         height={dimensions.height}
-        className="object-contain"
+        className={`object-contain ${imageClassName}`}
         priority={priority}
       />
     </div>
@@ -68,7 +70,7 @@ export function LogoWithText({
   return (
     <div className={`relative ${className}`}>
       <Image
-        src="/imagenes/banner_contabflow.png"
+        src="/imagenes/banner_contabflow_transparente.png"
         alt="ContabFlow - Automatiza tu contabilidad"
         width={width}
         height={height}
@@ -83,7 +85,7 @@ export function ResponsiveLogo({ className = '' }: { className?: string }) {
   return (
     <div className={`relative w-full max-w-[293px] h-auto aspect-[293/113] ${className}`}>
       <Image
-        src="/imagenes/banner_contabflow.png"
+        src="/imagenes/banner_contabflow_transparente.png"
         alt="ContabFlow - Automatiza tu contabilidad"
         fill
         className="object-contain"
@@ -98,7 +100,7 @@ export function LogoIcon({ size = 40 }: { size?: number }) {
   return (
     <div className="relative">
       <Image
-        src="/imagenes/banner_contabflow.png"
+        src="/imagenes/banner_contabflow_transparente.png"
         alt="ContabFlow"
         width={size}
         height={size * 0.386}

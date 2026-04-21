@@ -53,5 +53,21 @@ service cloud.firestore {
       allow read: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
       allow write: if false; // Journal lines are written via backend functions
     }
+
+    match /companies/{companyId}/clientes/{clientId} {
+      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
+    }
+
+    match /companies/{companyId}/notasCredito/{noteId} {
+      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
+    }
+
+    match /companies/{companyId}/productos/{productId} {
+      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
+    }
+
+    match /companies/{companyId}/config/{configId} {
+      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
+    }
   }
 }

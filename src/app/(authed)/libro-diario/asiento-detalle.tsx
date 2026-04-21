@@ -1,23 +1,15 @@
 'use client';
 
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
-import { format, parseISO } from 'date-fns';
+import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { useAuth } from '@/contexts/auth-context';
 import { collection, query, where } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 
-// Types based on the new data model
 export type JournalEntry = {
   id: string;
   status: 'DRAFT' | 'POSTED' | 'REVERSED';
@@ -25,7 +17,7 @@ export type JournalEntry = {
   date: string;
   ref?: { module: string; operationId: string };
   totals: { debe: number; haber: number };
-  createdAt: any; // Firestore Timestamp
+  createdAt: any;
 };
 
 export type JournalLine = {
@@ -38,10 +30,15 @@ export type JournalLine = {
   haber: number;
 };
 
-
 interface AsientoDetalleProps {
   asiento: JournalEntry;
 }
+
+const statusLabels: Record<JournalEntry['status'], string> = {
+  POSTED: 'Publicado',
+  DRAFT: 'Borrador',
+  REVERSED: 'Revertido',
+};
 
 export function AsientoDetalle({ asiento }: AsientoDetalleProps) {
   const { userProfile } = useAuth();
@@ -50,8 +47,8 @@ export function AsientoDetalle({ asiento }: AsientoDetalleProps) {
   const linesQuery = useMemoFirebase(() => {
     if (!firestore || !userProfile?.activeCompanyId) return null;
     return query(
-        collection(firestore, 'companies', userProfile.activeCompanyId, 'journal_lines'),
-        where('entryId', '==', asiento.id)
+      collection(firestore, 'companies', userProfile.activeCompanyId, 'journal_lines'),
+      where('entryId', '==', asiento.id)
     );
   }, [firestore, userProfile?.activeCompanyId, asiento.id]);
 
@@ -65,11 +62,11 @@ export function AsientoDetalle({ asiento }: AsientoDetalleProps) {
         })}`
       : '-';
   };
-  
+
   const formatDate = (dateString: string) => {
     try {
       return format(new Date(`${dateString}T00:00:00`), 'PPP', { locale: es });
-    } catch (e) {
+    } catch {
       return dateString;
     }
   };
@@ -77,18 +74,18 @@ export function AsientoDetalle({ asiento }: AsientoDetalleProps) {
   const formatDateTime = (timestamp?: { toDate: () => Date }) => {
     if (!timestamp) return '';
     try {
-      return format(timestamp.toDate(), "dd/MM/yyyy HH:mm");
-    } catch (e) {
+      return format(timestamp.toDate(), 'dd/MM/yyyy HH:mm');
+    } catch {
       return '';
     }
-  }
+  };
 
   return (
     <div className="p-6">
-      <div className="flex items-start justify-between mb-4">
+      <div className="mb-4 flex items-start justify-between">
         <div>
-          <h2 className="text-2xl font-bold font-headline tracking-tight">{asiento.id}</h2>
-          <div className="text-sm text-muted-foreground mt-1">
+          <h2 className="font-headline text-2xl font-bold tracking-tight">{asiento.id}</h2>
+          <div className="mt-1 text-sm text-muted-foreground">
             <p>Fecha: {formatDate(asiento.date)}</p>
             {asiento.ref && <p>Referencia: {asiento.ref.module} / {asiento.ref.operationId}</p>}
           </div>
@@ -102,65 +99,59 @@ export function AsientoDetalle({ asiento }: AsientoDetalleProps) {
             asiento.status === 'REVERSED' && 'border-red-500 bg-red-100 text-red-800'
           )}
         >
-          {asiento.status}
+          {statusLabels[asiento.status]}
         </Badge>
       </div>
-      
+
       <div className="space-y-6">
         <div>
-          <h4 className="text-xs font-semibold uppercase text-muted-foreground mb-1">Descripción</h4>
+          <h4 className="mb-1 text-xs font-semibold uppercase text-muted-foreground">Descripción</h4>
           <p className="text-sm">{asiento.description}</p>
         </div>
-        
+
         <div>
-           <h4 className="text-xs font-semibold uppercase text-muted-foreground mb-2">Partidas Contables</h4>
-            <div className="overflow-x-auto rounded-md border">
-              <Table>
-                <TableHeader>
-                  <TableRow className="bg-muted/50 hover:bg-muted/50">
-                    <TableHead className="w-[120px]">Código</TableHead>
-                    <TableHead>Cuenta</TableHead>
-                    <TableHead className="text-right">Debe</TableHead>
-                    <TableHead className="text-right">Haber</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {isLoading ? (
-                    Array.from({length: 3}).map((_, i) => (
+          <h4 className="mb-2 text-xs font-semibold uppercase text-muted-foreground">Partidas Contables</h4>
+          <div className="overflow-x-auto rounded-md border">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-muted/50 hover:bg-muted/50">
+                  <TableHead className="w-[120px]">Código</TableHead>
+                  <TableHead>Cuenta</TableHead>
+                  <TableHead className="text-right">Debe</TableHead>
+                  <TableHead className="text-right">Haber</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {isLoading
+                  ? Array.from({ length: 3 }).map((_, i) => (
                       <TableRow key={i}>
-                        <TableCell colSpan={4}><Skeleton className="h-5 w-full" /></TableCell>
+                        <TableCell colSpan={4}>
+                          <Skeleton className="h-5 w-full" />
+                        </TableCell>
                       </TableRow>
                     ))
-                  ) : (
-                    lines?.map((item) => (
+                  : lines?.map((item) => (
                       <TableRow key={item.id}>
                         <TableCell className="font-mono text-xs">{item.accountCode}</TableCell>
                         <TableCell>{item.accountName}</TableCell>
                         <TableCell className="text-right font-mono">{formatCurrency(item.debe)}</TableCell>
                         <TableCell className="text-right font-mono">{formatCurrency(item.haber)}</TableCell>
                       </TableRow>
-                    ))
-                  )}
-                </TableBody>
-                 <tfoot>
-                  <TableRow className="bg-muted/50 font-bold text-foreground hover:bg-muted/50">
-                    <TableCell colSpan={2}>TOTALES</TableCell>
-                    <TableCell className="text-right font-mono">
-                      {formatCurrency(asiento.totals.debe)}
-                    </TableCell>
-                    <TableCell className="text-right font-mono">
-                       {formatCurrency(asiento.totals.haber)}
-                    </TableCell>
-                  </TableRow>
-                </tfoot>
-              </Table>
-            </div>
+                    ))}
+              </TableBody>
+              <tfoot>
+                <TableRow className="bg-muted/50 font-bold text-foreground hover:bg-muted/50">
+                  <TableCell colSpan={2}>TOTALES</TableCell>
+                  <TableCell className="text-right font-mono">{formatCurrency(asiento.totals.debe)}</TableCell>
+                  <TableCell className="text-right font-mono">{formatCurrency(asiento.totals.haber)}</TableCell>
+                </TableRow>
+              </tfoot>
+            </Table>
+          </div>
         </div>
 
-        <div className="flex justify-between text-xs text-muted-foreground pt-4">
-          {asiento.createdAt && (
-            <span>Creado: {formatDateTime(asiento.createdAt)}</span>
-          )}
+        <div className="flex justify-between pt-4 text-xs text-muted-foreground">
+          {asiento.createdAt && <span>Creado: {formatDateTime(asiento.createdAt)}</span>}
         </div>
       </div>
     </div>

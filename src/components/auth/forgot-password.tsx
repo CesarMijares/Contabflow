@@ -1,24 +1,21 @@
-// src/components/auth/forgot-password.tsx
 'use client';
 
 import { useState } from 'react';
-import Image from 'next/image';
+import Link from 'next/link';
+import { AlertCircle, ArrowLeft, CheckCircle2, Loader2, Mail } from 'lucide-react';
+import { sendPasswordResetEmail } from 'firebase/auth';
+import { auth } from '@/lib/firebase';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { AlertCircle, Mail, ArrowLeft } from 'lucide-react';
-import { sendPasswordResetEmail } from 'firebase/auth';
-import { auth } from '@/lib/firebase';
-import { useRouter } from 'next/navigation';
-import Link from 'next/link';
+import { Logo } from '@/components/icons/logo';
 
 export function ForgotPasswordForm() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
-  const router = useRouter();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,7 +24,6 @@ export function ForgotPasswordForm() {
     setSuccess(false);
 
     try {
-      // Validación básica
       if (!email) {
         throw new Error('Por favor, ingresa tu correo electrónico');
       }
@@ -36,18 +32,9 @@ export function ForgotPasswordForm() {
         throw new Error('Por favor, ingresa un correo válido');
       }
 
-      // Enviar correo de recuperación con Firebase
       await sendPasswordResetEmail(auth, email);
-      
-      console.log('✅ Correo de recuperación enviado a:', email);
-      
-      // Mostrar mensaje de éxito
       setSuccess(true);
-      
     } catch (error: any) {
-      console.error('❌ Error al enviar correo de recuperación:', error);
-      
-      // Manejo de errores de Firebase
       if (error.code === 'auth/invalid-email') {
         setError('El correo electrónico no es válido.');
       } else if (error.code === 'auth/user-not-found') {
@@ -65,126 +52,124 @@ export function ForgotPasswordForm() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-gray-50 to-blue-50 p-4">
-      <Card className="w-full max-w-md shadow-2xl border-0">
-        <CardHeader className="text-center pt-8 pb-4">
-          {/* Logo de ContabFlow - Identico al login */}
-          <div className="flex flex-col items-center mb-6">
-            <div className="relative w-28 h-28 mb-3">
-              <div className="relative w-full h-full rounded-2xl overflow-hidden border border-blue-200 shadow-md transition-all duration-300 hover:shadow-lg">
-                <Image
-                  src="/imagenes/contabflow_original.jpeg"
-                  alt="Logo de ContabFlow"
-                  fill
-                  className="object-cover"
-                  sizes="(max-width: 112px) 100vw, 112px"
-                  priority
+    <Card className="overflow-hidden border border-slate-200/80 bg-white/92 shadow-[0_24px_70px_rgba(15,23,42,0.14)] backdrop-blur-sm">
+      <CardHeader className="space-y-6 border-b border-slate-100 px-6 pb-8 pt-7 sm:px-8">
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-3">
+            <Logo className="w-full max-w-[230px]" width={230} height={88} priority />
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
+              Recuperación de acceso
+            </p>
+          </div>
+
+          <Link
+            href="/login"
+            className="hidden items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 sm:inline-flex"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Volver
+          </Link>
+        </div>
+
+        <div className="space-y-2">
+          <CardTitle className="text-3xl font-semibold tracking-tight text-slate-950">
+            {success ? 'Correo enviado' : 'Recuperar contraseña'}
+          </CardTitle>
+          <CardDescription className="max-w-md text-base leading-7 text-slate-600">
+            {success
+              ? 'Revisa tu bandeja de entrada y sigue el enlace para restablecer tu contraseña.'
+              : 'Ingresa tu correo y te enviaremos un enlace para restablecer tu acceso.'}
+          </CardDescription>
+        </div>
+      </CardHeader>
+
+      <CardContent className="space-y-6 px-6 py-7 sm:px-8">
+        <div className="sm:hidden">
+          <Link
+            href="/login"
+            className="inline-flex items-center gap-2 text-sm font-medium text-blue-600 transition-colors hover:text-blue-700"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Volver al inicio de sesión
+          </Link>
+        </div>
+
+        {error && (
+          <div className="flex items-start gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-red-700">
+            <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0" />
+            <span className="text-sm leading-6">{error}</span>
+          </div>
+        )}
+
+        {success && (
+          <div className="flex items-start gap-3 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-700">
+            <CheckCircle2 className="mt-0.5 h-5 w-5 flex-shrink-0" />
+            <span className="text-sm leading-6">
+              Correo enviado correctamente. Revisa tu bandeja de entrada y sigue las instrucciones para continuar.
+            </span>
+          </div>
+        )}
+
+        {!success && (
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <div className="space-y-2">
+              <Label htmlFor="email" className="text-sm font-medium text-slate-700">
+                Correo electrónico
+              </Label>
+              <div className="relative">
+                <Mail className="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-slate-400" />
+                <Input
+                  id="email"
+                  type="email"
+                  placeholder="nombre@empresa.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  disabled={loading}
+                  className="h-12 rounded-md border-slate-200 bg-slate-50 pl-10 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white"
                 />
               </div>
             </div>
-          </div>
 
-          <CardTitle className="text-2xl font-bold text-gray-800">
-            {success ? 'Correo enviado' : 'Recuperar Contraseña'}
-          </CardTitle>
-          <CardDescription className="text-gray-600 text-base mt-2">
-            {success 
-              ? 'Revisa tu bandeja de entrada para restablecer tu contraseña.' 
-              : 'Ingresa tu correo electrónico y te enviaremos un enlace para restablecer tu contraseña.'}
-          </CardDescription>
-        </CardHeader>
-        
-        <CardContent className="space-y-6">
-          {/* Mensaje de error */}
-          {error && (
-            <div className="flex items-center gap-3 bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl">
-              <AlertCircle className="w-5 h-5 flex-shrink-0" />
-              <span className="text-sm font-medium">{error}</span>
-            </div>
-          )}
+            <Button
+              type="submit"
+              className="h-12 w-full rounded-md bg-blue-600 text-base font-semibold text-white shadow-[0_12px_30px_rgba(37,99,235,0.28)] transition hover:bg-blue-700"
+              disabled={loading}
+            >
+              {loading ? (
+                <span className="flex items-center justify-center">
+                  <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                  Enviando correo...
+                </span>
+              ) : (
+                'Enviar enlace de recuperación'
+              )}
+            </Button>
+          </form>
+        )}
 
-          {/* Mensaje de éxito */}
-          {success && (
-            <div className="flex items-center gap-3 bg-green-50 border border-green-200 text-green-700 p-4 rounded-xl">
-              <div className="w-5 h-5 flex-shrink-0 flex items-center justify-center">
-                <span className="text-lg">✓</span>
-              </div>
-              <span className="text-sm font-medium">
-                ¡Correo enviado exitosamente! Revisa tu bandeja de entrada y sigue las instrucciones para restablecer tu contraseña.
-              </span>
-            </div>
-          )}
+        <div className="border-t border-slate-100 pt-5">
+          <Link href="/login">
+            <Button
+              variant="outline"
+              className="h-12 w-full rounded-md border-slate-200 bg-white text-base font-medium text-slate-700 transition hover:bg-slate-50"
+              disabled={loading}
+            >
+              <ArrowLeft className="mr-2 h-5 w-5" />
+              Volver al inicio de sesión
+            </Button>
+          </Link>
+        </div>
 
-          {!success && (
-            <form onSubmit={handleSubmit} className="space-y-5">
-              {/* Campo Email */}
-              <div className="space-y-2.5">
-                <Label htmlFor="email" className="text-sm font-medium text-gray-700">
-                  Correo Electrónico
-                </Label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <Mail className="h-5 w-5 text-gray-400" />
-                  </div>
-                  <Input
-                    id="email"
-                    type="email"
-                    placeholder="nombre@ejemplo.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    disabled={loading}
-                    className="pl-10 h-12 border-gray-300 focus:border-blue-500 focus:ring-blue-500 rounded-xl"
-                  />
-                </div>
-              </div>
-
-              {/* Botón de Enviar */}
-              <Button 
-                type="submit" 
-                className="w-full h-12 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white font-semibold text-base rounded-xl shadow-lg hover:shadow-xl transition-all duration-200"
-                disabled={loading}
-              >
-                {loading ? (
-                  <div className="flex items-center justify-center">
-                    <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin mr-2"></div>
-                    Enviando correo...
-                  </div>
-                ) : (
-                  'Enviar enlace de recuperación'
-                )}
-              </Button>
-            </form>
-          )}
-
-          {/* Botón de Volver al Login */}
-          <div className="pt-4 border-t border-gray-100">
-            <Link href="/login">
-              <Button 
-                variant="outline" 
-                className="w-full h-12 border-2 border-gray-300 hover:border-gray-400 hover:bg-gray-50 text-gray-700 font-medium rounded-xl"
-                disabled={loading}
-              >
-                <ArrowLeft className="w-5 h-5 mr-2" />
-                Volver al inicio de sesión
-              </Button>
+        <div className="text-center">
+          <p className="text-sm text-slate-600">
+            ¿No tienes una cuenta?{' '}
+            <Link href="/signup" className="font-semibold text-blue-600 transition-colors hover:text-blue-700">
+              Regístrate
             </Link>
-          </div>
-
-          {/* Enlace de Registro */}
-          <div className="text-center">
-            <p className="text-gray-600">
-              ¿No tienes una cuenta?{' '}
-              <Link 
-                href="/signup" 
-                className="font-semibold text-blue-600 hover:text-blue-800 transition-colors"
-              >
-                Regístrate
-              </Link>
-            </p>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+          </p>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

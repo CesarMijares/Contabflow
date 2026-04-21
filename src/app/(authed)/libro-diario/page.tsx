@@ -17,31 +17,15 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-  Card,
-  CardContent,
-} from '@/components/ui/card';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { useState, useMemo } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AsientoDetalle, type JournalEntry } from './asiento-detalle';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
@@ -49,8 +33,23 @@ import { useAuth } from '@/contexts/auth-context';
 import { collection, orderBy, query } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { reverseJournalEntry } from '@/services/accounting-service';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 
+const statusLabels: Record<JournalEntry['status'], string> = {
+  POSTED: 'Publicado',
+  DRAFT: 'Borrador',
+  REVERSED: 'Revertido',
+};
 
 export default function LibroDiarioPage() {
   const { userProfile } = useAuth();
@@ -59,12 +58,12 @@ export default function LibroDiarioPage() {
 
   const [selectedAsiento, setSelectedAsiento] = useState<JournalEntry | null>(null);
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
-  
+
   const entriesQuery = useMemoFirebase(() => {
     if (!firestore || !userProfile?.activeCompanyId) return null;
     return query(
-        collection(firestore, 'companies', userProfile.activeCompanyId, 'journal_entries'),
-        orderBy('date', 'desc')
+      collection(firestore, 'companies', userProfile.activeCompanyId, 'journal_entries'),
+      orderBy('date', 'desc')
     );
   }, [firestore, userProfile?.activeCompanyId]);
 
@@ -72,7 +71,7 @@ export default function LibroDiarioPage() {
 
   const { totalAsientos, totalDebitos, totalCreditos, balance } = useMemo(() => {
     if (!asientos) return { totalAsientos: 0, totalDebitos: 0, totalCreditos: 0, balance: 0 };
-    const postedAsientos = asientos.filter(a => a.status === 'POSTED');
+    const postedAsientos = asientos.filter((a) => a.status === 'POSTED');
     const totalDebitos = postedAsientos.reduce((sum, a) => sum + a.totals.debe, 0);
     const totalCreditos = postedAsientos.reduce((sum, a) => sum + a.totals.haber, 0);
     return {
@@ -83,27 +82,26 @@ export default function LibroDiarioPage() {
     };
   }, [asientos]);
 
-
   const formatCurrency = (value: number) => {
     return value.toLocaleString('es-ES', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
     });
   };
-  
+
   const handleReverseClick = async (entryId: string) => {
     if (!userProfile?.activeCompanyId) return;
     try {
       await reverseJournalEntry({ companyId: userProfile.activeCompanyId, entryId });
       toast({
-        title: "Asiento Revertido",
-        description: "Se ha creado un nuevo asiento para revertir la transacción."
+        title: 'Asiento revertido',
+        description: 'Se ha creado un nuevo asiento para revertir la transacción.',
       });
     } catch (error: any) {
       toast({
-        variant: "destructive",
-        title: "Error al revertir",
-        description: error.message || "No se pudo revertir el asiento."
+        variant: 'destructive',
+        title: 'Error al revertir',
+        description: error.message || 'No se pudo revertir el asiento.',
       });
     }
   };
@@ -112,31 +110,34 @@ export default function LibroDiarioPage() {
     setSelectedAsiento(asiento);
     setIsViewModalOpen(true);
   };
-  
+
   const formatDateHeader = (dateString: string) => {
     try {
       const date = parseISO(dateString);
       const formattedDate = format(date, "EEEE, dd 'de' MMMM 'de' yyyy", { locale: es });
       return formattedDate.charAt(0).toUpperCase() + formattedDate.slice(1);
-    } catch (e) {
+    } catch {
       return dateString;
     }
-  }
+  };
 
   const groupedAsientos = useMemo(() => {
     if (!asientos) return {};
-    return [...asientos].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-    .reduce((acc, asiento) => {
-      const date = asiento.date;
-      if (!acc[date]) {
-        acc[date] = [];
-      }
-      acc[date].push(asiento);
-      return acc;
-    }, {} as Record<string, JournalEntry[]>);
+    return [...asientos]
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      .reduce((acc, asiento) => {
+        const date = asiento.date;
+        if (!acc[date]) {
+          acc[date] = [];
+        }
+        acc[date].push(asiento);
+        return acc;
+      }, {} as Record<string, JournalEntry[]>);
   }, [asientos]);
 
-  const sortedDates = Object.keys(groupedAsientos).sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
+  const sortedDates = Object.keys(groupedAsientos).sort(
+    (a, b) => new Date(b).getTime() - new Date(a).getTime()
+  );
 
   return (
     <>
@@ -145,15 +146,13 @@ export default function LibroDiarioPage() {
           <div className="flex items-center gap-4">
             <SidebarTrigger className="md:hidden" />
             <div className="flex flex-col">
-              <h1 className="font-headline text-2xl font-semibold text-foreground">
-                Libro Diario
-              </h1>
+              <h1 className="font-headline text-2xl font-semibold text-foreground">Libro Diario</h1>
               <p className="text-sm text-muted-foreground">
                 Registro cronológico de todas las transacciones
               </p>
             </div>
           </div>
-          <Button asChild className="bg-[#1e61f0] hover:bg-[#1e61f0]/90 rounded-[3px]">
+          <Button asChild className="rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90">
             <Link href="/libro-diario/nuevo">
               <Plus className="mr-2 h-4 w-4" />
               Nuevo Asiento
@@ -165,17 +164,14 @@ export default function LibroDiarioPage() {
           <div className="mx-auto max-w-4xl space-y-6">
             <div className="flex flex-col items-center gap-4 md:flex-row">
               <div className="relative w-full flex-grow">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
+                <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   placeholder="Buscar por número, descripción o referencia..."
                   className="w-full pl-10"
                 />
               </div>
               <div className="relative w-full md:max-w-xs">
-                <Button
-                  variant="outline"
-                  className="w-full justify-between text-muted-foreground"
-                >
+                <Button variant="outline" className="w-full justify-between text-muted-foreground">
                   Todos los períodos
                   <ChevronDown className="h-4 w-4" />
                 </Button>
@@ -215,11 +211,13 @@ export default function LibroDiarioPage() {
                   <CardContent className="flex items-center justify-between p-4">
                     <div>
                       <p className="text-sm font-medium text-muted-foreground">Balance</p>
-                      <p className={cn("text-xl font-bold", balance === 0 ? 'text-green-500' : 'text-red-500')}>
+                      <p className={cn('text-xl font-bold', balance === 0 ? 'text-green-500' : 'text-red-500')}>
                         {balance === 0 ? 'Cuadrado' : 'Descuadrado'}
                       </p>
                     </div>
-                    <CheckCircle2 className={cn("h-8 w-8", balance === 0 ? 'text-green-500' : 'text-red-500')} />
+                    <CheckCircle2
+                      className={cn('h-8 w-8', balance === 0 ? 'text-green-500' : 'text-red-500')}
+                    />
                   </CardContent>
                 </Card>
               </div>
@@ -228,133 +226,154 @@ export default function LibroDiarioPage() {
             {isLoading && <p>Cargando asientos...</p>}
 
             {!isLoading && sortedDates.length > 0 ? (
-            <TooltipProvider>
-              {sortedDates.map(date => (
-                <div key={date} className="space-y-4">
-                   <div className="flex items-center gap-4">
+              <TooltipProvider>
+                {sortedDates.map((date) => (
+                  <div key={date} className="space-y-4">
+                    <div className="flex items-center gap-4">
                       <div className="flex items-center gap-2 rounded-full bg-muted px-3 py-1 text-sm text-muted-foreground">
                         <CalendarDays className="h-4 w-4" />
                         <span>{formatDateHeader(date)}</span>
                       </div>
-                      <div className="flex-grow border-t"></div>
+                      <div className="flex-grow border-t" />
                       <Badge variant="outline" className="font-normal">
-                        {groupedAsientos[date].length} {groupedAsientos[date].length === 1 ? 'asiento' : 'asientos'}
+                        {groupedAsientos[date].length}{' '}
+                        {groupedAsientos[date].length === 1 ? 'asiento' : 'asientos'}
                       </Badge>
-                   </div>
+                    </div>
 
-                  {groupedAsientos[date].map((asiento) => (
-                    <Card key={asiento.id} className="overflow-hidden shadow-sm rounded-[5px]">
-                      <CardContent className="p-4">
-                        <div className="flex items-start justify-between gap-4">
-                            <div className="space-y-1.5 flex-grow">
-                                <div className="flex items-center gap-2">
-                                <h3 className="text-lg font-semibold tracking-tight">
-                                    {asiento.id}
-                                </h3>
+                    {groupedAsientos[date].map((asiento) => (
+                      <Card key={asiento.id} className="overflow-hidden rounded-[5px] shadow-sm">
+                        <CardContent className="p-4">
+                          <div className="flex items-start justify-between gap-4">
+                            <div className="flex-grow space-y-1.5">
+                              <div className="flex items-center gap-2">
+                                <h3 className="text-lg font-semibold tracking-tight">{asiento.id}</h3>
                                 <Badge
-                                    variant="outline"
-                                    className={cn(
-                                        asiento.status === 'POSTED' && 'border-green-300 bg-green-100 text-green-800',
-                                        asiento.status === 'DRAFT' && 'border-yellow-300 bg-yellow-100 text-yellow-800',
-                                        asiento.status === 'REVERSED' && 'border-red-300 bg-red-100 text-red-800'
-                                    )}
+                                  variant="outline"
+                                  className={cn(
+                                    asiento.status === 'POSTED' && 'border-green-300 bg-green-100 text-green-800',
+                                    asiento.status === 'DRAFT' && 'border-yellow-300 bg-yellow-100 text-yellow-800',
+                                    asiento.status === 'REVERSED' && 'border-red-300 bg-red-100 text-red-800'
+                                  )}
                                 >
-                                    {asiento.status}
+                                  {statusLabels[asiento.status]}
                                 </Badge>
-                                </div>
-                                <p className="text-sm text-muted-foreground">
-                                {asiento.description}
-                                </p>
-                                <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
-                                    {asiento.ref?.operationId && (
-                                        <div className="flex items-center gap-1.5">
-                                            <FileText className="h-4 w-4" />
-                                            <span>Ref: {asiento.ref.operationId}</span>
-                                        </div>
-                                    )}
-                                </div>
+                              </div>
+                              <p className="text-sm text-muted-foreground">{asiento.description}</p>
+                              <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
+                                {asiento.ref?.operationId && (
+                                  <div className="flex items-center gap-1.5">
+                                    <FileText className="h-4 w-4" />
+                                    <span>Ref: {asiento.ref.operationId}</span>
+                                  </div>
+                                )}
+                              </div>
                             </div>
                             <div className="flex items-center gap-1">
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                    <Button variant="ghost" size="icon" className="h-8 w-8 text-[#1e61f0] hover:text-[#1e61f0]" onClick={() => handleViewClick(asiento)}>
-                                        <Eye className="h-4 w-4" />
-                                    </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent><p>Visualizar</p></TooltipContent>
-                                </Tooltip>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8 text-[#1e61f0] hover:text-[#1e61f0]"
+                                    onClick={() => handleViewClick(asiento)}
+                                  >
+                                    <Eye className="h-4 w-4" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p>Visualizar</p>
+                                </TooltipContent>
+                              </Tooltip>
 
-                                {asiento.status === 'POSTED' && (
-                                  <AlertDialog>
-                                    <AlertDialogTrigger asChild>
-                                      <Button variant="ghost" size="icon" className="h-8 w-8 text-orange-500 hover:text-orange-600">
-                                        <RefreshCcw className="h-4 w-4" />
-                                      </Button>
-                                    </AlertDialogTrigger>
-                                    <AlertDialogContent>
-                                      <AlertDialogHeader>
-                                        <AlertDialogTitle>¿Confirmas la reversión?</AlertDialogTitle>
-                                        <AlertDialogDescription>
-                                          Esta acción no se puede deshacer. Se creará un nuevo asiento contable que anula este. El asiento original se marcará como 'REVERSED'.
-                                        </AlertDialogDescription>
-                                      </AlertDialogHeader>
-                                      <AlertDialogFooter>
-                                        <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                                        <AlertDialogAction onClick={() => handleReverseClick(asiento.id)}>Confirmar</AlertDialogAction>
-                                      </AlertDialogFooter>
-                                    </AlertDialogContent>
-                                  </AlertDialog>
-                                )}
-                                
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive">
-                                        <Trash2 className="h-4 w-4" />
+                              {asiento.status === 'POSTED' && (
+                                <AlertDialog>
+                                  <AlertDialogTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-8 w-8 text-orange-500 hover:text-orange-600"
+                                    >
+                                      <RefreshCcw className="h-4 w-4" />
                                     </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent><p>Eliminar (solo borradores)</p></TooltipContent>
-                                </Tooltip>
+                                  </AlertDialogTrigger>
+                                  <AlertDialogContent>
+                                    <AlertDialogHeader>
+                                      <AlertDialogTitle>¿Confirmas la reversión?</AlertDialogTitle>
+                                      <AlertDialogDescription>
+                                        Esta acción no se puede deshacer. Se creará un nuevo asiento contable que anula este.
+                                        El asiento original se marcará como &apos;Revertido&apos;.
+                                      </AlertDialogDescription>
+                                    </AlertDialogHeader>
+                                    <AlertDialogFooter>
+                                      <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                                      <AlertDialogAction onClick={() => handleReverseClick(asiento.id)}>
+                                        Confirmar
+                                      </AlertDialogAction>
+                                    </AlertDialogFooter>
+                                  </AlertDialogContent>
+                                </AlertDialog>
+                              )}
+
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8 text-destructive hover:text-destructive"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  <p>Eliminar (solo borradores)</p>
+                                </TooltipContent>
+                              </Tooltip>
                             </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              ))}
-            </TooltipProvider>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                ))}
+              </TooltipProvider>
             ) : (
-                <Card className="rounded-[5px]">
-                    <CardContent className="flex flex-col items-center justify-center gap-4 p-8 text-center">
-                        <Book className="h-12 w-12 text-muted-foreground" />
-                        <h3 className="text-xl font-semibold text-foreground">Tu libro diario está vacío</h3>
-                        <p className="text-sm text-muted-foreground">Empieza por registrar tu primera transacción contable.</p>
-                        <Button asChild className="rounded-[3px]">
-                            <Link href="/libro-diario/nuevo">
-                                <Plus className="mr-2 h-4 w-4" />
-                                Crear Primer Asiento
-                            </Link>
-                        </Button>
-                    </CardContent>
-                </Card>
+              <Card className="rounded-[5px]">
+                <CardContent className="flex flex-col items-center justify-center gap-4 p-8 text-center">
+                  <Book className="h-12 w-12 text-muted-foreground" />
+                  <h3 className="text-xl font-semibold text-foreground">Tu libro diario está vacío</h3>
+                  <p className="text-sm text-muted-foreground">
+                    Empieza por registrar tu primera transacción contable.
+                  </p>
+                  <Button asChild className="rounded-[3px]">
+                    <Link href="/libro-diario/nuevo">
+                      <Plus className="mr-2 h-4 w-4" />
+                      Crear Primer Asiento
+                    </Link>
+                  </Button>
+                </CardContent>
+              </Card>
             )}
           </div>
         </main>
       </div>
 
-       {selectedAsiento && (
+      {selectedAsiento && (
         <Dialog open={isViewModalOpen} onOpenChange={setIsViewModalOpen}>
           <DialogContent className="max-w-3xl p-0">
             <DialogHeader className="p-6 pb-0">
               <DialogTitle>Detalle del Asiento</DialogTitle>
             </DialogHeader>
             <AsientoDetalle asiento={selectedAsiento} />
-             <DialogFooter className="border-t p-4 sm:justify-end gap-2">
-                <Button variant="outline" asChild className="rounded-[3px]" disabled>
-                    <span className='cursor-not-allowed'><Trash2 className="mr-2 h-4 w-4" /> Eliminar</span>
-                </Button>
-                <Button className="bg-[#1e61f0] hover:bg-[#1e61f0]/90 rounded-[3px]">
-                  <Printer className="mr-2 h-4 w-4" /> Imprimir
-                </Button>
+            <DialogFooter className="gap-2 border-t p-4 sm:justify-end">
+              <Button variant="outline" asChild className="rounded-[3px]" disabled>
+                <span className="cursor-not-allowed">
+                  <Trash2 className="mr-2 h-4 w-4" /> Eliminar
+                </span>
+              </Button>
+              <Button className="rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90">
+                <Printer className="mr-2 h-4 w-4" /> Imprimir
+              </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

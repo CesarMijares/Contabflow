@@ -5,40 +5,12 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import {
-  FileMinus,
-  Plus,
-  Search,
-  MoreVertical,
-  Eye,
-  Edit,
-  Trash2,
-  FileText,
-  AlertCircle,
-} from 'lucide-react';
-import { collection, query, where, getDocs, deleteDoc, doc } from 'firebase/firestore';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { FileMinus, Plus, Search, MoreVertical, Eye, Edit, Trash2, FileText, AlertCircle } from 'lucide-react';
+import { collection, query, getDocs, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -72,21 +44,17 @@ export default function NotasCreditoPage() {
 
   const loadNotas = async () => {
     if (!userProfile?.activeCompanyId) return;
-    
+
     try {
       setLoading(true);
-      const q = query(
-        collection(db, 'notasCredito'),
-        where('companyId', '==', userProfile.activeCompanyId)
-      );
-      
-      const snapshot = await getDocs(q);
-      const notasData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data(),
-        fecha: doc.data().fecha?.toDate() || new Date(),
+      const notasRef = collection(db, 'companies', userProfile.activeCompanyId, 'notasCredito');
+      const snapshot = await getDocs(query(notasRef));
+      const notasData = snapshot.docs.map((item) => ({
+        id: item.id,
+        ...item.data(),
+        fecha: item.data().fecha?.toDate?.() || new Date(item.data().fecha || Date.now()),
       })) as NotaCredito[];
-      
+
       notasData.sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
       setNotas(notasData);
     } catch (error) {
@@ -102,10 +70,11 @@ export default function NotasCreditoPage() {
   };
 
   const handleDelete = async (id: string) => {
+    if (!userProfile?.activeCompanyId) return;
     if (!confirm('¿Está seguro de eliminar esta nota de crédito?')) return;
-    
+
     try {
-      await deleteDoc(doc(db, 'notasCredito', id));
+      await deleteDoc(doc(db, 'companies', userProfile.activeCompanyId, 'notasCredito', id));
       toast({
         title: 'Éxito',
         description: 'Nota de crédito eliminada correctamente',
@@ -127,38 +96,32 @@ export default function NotasCreditoPage() {
       emitida: 'bg-green-100 text-green-700',
       anulada: 'bg-red-100 text-red-700',
     };
-    
+
     const labels = {
       borrador: 'Borrador',
       emitida: 'Emitida',
       anulada: 'Anulada',
     };
-    
-    return (
-      <Badge className={variants[estado as keyof typeof variants] || ''}>
-        {labels[estado as keyof typeof labels] || estado}
-      </Badge>
-    );
+
+    return <Badge className={variants[estado as keyof typeof variants] || ''}>{labels[estado as keyof typeof labels] || estado}</Badge>;
   };
 
-  const filteredNotas = notas.filter(nota => {
-    const matchesSearch = 
+  const filteredNotas = notas.filter((nota) => {
+    const matchesSearch =
       nota.numero.toLowerCase().includes(searchTerm.toLowerCase()) ||
       nota.clienteNombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
       nota.concepto.toLowerCase().includes(searchTerm.toLowerCase());
-    
+
     const matchesEstado = filterEstado === 'todos' || nota.estado === filterEstado;
-    
+
     return matchesSearch && matchesEstado;
   });
 
   const stats = {
     total: notas.length,
-    emitidas: notas.filter(n => n.estado === 'emitida').length,
-    borradores: notas.filter(n => n.estado === 'borrador').length,
-    totalMonto: notas
-      .filter(n => n.estado === 'emitida')
-      .reduce((sum, n) => sum + n.total, 0),
+    emitidas: notas.filter((n) => n.estado === 'emitida').length,
+    borradores: notas.filter((n) => n.estado === 'borrador').length,
+    totalMonto: notas.filter((n) => n.estado === 'emitida').reduce((sum, n) => sum + n.total, 0),
   };
 
   if (!userProfile?.activeCompanyId) {
@@ -166,7 +129,7 @@ export default function NotasCreditoPage() {
       <div className="flex h-full items-center justify-center">
         <Card className="w-96">
           <CardHeader>
-            <AlertCircle className="h-12 w-12 text-yellow-500 mx-auto mb-4" />
+            <AlertCircle className="mx-auto mb-4 h-12 w-12 text-yellow-500" />
             <CardTitle className="text-center">No hay empresa activa</CardTitle>
             <CardDescription className="text-center">
               Selecciona una empresa para gestionar notas de crédito
@@ -178,21 +141,16 @@ export default function NotasCreditoPage() {
   }
 
   return (
-    <div className="flex h-full flex-col p-6 space-y-6">
+    <div className="flex h-full flex-col space-y-6 p-6">
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <h1 className="text-3xl font-bold flex items-center gap-2">
+          <h1 className="flex items-center gap-2 text-3xl font-bold">
             <FileMinus className="h-8 w-8 text-primary" />
             Notas de Crédito
           </h1>
-          <p className="text-muted-foreground mt-1">
-            Gestiona las notas de crédito y devoluciones
-          </p>
+          <p className="mt-1 text-muted-foreground">Gestiona las notas de crédito y devoluciones</p>
         </div>
-        <Button
-          onClick={() => router.push('/notas-credito/nueva')}
-          className="bg-gradient-to-r from-blue-600 to-blue-700"
-        >
+        <Button onClick={() => router.push('/notas-credito/nueva')} className="bg-gradient-to-r from-blue-600 to-blue-700">
           <Plus className="mr-2 h-4 w-4" />
           Nueva Nota de Crédito
         </Button>
@@ -208,7 +166,7 @@ export default function NotasCreditoPage() {
             <div className="text-2xl font-bold">{stats.total}</div>
           </CardContent>
         </Card>
-        
+
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium">Emitidas</CardTitle>
@@ -218,7 +176,7 @@ export default function NotasCreditoPage() {
             <div className="text-2xl font-bold text-green-600">{stats.emitidas}</div>
           </CardContent>
         </Card>
-        
+
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium">Borradores</CardTitle>
@@ -228,16 +186,14 @@ export default function NotasCreditoPage() {
             <div className="text-2xl font-bold text-gray-600">{stats.borradores}</div>
           </CardContent>
         </Card>
-        
+
         <Card>
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium">Monto Total</CardTitle>
             <FileMinus className="h-4 w-4 text-blue-600" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-blue-600">
-              ${stats.totalMonto.toFixed(2)}
-            </div>
+            <div className="text-2xl font-bold text-blue-600">${stats.totalMonto.toFixed(2)}</div>
           </CardContent>
         </Card>
       </div>
@@ -254,24 +210,15 @@ export default function NotasCreditoPage() {
                 className="pl-9"
               />
             </div>
-            
+
             <div className="flex gap-2">
-              <Button
-                variant={filterEstado === 'todos' ? 'default' : 'outline'}
-                onClick={() => setFilterEstado('todos')}
-              >
+              <Button variant={filterEstado === 'todos' ? 'default' : 'outline'} onClick={() => setFilterEstado('todos')}>
                 Todos
               </Button>
-              <Button
-                variant={filterEstado === 'emitida' ? 'default' : 'outline'}
-                onClick={() => setFilterEstado('emitida')}
-              >
+              <Button variant={filterEstado === 'emitida' ? 'default' : 'outline'} onClick={() => setFilterEstado('emitida')}>
                 Emitidas
               </Button>
-              <Button
-                variant={filterEstado === 'borrador' ? 'default' : 'outline'}
-                onClick={() => setFilterEstado('borrador')}
-              >
+              <Button variant={filterEstado === 'borrador' ? 'default' : 'outline'} onClick={() => setFilterEstado('borrador')}>
                 Borradores
               </Button>
             </div>
@@ -288,12 +235,10 @@ export default function NotasCreditoPage() {
               ))}
             </div>
           ) : filteredNotas.length === 0 ? (
-            <div className="text-center py-12">
-              <FileMinus className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-              <h3 className="text-lg font-semibold mb-2">No hay notas de crédito</h3>
-              <p className="text-muted-foreground mb-4">
-                Comienza creando tu primera nota de crédito
-              </p>
+            <div className="py-12 text-center">
+              <FileMinus className="mx-auto mb-4 h-12 w-12 text-muted-foreground" />
+              <h3 className="mb-2 text-lg font-semibold">No hay notas de crédito</h3>
+              <p className="mb-4 text-muted-foreground">Comienza creando tu primera nota de crédito</p>
               <Button onClick={() => router.push('/notas-credito/nueva')}>
                 <Plus className="mr-2 h-4 w-4" />
                 Nueva Nota de Crédito
@@ -317,14 +262,10 @@ export default function NotasCreditoPage() {
                   {filteredNotas.map((nota) => (
                     <TableRow key={nota.id}>
                       <TableCell className="font-medium">{nota.numero}</TableCell>
-                      <TableCell>
-                        {format(nota.fecha, 'dd/MM/yyyy', { locale: es })}
-                      </TableCell>
+                      <TableCell>{format(nota.fecha, 'dd/MM/yyyy', { locale: es })}</TableCell>
                       <TableCell>{nota.clienteNombre}</TableCell>
                       <TableCell className="max-w-xs truncate">{nota.concepto}</TableCell>
-                      <TableCell className="text-right font-semibold">
-                        ${nota.total.toFixed(2)}
-                      </TableCell>
+                      <TableCell className="text-right font-semibold">${nota.total.toFixed(2)}</TableCell>
                       <TableCell>{getEstadoBadge(nota.estado)}</TableCell>
                       <TableCell className="text-right">
                         <DropdownMenu>
@@ -334,22 +275,15 @@ export default function NotasCreditoPage() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem
-                              onClick={() => router.push(`/notas-credito/${nota.id}`)}
-                            >
+                            <DropdownMenuItem onClick={() => router.push(`/notas-credito/${nota.id}`)}>
                               <Eye className="mr-2 h-4 w-4" />
                               Ver Detalle
                             </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => router.push(`/notas-credito/editar/${nota.id}`)}
-                            >
+                            <DropdownMenuItem onClick={() => router.push(`/notas-credito/editar/${nota.id}`)}>
                               <Edit className="mr-2 h-4 w-4" />
                               Editar
                             </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => handleDelete(nota.id)}
-                              className="text-red-600"
-                            >
+                            <DropdownMenuItem onClick={() => handleDelete(nota.id)} className="text-red-600">
                               <Trash2 className="mr-2 h-4 w-4" />
                               Eliminar
                             </DropdownMenuItem>
