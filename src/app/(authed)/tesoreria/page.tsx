@@ -162,7 +162,7 @@ export default function TesoreriaPage() {
       ));
     } else { // It's a "cuenta por pagar"
       setCuentasPorPagar(cuentasPorPagar.map(p => 
-        p.id === selectedAccount.id ? { ...p, estado: 'Pagado' } : c
+        p.id === selectedAccount.id ? { ...p, estado: 'Pagado' } : p
       ));
     }
 

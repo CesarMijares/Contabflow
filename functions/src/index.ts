@@ -108,7 +108,7 @@ export const createCompany = functions
           code: account.code,
           name: account.name,
           type: account.type,
-          balance: account.balance || 0,
+          balance: 0,
           currency: companyData.currency || "USD",
           isActive: true,
           createdAt: admin.firestore.FieldValue.serverTimestamp(),

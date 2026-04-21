@@ -3,7 +3,7 @@
 import { ReactNode } from 'react';
 
 interface FirebaseErrorListenerProps {
-  children: ReactNode;
+  children?: ReactNode;
 }
 
 export const FirebaseErrorListener = ({ children }: FirebaseErrorListenerProps) => {

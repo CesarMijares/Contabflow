@@ -21,7 +21,16 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { Separator } from '@/components/ui/separator';
 
-const cuentas = [
+type CuentaMayor = {
+  codigo: string;
+  nombre: string;
+  saldoInicial: number;
+  movimientos: number;
+  saldoFinal: number;
+  status: string;
+};
+
+const cuentas: CuentaMayor[] = [
   // {
   //   codigo: '1.1.02',
   //   nombre: 'Bancos',

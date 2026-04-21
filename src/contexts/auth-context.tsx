@@ -20,6 +20,8 @@ interface UserProfile {
   companyIds: string[];
   activeCompanyId: string | null;
   role: string | null;
+  plan?: string;
+  subscriptionStatus?: string;
   status: 'active' | 'inactive';
   wizard?: any;
 }
@@ -120,7 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const isAuthenticated = !!user;
-  const isLoading = isUserLoading || (user && isProfileLoading);
+  const isLoading = isUserLoading || (!!user && isProfileLoading);
 
   return (
     <AuthContext.Provider

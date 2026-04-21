@@ -40,5 +40,6 @@ next-env.d.ts
 
 # Firebase
 serviceAccountKey.json
+functions/lib/
 
 

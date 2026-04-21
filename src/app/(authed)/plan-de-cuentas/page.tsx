@@ -37,6 +37,10 @@ const initialStats = [
   { title: 'Gastos', value: 0, color: 'text-orange-500' },
 ];
 
+type AccountTreeNode = FirestoreAccount & {
+  children: AccountTreeNode[];
+};
+
 export default function PlanDeCuentasPage() {
   const [viewMode, setViewMode] = useState<'tree' | 'list'>('tree');
   const { userProfile } = useAuth();
@@ -61,10 +65,10 @@ export default function PlanDeCuentasPage() {
   const accountTree = useMemo(() => {
     if (!accounts) return [];
 
-    const accountsMap = new Map(
+    const accountsMap = new Map<string, AccountTreeNode>(
       accounts.map((acc) => [acc.code, { ...acc, children: [] }])
     );
-    const tree: any[] = [];
+    const tree: AccountTreeNode[] = [];
 
     accounts.forEach((acc) => {
       if (acc.parentId && accountsMap.has(acc.parentId)) {

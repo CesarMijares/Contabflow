@@ -1,7 +1,6 @@
 import admin from 'firebase-admin';
 
-// Parsear el JSON de la cuenta de servicio
-let serviceAccount;
+let serviceAccount: Record<string, unknown>;
 
 try {
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) {
@@ -10,19 +9,19 @@ try {
 
   serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
 } catch (error) {
-  console.error('❌ Error parsing Firebase service account:', error);
+  console.error('Error parsing Firebase service account:', error);
   throw new Error('Invalid FIREBASE_SERVICE_ACCOUNT configuration');
 }
 
-// Inicializar Firebase Admin solo una vez
 if (!admin.apps.length) {
   try {
     admin.initializeApp({
-      credential: admin.credential.cert(serviceAccount),
+      credential: admin.credential.cert(
+        serviceAccount as admin.ServiceAccount
+      ),
     });
-    console.log('✅ Firebase Admin initialized successfully');
   } catch (error) {
-    console.error('❌ Error initializing Firebase Admin:', error);
+    console.error('Error initializing Firebase Admin:', error);
     throw error;
   }
 }
@@ -31,7 +30,3 @@ export const adminAuth = admin.auth();
 export const adminDb = admin.firestore();
 
 export default admin;
-
-
-
-

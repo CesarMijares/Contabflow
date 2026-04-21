@@ -44,7 +44,8 @@ const accountTypeToSpanish = {
 const AccountRow: React.FC<AccountRowProps> = ({ account, level }) => {
   const [isOpen, setIsOpen] = React.useState(level < 2);
 
-  const hasChildren = account.children && account.children.length > 0;
+  const children = account.children ?? [];
+  const hasChildren = children.length > 0;
   const Icon = hasChildren ? Folder : File;
   
   const getAccountColorClass = (tipo: Account['type']) => {
@@ -142,7 +143,7 @@ const AccountRow: React.FC<AccountRowProps> = ({ account, level }) => {
         </div>
         <CollapsibleContent>
           {hasChildren &&
-            account.children.map((child) => (
+            children.map((child) => (
               <AccountRow key={child.code} account={child} level={level + 1} />
             ))}
         </CollapsibleContent>
