@@ -42,4 +42,6 @@ next-env.d.ts
 serviceAccountKey.json
 functions/lib/
 
-
+# google cliente y secreto
+GOOGLE_CLIENT_ID="43455610429-sd4lfspfvm7k50vui1n672sd01i7aeo5.apps.googleusercontent.com"
+GOOGLE_CLIENT_SECRET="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"
