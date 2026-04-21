@@ -6,22 +6,16 @@ import {
   Plus,
   Search,
   ChevronDown,
-  Printer,
-  Download,
   Send,
   MoreVertical,
-  Trash2,
-  FilePenLine,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
-  CardFooter
 } from '@/components/ui/card';
 import {
   Table,
@@ -39,7 +33,6 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
@@ -88,7 +81,7 @@ const formatCurrency = (value: number) => {
 
 export default function FacturacionPage() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [productos, setProductos] = useState([
+  const [productos] = useState([
     { id: 1, codigo: 'PROD-001', descripcion: 'Desarrollo de Software', cantidad: 10, precioUnitario: 120.00, descuento: 0, precioTotal: 1200.00 },
     { id: 2, codigo: 'SERV-002', descripcion: 'Soporte Técnico', cantidad: 5, precioUnitario: 50.00, descuento: 0, precioTotal: 250.00 },
   ]);

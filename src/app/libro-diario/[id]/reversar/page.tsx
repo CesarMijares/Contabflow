@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
 import { Button } from '@/components/ui/button';
@@ -46,13 +46,7 @@ export default function ReversarAsientoPage() {
   const [motivo, setMotivo] = useState('');
   const [loadingAsiento, setLoadingAsiento] = useState(true);
 
-  useEffect(() => {
-    if (params.id && userProfile?.activeCompanyId) {
-      loadAsiento();
-    }
-  }, [params.id, userProfile]);
-
-  const loadAsiento = async () => {
+  const loadAsiento = useCallback(async () => {
     if (!params.id || !userProfile?.activeCompanyId) return;
 
     try {
@@ -86,7 +80,13 @@ export default function ReversarAsientoPage() {
     } finally {
       setLoadingAsiento(false);
     }
-  };
+  }, [params.id, router, toast, userProfile?.activeCompanyId]);
+
+  useEffect(() => {
+    if (params.id && userProfile?.activeCompanyId) {
+      loadAsiento();
+    }
+  }, [loadAsiento, params.id, userProfile?.activeCompanyId]);
 
   const handleReversar = async () => {
     if (!asiento || !userProfile?.activeCompanyId || !user) return;

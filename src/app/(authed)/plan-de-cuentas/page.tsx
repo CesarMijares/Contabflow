@@ -26,7 +26,6 @@ import { useAuth } from '@/contexts/auth-context';
 import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { collection, orderBy, query } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useToast } from '@/hooks/use-toast';
 
 const initialStats = [
   { title: 'Total Cuentas', value: 0, color: 'text-foreground' },

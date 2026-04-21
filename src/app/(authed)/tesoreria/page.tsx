@@ -9,7 +9,6 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  CardFooter,
 } from '@/components/ui/card';
 import {
   Dialog,
@@ -17,7 +16,6 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
@@ -34,7 +32,6 @@ import {
   Landmark,
   ArrowDownCircle,
   ArrowUpCircle,
-  Plus,
   Send,
   MoreHorizontal,
 } from 'lucide-react';

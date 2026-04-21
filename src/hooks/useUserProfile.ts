@@ -1,5 +1,5 @@
 // src/hooks/useUserProfile.ts
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { User } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase';

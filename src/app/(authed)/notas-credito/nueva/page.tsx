@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
 import { Button } from '@/components/ui/button';
@@ -56,13 +56,7 @@ export default function NuevaNotaCreditoPage() {
     },
   ]);
 
-  useEffect(() => {
-    if (userProfile?.activeCompanyId) {
-      loadClientes();
-    }
-  }, [userProfile]);
-
-  const loadClientes = async () => {
+  const loadClientes = useCallback(async () => {
     if (!userProfile?.activeCompanyId) return;
     try {
       const clientesRef = collection(db, 'companies', userProfile.activeCompanyId, 'clientes');
@@ -77,7 +71,13 @@ export default function NuevaNotaCreditoPage() {
         description: 'No se pudieron cargar los clientes',
       });
     }
-  };
+  }, [toast, userProfile?.activeCompanyId]);
+
+  useEffect(() => {
+    if (userProfile?.activeCompanyId) {
+      loadClientes();
+    }
+  }, [loadClientes, userProfile?.activeCompanyId]);
 
   const addItem = () => {
     setItems([

@@ -34,7 +34,7 @@ function validateEntry(lines: any[]) {
   }
 }
 
-async function validateFiscalRules(companyId: string, entryDate: string, lines: any[]) {
+async function validateFiscalRules(companyId: string, entryDate: string) {
   const periodId = entryDate.slice(0, 7);
   const periodRef = adminDb.collection('companies').doc(companyId).collection('closed_periods').doc(periodId);
   
@@ -106,7 +106,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 4. VALIDAR PERÍODO FISCAL
-    await validateFiscalRules(companyId, reversalDate, []);
+    await validateFiscalRules(companyId, reversalDate);
 
     // 5. OBTENER LÍNEAS ORIGINALES
     const linesSnap = await adminDb

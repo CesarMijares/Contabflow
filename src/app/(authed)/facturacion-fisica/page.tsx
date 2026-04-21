@@ -7,7 +7,6 @@ import {
   Trash2,
   Printer,
   FileCheck2,
-  CreditCard,
   Banknote,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -41,7 +40,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { cn } from '@/lib/utils';
 import { postJournalEntry } from '@/services/accounting-service';
 import { useAuth } from '@/contexts/auth-context';
 
@@ -63,7 +61,7 @@ const formatCurrency = (value: number) => {
 
 export default function FacturacionFisicaPage() {
   const router = useRouter();
-  const { user, userProfile } = useAuth();
+  const { userProfile } = useAuth();
   const { toast } = useToast();
 
   // Form state
@@ -85,7 +83,6 @@ export default function FacturacionFisicaPage() {
     setProductos(
       productos.map((p) => {
         if (p.id === id) {
-          const updatedValue = typeof value === 'string' ? parseFloat(value) || 0 : value;
           const updatedProduct = { ...p, [field]: value };
           if (field === 'cantidad' || field === 'precioUnitario') {
             updatedProduct.precioTotal = updatedProduct.cantidad * updatedProduct.precioUnitario;
@@ -224,7 +221,7 @@ export default function FacturacionFisicaPage() {
                     </div>
                     <div className="space-y-2">
                         <Label>Fecha de Emisión</Label>
-                        <DatePicker />
+                        <DatePicker date={date} onDateChange={setDate} />
                     </div>
                 </CardContent>
             </Card>

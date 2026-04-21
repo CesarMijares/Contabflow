@@ -2,8 +2,9 @@
 // src/app/(authed)/configuracion-fiscal/page.tsx
 
 import { useState, useEffect, useRef } from 'react'
+import Image from 'next/image'
 import { useAuth } from '@/contexts/auth-context'
-import { useFirebase, useMemoFirebase } from '@/firebase'
+import { useFirebase } from '@/firebase'
 import { doc, getDoc, setDoc } from 'firebase/firestore'
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { Button } from '@/components/ui/button'
@@ -281,9 +282,12 @@ export default function ConfiguracionFiscalPage() {
               </p>
               <div className="flex items-center gap-4">
                 {firma.logo_url ? (
-                  <img
+                  <Image
                     src={firma.logo_url}
                     alt="Logo"
+                    width={64}
+                    height={64}
+                    unoptimized
                     className="h-16 w-16 rounded-xl object-contain border border-gray-200"
                   />
                 ) : (

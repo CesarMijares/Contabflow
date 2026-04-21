@@ -13,7 +13,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useAuth } from '@/contexts/auth-context';
 import { LogOut, User as UserIcon, Settings, ChevronDown } from 'lucide-react';
-import { cn } from '@/lib/utils';
 
 export function UserNav() {
   const { user, userProfile, logout } = useAuth();

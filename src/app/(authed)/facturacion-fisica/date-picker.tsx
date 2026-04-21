@@ -13,8 +13,15 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 
-export function DatePicker() {
-  const [date, setDate] = useState<Date | undefined>(new Date());
+interface DatePickerProps {
+  date?: Date;
+  onDateChange?: (date: Date | undefined) => void;
+}
+
+export function DatePicker({ date: controlledDate, onDateChange }: DatePickerProps = {}) {
+  const [internalDate, setInternalDate] = useState<Date | undefined>(new Date());
+  const date = controlledDate ?? internalDate;
+  const handleSelect = onDateChange ?? setInternalDate;
 
   return (
     <Popover>
@@ -34,7 +41,7 @@ export function DatePicker() {
         <Calendar
           mode="single"
           selected={date}
-          onSelect={setDate}
+          onSelect={handleSelect}
           initialFocus
           locale={es}
         />

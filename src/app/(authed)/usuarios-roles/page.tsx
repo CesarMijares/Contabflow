@@ -42,7 +42,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Plus, MoreHorizontal, Trash2, UserPlus } from 'lucide-react';
+import { MoreHorizontal, Trash2, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 
 const initialUsers = [

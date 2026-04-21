@@ -137,7 +137,7 @@ function NavGroup({
   );
 }
 
-export function MainSidebar({ onClose }: { onClose?: () => void }) {
+export function MainSidebar({}: { onClose?: () => void }) {
   const pathname = usePathname();
   const { userProfile } = useAuth();
   const { firestore } = useFirebase();

@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import {
@@ -68,7 +67,6 @@ const formatCurrency = (value: number) => {
 };
 
 export default function ProduccionPage() {
-  const router = useRouter();
   const { toast } = useToast();
 
   const [productionQuantity, setProductionQuantity] = useState(100);

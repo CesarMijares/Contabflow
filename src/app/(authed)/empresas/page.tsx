@@ -99,7 +99,7 @@ export default function EmpresasPage() {
 
       router.push('/dashboard');
 
-    } catch (error: any) {
+    } catch {
       toast({
         variant: 'destructive',
         title: 'Error al seleccionar',

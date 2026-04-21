@@ -32,7 +32,6 @@ import {
   Save,
   Laptop,
   Monitor,
-  QrCode,
 } from 'lucide-react';
 import Image from 'next/image';
 import { useToast } from '@/hooks/use-toast';

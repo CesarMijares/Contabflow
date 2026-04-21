@@ -18,7 +18,6 @@ import {
 } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
-import { cn } from '@/lib/utils';
 import { Separator } from '@/components/ui/separator';
 
 type CuentaMayor = {

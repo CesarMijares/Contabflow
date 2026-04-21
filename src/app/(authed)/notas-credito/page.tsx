@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
 import { Button } from '@/components/ui/button';
@@ -36,13 +36,7 @@ export default function NotasCreditoPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterEstado, setFilterEstado] = useState<string>('todos');
 
-  useEffect(() => {
-    if (userProfile?.activeCompanyId) {
-      loadNotas();
-    }
-  }, [userProfile]);
-
-  const loadNotas = async () => {
+  const loadNotas = useCallback(async () => {
     if (!userProfile?.activeCompanyId) return;
 
     try {
@@ -67,7 +61,13 @@ export default function NotasCreditoPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [toast, userProfile?.activeCompanyId]);
+
+  useEffect(() => {
+    if (userProfile?.activeCompanyId) {
+      loadNotas();
+    }
+  }, [loadNotas, userProfile?.activeCompanyId]);
 
   const handleDelete = async (id: string) => {
     if (!userProfile?.activeCompanyId) return;

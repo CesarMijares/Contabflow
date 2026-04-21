@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 export async function POST(req: NextRequest) {
   try {
-    const { url, companyId } = await req.json()
+    const { url } = await req.json()
     if (!url) return NextResponse.json({ error: 'URL requerida' }, { status: 400 })
 
     // Descargar el archivo .p12
