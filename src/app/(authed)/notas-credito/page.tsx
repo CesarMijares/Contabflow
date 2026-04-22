@@ -1,21 +1,33 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
 import { Button } from '@/components/ui/button';
+import { Calendar } from '@/components/ui/calendar';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { FileMinus, Plus, Search, MoreVertical, Eye, Edit, Trash2, FileText, AlertCircle } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { collection, query, getDocs, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { format } from 'date-fns';
+import {
+  endOfDay,
+  endOfMonth,
+  endOfYear,
+  format,
+  isWithinInterval,
+  startOfDay,
+  startOfMonth,
+  startOfYear,
+} from 'date-fns';
 import { es } from 'date-fns/locale';
 import { useToast } from '@/hooks/use-toast';
 import { Skeleton } from '@/components/ui/skeleton';
+import type { DateRange } from 'react-day-picker';
 
 interface NotaCredito {
   id: string;
@@ -27,6 +39,8 @@ interface NotaCredito {
   estado: 'borrador' | 'emitida' | 'anulada';
 }
 
+type PeriodFilter = 'ALL' | 'TODAY' | 'THIS_MONTH' | 'THIS_YEAR' | 'CUSTOM';
+
 export default function NotasCreditoPage() {
   const router = useRouter();
   const { userProfile } = useAuth();
@@ -35,6 +49,9 @@ export default function NotasCreditoPage() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterEstado, setFilterEstado] = useState<string>('todos');
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('ALL');
+  const [customRange, setCustomRange] = useState<DateRange | undefined>();
+  const [isPeriodPopoverOpen, setIsPeriodPopoverOpen] = useState(false);
 
   const loadNotas = useCallback(async () => {
     if (!userProfile?.activeCompanyId) return;
@@ -106,23 +123,74 @@ export default function NotasCreditoPage() {
     return <Badge className={variants[estado as keyof typeof variants] || ''}>{labels[estado as keyof typeof labels] || estado}</Badge>;
   };
 
-  const filteredNotas = notas.filter((nota) => {
-    const matchesSearch =
-      nota.numero.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      nota.clienteNombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      nota.concepto.toLowerCase().includes(searchTerm.toLowerCase());
+  const filteredNotas = useMemo(() => {
+    const term = searchTerm.toLowerCase();
+    const now = new Date();
 
-    const matchesEstado = filterEstado === 'todos' || nota.estado === filterEstado;
+    return notas.filter((nota) => {
+      const matchesSearch =
+        nota.numero.toLowerCase().includes(term) ||
+        nota.clienteNombre.toLowerCase().includes(term) ||
+        nota.concepto.toLowerCase().includes(term);
 
-    return matchesSearch && matchesEstado;
-  });
+      const matchesEstado = filterEstado === 'todos' || nota.estado === filterEstado;
+      const matchesPeriod = (() => {
+        switch (periodFilter) {
+          case 'TODAY':
+            return isWithinInterval(nota.fecha, { start: startOfDay(now), end: endOfDay(now) });
+          case 'THIS_MONTH':
+            return isWithinInterval(nota.fecha, { start: startOfMonth(now), end: endOfMonth(now) });
+          case 'THIS_YEAR':
+            return isWithinInterval(nota.fecha, { start: startOfYear(now), end: endOfYear(now) });
+          case 'CUSTOM':
+            if (!customRange?.from) return true;
+            return isWithinInterval(nota.fecha, {
+              start: startOfDay(customRange.from),
+              end: endOfDay(customRange.to ?? customRange.from),
+            });
+          case 'ALL':
+          default:
+            return true;
+        }
+      })();
 
-  const stats = {
-    total: notas.length,
-    emitidas: notas.filter((n) => n.estado === 'emitida').length,
-    borradores: notas.filter((n) => n.estado === 'borrador').length,
-    totalMonto: notas.filter((n) => n.estado === 'emitida').reduce((sum, n) => sum + n.total, 0),
-  };
+      return matchesSearch && matchesEstado && matchesPeriod;
+    });
+  }, [notas, searchTerm, filterEstado, periodFilter, customRange]);
+
+  const stats = useMemo(
+    () => ({
+      total: filteredNotas.length,
+      emitidas: filteredNotas.filter((n) => n.estado === 'emitida').length,
+      borradores: filteredNotas.filter((n) => n.estado === 'borrador').length,
+      totalMonto: filteredNotas
+        .filter((n) => n.estado === 'emitida')
+        .reduce((sum, n) => sum + n.total, 0),
+    }),
+    [filteredNotas]
+  );
+
+  const periodLabel = useMemo(() => {
+    switch (periodFilter) {
+      case 'TODAY':
+        return 'Hoy';
+      case 'THIS_MONTH':
+        return 'Este mes';
+      case 'THIS_YEAR':
+        return 'Este año';
+      case 'CUSTOM':
+        if (customRange?.from && customRange?.to) {
+          return `${format(customRange.from, 'dd/MM/yyyy')} - ${format(customRange.to, 'dd/MM/yyyy')}`;
+        }
+        if (customRange?.from) {
+          return format(customRange.from, 'dd/MM/yyyy');
+        }
+        return 'Rango personalizado';
+      case 'ALL':
+      default:
+        return 'Todos los períodos';
+    }
+  }, [periodFilter, customRange]);
 
   if (!userProfile?.activeCompanyId) {
     return (
@@ -222,6 +290,46 @@ export default function NotasCreditoPage() {
                 Borradores
               </Button>
             </div>
+            <div className="w-full md:max-w-xs">
+              <Popover open={isPeriodPopoverOpen} onOpenChange={setIsPeriodPopoverOpen}>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" className="w-full justify-between">
+                    {periodLabel}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-[340px] space-y-3 p-3">
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button variant={periodFilter === 'ALL' ? 'default' : 'outline'} onClick={() => { setPeriodFilter('ALL'); setIsPeriodPopoverOpen(false); }}>Todos</Button>
+                    <Button variant={periodFilter === 'TODAY' ? 'default' : 'outline'} onClick={() => { setPeriodFilter('TODAY'); setIsPeriodPopoverOpen(false); }}>Hoy</Button>
+                    <Button variant={periodFilter === 'THIS_MONTH' ? 'default' : 'outline'} onClick={() => { setPeriodFilter('THIS_MONTH'); setIsPeriodPopoverOpen(false); }}>Este mes</Button>
+                    <Button variant={periodFilter === 'THIS_YEAR' ? 'default' : 'outline'} onClick={() => { setPeriodFilter('THIS_YEAR'); setIsPeriodPopoverOpen(false); }}>Este año</Button>
+                  </div>
+                  <div className="rounded-[5px] border p-3">
+                    <div className="mb-3 flex items-center justify-between">
+                      <div>
+                        <p className="text-sm font-medium">Rango personalizado</p>
+                        <p className="text-xs text-muted-foreground">Selecciona fecha inicial y final.</p>
+                      </div>
+                      {customRange?.from && (
+                        <Button variant="ghost" size="sm" onClick={() => { setCustomRange(undefined); setPeriodFilter('ALL'); }}>
+                          Limpiar
+                        </Button>
+                      )}
+                    </div>
+                    <Calendar
+                      mode="range"
+                      selected={customRange}
+                      onSelect={(range) => {
+                        setCustomRange(range);
+                        setPeriodFilter('CUSTOM');
+                      }}
+                      numberOfMonths={1}
+                      className="border-0 p-0 shadow-none"
+                    />
+                  </div>
+                </PopoverContent>
+              </Popover>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -237,12 +345,34 @@ export default function NotasCreditoPage() {
           ) : filteredNotas.length === 0 ? (
             <div className="py-12 text-center">
               <FileMinus className="mx-auto mb-4 h-12 w-12 text-muted-foreground" />
-              <h3 className="mb-2 text-lg font-semibold">No hay notas de crédito</h3>
-              <p className="mb-4 text-muted-foreground">Comienza creando tu primera nota de crédito</p>
-              <Button onClick={() => router.push('/notas-credito/nueva')}>
-                <Plus className="mr-2 h-4 w-4" />
-                Nueva Nota de Crédito
-              </Button>
+              {notas.length > 0 ? (
+                <>
+                  <h3 className="mb-2 text-lg font-semibold">No hay resultados para los filtros aplicados</h3>
+                  <p className="mb-4 text-muted-foreground">
+                    Ajusta la búsqueda, el estado o el período para encontrar notas de crédito.
+                  </p>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setFilterEstado('todos');
+                      setPeriodFilter('ALL');
+                      setCustomRange(undefined);
+                    }}
+                  >
+                    Limpiar filtros
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <h3 className="mb-2 text-lg font-semibold">No hay notas de crédito</h3>
+                  <p className="mb-4 text-muted-foreground">Comienza creando tu primera nota de crédito</p>
+                  <Button onClick={() => router.push('/notas-credito/nueva')}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Nueva Nota de Crédito
+                  </Button>
+                </>
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">

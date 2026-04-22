@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import {
   Collapsible,
   CollapsibleContent,
@@ -26,11 +27,13 @@ export type Account = {
 
 interface AccountTreeProps {
   accounts: Account[];
+  onDelete?: (account: Account) => void;
 }
 
 interface AccountRowProps {
   account: Account;
   level: number;
+  onDelete?: (account: Account) => void;
 }
 
 const accountTypeToSpanish = {
@@ -41,7 +44,7 @@ const accountTypeToSpanish = {
   EXPENSE: 'Gasto',
 };
 
-const AccountRow: React.FC<AccountRowProps> = ({ account, level }) => {
+const AccountRow: React.FC<AccountRowProps> = ({ account, level, onDelete }) => {
   const [isOpen, setIsOpen] = React.useState(level < 2);
 
   const children = account.children ?? [];
@@ -129,11 +132,16 @@ const AccountRow: React.FC<AccountRowProps> = ({ account, level }) => {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link href={`/plan-de-cuentas/${account.code}/editar`}>
                   <Pencil className="mr-2 h-4 w-4" />
                   Editar
+                  </Link>
                 </DropdownMenuItem>
-                <DropdownMenuItem className="text-red-500">
+                <DropdownMenuItem
+                  className="text-red-500"
+                  onClick={() => onDelete?.(account)}
+                >
                   <Trash2 className="mr-2 h-4 w-4" />
                   Eliminar
                 </DropdownMenuItem>
@@ -144,7 +152,12 @@ const AccountRow: React.FC<AccountRowProps> = ({ account, level }) => {
         <CollapsibleContent>
           {hasChildren &&
             children.map((child) => (
-              <AccountRow key={child.code} account={child} level={level + 1} />
+              <AccountRow
+                key={child.code}
+                account={child}
+                level={level + 1}
+                onDelete={onDelete}
+              />
             ))}
         </CollapsibleContent>
       </div>
@@ -152,11 +165,11 @@ const AccountRow: React.FC<AccountRowProps> = ({ account, level }) => {
   );
 };
 
-export function AccountTree({ accounts }: AccountTreeProps) {
+export function AccountTree({ accounts, onDelete }: AccountTreeProps) {
   return (
     <div className="space-y-1 p-2">
       {accounts.map((account) => (
-        <AccountRow key={account.code} account={account} level={0} />
+        <AccountRow key={account.code} account={account} level={0} onDelete={onDelete} />
       ))}
     </div>
   );

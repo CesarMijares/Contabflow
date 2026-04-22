@@ -1,109 +1,110 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { adminDb, adminAuth } from '@/lib/firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { normalizeAccountType } from '@/lib/chart-of-accounts-import';
+import { createAuditRecordAdmin } from '@/lib/audit-admin';
+
+async function requireMembership(companyId: string, uid: string) {
+  const membershipRef = adminDb.collection('companies').doc(companyId).collection('users').doc(uid);
+  const membershipSnap = await membershipRef.get();
+  return membershipSnap.exists;
+}
 
 export async function POST(request: NextRequest) {
   try {
-    // 1. Verificar autenticación
     const authHeader = request.headers.get('Authorization');
     if (!authHeader?.startsWith('Bearer ')) {
-      return NextResponse.json(
-        { error: 'No autorizado' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
     const token = authHeader.split('Bearer ')[1];
     const decodedToken = await adminAuth.verifyIdToken(token);
     const uid = decodedToken.uid;
 
-    // 2. Obtener datos del body
     const body = await request.json();
     const {
       codigo,
       nombre,
       tipoCuenta,
       cuentaPadre,
-      nivelCuenta,
       descripcion,
       companyId,
     } = body;
 
-    // 3. Validaciones
     if (!codigo || !nombre || !tipoCuenta || !companyId) {
-      return NextResponse.json(
-        { error: 'Faltan campos requeridos' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'Faltan campos requeridos' }, { status: 400 });
     }
 
-    // 4. Verificar que el código no esté duplicado en la empresa
-    const cuentasRef = adminDb.collection('planCuentas');
-    const duplicado = await cuentasRef
-      .where('companyId', '==', companyId)
-      .where('codigo', '==', codigo.trim())
-      .get();
+    const hasMembership = await requireMembership(companyId, uid);
+    if (!hasMembership) {
+      return NextResponse.json({ error: 'No tienes acceso a esta empresa' }, { status: 403 });
+    }
 
-    if (!duplicado.empty) {
+    const code = String(codigo).trim();
+    const name = String(nombre).trim();
+    const type = normalizeAccountType(tipoCuenta);
+
+    if (!type) {
+      return NextResponse.json({ error: 'Tipo de cuenta inválido' }, { status: 400 });
+    }
+
+    const accountRef = adminDb
+      .collection('companies')
+      .doc(companyId)
+      .collection('chart_of_accounts')
+      .doc(code);
+
+    const existingSnap = await accountRef.get();
+    if (existingSnap.exists) {
       return NextResponse.json(
-        { error: `El código ${codigo} ya existe en el plan de cuentas` },
+        { error: `El código ${code} ya existe en el plan de cuentas` },
         { status: 409 }
       );
     }
 
-    // 5. Determinar naturaleza según tipo
-    const naturalezaMap: Record<string, string> = {
-      activo: 'deudora',
-      gasto: 'deudora',
-      pasivo: 'acreedora',
-      patrimonio: 'acreedora',
-      ingreso: 'acreedora',
-    };
-    const naturaleza = naturalezaMap[tipoCuenta] || 'deudora';
-
-    // 6. Calcular nivel según código
-    const nivel = codigo.trim().split('.').length;
-
-    // 7. Crear la cuenta
-    const nuevaCuenta = {
-      codigo: codigo.trim(),
-      nombre: nombre.trim(),
-      tipoCuenta,
-      naturaleza,
-      nivel,
-      cuentaPadre: cuentaPadre || null,
-      esAcumulativa: nivelCuenta === 'grupo',
-      estado: 'activa',
-      saldo: 0,
-      descripcion: descripcion?.trim() || null,
-      companyId,
-      createdBy: uid,
+    await accountRef.set({
+      code,
+      name,
+      type,
+      parentId: cuentaPadre || null,
+      isActive: true,
+      acceptsEntries: true,
+      description: descripcion?.trim() || null,
+      balance: 0,
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
-    };
+      createdBy: uid,
+    });
 
-    // 8. Guardar en Firestore
-    const docRef = await cuentasRef.add(nuevaCuenta);
+    await createAuditRecordAdmin({
+      companyId,
+      uid,
+      action: 'CREAR',
+      module: 'Plan de Cuentas',
+      description: `Creó la cuenta contable ${code} - ${name}.`,
+    });
 
-    // 9. Respuesta exitosa
     return NextResponse.json(
       {
         success: true,
-        message: `Cuenta ${codigo} creada correctamente`,
-        id: docRef.id,
+        message: `Cuenta ${code} creada correctamente`,
         cuenta: {
-          id: docRef.id,
-          ...nuevaCuenta,
-          createdAt: new Date().toISOString(),
+          id: code,
+          code,
+          name,
+          type,
+          parentId: cuentaPadre || null,
+          isActive: true,
+          acceptsEntries: true,
+          description: descripcion?.trim() || null,
+          balance: 0,
         },
       },
       { status: 201 }
     );
-
   } catch (error: any) {
     console.error('Error en API plan-cuentas:', error);
 
-    // Error de token inválido
     if (error.code === 'auth/id-token-expired' || error.code === 'auth/invalid-id-token') {
       return NextResponse.json(
         { error: 'Sesión expirada. Por favor inicia sesión nuevamente.' },
@@ -120,45 +121,42 @@ export async function POST(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   try {
-    // 1. Verificar autenticación
     const authHeader = request.headers.get('Authorization');
     if (!authHeader?.startsWith('Bearer ')) {
-      return NextResponse.json(
-        { error: 'No autorizado' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
     }
 
     const token = authHeader.split('Bearer ')[1];
-    await adminAuth.verifyIdToken(token);
+    const decodedToken = await adminAuth.verifyIdToken(token);
+    const uid = decodedToken.uid;
 
-    // 2. Obtener companyId del query
     const { searchParams } = new URL(request.url);
     const companyId = searchParams.get('companyId');
 
     if (!companyId) {
-      return NextResponse.json(
-        { error: 'companyId es requerido' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'companyId es requerido' }, { status: 400 });
     }
 
-    // 3. Obtener cuentas de la empresa
+    const hasMembership = await requireMembership(companyId, uid);
+    if (!hasMembership) {
+      return NextResponse.json({ error: 'No tienes acceso a esta empresa' }, { status: 403 });
+    }
+
     const snapshot = await adminDb
-      .collection('planCuentas')
-      .where('companyId', '==', companyId)
-      .orderBy('codigo', 'asc')
+      .collection('companies')
+      .doc(companyId)
+      .collection('chart_of_accounts')
+      .orderBy('code', 'asc')
       .get();
 
-    const cuentas = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data(),
-      createdAt: doc.data().createdAt?.toDate?.()?.toISOString() || null,
-      updatedAt: doc.data().updatedAt?.toDate?.()?.toISOString() || null,
+    const cuentas = snapshot.docs.map((snapshotDoc) => ({
+      id: snapshotDoc.id,
+      ...snapshotDoc.data(),
+      createdAt: snapshotDoc.data().createdAt?.toDate?.()?.toISOString() || null,
+      updatedAt: snapshotDoc.data().updatedAt?.toDate?.()?.toISOString() || null,
     }));
 
     return NextResponse.json({ cuentas }, { status: 200 });
-
   } catch (error: any) {
     console.error('Error en GET plan-cuentas:', error);
     return NextResponse.json(
@@ -166,4 +164,4 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     );
   }
-      }
+}

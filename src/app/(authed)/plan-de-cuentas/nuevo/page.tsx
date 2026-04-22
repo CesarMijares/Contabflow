@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/contexts/auth-context';
 import Link from 'next/link';
+import { collection, orderBy, query } from 'firebase/firestore';
+import { useAuth } from '@/contexts/auth-context';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -19,12 +20,20 @@ import {
 } from '@/components/ui/select';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { useToast } from '@/hooks/use-toast';
+import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
+
+type FirestoreAccount = {
+  id: string;
+  code: string;
+  name: string;
+};
 
 export default function NuevaCuentaPage() {
   const SIN_CUENTA_PADRE = '__sin_cuenta_padre__';
   const router = useRouter();
   const { userProfile, user } = useAuth();
   const { toast } = useToast();
+  const { firestore } = useFirebase();
 
   const [loading, setLoading] = useState(false);
   const [codigo, setCodigo] = useState('');
@@ -33,6 +42,26 @@ export default function NuevaCuentaPage() {
   const [cuentaPadre, setCuentaPadre] = useState(SIN_CUENTA_PADRE);
   const [nivelCuenta, setNivelCuenta] = useState('detalle');
   const [descripcion, setDescripcion] = useState('');
+
+  const accountsQuery = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.activeCompanyId) return null;
+    return query(
+      collection(
+        firestore,
+        'companies',
+        userProfile.activeCompanyId,
+        'chart_of_accounts'
+      ),
+      orderBy('code')
+    );
+  }, [firestore, userProfile?.activeCompanyId]);
+
+  const { data: accounts } = useCollection<FirestoreAccount>(accountsQuery);
+
+  const parentOptions = useMemo(
+    () => (accounts ?? []).filter((account) => account.code !== codigo.trim()),
+    [accounts, codigo]
+  );
 
   const handleGuardar = async () => {
     if (!codigo.trim() || !nombre.trim() || !tipoCuenta) {
@@ -83,14 +112,13 @@ export default function NuevaCuentaPage() {
 
       toast({
         title: 'Éxito',
-        description: `Cuenta ${codigo} creada correctamente.`,
+        description: `Cuenta ${codigo.trim()} creada correctamente.`,
       });
 
       setTimeout(() => {
         router.push('/plan-de-cuentas');
       }, 1000);
     } catch (error: any) {
-      console.error('Error:', error);
       toast({
         variant: 'destructive',
         title: 'Error',
@@ -138,7 +166,7 @@ export default function NuevaCuentaPage() {
                 <Label htmlFor="nombre">Nombre de la Cuenta *</Label>
                 <Input
                   id="nombre"
-                  placeholder="Ej: Caja General"
+                  placeholder="Nombre de la cuenta"
                   value={nombre}
                   onChange={(e) => setNombre(e.target.value)}
                 />
@@ -168,9 +196,11 @@ export default function NuevaCuentaPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={SIN_CUENTA_PADRE}>Sin cuenta padre</SelectItem>
-                    <SelectItem value="1.2.01">1.2.01 - Inventario</SelectItem>
-                    <SelectItem value="1.1.01">1.1.01 - Caja y Bancos</SelectItem>
-                    <SelectItem value="2.1.01">2.1.01 - Cuentas por Pagar</SelectItem>
+                    {parentOptions.map((account) => (
+                      <SelectItem key={account.code} value={account.code}>
+                        {account.code} - {account.name}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

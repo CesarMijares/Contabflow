@@ -5,7 +5,6 @@ import { MainSidebar } from '@/components/layout/main-sidebar';
 import { UserNav } from '@/components/layout/user-nav';
 import { Button } from '@/components/ui/button';
 import { Bell, HelpCircle, Calendar, Clock, PanelLeft } from 'lucide-react';
-import { ProveedoresProvider } from '@/contexts/proveedores-context';
 import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -48,10 +47,9 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
 
   return (
     <AuthGuard>
-      <ProveedoresProvider>
-        {/* SidebarProvider se mantiene para que useSidebar() no crashee en otros componentes */}
-        <SidebarProvider>
-          <div className="flex min-h-screen w-full bg-background">
+      {/* SidebarProvider se mantiene para que useSidebar() no crashee en otros componentes */}
+      <SidebarProvider>
+        <div className="flex min-h-screen w-full bg-background">
 
             {/* Overlay mobile */}
             {sidebarOpen && (
@@ -170,8 +168,7 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
               <div className="flex-1 overflow-auto">{children}</div>
             </div>
           </div>
-        </SidebarProvider>
-      </ProveedoresProvider>
+      </SidebarProvider>
     </AuthGuard>
   );
 }

@@ -58,11 +58,31 @@ service cloud.firestore {
       allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
     }
 
+    match /companies/{companyId}/proveedores/{providerId} {
+      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
+    }
+
     match /companies/{companyId}/notasCredito/{noteId} {
       allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
     }
 
     match /companies/{companyId}/productos/{productId} {
+      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
+    }
+
+    match /companies/{companyId}/product_categories/{categoryId} {
+      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
+    }
+
+    match /companies/{companyId}/production_orders/{orderId} {
+      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
+    }
+
+    match /companies/{companyId}/facturas/{invoiceId} {
+      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
+    }
+
+    match /companies/{companyId}/auditoria/{auditId} {
       allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
     }
 

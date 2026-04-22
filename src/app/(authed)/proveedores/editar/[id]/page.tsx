@@ -3,14 +3,9 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CardFooter,
-} from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -23,80 +18,137 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useAuth } from '@/contexts/auth-context';
+import { useDoc, useFirebase, useMemoFirebase } from '@/firebase';
+import { useToast } from '@/hooks/use-toast';
+import { createAuditRecordClient } from '@/lib/audit-client';
 
-// Mock data - replace with Firebase data later
-const proveedores = [
-  {
-    id: 'prov_1',
-    nombre: 'Office Supplies Co.',
-    ruc: '0987654321001',
-    email: 'sales@officesupplies.com',
-    telefono: '042123456',
-    estado: 'Activo',
-    tipoId: 'ruc',
-    direccion: 'Av. Principal 123',
-  },
-  {
-    id: 'prov_2',
-    nombre: 'Marketing Digital Pro',
-    ruc: '0912345678001',
-    email: 'contact@marketingpro.com',
-    telefono: '042789012',
-    estado: 'Activo',
-    tipoId: 'ruc',
-    direccion: 'Av. Secundaria 456',
-  },
-  {
-    id: 'prov_3',
-    nombre: 'Limpieza Total S.A.',
-    ruc: '0955544332001',
-    email: 'info@limpiezatotal.com',
-    telefono: '042333444',
-    estado: 'Inactivo',
-    tipoId: 'ruc',
-    direccion: 'Av. Terciaria 789',
-  },
-];
-
-const getProviderById = (id: string) => proveedores.find((c) => c.id === id);
+type Proveedor = {
+  id: string;
+  nombre: string;
+  ruc: string;
+  email: string;
+  telefono?: string;
+  estado: 'Activo' | 'Inactivo';
+  tipoId: 'ruc' | 'cedula' | 'pasaporte';
+  direccion?: string;
+};
 
 export default function EditarProveedorPage() {
   const router = useRouter();
-  const params = useParams();
-  const [provider, setProvider] = useState<any>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const params = useParams<{ id: string }>();
+  const providerId = typeof params?.id === 'string' ? params.id : '';
+  const { userProfile, user } = useAuth();
+  const { firestore } = useFirebase();
+  const { toast } = useToast();
+
+  const providerDocRef = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.activeCompanyId || !providerId) return null;
+    return doc(firestore, 'companies', userProfile.activeCompanyId, 'proveedores', providerId);
+  }, [firestore, userProfile?.activeCompanyId, providerId]);
+
+  const { data: provider, isLoading } = useDoc<Proveedor>(providerDocRef);
+
+  const [nombre, setNombre] = useState('');
+  const [tipoId, setTipoId] = useState<'ruc' | 'cedula' | 'pasaporte'>('ruc');
+  const [ruc, setRuc] = useState('');
+  const [email, setEmail] = useState('');
+  const [telefono, setTelefono] = useState('');
+  const [direccion, setDireccion] = useState('');
+  const [estado, setEstado] = useState<'Activo' | 'Inactivo'>('Activo');
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    const id = Array.isArray(params.id) ? params.id[0] : params.id;
-    if (id) {
-      const foundProvider = getProviderById(id);
-      if (foundProvider) {
-        setProvider(foundProvider);
-      } else {
-        router.push('/proveedores');
-      }
-      setIsLoading(false);
+    if (!provider) return;
+    setNombre(provider.nombre ?? '');
+    setTipoId(provider.tipoId ?? 'ruc');
+    setRuc(provider.ruc ?? '');
+    setEmail(provider.email ?? '');
+    setTelefono(provider.telefono ?? '');
+    setDireccion(provider.direccion ?? '');
+    setEstado(provider.estado ?? 'Activo');
+  }, [provider]);
+
+  const handleSave = async () => {
+    if (!providerDocRef || !nombre.trim() || !ruc.trim() || !email.trim()) {
+      toast({
+        variant: 'destructive',
+        title: 'Campos incompletos',
+        description: 'Completa los campos obligatorios del proveedor.',
+      });
+      return;
     }
-  }, [params.id, router]);
-  
+
+    setIsSaving(true);
+    try {
+      await updateDoc(providerDocRef, {
+        nombre: nombre.trim(),
+        tipoId,
+        ruc: ruc.trim(),
+        email: email.trim(),
+        telefono: telefono.trim() || '',
+        direccion: direccion.trim() || '',
+        estado,
+        updatedAt: serverTimestamp(),
+      });
+
+      await createAuditRecordClient({
+        firestore,
+        companyId: userProfile!.activeCompanyId!,
+        user: user!,
+        profile: userProfile,
+        action: 'EDITAR',
+        module: 'Proveedores',
+        description: `Actualizó el proveedor ${nombre.trim()} (${ruc.trim()}).`,
+      });
+
+      toast({
+        title: 'Proveedor actualizado',
+        description: `Se actualizó ${nombre.trim()} correctamente.`,
+      });
+      router.push('/proveedores');
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error al actualizar',
+        description: error.message || 'No se pudo actualizar el proveedor.',
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   if (isLoading) {
     return (
-        <div className="flex-1 space-y-6 p-4 sm:p-6 md:p-8">
-            <Skeleton className="h-10 w-1/2" />
-            <Skeleton className="h-6 w-1/3" />
-            <Card>
-                <CardHeader><Skeleton className="h-8 w-1/4" /></CardHeader>
-                <CardContent className="space-y-4">
-                    <Skeleton className="h-10 w-full" />
-                    <Skeleton className="h-24 w-full" />
-                </CardContent>
-            </Card>
-        </div>
-    )
+      <div className="flex-1 space-y-6 p-4 sm:p-6 md:p-8">
+        <Skeleton className="h-10 w-1/2" />
+        <Skeleton className="h-6 w-1/3" />
+        <Card>
+          <CardHeader>
+            <Skeleton className="h-8 w-1/4" />
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-24 w-full" />
+          </CardContent>
+        </Card>
+      </div>
+    );
   }
 
   if (!provider) {
-    return null;
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-muted/40">
+        <Card className="w-full max-w-md">
+          <CardContent className="space-y-4 p-6 text-center">
+            <p className="font-medium">Proveedor no encontrado</p>
+            <Button asChild>
+              <Link href="/proveedores">Volver a proveedores</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
   }
 
   return (
@@ -104,9 +156,7 @@ export default function EditarProveedorPage() {
       <div className="flex-1 space-y-6 p-4 sm:p-6 md:p-8">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="font-headline text-3xl font-bold">
-              Editar Proveedor
-            </h1>
+            <h1 className="font-headline text-3xl font-bold">Editar Proveedor</h1>
             <p className="text-muted-foreground">
               Actualiza la información de {provider.nombre}.
             </p>
@@ -122,20 +172,18 @@ export default function EditarProveedorPage() {
         <Card>
           <CardHeader className="flex flex-row items-center gap-3">
             <User className="h-6 w-6" />
-            <CardTitle className="font-headline text-xl">
-              Información del Proveedor
-            </CardTitle>
+            <CardTitle className="font-headline text-xl">Información del Proveedor</CardTitle>
           </CardHeader>
           <CardContent>
             <form className="grid gap-6 md:grid-cols-2">
               <div className="space-y-2 md:col-span-2">
                 <Label htmlFor="nombre">Nombre Completo o Razón Social *</Label>
-                <Input id="nombre" defaultValue={provider.nombre} />
+                <Input id="nombre" value={nombre} onChange={(e) => setNombre(e.target.value)} />
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="tipo-id">Tipo de Identificación</Label>
-                <Select defaultValue={provider.tipoId}>
+                <Select value={tipoId} onValueChange={(value) => setTipoId(value as typeof tipoId)}>
                   <SelectTrigger id="tipo-id">
                     <SelectValue placeholder="Seleccionar tipo" />
                   </SelectTrigger>
@@ -149,33 +197,51 @@ export default function EditarProveedorPage() {
 
               <div className="space-y-2">
                 <Label htmlFor="ruc">Número de Identificación *</Label>
-                <Input id="ruc" defaultValue={provider.ruc} />
+                <Input id="ruc" value={ruc} onChange={(e) => setRuc(e.target.value)} />
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="email">Correo Electrónico *</Label>
-                <Input id="email" type="email" defaultValue={provider.email} />
+                <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="telefono">Teléfono</Label>
-                <Input id="telefono" defaultValue={provider.telefono} />
+                <Input id="telefono" value={telefono} onChange={(e) => setTelefono(e.target.value)} />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="estado">Estado</Label>
+                <Select value={estado} onValueChange={(value) => setEstado(value as typeof estado)}>
+                  <SelectTrigger id="estado">
+                    <SelectValue placeholder="Seleccionar estado" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Activo">Activo</SelectItem>
+                    <SelectItem value="Inactivo">Inactivo</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
 
               <div className="space-y-2 md:col-span-2">
                 <Label htmlFor="direccion">Dirección</Label>
                 <Textarea
                   id="direccion"
-                  defaultValue={provider.direccion}
+                  value={direccion}
+                  onChange={(e) => setDireccion(e.target.value)}
                   className="min-h-[80px]"
                 />
               </div>
             </form>
           </CardContent>
           <CardFooter className="border-t px-6 py-4">
-            <Button className="ml-auto bg-[#1e61f0] hover:bg-[#1e61f0]/90 rounded-[3px]">
+            <Button
+              onClick={handleSave}
+              disabled={isSaving}
+              className="ml-auto rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90"
+            >
               <Save className="mr-2 h-4 w-4" />
-              Actualizar Proveedor
+              {isSaving ? 'Actualizando...' : 'Actualizar Proveedor'}
             </Button>
           </CardFooter>
         </Card>

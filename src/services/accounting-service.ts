@@ -13,7 +13,10 @@ interface JournalEntryData {
   companyId: string;
   date: string;
   description: string;
-  reference?: any;
+  reference?: {
+    module?: string;
+    operationId?: string;
+  };
   lines: JournalLine[];
 }
 
@@ -102,4 +105,85 @@ export async function reverseJournalEntry(data: ReverseEntryData) {
     console.error("❌ Error al revertir asiento:", error);
     throw error;
   }
+}
+
+export async function saveJournalDraft(data: JournalEntryData, draftId?: string) {
+  const { auth } = initializeFirebase();
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error('Usuario no autenticado');
+  }
+
+  const token = await user.getIdToken();
+  const endpoint = draftId ? `/api/accounting/drafts/${draftId}` : '/api/accounting/drafts';
+
+  const response = await fetch(endpoint, {
+    method: draftId ? 'PATCH' : 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.error || 'Error al guardar el borrador');
+  }
+
+  return result;
+}
+
+export async function publishJournalDraft(companyId: string, draftId: string) {
+  const { auth } = initializeFirebase();
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error('Usuario no autenticado');
+  }
+
+  const token = await user.getIdToken();
+  const response = await fetch(`/api/accounting/drafts/${draftId}/publish`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ companyId }),
+  });
+
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.error || 'Error al publicar el borrador');
+  }
+
+  return result;
+}
+
+export async function deleteJournalDraft(companyId: string, draftId: string) {
+  const { auth } = initializeFirebase();
+  const user = auth.currentUser;
+
+  if (!user) {
+    throw new Error('Usuario no autenticado');
+  }
+
+  const token = await user.getIdToken();
+  const response = await fetch(
+    `/api/accounting/drafts/${draftId}?companyId=${encodeURIComponent(companyId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.error || 'Error al eliminar el borrador');
+  }
+
+  return result;
 }

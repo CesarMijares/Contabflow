@@ -13,6 +13,7 @@ import {
   Upload, FileCheck, AlertCircle, CheckCircle2,
   Building2, Shield, Save, RefreshCw, Receipt, Scale,
 } from 'lucide-react'
+import { createAuditRecordClient } from '@/lib/audit-client'
 
 // ─── Tipos ───────────────────────────────────────────────────────
 type PerfilFirma = {
@@ -23,6 +24,12 @@ type PerfilFirma = {
   fecha_vigencia?:          string
   propietario?:             string
   logo_url?:                string
+  nombre_comercial?:        string
+  direccion_matriz?:        string
+  direccion_establecimiento?: string
+  codigo_establecimiento?:  string
+  punto_emision?:           string
+  secuencial_actual?:       number
   ambiente:                 'pruebas' | 'produccion'
   updated_at?:              string
 }
@@ -42,7 +49,14 @@ type Obligaciones = {
 }
 
 const DEFAULT_FIRMA: PerfilFirma = {
-  tipo_firma: 'archivo', ambiente: 'pruebas',
+  tipo_firma: 'archivo',
+  ambiente: 'pruebas',
+  nombre_comercial: '',
+  direccion_matriz: '',
+  direccion_establecimiento: '',
+  codigo_establecimiento: '001',
+  punto_emision: '001',
+  secuencial_actual: 0,
 }
 const DEFAULT_IMPUESTOS: Impuestos = { iva: 15 }
 const DEFAULT_OBLIGACIONES: Obligaciones = {
@@ -53,7 +67,7 @@ const DEFAULT_OBLIGACIONES: Obligaciones = {
 
 // ─── Componente principal ─────────────────────────────────────────
 export default function ConfiguracionFiscalPage() {
-  const { userProfile }        = useAuth()
+  const { userProfile, user }  = useAuth()
   const { firestore, storage } = useFirebase() as any
   const companyId              = userProfile?.activeCompanyId
 
@@ -158,12 +172,39 @@ export default function ConfiguracionFiscalPage() {
       if (tab === 'firma') {
         await setDoc(doc(firestore, 'companies', companyId, 'config', 'perfil_firma'),
           { ...firma, updated_at: ts }, { merge: true })
+        await createAuditRecordClient({
+          firestore,
+          companyId,
+          user: user!,
+          profile: userProfile,
+          action: 'CONFIGURAR',
+          module: 'Configuración Fiscal',
+          description: `Actualizó firma electrónica y datos del emisor en ambiente ${firma.ambiente}.`,
+        })
       } else if (tab === 'impuestos') {
         await setDoc(doc(firestore, 'companies', companyId, 'config', 'impuestos'),
           { ...impuestos, updated_at: ts }, { merge: true })
+        await createAuditRecordClient({
+          firestore,
+          companyId,
+          user: user!,
+          profile: userProfile,
+          action: 'CONFIGURAR',
+          module: 'Configuración Fiscal',
+          description: `Actualizó impuestos. IVA configurado en ${impuestos.iva}%.`,
+        })
       } else {
         await setDoc(doc(firestore, 'companies', companyId, 'config', 'obligaciones'),
           { ...obligaciones, updated_at: ts }, { merge: true })
+        await createAuditRecordClient({
+          firestore,
+          companyId,
+          user: user!,
+          profile: userProfile,
+          action: 'CONFIGURAR',
+          module: 'Configuración Fiscal',
+          description: 'Actualizó obligaciones tributarias de la empresa.',
+        })
       }
       flash('Cambios guardados ✓')
     } catch { flash('Error al guardar', false) }
@@ -311,6 +352,92 @@ export default function ConfiguracionFiscalPage() {
                 </div>
               </div>
               <input ref={logoRef} type="file" accept=".jpg,.jpeg,.png" className="hidden" onChange={subirLogo} />
+            </div>
+
+            <div className="rounded-xl border border-gray-200 bg-white p-5">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-4">
+                Datos del emisor SRI
+              </h2>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                    Nombre comercial
+                  </label>
+                  <input
+                    value={firma.nombre_comercial || ''}
+                    onChange={e => setFirma(p => ({ ...p, nombre_comercial: e.target.value }))}
+                    placeholder="Nombre comercial visible en el comprobante"
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                    Dirección matriz <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    value={firma.direccion_matriz || ''}
+                    onChange={e => setFirma(p => ({ ...p, direccion_matriz: e.target.value }))}
+                    placeholder="Dirección fiscal matriz"
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                    Dirección establecimiento <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    value={firma.direccion_establecimiento || ''}
+                    onChange={e => setFirma(p => ({ ...p, direccion_establecimiento: e.target.value }))}
+                    placeholder="Dirección del punto de emisión"
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  />
+                </div>
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                      Estab. <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      value={firma.codigo_establecimiento || '001'}
+                      maxLength={3}
+                      onChange={e => setFirma(p => ({ ...p, codigo_establecimiento: e.target.value.replace(/\D/g, '').slice(0, 3) }))}
+                      placeholder="001"
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                      Pto. Emi. <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      value={firma.punto_emision || '001'}
+                      maxLength={3}
+                      onChange={e => setFirma(p => ({ ...p, punto_emision: e.target.value.replace(/\D/g, '').slice(0, 3) }))}
+                      placeholder="001"
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                      Sec. actual
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={firma.secuencial_actual ?? 0}
+                      onChange={e => setFirma(p => ({ ...p, secuencial_actual: Number(e.target.value) || 0 }))}
+                      placeholder="0"
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 flex items-start gap-2 rounded-xl bg-blue-50 border border-blue-200 px-4 py-3 text-xs text-blue-700">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                Estos datos se usan para construir el XML y la numeración del comprobante electrónico.
+              </div>
             </div>
 
             {/* Certificado */}

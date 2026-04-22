@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo } from 'react';
+import { collection, query } from 'firebase/firestore';
 import { SidebarTrigger } from '@/components/ui/sidebar';
-import { Button } from '@/components/ui/button';
 import {
   Card,
   CardContent,
@@ -11,16 +11,6 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
-import { Input } from '@/components/ui/input';
-import {
   Table,
   TableBody,
   TableCell,
@@ -28,154 +18,202 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import {
-  Landmark,
-  ArrowDownCircle,
-  ArrowUpCircle,
-  Send,
-  MoreHorizontal,
-} from 'lucide-react';
+import { Landmark, ArrowDownCircle, ArrowUpCircle, Wallet } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { useToast } from '@/hooks/use-toast';
-import { DatePicker } from '../facturacion-fisica/date-picker';
+import { useAuth } from '@/contexts/auth-context';
+import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
+import { Skeleton } from '@/components/ui/skeleton';
 
-
-const summaryStats = {
-  saldoBancos: 51808.2,
-  totalPorCobrar: 3800.0,
-  totalPorPagar: 1650.0,
+type JournalLine = {
+  id: string;
+  entryId: string;
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  debe: number;
+  haber: number;
 };
 
-const initialCuentasPorCobrar = [
-  {
-    id: 'c_1',
-    cliente: 'Tech Solutions Inc.',
-    factura: 'F-001-001-000000123',
-    vencimiento: '2026-02-15',
-    monto: 1500.0,
-    estado: 'Pendiente',
-  },
-  {
-    id: 'c_2',
-    cliente: 'Global Services Ltd.',
-    factura: 'F-001-001-000000121',
-    vencimiento: '2026-02-05',
-    monto: 2300.0,
-    estado: 'Vencido',
-  },
-  {
-    id: 'c_3',
-    cliente: 'Innovate Corp.',
-    factura: 'F-001-001-000000122',
-    vencimiento: '2026-01-10',
-    monto: 850.5,
-    estado: 'Cobrado',
-  },
-];
+type JournalEntry = {
+  id: string;
+  date: string;
+  description: string;
+};
 
-const initialCuentasPorPagar = [
-  {
-    id: 'p_1',
-    proveedor: 'Office Supplies Co.',
-    factura: 'FC-2026-001',
-    vencimiento: '2026-01-20',
-    monto: 450.0,
-    estado: 'Pendiente',
-  },
-  {
-    id: 'p_2',
-    proveedor: 'Marketing Digital Pro',
-    factura: 'INV-MKT-589',
-    vencimiento: '2026-01-25',
-    monto: 1200.0,
-    estado: 'Pendiente',
-  },
-  {
-    id: 'p_3',
-    proveedor: 'Limpieza Total S.A.',
-    factura: 'LT-332',
-    vencimiento: '2025-12-28',
-    monto: 300.0,
-    estado: 'Pagado',
-  },
-];
+type ChartAccount = {
+  id: string;
+  code: string;
+  name: string;
+  type: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
+};
 
-const formatCurrency = (value: number) => {
-  return `$${value.toLocaleString('en-US', {
+type CuentaTesoreria = {
+  id: string;
+  tercero: string;
+  referencia: string;
+  vencimiento: string;
+  monto: number;
+  estado: 'Pendiente' | 'Pagado' | 'Cobrado';
+};
+
+const formatCurrency = (value: number) =>
+  `$${value.toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+
+const getStatusBadge = (estado: CuentaTesoreria['estado']) => {
+  switch (estado) {
+    case 'Pendiente':
+      return 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/50 dark:text-yellow-300';
+    case 'Pagado':
+    case 'Cobrado':
+      return 'bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300';
+    default:
+      return 'bg-gray-100 text-gray-800';
+  }
 };
 
-const getStatusBadge = (estado: string) => {
-    switch (estado) {
-        case 'Pendiente':
-            return 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/50 dark:text-yellow-300';
-        case 'Vencido':
-            return 'bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-300';
-        case 'Cobrado':
-        case 'Pagado':
-            return 'bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300';
-        default:
-            return 'bg-gray-100 text-gray-800';
-    }
-}
-
-
 export default function TesoreriaPage() {
-  const { toast } = useToast();
-  const [cuentasPorCobrar, setCuentasPorCobrar] = useState(initialCuentasPorCobrar);
-  const [cuentasPorPagar, setCuentasPorPagar] = useState(initialCuentasPorPagar);
+  const { userProfile } = useAuth();
+  const { firestore } = useFirebase();
 
-  const [isCobroDialogOpen, setIsCobroDialogOpen] = useState(false);
-  const [isPagoDialogOpen, setIsPagoDialogOpen] = useState(false);
-  const [selectedAccount, setSelectedAccount] = useState<any | null>(null);
-  const [paymentAmount, setPaymentAmount] = useState(0);
+  const journalLinesQuery = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.activeCompanyId) return null;
+    return query(
+      collection(
+        firestore,
+        'companies',
+        userProfile.activeCompanyId,
+        'journal_lines'
+      )
+    );
+  }, [firestore, userProfile?.activeCompanyId]);
 
-  const handleOpenDialog = (account: any, type: 'cobro' | 'pago') => {
-    setSelectedAccount(account);
-    setPaymentAmount(account.monto);
-    if (type === 'cobro') {
-      setIsCobroDialogOpen(true);
-    } else {
-      setIsPagoDialogOpen(true);
+  const journalEntriesQuery = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.activeCompanyId) return null;
+    return query(
+      collection(
+        firestore,
+        'companies',
+        userProfile.activeCompanyId,
+        'journal_entries'
+      )
+    );
+  }, [firestore, userProfile?.activeCompanyId]);
+
+  const chartAccountsQuery = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.activeCompanyId) return null;
+    return query(
+      collection(
+        firestore,
+        'companies',
+        userProfile.activeCompanyId,
+        'chart_of_accounts'
+      )
+    );
+  }, [firestore, userProfile?.activeCompanyId]);
+
+  const { data: journalLines, isLoading: isLoadingLines } =
+    useCollection<JournalLine>(journalLinesQuery);
+  const { data: journalEntries, isLoading: isLoadingEntries } =
+    useCollection<JournalEntry>(journalEntriesQuery);
+  const { data: chartAccounts, isLoading: isLoadingAccounts } =
+    useCollection<ChartAccount>(chartAccountsQuery);
+
+  const treasuryData = useMemo(() => {
+    const entryMap = new Map((journalEntries ?? []).map((entry) => [entry.id, entry]));
+    const accountMap = new Map((chartAccounts ?? []).map((account) => [account.code, account]));
+
+    const bankCodes = new Set(
+      (chartAccounts ?? [])
+        .filter(
+          (account) =>
+            account.type === 'ASSET' &&
+            account.name.toLowerCase().includes('banco')
+        )
+        .map((account) => account.code)
+    );
+
+    const receivableCodes = new Set(
+      (chartAccounts ?? [])
+        .filter(
+          (account) =>
+            account.type === 'ASSET' &&
+            account.name.toLowerCase().includes('cobrar')
+        )
+        .map((account) => account.code)
+    );
+
+    const payableCodes = new Set(
+      (chartAccounts ?? [])
+        .filter(
+          (account) =>
+            account.type === 'LIABILITY' &&
+            account.name.toLowerCase().includes('pagar')
+        )
+        .map((account) => account.code)
+    );
+
+    let saldoBancos = 0;
+    const cuentasPorCobrar: CuentaTesoreria[] = [];
+    const cuentasPorPagar: CuentaTesoreria[] = [];
+
+    for (const line of journalLines ?? []) {
+      const accountCode = line.accountCode || line.accountId;
+      const entry = entryMap.get(line.entryId);
+      const description = entry?.description || line.accountName || 'Movimiento contable';
+      const reference = line.entryId || 'Sin referencia';
+      const date = entry?.date || '';
+      const account = accountMap.get(accountCode);
+      const normalizedName = account?.name?.toLowerCase() || line.accountName?.toLowerCase() || '';
+
+      if (bankCodes.has(accountCode) || normalizedName.includes('banco')) {
+        saldoBancos += Number(line.debe ?? 0) - Number(line.haber ?? 0);
+      }
+
+      if (receivableCodes.has(accountCode) || normalizedName.includes('cobrar')) {
+        const net = Number(line.debe ?? 0) - Number(line.haber ?? 0);
+        cuentasPorCobrar.push({
+          id: line.id,
+          tercero: description,
+          referencia: reference,
+          vencimiento: date,
+          monto: Math.abs(net),
+          estado: net > 0 ? 'Pendiente' : 'Cobrado',
+        });
+      }
+
+      if (payableCodes.has(accountCode) || normalizedName.includes('pagar')) {
+        const net = Number(line.haber ?? 0) - Number(line.debe ?? 0);
+        cuentasPorPagar.push({
+          id: line.id,
+          tercero: description,
+          referencia: reference,
+          vencimiento: date,
+          monto: Math.abs(net),
+          estado: net > 0 ? 'Pendiente' : 'Pagado',
+        });
+      }
     }
-  };
 
-  const handleRegisterPayment = () => {
-    if (!selectedAccount) return;
-    
-    // Simulate backend call and state update
-    if (selectedAccount.cliente) { // It's a "cuenta por cobrar"
-      setCuentasPorCobrar(cuentasPorCobrar.map(c => 
-        c.id === selectedAccount.id ? { ...c, estado: 'Cobrado' } : c
-      ));
-    } else { // It's a "cuenta por pagar"
-      setCuentasPorPagar(cuentasPorPagar.map(p => 
-        p.id === selectedAccount.id ? { ...p, estado: 'Pagado' } : p
-      ));
-    }
+    return {
+      saldoBancos,
+      cuentasPorCobrar: cuentasPorCobrar.filter((item) => item.monto > 0),
+      cuentasPorPagar: cuentasPorPagar.filter((item) => item.monto > 0),
+    };
+  }, [chartAccounts, journalEntries, journalLines]);
 
-    toast({
-      title: 'Transacción Registrada',
-      description: `El ${selectedAccount.cliente ? 'cobro' : 'pago'} de ${formatCurrency(paymentAmount)} ha sido registrado. El asiento contable se generó automáticamente.`,
-    });
-
-    setIsCobroDialogOpen(false);
-    setIsPagoDialogOpen(false);
-    setSelectedAccount(null);
-  };
-  
+  const isLoading = isLoadingLines || isLoadingEntries || isLoadingAccounts;
+  const totalPorCobrar = treasuryData.cuentasPorCobrar
+    .filter((item) => item.estado === 'Pendiente')
+    .reduce((sum, item) => sum + item.monto, 0);
+  const totalPorPagar = treasuryData.cuentasPorPagar
+    .filter((item) => item.estado === 'Pendiente')
+    .reduce((sum, item) => sum + item.monto, 0);
 
   return (
-    <>
     <div className="flex h-full flex-col bg-background">
       <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-6">
         <div className="flex items-center gap-4">
@@ -190,196 +228,162 @@ export default function TesoreriaPage() {
           </div>
         </div>
       </header>
+
       <main className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto max-w-7xl space-y-8">
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-                <Card>
-                    <CardHeader className='pb-2'>
-                        <CardDescription className="flex items-center gap-2"><Landmark className="h-4 w-4"/> Saldo Total en Bancos</CardDescription>
-                        <CardTitle className="text-3xl text-blue-600">{formatCurrency(summaryStats.saldoBancos)}</CardTitle>
-                    </CardHeader>
-                </Card>
-                 <Card>
-                    <CardHeader className='pb-2'>
-                        <CardDescription className="flex items-center gap-2"><ArrowDownCircle className="h-4 w-4 text-green-600"/> Total por Cobrar</CardDescription>
-                        <CardTitle className="text-3xl text-green-600">{formatCurrency(cuentasPorCobrar.filter(c => c.estado !== 'Cobrado').reduce((sum, c) => sum + c.monto, 0))}</CardTitle>
-                    </CardHeader>
-                </Card>
-                 <Card>
-                    <CardHeader className='pb-2'>
-                        <CardDescription className="flex items-center gap-2"><ArrowUpCircle className="h-4 w-4 text-red-600"/> Total por Pagar</CardDescription>
-                        <CardTitle className="text-3xl text-red-600">{formatCurrency(cuentasPorPagar.filter(p => p.estado !== 'Pagado').reduce((sum, p) => sum + p.monto, 0))}</CardTitle>
-                    </CardHeader>
-                </Card>
-            </div>
-          
-            <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Cuentas por Cobrar</CardTitle>
-                        <CardDescription>Facturas pendientes de cobro a tus clientes.</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                         <div className="overflow-x-auto rounded-md border">
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>Cliente</TableHead>
-                                        <TableHead>Vencimiento</TableHead>
-                                        <TableHead className="text-right">Monto</TableHead>
-                                        <TableHead>Estado</TableHead>
-                                        <TableHead className="w-10"></TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {cuentasPorCobrar.map((cuenta) => (
-                                        <TableRow key={cuenta.id}>
-                                            <TableCell className="font-medium">{cuenta.cliente}</TableCell>
-                                            <TableCell>{cuenta.vencimiento}</TableCell>
-                                            <TableCell className="text-right font-mono">{formatCurrency(cuenta.monto)}</TableCell>
-                                            <TableCell>
-                                                <Badge variant="outline" className={cn("border-transparent", getStatusBadge(cuenta.estado))}>
-                                                    {cuenta.estado}
-                                                </Badge>
-                                            </TableCell>
-                                            <TableCell>
-                                                <DropdownMenu>
-                                                    <DropdownMenuTrigger asChild>
-                                                        <Button variant="ghost" size="icon" className='h-8 w-8' disabled={cuenta.estado === 'Cobrado'}>
-                                                            <MoreHorizontal className="h-4 w-4" />
-                                                        </Button>
-                                                    </DropdownMenuTrigger>
-                                                    <DropdownMenuContent>
-                                                        <DropdownMenuItem onClick={() => handleOpenDialog(cuenta, 'cobro')}>
-                                                            <Send className="mr-2 h-4 w-4" />
-                                                            Registrar Cobro
-                                                        </DropdownMenuItem>
-                                                    </DropdownMenuContent>
-                                                </DropdownMenu>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
-                                </TableBody>
-                            </Table>
-                         </div>
-                    </CardContent>
-                </Card>
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription className="flex items-center gap-2">
+                  <Landmark className="h-4 w-4" />
+                  Saldo Total en Bancos
+                </CardDescription>
+                <CardTitle className="text-3xl text-blue-600">
+                  {isLoading ? <Skeleton className="h-9 w-28" /> : formatCurrency(treasuryData.saldoBancos)}
+                </CardTitle>
+              </CardHeader>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription className="flex items-center gap-2">
+                  <ArrowDownCircle className="h-4 w-4 text-green-600" />
+                  Total por Cobrar
+                </CardDescription>
+                <CardTitle className="text-3xl text-green-600">
+                  {isLoading ? <Skeleton className="h-9 w-28" /> : formatCurrency(totalPorCobrar)}
+                </CardTitle>
+              </CardHeader>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription className="flex items-center gap-2">
+                  <ArrowUpCircle className="h-4 w-4 text-red-600" />
+                  Total por Pagar
+                </CardDescription>
+                <CardTitle className="text-3xl text-red-600">
+                  {isLoading ? <Skeleton className="h-9 w-28" /> : formatCurrency(totalPorPagar)}
+                </CardTitle>
+              </CardHeader>
+            </Card>
+          </div>
 
-                 <Card>
-                    <CardHeader>
-                        <CardTitle>Cuentas por Pagar</CardTitle>
-                        <CardDescription>Facturas pendientes de pago a proveedores.</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                         <div className="overflow-x-auto rounded-md border">
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>Proveedor</TableHead>
-                                        <TableHead>Vencimiento</TableHead>
-                                        <TableHead className="text-right">Monto</TableHead>
-                                        <TableHead>Estado</TableHead>
-                                        <TableHead className="w-10"></TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {cuentasPorPagar.map((cuenta) => (
-                                        <TableRow key={cuenta.id}>
-                                            <TableCell className="font-medium">{cuenta.proveedor}</TableCell>
-                                            <TableCell>{cuenta.vencimiento}</TableCell>
-                                            <TableCell className="text-right font-mono">{formatCurrency(cuenta.monto)}</TableCell>
-                                            <TableCell>
-                                                <Badge variant="outline" className={cn("border-transparent", getStatusBadge(cuenta.estado))}>
-                                                    {cuenta.estado}
-                                                </Badge>
-                                            </TableCell>
-                                            <TableCell>
-                                                 <DropdownMenu>
-                                                    <DropdownMenuTrigger asChild>
-                                                        <Button variant="ghost" size="icon" className='h-8 w-8' disabled={cuenta.estado === 'Pagado'}>
-                                                            <MoreHorizontal className="h-4 w-4" />
-                                                        </Button>
-                                                    </DropdownMenuTrigger>
-                                                    <DropdownMenuContent>
-                                                        <DropdownMenuItem onClick={() => handleOpenDialog(cuenta, 'pago')}>
-                                                            <Send className="mr-2 h-4 w-4" />
-                                                            Registrar Pago
-                                                        </DropdownMenuItem>
-                                                    </DropdownMenuContent>
-                                                </DropdownMenu>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
-                                </TableBody>
-                            </Table>
-                         </div>
-                    </CardContent>
-                </Card>
-            </div>
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>Cuentas por Cobrar</CardTitle>
+                <CardDescription>
+                  Saldos detectados en cuentas contables por cobrar.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {isLoading ? (
+                  <div className="space-y-3">
+                    <Skeleton className="h-10 w-full" />
+                    <Skeleton className="h-10 w-full" />
+                  </div>
+                ) : treasuryData.cuentasPorCobrar.length > 0 ? (
+                  <div className="overflow-x-auto rounded-md border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Origen</TableHead>
+                          <TableHead>Fecha</TableHead>
+                          <TableHead className="text-right">Monto</TableHead>
+                          <TableHead>Estado</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {treasuryData.cuentasPorCobrar.map((cuenta) => (
+                          <TableRow key={cuenta.id}>
+                            <TableCell className="font-medium">{cuenta.tercero}</TableCell>
+                            <TableCell>{cuenta.vencimiento || 'Sin fecha'}</TableCell>
+                            <TableCell className="text-right font-mono">
+                              {formatCurrency(cuenta.monto)}
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant="outline"
+                                className={cn('border-transparent', getStatusBadge(cuenta.estado))}
+                              >
+                                {cuenta.estado}
+                              </Badge>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center gap-3 rounded-md border py-10 text-center">
+                    <Wallet className="h-10 w-10 text-muted-foreground" />
+                    <p className="font-medium">No hay saldos por cobrar</p>
+                    <p className="text-sm text-muted-foreground">
+                      Cuando registres movimientos sobre cuentas por cobrar, aparecerán aquí.
+                    </p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Cuentas por Pagar</CardTitle>
+                <CardDescription>
+                  Saldos detectados en cuentas contables por pagar.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {isLoading ? (
+                  <div className="space-y-3">
+                    <Skeleton className="h-10 w-full" />
+                    <Skeleton className="h-10 w-full" />
+                  </div>
+                ) : treasuryData.cuentasPorPagar.length > 0 ? (
+                  <div className="overflow-x-auto rounded-md border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Origen</TableHead>
+                          <TableHead>Fecha</TableHead>
+                          <TableHead className="text-right">Monto</TableHead>
+                          <TableHead>Estado</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {treasuryData.cuentasPorPagar.map((cuenta) => (
+                          <TableRow key={cuenta.id}>
+                            <TableCell className="font-medium">{cuenta.tercero}</TableCell>
+                            <TableCell>{cuenta.vencimiento || 'Sin fecha'}</TableCell>
+                            <TableCell className="text-right font-mono">
+                              {formatCurrency(cuenta.monto)}
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant="outline"
+                                className={cn('border-transparent', getStatusBadge(cuenta.estado))}
+                              >
+                                {cuenta.estado}
+                              </Badge>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center gap-3 rounded-md border py-10 text-center">
+                    <Wallet className="h-10 w-10 text-muted-foreground" />
+                    <p className="font-medium">No hay saldos por pagar</p>
+                    <p className="text-sm text-muted-foreground">
+                      Cuando registres movimientos sobre cuentas por pagar, aparecerán aquí.
+                    </p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
         </div>
       </main>
     </div>
-
-    {/* Dialog for Cobro */}
-    <Dialog open={isCobroDialogOpen} onOpenChange={setIsCobroDialogOpen}>
-        <DialogContent>
-            <DialogHeader>
-                <DialogTitle>Registrar Cobro de Factura</DialogTitle>
-                <DialogDescription>
-                    Confirma el cobro de la factura a {selectedAccount?.cliente}. El asiento contable se generará automáticamente.
-                </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-                <div className="flex justify-between items-center bg-muted p-3 rounded-md">
-                    <span className="text-muted-foreground">Factura</span>
-                    <span className="font-mono">{selectedAccount?.factura}</span>
-                </div>
-                 <div className="space-y-2">
-                    <Label htmlFor="cobro-monto">Monto a Cobrar</Label>
-                    <Input id="cobro-monto" type="number" value={paymentAmount} onChange={e => setPaymentAmount(parseFloat(e.target.value))} />
-                 </div>
-                 <div className="space-y-2">
-                    <Label>Fecha de Cobro</Label>
-                    <DatePicker />
-                 </div>
-            </div>
-            <DialogFooter>
-                <Button variant="outline" onClick={() => setIsCobroDialogOpen(false)}>Cancelar</Button>
-                <Button onClick={handleRegisterPayment}>Confirmar Cobro</Button>
-            </DialogFooter>
-        </DialogContent>
-    </Dialog>
-
-    {/* Dialog for Pago */}
-    <Dialog open={isPagoDialogOpen} onOpenChange={setIsPagoDialogOpen}>
-        <DialogContent>
-            <DialogHeader>
-                <DialogTitle>Registrar Pago a Proveedor</DialogTitle>
-                <DialogDescription>
-                    Confirma el pago de la factura a {selectedAccount?.proveedor}. El asiento contable se generará automáticamente.
-                </DialogDescription>
-            </DialogHeader>
-             <div className="space-y-4 py-4">
-                <div className="flex justify-between items-center bg-muted p-3 rounded-md">
-                    <span className="text-muted-foreground">Factura Prov.</span>
-                    <span className="font-mono">{selectedAccount?.factura}</span>
-                </div>
-                 <div className="space-y-2">
-                    <Label htmlFor="pago-monto">Monto a Pagar</Label>
-                    <Input id="pago-monto" type="number" value={paymentAmount} onChange={e => setPaymentAmount(parseFloat(e.target.value))} />
-                 </div>
-                 <div className="space-y-2">
-                    <Label>Fecha de Pago</Label>
-                    <DatePicker />
-                 </div>
-            </div>
-            <DialogFooter>
-                <Button variant="outline" onClick={() => setIsPagoDialogOpen(false)}>Cancelar</Button>
-                <Button onClick={handleRegisterPayment}>Confirmar Pago</Button>
-            </DialogFooter>
-        </DialogContent>
-    </Dialog>
-
-    </>
   );
 }

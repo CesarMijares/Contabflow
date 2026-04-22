@@ -3,6 +3,7 @@
 import * as React from "react"
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from "lucide-react"
 import { DayPicker } from "react-day-picker"
+import { es } from "date-fns/locale"
 
 import { cn } from "@/lib/utils"
 import { buttonVariants } from "@/components/ui/button"
@@ -17,6 +18,7 @@ function Calendar({
 }: CalendarProps) {
   return (
       <DayPicker
+        locale={es}
         showOutsideDays={showOutsideDays}
         className={cn(
           "rounded-[5px] border bg-card p-3 text-card-foreground shadow-sm",

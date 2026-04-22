@@ -1,7 +1,6 @@
 'use client'
-// src/app/(authed)/inventario/page.tsx
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useAuth } from '@/contexts/auth-context'
 import { useFirebase } from '@/firebase'
 import {
@@ -12,16 +11,15 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Plus, Search, Trash2, Download, Pencil,
-  Package, AlertCircle, CheckCircle2, X, RefreshCw,
+  Package, AlertCircle, CheckCircle2, X, RefreshCw, FolderTree,
 } from 'lucide-react'
 
-// ─── Constantes SRI ───────────────────────────────────────────────
 const TARIFAS_IVA = [
-  { v: '0',    l: '0%' },
-  { v: '5',    l: '5%' },
-  { v: '15',   l: '15%' },
-  { v: 'NOO',  l: 'NO OBJETO IMPUESTO' },
-  { v: 'EXE',  l: 'EXENTO IVA' },
+  { v: '0', l: '0%' },
+  { v: '5', l: '5%' },
+  { v: '15', l: '15%' },
+  { v: 'NOO', l: 'NO OBJETO IMPUESTO' },
+  { v: 'EXE', l: 'EXENTO IVA' },
 ]
 
 const CODIGOS_ICE = [
@@ -104,137 +102,240 @@ const CODIGOS_ICE = [
   { v: '3885', l: '3885 - ICE VEH HÍBRID O ELÉCTRICOS CUYO PVP MAYOR A USD. 70.000 SENAE' },
 ]
 
-// ─── Tipos ────────────────────────────────────────────────────────
 type Producto = {
-  id:                   string
-  codigo_principal:     string
-  codigo_auxiliar?:     string
-  nombre:               string
-  precio_unitario:      number
-  info_adicional?:      string
-  tarifa_iva:           string
-  aplica_iva_turismo:   boolean
-  aplica_ice:           boolean
-  codigo_ice?:          string
-  created_at:           string
-  updated_at?:          string
+  id: string
+  codigo_principal: string
+  codigo_auxiliar?: string
+  nombre: string
+  categoria_id?: string
+  categoria_nombre?: string
+  unidad_medida?: string
+  precio_unitario: number
+  info_adicional?: string
+  tarifa_iva: string
+  aplica_iva_turismo: boolean
+  aplica_ice: boolean
+  codigo_ice?: string
+  created_at: string
+  updated_at?: string
+}
+
+type Categoria = {
+  id: string
+  nombre: string
+  descripcion?: string
+  created_at: string
+  updated_at?: string
 }
 
 const DEFAULT_FORM = {
-  codigo_principal:   '',
-  codigo_auxiliar:    '',
-  nombre:             '',
-  precio_unitario:    0,
-  info_adicional:     '',
-  tarifa_iva:         '',
+  codigo_principal: '',
+  codigo_auxiliar: '',
+  nombre: '',
+  categoria_id: '',
+  unidad_medida: 'unidad',
+  precio_unitario: 0,
+  info_adicional: '',
+  tarifa_iva: '',
   aplica_iva_turismo: false,
-  aplica_ice:         false,
-  codigo_ice:         '3000',
+  aplica_ice: false,
+  codigo_ice: '3000',
 }
+
+const DEFAULT_CATEGORY_FORM = {
+  nombre: '',
+  descripcion: '',
+}
+
+const UNIT_OPTIONS = [
+  'unidad',
+  'gramos',
+  'kilogramos',
+  'libras',
+  'mililitros',
+  'litros',
+  'galones',
+] as const
 
 const PER_PAGE = 10
 
-// ─── Componente ───────────────────────────────────────────────────
 export default function ProductosServiciosPage() {
-  const { userProfile }    = useAuth()
-  const { firestore }      = useFirebase() as any
-  const companyId          = userProfile?.activeCompanyId
+  const { userProfile } = useAuth()
+  const { firestore } = useFirebase() as any
+  const companyId = userProfile?.activeCompanyId
 
-  const [productos, setProductos]     = useState<Producto[]>([])
-  const [loading, setLoading]         = useState(true)
-  const [modal, setModal]             = useState(false)
-  const [editando, setEditando]       = useState<Producto | null>(null)
-  const [guardando, setGuardando]     = useState(false)
+  const [productos, setProductos] = useState<Producto[]>([])
+  const [categorias, setCategorias] = useState<Categoria[]>([])
+  const [loading, setLoading] = useState(true)
+  const [modal, setModal] = useState(false)
+  const [modalCategoria, setModalCategoria] = useState(false)
+  const [editando, setEditando] = useState<Producto | null>(null)
+  const [guardando, setGuardando] = useState(false)
+  const [guardandoCategoria, setGuardandoCategoria] = useState(false)
   const [confirmElim, setConfirmElim] = useState<'uno' | 'todos' | null>(null)
-  const [elimTarget, setElimTarget]   = useState<Producto | null>(null)
-  const [form, setForm]               = useState({ ...DEFAULT_FORM })
-  const [busqCodigo, setBusqCodigo]   = useState('')
-  const [busqNombre, setBusqNombre]   = useState('')
-  const [busqActiva, setBusqActiva]   = useState(false)
-  const [page, setPage]               = useState(1)
-  const [msg, setMsg]                 = useState<{ t: string; ok: boolean } | null>(null)
-  const [iceSearch, setIceSearch]     = useState('')
+  const [elimTarget, setElimTarget] = useState<Producto | null>(null)
+  const [form, setForm] = useState({ ...DEFAULT_FORM })
+  const [categoryForm, setCategoryForm] = useState({ ...DEFAULT_CATEGORY_FORM })
+  const [busqCodigo, setBusqCodigo] = useState('')
+  const [busqNombre, setBusqNombre] = useState('')
+  const [busqCategoria, setBusqCategoria] = useState('todas')
+  const [busqActiva, setBusqActiva] = useState(false)
+  const [page, setPage] = useState(1)
+  const [msg, setMsg] = useState<{ t: string; ok: boolean } | null>(null)
+  const [iceSearch, setIceSearch] = useState('')
 
   const cargar = useCallback(async () => {
     if (!firestore || !companyId) return
     setLoading(true)
     try {
-      const snap = await getDocs(
-        query(collection(firestore, 'companies', companyId, 'productos'), orderBy('created_at', 'desc'))
-      )
-      setProductos(snap.docs.map(d => ({ id: d.id, ...d.data() } as Producto)))
+      const [productosSnap, categoriasSnap] = await Promise.all([
+        getDocs(query(collection(firestore, 'companies', companyId, 'productos'), orderBy('created_at', 'desc'))),
+        getDocs(query(collection(firestore, 'companies', companyId, 'product_categories'), orderBy('nombre'))),
+      ])
+
+      const categoriasData = categoriasSnap.docs.map(d => ({ id: d.id, ...d.data() } as Categoria))
+      const productosData = productosSnap.docs
+        .map(d => ({ id: d.id, ...d.data() } as Producto))
+        .sort((a, b) => {
+          const catA = (a.categoria_nombre || '').toLowerCase()
+          const catB = (b.categoria_nombre || '').toLowerCase()
+          if (catA !== catB) return catA.localeCompare(catB)
+          return a.nombre.localeCompare(b.nombre)
+        })
+
+      setCategorias(categoriasData)
+      setProductos(productosData)
     } finally { setLoading(false) }
   }, [firestore, companyId])
 
-  useEffect(() => { cargar() }, [cargar])
+  useEffect(() => { void cargar() }, [cargar])
 
   function flash(t: string, ok = true) {
-    setMsg({ t, ok }); setTimeout(() => setMsg(null), 4000)
+    setMsg({ t, ok })
+    setTimeout(() => setMsg(null), 4000)
   }
 
-  const lista = busqActiva
-    ? productos.filter(p =>
-        (!busqCodigo || p.codigo_principal.toLowerCase().includes(busqCodigo.toLowerCase())) &&
-        (!busqNombre  || p.nombre.toLowerCase().includes(busqNombre.toLowerCase()))
-      )
-    : productos
+  const lista = useMemo(() => (
+    busqActiva
+      ? productos.filter(p =>
+          (!busqCodigo || p.codigo_principal.toLowerCase().includes(busqCodigo.toLowerCase())) &&
+          (!busqNombre || p.nombre.toLowerCase().includes(busqNombre.toLowerCase())) &&
+          (busqCategoria === 'todas' || p.categoria_id === busqCategoria)
+        )
+      : productos
+  ), [productos, busqActiva, busqCodigo, busqNombre, busqCategoria])
 
   const totalPages = Math.max(1, Math.ceil(lista.length / PER_PAGE))
-  const paginated  = lista.slice((page - 1) * PER_PAGE, page * PER_PAGE)
+  const paginated = lista.slice((page - 1) * PER_PAGE, page * PER_PAGE)
 
   function buscar() { setBusqActiva(true); setPage(1) }
-  function limpiar() { setBusqCodigo(''); setBusqNombre(''); setBusqActiva(false); setPage(1) }
+  function limpiar() {
+    setBusqCodigo('')
+    setBusqNombre('')
+    setBusqCategoria('todas')
+    setBusqActiva(false)
+    setPage(1)
+  }
 
   function abrirNuevo() {
-    setEditando(null); setForm({ ...DEFAULT_FORM }); setIceSearch(''); setModal(true)
+    setEditando(null)
+    setForm({ ...DEFAULT_FORM })
+    setIceSearch('')
+    setModal(true)
   }
+
   function abrirEditar(p: Producto) {
     setEditando(p)
     setForm({
-      codigo_principal:   p.codigo_principal,
-      codigo_auxiliar:    p.codigo_auxiliar || '',
-      nombre:             p.nombre,
-      precio_unitario:    p.precio_unitario,
-      info_adicional:     p.info_adicional || '',
-      tarifa_iva:         p.tarifa_iva || '',
+      codigo_principal: p.codigo_principal,
+      codigo_auxiliar: p.codigo_auxiliar || '',
+      nombre: p.nombre,
+      categoria_id: p.categoria_id || '',
+      unidad_medida: p.unidad_medida || 'unidad',
+      precio_unitario: p.precio_unitario,
+      info_adicional: p.info_adicional || '',
+      tarifa_iva: p.tarifa_iva || '',
       aplica_iva_turismo: p.aplica_iva_turismo || false,
-      aplica_ice:         p.aplica_ice || false,
-      codigo_ice:         p.codigo_ice || '3000',
+      aplica_ice: p.aplica_ice || false,
+      codigo_ice: p.codigo_ice || '3000',
     })
-    setIceSearch(''); setModal(true)
+    setIceSearch('')
+    setModal(true)
+  }
+
+  function abrirNuevaCategoria() {
+    setCategoryForm({ ...DEFAULT_CATEGORY_FORM })
+    setModalCategoria(true)
   }
 
   async function guardar() {
     if (!form.codigo_principal.trim()) { flash('El código principal es requerido', false); return }
-    if (!form.nombre.trim())           { flash('El nombre es requerido', false); return }
-    if (!form.tarifa_iva)              { flash('Selecciona la tarifa IVA', false); return }
+    if (!form.nombre.trim()) { flash('El nombre es requerido', false); return }
+    if (!form.categoria_id) { flash('Selecciona una categoría', false); return }
+    if (!form.tarifa_iva) { flash('Selecciona la tarifa IVA', false); return }
     if (!firestore || !companyId) return
     setGuardando(true)
     try {
-      const data: any = {
-        codigo_principal:   form.codigo_principal.trim().toUpperCase().slice(0, 25),
-        codigo_auxiliar:    form.codigo_auxiliar.trim().slice(0, 25) || null,
-        nombre:             form.nombre.trim(),
-        precio_unitario:    Number(form.precio_unitario) || 0,
-        info_adicional:     form.info_adicional.trim() || null,
-        tarifa_iva:         form.tarifa_iva,
+      const categoria = categorias.find(c => c.id === form.categoria_id)
+      if (!categoria) { flash('La categoría seleccionada no existe', false); return }
+
+      const data: Record<string, unknown> = {
+        codigo_principal: form.codigo_principal.trim().toUpperCase().slice(0, 25),
+        codigo_auxiliar: form.codigo_auxiliar.trim().slice(0, 25) || null,
+        nombre: form.nombre.trim(),
+        categoria_id: categoria.id,
+        categoria_nombre: categoria.nombre,
+        unidad_medida: form.unidad_medida,
+        precio_unitario: Number(form.precio_unitario) || 0,
+        info_adicional: form.info_adicional.trim() || null,
+        tarifa_iva: form.tarifa_iva,
         aplica_iva_turismo: form.aplica_iva_turismo,
-        aplica_ice:         form.aplica_ice,
-        codigo_ice:         form.aplica_ice ? form.codigo_ice : null,
-        updated_at:         new Date().toISOString(),
+        aplica_ice: form.aplica_ice,
+        codigo_ice: form.aplica_ice ? form.codigo_ice : null,
+        updated_at: new Date().toISOString(),
       }
+
       if (editando) {
         await updateDoc(doc(firestore, 'companies', companyId, 'productos', editando.id), data)
         flash('Producto actualizado ✓')
       } else {
         await addDoc(collection(firestore, 'companies', companyId, 'productos'), {
-          ...data, created_at: new Date().toISOString(),
+          ...data,
+          created_at: new Date().toISOString(),
         })
         flash('Producto creado ✓')
       }
-      setModal(false); cargar()
-    } catch { flash('Error al guardar', false) }
-    finally { setGuardando(false) }
+
+      setModal(false)
+      await cargar()
+    } catch {
+      flash('Error al guardar', false)
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  async function guardarCategoria() {
+    if (!categoryForm.nombre.trim()) { flash('El nombre de la categoría es requerido', false); return }
+    if (!firestore || !companyId) return
+    setGuardandoCategoria(true)
+    try {
+      const categoria = {
+        nombre: categoryForm.nombre.trim(),
+        descripcion: categoryForm.descripcion.trim() || null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }
+      const ref = await addDoc(collection(firestore, 'companies', companyId, 'product_categories'), categoria)
+      setModalCategoria(false)
+      setForm(prev => ({ ...prev, categoria_id: ref.id }))
+      flash('Categoría creada ✓')
+      await cargar()
+    } catch {
+      flash('Error al guardar la categoría', false)
+    } finally {
+      setGuardandoCategoria(false)
+    }
   }
 
   async function eliminarUno(p: Producto) {
@@ -242,8 +343,12 @@ export default function ProductosServiciosPage() {
     try {
       await deleteDoc(doc(firestore, 'companies', companyId, 'productos', p.id))
       flash('Producto eliminado')
-      setConfirmElim(null); setElimTarget(null); cargar()
-    } catch { flash('Error al eliminar', false) }
+      setConfirmElim(null)
+      setElimTarget(null)
+      await cargar()
+    } catch {
+      flash('Error al eliminar', false)
+    }
   }
 
   async function eliminarTodos() {
@@ -253,40 +358,50 @@ export default function ProductosServiciosPage() {
       productos.forEach(p => batch.delete(doc(firestore, 'companies', companyId, 'productos', p.id)))
       await batch.commit()
       flash('Todos los productos eliminados')
-      setConfirmElim(null); cargar()
-    } catch { flash('Error al eliminar', false) }
+      setConfirmElim(null)
+      await cargar()
+    } catch {
+      flash('Error al eliminar', false)
+    }
   }
 
   function descargarCSV() {
-    const header = 'Código Principal,Código Auxiliar,Nombre,Precio,Tarifa IVA,ICE'
-    const rows   = productos.map(p =>
-      `${p.codigo_principal},${p.codigo_auxiliar || ''},${p.nombre},${p.precio_unitario},${p.tarifa_iva},${p.aplica_ice ? p.codigo_ice : 'No'}`
+    const header = 'Categoría,Código Principal,Código Auxiliar,Nombre,Unidad,Precio,Tarifa IVA,ICE'
+    const rows = productos.map(p =>
+      `${p.categoria_nombre || ''},${p.codigo_principal},${p.codigo_auxiliar || ''},${p.nombre},${p.unidad_medida || 'unidad'},${p.precio_unitario},${p.tarifa_iva},${p.aplica_ice ? p.codigo_ice : 'No'}`
     )
-    const csv  = [header, ...rows].join('\n')
+    const csv = [header, ...rows].join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
-    const url  = URL.createObjectURL(blob)
-    const a    = document.createElement('a'); a.href = url
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
     a.download = `productos_${new Date().toISOString().split('T')[0]}.csv`
-    a.click(); URL.revokeObjectURL(url)
+    a.click()
+    URL.revokeObjectURL(url)
   }
 
   const iceFiltered = iceSearch
     ? CODIGOS_ICE.filter(c => c.l.toLowerCase().includes(iceSearch.toLowerCase()))
     : CODIGOS_ICE
 
-  const f = (k: string, v: any) => setForm(p => ({ ...p, [k]: v }))
+  const f = (k: string, v: string | number | boolean) => setForm(p => ({ ...p, [k]: v }))
 
   return (
     <div className="p-6">
-      <div className="flex items-center justify-between flex-wrap gap-4 mb-6">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-3">
+          <h1 className="flex items-center gap-3 text-2xl font-bold text-gray-900">
             <Package className="h-7 w-7 text-blue-600" />
             Productos y servicios
           </h1>
-          <p className="text-sm text-gray-500 mt-1">{productos.length} productos registrados</p>
+          <p className="mt-1 text-sm text-gray-500">
+            {productos.length} productos registrados en {categorias.length} categoría{categorias.length !== 1 ? 's' : ''}
+          </p>
         </div>
-        <div className="flex gap-2 flex-wrap">
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={abrirNuevaCategoria} className="gap-2">
+            <FolderTree className="h-4 w-4" />Nueva categoría
+          </Button>
           <Button variant="outline" size="sm" onClick={descargarCSV} className="gap-2">
             <Download className="h-4 w-4" />Descargar reporte
           </Button>
@@ -295,7 +410,7 @@ export default function ProductosServiciosPage() {
             <Trash2 className="h-4 w-4" />Eliminar todos
           </Button>
           <Button size="sm" onClick={abrirNuevo}
-            className="gap-2 bg-blue-600 hover:bg-blue-700 text-white">
+            className="gap-2 bg-blue-600 text-white hover:bg-blue-700">
             <Plus className="h-4 w-4" />Nuevo
           </Button>
         </div>
@@ -309,45 +424,56 @@ export default function ProductosServiciosPage() {
         </div>
       )}
 
-      {/* Búsqueda */}
-      <div className="rounded-xl border border-gray-200 bg-white p-4 mb-5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+      <div className="mb-5 rounded-xl border border-gray-200 bg-white p-4">
+        <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
-            <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Código</label>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">Código</label>
             <input value={busqCodigo} onChange={e => setBusqCodigo(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && buscar()}
               placeholder="Buscar por código..."
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Nombre</label>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">Nombre</label>
             <input value={busqNombre} onChange={e => setBusqNombre(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && buscar()}
               placeholder="Buscar por nombre..."
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
           </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">Categoría</label>
+            <select
+              value={busqCategoria}
+              onChange={e => setBusqCategoria(e.target.value)}
+              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+            >
+              <option value="todas">Todas las categorías</option>
+              {categorias.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+            </select>
+          </div>
         </div>
-        <div className="flex gap-2 justify-end">
+        <div className="flex justify-end gap-2">
           {busqActiva && (
             <Button variant="outline" size="sm" onClick={limpiar} className="gap-2">
               <X className="h-4 w-4" />Limpiar
             </Button>
           )}
-          <Button size="sm" onClick={buscar} className="gap-2 bg-blue-600 hover:bg-blue-700 text-white">
+          <Button size="sm" onClick={buscar} className="gap-2 bg-blue-600 text-white hover:bg-blue-700">
             <Search className="h-4 w-4" />Buscar
           </Button>
         </div>
       </div>
 
-      {/* Tabla */}
-      <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-blue-600 text-white">
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide">Categoría</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide">Código principal</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide">Código auxiliar</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide">Nombre</th>
+                <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide">Unidad</th>
                 <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide">Precio</th>
                 <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide">IVA</th>
                 <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide">Acciones</th>
@@ -356,14 +482,14 @@ export default function ProductosServiciosPage() {
             <tbody className="divide-y divide-gray-100">
               {loading ? (
                 [...Array(5)].map((_, i) => (
-                  <tr key={i}>{[...Array(6)].map((_, j) => (
+                  <tr key={i}>{[...Array(8)].map((_, j) => (
                     <td key={j} className="px-4 py-3"><Skeleton className="h-4 w-full" /></td>
                   ))}</tr>
                 ))
               ) : paginated.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-12 text-center">
-                    <Package className="h-10 w-10 text-gray-300 mx-auto mb-3" />
+                  <td colSpan={8} className="px-4 py-12 text-center">
+                    <Package className="mx-auto mb-3 h-10 w-10 text-gray-300" />
                     <p className="text-sm font-medium text-gray-500">
                       {busqActiva ? 'No se encontraron resultados' : 'No hay productos registrados'}
                     </p>
@@ -371,29 +497,39 @@ export default function ProductosServiciosPage() {
                 </tr>
               ) : (
                 paginated.map(p => (
-                  <tr key={p.id} className="hover:bg-gray-50 transition-colors">
+                  <tr key={p.id} className="transition-colors hover:bg-gray-50">
+                    <td className="px-4 py-3">
+                      <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                        {p.categoria_nombre || 'Sin categoría'}
+                      </span>
+                    </td>
                     <td className="px-4 py-3 font-mono text-xs font-semibold text-blue-700">{p.codigo_principal}</td>
                     <td className="px-4 py-3 font-mono text-xs text-gray-500">{p.codigo_auxiliar || '—'}</td>
-                    <td className="px-4 py-3 font-medium text-gray-900 max-w-xs">
+                    <td className="max-w-xs px-4 py-3 font-medium text-gray-900">
                       <div className="truncate">{p.nombre}</div>
-                      {p.info_adicional && <div className="text-xs text-gray-400 truncate">{p.info_adicional}</div>}
+                      {p.info_adicional && <div className="truncate text-xs text-gray-400">{p.info_adicional}</div>}
+                    </td>
+                    <td className="px-4 py-3 text-center">
+                      <span className="rounded-full bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-700">
+                        {p.unidad_medida || 'unidad'}
+                      </span>
                     </td>
                     <td className="px-4 py-3 text-right font-mono font-semibold text-gray-900">
                       $ {Number(p.precio_unitario).toFixed(2)}
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <span className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded-full font-semibold">
+                      <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700">
                         {p.tarifa_iva}%
                       </span>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-center gap-2">
                         <button onClick={() => abrirEditar(p)}
-                          className="p-1.5 rounded-lg hover:bg-blue-50 text-blue-600 transition-colors">
+                          className="rounded-lg p-1.5 text-blue-600 transition-colors hover:bg-blue-50">
                           <Pencil className="h-4 w-4" />
                         </button>
                         <button onClick={() => { setElimTarget(p); setConfirmElim('uno') }}
-                          className="p-1.5 rounded-lg hover:bg-red-50 text-red-500 transition-colors">
+                          className="rounded-lg p-1.5 text-red-500 transition-colors hover:bg-red-50">
                           <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
@@ -406,64 +542,62 @@ export default function ProductosServiciosPage() {
         </div>
 
         {!loading && lista.length > 0 && (
-          <div className="border-t border-gray-100 bg-blue-600 px-4 py-2.5 flex items-center justify-between">
-            <span className="text-xs text-white font-medium">{lista.length} resultado{lista.length !== 1 ? 's' : ''}</span>
+          <div className="flex items-center justify-between border-t border-gray-100 bg-blue-600 px-4 py-2.5">
+            <span className="text-xs font-medium text-white">{lista.length} resultado{lista.length !== 1 ? 's' : ''}</span>
             <div className="flex items-center gap-1">
               <button onClick={() => setPage(1)} disabled={page === 1}
-                className="p-1 rounded text-white disabled:opacity-40 hover:bg-blue-500">⏮</button>
+                className="rounded p-1 text-white hover:bg-blue-500 disabled:opacity-40">⏮</button>
               <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
-                className="p-1 rounded text-white disabled:opacity-40 hover:bg-blue-500">◀</button>
-              <span className="text-xs text-white px-3 font-medium">{page} de {totalPages}</span>
+                className="rounded p-1 text-white hover:bg-blue-500 disabled:opacity-40">◀</button>
+              <span className="px-3 text-xs font-medium text-white">{page} de {totalPages}</span>
               <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}
-                className="p-1 rounded text-white disabled:opacity-40 hover:bg-blue-500">▶</button>
+                className="rounded p-1 text-white hover:bg-blue-500 disabled:opacity-40">▶</button>
               <button onClick={() => setPage(totalPages)} disabled={page === totalPages}
-                className="p-1 rounded text-white disabled:opacity-40 hover:bg-blue-500">⏭</button>
+                className="rounded p-1 text-white hover:bg-blue-500 disabled:opacity-40">⏭</button>
             </div>
           </div>
         )}
       </div>
 
-      {/* ══ MODAL CREAR/EDITAR ══ */}
       {modal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between border-b border-gray-100 px-6 py-4 shrink-0">
-              <h2 className="text-base font-bold text-gray-900">
-                {editando ? '✏️ Editar producto' : '+ Nuevo producto'}
-              </h2>
-              <button onClick={() => setModal(false)}
-                className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400">
-                <X className="h-5 w-5" />
-              </button>
+          <div className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl bg-white shadow-xl">
+            <div className="shrink-0 border-b border-gray-100 px-6 py-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-gray-900">
+                  {editando ? '✏️ Editar producto' : '+ Nuevo producto'}
+                </h2>
+                <button onClick={() => setModal(false)}
+                  className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
             </div>
 
-            <div className="p-6 space-y-4 overflow-y-auto flex-1">
-
-              {/* Códigos */}
+            <div className="flex-1 space-y-4 overflow-y-auto p-6">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1.5">
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
                     Código principal <span className="text-red-500">*</span>
                   </label>
                   <input value={form.codigo_principal} maxLength={25} autoFocus
                     onChange={e => f('codigo_principal', e.target.value)}
                     placeholder="MÁX. 25 CARACTERES"
-                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs font-mono outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 uppercase placeholder:normal-case placeholder:text-gray-400" />
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs font-mono uppercase outline-none placeholder:normal-case placeholder:text-gray-400 focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1.5">
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
                     Código auxiliar
                   </label>
                   <input value={form.codigo_auxiliar} maxLength={25}
                     onChange={e => f('codigo_auxiliar', e.target.value)}
                     placeholder="MÁX. 25 CARACTERES"
-                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs font-mono outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 uppercase placeholder:normal-case placeholder:text-gray-400" />
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs font-mono uppercase outline-none placeholder:normal-case placeholder:text-gray-400 focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
                 </div>
               </div>
 
-              {/* Nombre */}
               <div>
-                <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1.5">
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
                   Nombre <span className="text-red-500">*</span>
                 </label>
                 <input value={form.nombre} onChange={e => f('nombre', e.target.value)}
@@ -471,23 +605,60 @@ export default function ProductosServiciosPage() {
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
               </div>
 
-              {/* Precio */}
               <div>
-                <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1.5">
+                <div className="mb-1.5 flex items-center justify-between gap-3">
+                  <label className="block text-xs font-semibold uppercase tracking-wide text-gray-600">
+                    Categoría <span className="text-red-500">*</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={abrirNuevaCategoria}
+                    className="text-xs font-semibold text-blue-600 hover:text-blue-700"
+                  >
+                    + Nueva categoría
+                  </button>
+                </div>
+                <select
+                  value={form.categoria_id}
+                  onChange={e => f('categoria_id', e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                >
+                  <option value="">Seleccione</option>
+                  {categorias.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
+                  Unidad de medida base <span className="text-red-500">*</span>
+                </label>
+                <select
+                  value={form.unidad_medida}
+                  onChange={e => f('unidad_medida', e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                >
+                  {UNIT_OPTIONS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
+                </select>
+                <p className="mt-1 text-xs text-gray-500">
+                  El precio unitario del producto se interpretará en esta unidad.
+                </p>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
                   Precio unitario <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400 font-medium">$</span>
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-gray-400">$</span>
                   <input type="number" min="0" step="0.01" value={form.precio_unitario}
                     onChange={e => f('precio_unitario', e.target.value)}
                     placeholder="0.00"
-                    className="w-full rounded-lg border border-gray-300 pl-7 pr-3 py-2 text-sm font-mono outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
+                    className="w-full rounded-lg border border-gray-300 py-2 pl-7 pr-3 text-sm font-mono outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
                 </div>
               </div>
 
-              {/* Info adicional */}
               <div>
-                <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1.5">
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
                   Información adicional
                 </label>
                 <input value={form.info_adicional} onChange={e => f('info_adicional', e.target.value)}
@@ -495,29 +666,26 @@ export default function ProductosServiciosPage() {
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
               </div>
 
-              {/* Tarifa IVA */}
               <div>
-                <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1.5">
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
                   Tarifa IVA <span className="text-red-500">*</span>
                 </label>
                 <select value={form.tarifa_iva} onChange={e => f('tarifa_iva', e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 bg-white">
+                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
                   <option value="">Seleccione</option>
                   {TARIFAS_IVA.map(t => <option key={t.v} value={t.v}>{t.l}</option>)}
                 </select>
               </div>
 
-              {/* Aplica IVA turismo */}
-              <label className="flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:bg-gray-50 cursor-pointer transition-colors">
+              <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-gray-200 p-3 transition-colors hover:bg-gray-50">
                 <input type="checkbox" checked={form.aplica_iva_turismo}
                   onChange={e => f('aplica_iva_turismo', e.target.checked)}
                   className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
                 <span className="text-sm font-medium text-gray-700">Aplica tarifa IVA turismo</span>
               </label>
 
-              {/* ICE */}
-              <div className="rounded-xl border border-gray-200 overflow-hidden">
-                <label className="flex items-center gap-3 p-3 hover:bg-gray-50 cursor-pointer transition-colors">
+              <div className="overflow-hidden rounded-xl border border-gray-200">
+                <label className="flex cursor-pointer items-center gap-3 p-3 transition-colors hover:bg-gray-50">
                   <input type="checkbox" checked={form.aplica_ice}
                     onChange={e => f('aplica_ice', e.target.checked)}
                     className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
@@ -525,8 +693,8 @@ export default function ProductosServiciosPage() {
                 </label>
 
                 {form.aplica_ice && (
-                  <div className="border-t border-gray-200 p-3 space-y-2">
-                    <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide">
+                  <div className="space-y-2 border-t border-gray-200 p-3">
+                    <label className="block text-xs font-semibold uppercase tracking-wide text-gray-600">
                       Código y descripción ICE
                     </label>
                     <input value={iceSearch} onChange={e => setIceSearch(e.target.value)}
@@ -534,46 +702,104 @@ export default function ProductosServiciosPage() {
                       className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
                     <select value={form.codigo_ice} onChange={e => f('codigo_ice', e.target.value)}
                       size={5}
-                      className="w-full rounded-lg border border-gray-300 px-2 py-1 text-xs outline-none focus:border-blue-500 bg-white">
+                      className="w-full rounded-lg border border-gray-300 bg-white px-2 py-1 text-xs outline-none focus:border-blue-500">
                       {iceFiltered.map(c => (
                         <option key={c.v} value={c.v}>{c.l}</option>
                       ))}
                     </select>
                     {form.codigo_ice && (
-                      <p className="text-xs text-blue-600 font-medium">
+                      <p className="text-xs font-medium text-blue-600">
                         Seleccionado: {CODIGOS_ICE.find(c => c.v === form.codigo_ice)?.l}
                       </p>
                     )}
                   </div>
                 )}
               </div>
-
             </div>
 
-            <div className="flex justify-end gap-3 border-t border-gray-100 px-6 py-4 shrink-0">
-              <Button variant="outline" onClick={() => setModal(false)}>Cancelar</Button>
-              <Button onClick={guardar} disabled={guardando}
-                className="bg-blue-600 hover:bg-blue-700 text-white min-w-[120px]">
-                {guardando
-                  ? <><RefreshCw className="h-4 w-4 mr-2 animate-spin" />Guardando...</>
-                  : editando ? '✓ Actualizar' : '✓ Guardar'}
-              </Button>
+            <div className="shrink-0 border-t border-gray-100 px-6 py-4">
+              <div className="flex justify-end gap-3">
+                <Button variant="outline" onClick={() => setModal(false)}>Cancelar</Button>
+                <Button onClick={guardar} disabled={guardando}
+                  className="min-w-[120px] bg-blue-600 text-white hover:bg-blue-700">
+                  {guardando
+                    ? <><RefreshCw className="mr-2 h-4 w-4 animate-spin" />Guardando...</>
+                    : editando ? '✓ Actualizar' : '✓ Guardar'}
+                </Button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* ══ MODAL CONFIRMAR ELIMINAR ══ */}
+      {modalCategoria && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-xl">
+            <div className="border-b border-gray-100 px-6 py-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-gray-900">+ Nueva categoría</h2>
+                <button onClick={() => setModalCategoria(false)}
+                  className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-4 p-6">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
+                  Nombre <span className="text-red-500">*</span>
+                </label>
+                <input
+                  value={categoryForm.nombre}
+                  onChange={e => setCategoryForm(p => ({ ...p, nombre: e.target.value }))}
+                  placeholder="Ej. Bebidas, Insumos, Servicios"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
+                  Descripción
+                </label>
+                <textarea
+                  value={categoryForm.descripcion}
+                  onChange={e => setCategoryForm(p => ({ ...p, descripcion: e.target.value }))}
+                  placeholder="Descripción opcional"
+                  rows={4}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
+            <div className="border-t border-gray-100 px-6 py-4">
+              <div className="flex justify-end gap-3">
+                <Button variant="outline" onClick={() => setModalCategoria(false)}>Cancelar</Button>
+                <Button
+                  onClick={guardarCategoria}
+                  disabled={guardandoCategoria}
+                  className="min-w-[140px] bg-blue-600 text-white hover:bg-blue-700"
+                >
+                  {guardandoCategoria
+                    ? <><RefreshCw className="mr-2 h-4 w-4 animate-spin" />Guardando...</>
+                    : '✓ Guardar categoría'}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {confirmElim && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 text-center">
-            <div className="h-12 w-12 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-xl">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-100">
               <Trash2 className="h-6 w-6 text-red-600" />
             </div>
-            <h2 className="text-base font-bold text-gray-900 mb-2">
+            <h2 className="mb-2 text-base font-bold text-gray-900">
               {confirmElim === 'todos' ? '¿Eliminar todos los productos?' : '¿Eliminar producto?'}
             </h2>
-            <p className="text-sm text-gray-500 mb-6">
+            <p className="mb-6 text-sm text-gray-500">
               {confirmElim === 'todos'
                 ? `Se eliminarán ${productos.length} productos permanentemente.`
                 : `"${elimTarget?.nombre}" será eliminado permanentemente.`}
@@ -583,8 +809,8 @@ export default function ProductosServiciosPage() {
                 onClick={() => { setConfirmElim(null); setElimTarget(null) }}>
                 Cancelar
               </Button>
-              <Button className="flex-1 bg-red-600 hover:bg-red-700 text-white"
-                onClick={() => confirmElim === 'todos' ? eliminarTodos() : elimTarget && eliminarUno(elimTarget)}>
+              <Button className="flex-1 bg-red-600 text-white hover:bg-red-700"
+                onClick={() => confirmElim === 'todos' ? void eliminarTodos() : elimTarget && void eliminarUno(elimTarget)}>
                 Sí, eliminar
               </Button>
             </div>

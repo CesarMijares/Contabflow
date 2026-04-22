@@ -1,24 +1,28 @@
 'use client';
 
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { collection, query } from 'firebase/firestore';
 import { SidebarTrigger } from '@/components/ui/sidebar';
-import {
-  Search,
-  ChevronDown,
-  ArrowUpRight,
-  Book,
-  Plus
-} from 'lucide-react';
+import { Search, ChevronDown, ArrowUpRight, Book, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-} from '@/components/ui/card';
+import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import Link from 'next/link';
 import { Separator } from '@/components/ui/separator';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useAuth } from '@/contexts/auth-context';
+import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
+
+type JournalLine = {
+  id: string;
+  entryId: string;
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  debe: number;
+  haber: number;
+};
 
 type CuentaMayor = {
   codigo: string;
@@ -29,33 +33,63 @@ type CuentaMayor = {
   status: string;
 };
 
-const cuentas: CuentaMayor[] = [
-  // {
-  //   codigo: '1.1.02',
-  //   nombre: 'Bancos',
-  //   saldoInicial: 50000.00,
-  //   movimientos: 4,
-  //   saldoFinal: 51808.20,
-  //   status: 'Activo',
-  // },
-  // {
-  //   codigo: '1.1.01',
-  //   nombre: 'Caja',
-  //   saldoInicial: 5000.00,
-  //   movimientos: 3,
-  //   saldoFinal: 5850.00,
-  //   status: 'Activo',
-  // },
-];
-
-const formatCurrency = (value: number) => {
-  return `$${value.toLocaleString('en-US', {
+const formatCurrency = (value: number) =>
+  `$${value.toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
-};
 
 export default function LibroMayorPage() {
+  const [searchTerm, setSearchTerm] = useState('');
+  const { userProfile } = useAuth();
+  const { firestore } = useFirebase();
+
+  const journalLinesQuery = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.activeCompanyId) return null;
+    return query(
+      collection(
+        firestore,
+        'companies',
+        userProfile.activeCompanyId,
+        'journal_lines'
+      )
+    );
+  }, [firestore, userProfile?.activeCompanyId]);
+
+  const { data: journalLines, isLoading } = useCollection<JournalLine>(journalLinesQuery);
+
+  const cuentas = useMemo<CuentaMayor[]>(() => {
+    const grouped = new Map<string, CuentaMayor>();
+
+    for (const line of journalLines ?? []) {
+      const key = line.accountId || line.accountCode;
+      if (!key) continue;
+
+      const current = grouped.get(key) ?? {
+        codigo: line.accountCode || key,
+        nombre: line.accountName || 'Cuenta sin nombre',
+        saldoInicial: 0,
+        movimientos: 0,
+        saldoFinal: 0,
+        status: 'Activo',
+      };
+
+      current.movimientos += 1;
+      current.saldoFinal += Number(line.debe ?? 0) - Number(line.haber ?? 0);
+      grouped.set(key, current);
+    }
+
+    return Array.from(grouped.values()).sort((a, b) => a.codigo.localeCompare(b.codigo));
+  }, [journalLines]);
+
+  const filteredCuentas = useMemo(() => {
+    const normalized = searchTerm.trim().toLowerCase();
+    if (!normalized) return cuentas;
+    return cuentas.filter((cuenta) =>
+      `${cuenta.codigo} ${cuenta.nombre}`.toLowerCase().includes(normalized)
+    );
+  }, [cuentas, searchTerm]);
+
   return (
     <div className="flex h-full flex-col bg-background">
       <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-6">
@@ -76,82 +110,95 @@ export default function LibroMayorPage() {
         <div className="mx-auto max-w-4xl space-y-6">
           <div className="flex flex-col items-center gap-4 md:flex-row">
             <div className="relative w-full flex-grow">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
+              <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="Buscar cuenta por nombre o código..."
                 className="w-full pl-10"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
               />
             </div>
             <div className="relative w-full md:max-w-xs">
               <Button
                 variant="outline"
                 className="w-full justify-between text-muted-foreground"
+                disabled
               >
-                Este mes
+                Acumulado actual
                 <ChevronDown className="h-4 w-4" />
               </Button>
             </div>
           </div>
+
           <div className="space-y-4">
-            {cuentas.length > 0 ? cuentas.map((cuenta) => (
-              <Card key={cuenta.codigo} className="overflow-hidden shadow-sm rounded-[5px]">
-                <CardHeader className="flex flex-row items-start justify-between gap-4 p-4">
-                  <div>
-                    <p className="text-xs font-mono text-muted-foreground">{cuenta.codigo}</p>
-                    <h3 className="text-lg font-semibold tracking-tight">
-                      {cuenta.nombre}
-                    </h3>
-                  </div>
-                   <Badge
+            {isLoading ? (
+              <>
+                <Skeleton className="h-40 w-full" />
+                <Skeleton className="h-40 w-full" />
+              </>
+            ) : filteredCuentas.length > 0 ? (
+              filteredCuentas.map((cuenta) => (
+                <Card key={cuenta.codigo} className="overflow-hidden rounded-[5px] shadow-sm">
+                  <CardHeader className="flex flex-row items-start justify-between gap-4 p-4">
+                    <div>
+                      <p className="text-xs font-mono text-muted-foreground">{cuenta.codigo}</p>
+                      <h3 className="text-lg font-semibold tracking-tight">{cuenta.nombre}</h3>
+                    </div>
+                    <Badge
                       variant="outline"
                       className="border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-400"
                     >
                       {cuenta.status}
                     </Badge>
-                </CardHeader>
-                <CardContent className="px-4 pb-4">
+                  </CardHeader>
+                  <CardContent className="px-4 pb-4">
                     <div className="space-y-3 text-sm">
-                        <div className="flex justify-between items-center">
-                            <span className="text-muted-foreground">Saldo Inicial:</span>
-                            <span className="font-medium">{formatCurrency(cuenta.saldoInicial)}</span>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Saldo Inicial:</span>
+                        <span className="font-medium">{formatCurrency(cuenta.saldoInicial)}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-muted-foreground">Movimientos:</span>
+                        <span className="font-medium">{cuenta.movimientos}</span>
+                      </div>
+                      <Separator />
+                      <div className="flex items-center justify-between text-base font-semibold">
+                        <span className="text-foreground">Saldo Final:</span>
+                        <div className="flex items-center gap-1 text-green-600 dark:text-green-500">
+                          <ArrowUpRight className="h-4 w-4" />
+                          <span>{formatCurrency(cuenta.saldoFinal)}</span>
                         </div>
-                         <div className="flex justify-between items-center">
-                            <span className="text-muted-foreground">Movimientos:</span>
-                            <span className="font-medium">{cuenta.movimientos}</span>
-                        </div>
-                        <Separator />
-                         <div className="flex justify-between items-center font-semibold text-base">
-                            <span className="text-foreground">Saldo Final:</span>
-                            <div className="flex items-center gap-1 text-green-600 dark:text-green-500">
-                                <ArrowUpRight className="h-4 w-4"/>
-                                <span>{formatCurrency(cuenta.saldoFinal)}</span>
-                            </div>
-                        </div>
+                      </div>
                     </div>
-                </CardContent>
-                <CardFooter className="bg-muted/50 px-4 py-2">
-                     <Link
-                        href={`/libro-mayor/${cuenta.codigo}`}
-                        className="text-sm font-medium text-primary hover:underline"
+                  </CardContent>
+                  <CardFooter className="bg-muted/50 px-4 py-2">
+                    <Link
+                      href={`/libro-mayor/${cuenta.codigo}`}
+                      className="text-sm font-medium text-primary hover:underline"
                     >
-                       Ver detalle &gt;
+                      Ver detalle &gt;
                     </Link>
-                </CardFooter>
-              </Card>
-            )) : (
-                 <Card className="rounded-[5px]">
-                    <CardContent className="flex flex-col items-center justify-center gap-4 p-8 text-center">
-                        <Book className="h-12 w-12 text-muted-foreground" />
-                        <h3 className="text-xl font-semibold text-foreground">No hay cuentas con movimientos</h3>
-                        <p className="text-sm text-muted-foreground">Cuando registres asientos contables, las cuentas mayorizadas aparecerán aquí.</p>
-                        <Button asChild className="rounded-[3px]">
-                            <Link href="/libro-diario/nuevo">
-                                <Plus className="mr-2 h-4 w-4" />
-                                Registrar Asiento
-                            </Link>
-                        </Button>
-                    </CardContent>
+                  </CardFooter>
                 </Card>
+              ))
+            ) : (
+              <Card className="rounded-[5px]">
+                <CardContent className="flex flex-col items-center justify-center gap-4 p-8 text-center">
+                  <Book className="h-12 w-12 text-muted-foreground" />
+                  <h3 className="text-xl font-semibold text-foreground">
+                    No hay cuentas con movimientos
+                  </h3>
+                  <p className="text-sm text-muted-foreground">
+                    Cuando registres asientos contables, las cuentas mayorizadas aparecerán aquí.
+                  </p>
+                  <Button asChild className="rounded-[3px]">
+                    <Link href="/libro-diario/nuevo">
+                      <Plus className="mr-2 h-4 w-4" />
+                      Registrar Asiento
+                    </Link>
+                  </Button>
+                </CardContent>
+              </Card>
             )}
           </div>
         </div>

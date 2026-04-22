@@ -1,18 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import {
-  ArrowLeft,
-  Upload,
-  Printer,
-} from 'lucide-react';
+import { useMemo } from 'react';
+import { useParams } from 'next/navigation';
+import { collection, query } from 'firebase/firestore';
+import { ArrowLeft, Upload, Printer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Table,
   TableBody,
@@ -21,181 +15,288 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useAuth } from '@/contexts/auth-context';
+import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 
-const cuenta = {
-  codigo: '1.1.02',
-  nombre: 'Bancos',
-  status: 'Activo',
+type JournalLine = {
+  id: string;
+  entryId: string;
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  debe: number;
+  haber: number;
+  createdAt?: unknown;
 };
 
-const tAccount = {
-    debe: [
-        { description: 'Saldo Inicial', amount: 50000.00, date: '', ref: '' },
-        { description: 'Venta según FAC 000245', amount: 2744.00, date: '2026-01-02', ref: 'AS-2026-001' },
-        { description: 'Depósito cliente', amount: 3500.00, date: '2025-12-30', ref: 'AS-2025-450' },
-    ],
-    haber: [
-        { description: 'Pago servicios básicos', amount: 235.80, date: '2026-01-02', ref: 'AS-2026-002' },
-        { description: 'Compra inventario', amount: 4200.00, date: '2026-01-01', ref: 'AS-2026-003' },
-    ]
+type JournalEntry = {
+  id: string;
+  date: string;
+  description: string;
 };
 
-const movimientos = [
-  { fecha: '', ref: '', descripcion: 'Saldo Inicial', debe: 50000.00, haber: 0, saldo: 50000.00 },
-  { fecha: '2026-01-02', ref: 'AS-2026-001', descripcion: 'Venta según FAC 000245', debe: 2744.00, haber: 0, saldo: 52744.00 },
-  { fecha: '2026-01-02', ref: 'AS-2026-002', descripcion: 'Pago servicios básicos', debe: 0, haber: 235.80, saldo: 52508.20 },
-  { fecha: '2026-01-01', ref: 'AS-2026-003', descripcion: 'Compra inventario', debe: 0, haber: 4200.00, saldo: 48308.20 },
-  { fecha: '2025-12-30', ref: 'AS-2025-458', descripcion: 'Depósito cliente', debe: 3500.00, haber: 0, saldo: 51808.20 },
-];
-
-const formatCurrency = (value: number) => {
-  return value !== 0
+const formatCurrency = (value: number) =>
+  value !== 0
     ? `$${value.toLocaleString('en-US', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })}`
     : '-';
-};
-
-const totalDebe = tAccount.debe.reduce((sum, item) => sum + item.amount, 0);
-const totalHaber = tAccount.haber.reduce((sum, item) => sum + item.amount, 0);
-const saldoFinal = totalDebe - totalHaber;
-
 
 export default function DetalleCuentaPage() {
+  const params = useParams<{ codigo: string }>();
+  const codigo = typeof params?.codigo === 'string' ? params.codigo : '';
+  const { userProfile } = useAuth();
+  const { firestore } = useFirebase();
+
+  const journalLinesQuery = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.activeCompanyId) return null;
+    return query(
+      collection(
+        firestore,
+        'companies',
+        userProfile.activeCompanyId,
+        'journal_lines'
+      )
+    );
+  }, [firestore, userProfile?.activeCompanyId]);
+
+  const journalEntriesQuery = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.activeCompanyId) return null;
+    return query(
+      collection(
+        firestore,
+        'companies',
+        userProfile.activeCompanyId,
+        'journal_entries'
+      )
+    );
+  }, [firestore, userProfile?.activeCompanyId]);
+
+  const { data: journalLines, isLoading: isLoadingLines } =
+    useCollection<JournalLine>(journalLinesQuery);
+  const { data: journalEntries, isLoading: isLoadingEntries } =
+    useCollection<JournalEntry>(journalEntriesQuery);
+
+  const detail = useMemo(() => {
+    const entryMap = new Map((journalEntries ?? []).map((entry) => [entry.id, entry]));
+    const accountLines = (journalLines ?? [])
+      .filter((line) => line.accountId === codigo || line.accountCode === codigo)
+      .map((line) => {
+        const entry = entryMap.get(line.entryId);
+        return {
+          fecha: entry?.date || '',
+          ref: line.entryId,
+          descripcion: entry?.description || line.accountName,
+          debe: Number(line.debe ?? 0),
+          haber: Number(line.haber ?? 0),
+        };
+      })
+      .sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0));
+
+    let runningBalance = 0;
+    const movimientos = accountLines.map((line) => {
+      runningBalance += line.debe - line.haber;
+      return {
+        ...line,
+        saldo: runningBalance,
+      };
+    });
+
+    const totalDebe = movimientos.reduce((sum, item) => sum + item.debe, 0);
+    const totalHaber = movimientos.reduce((sum, item) => sum + item.haber, 0);
+    const cuentaNombre =
+      (journalLines ?? []).find((line) => line.accountId === codigo || line.accountCode === codigo)
+        ?.accountName || 'Cuenta sin nombre';
+
+    return {
+      cuenta: {
+        codigo,
+        nombre: cuentaNombre,
+        status: 'Activa',
+      },
+      movimientos,
+      totalDebe,
+      totalHaber,
+      saldoFinal: totalDebe - totalHaber,
+      debeItems: movimientos.filter((item) => item.debe > 0),
+      haberItems: movimientos.filter((item) => item.haber > 0),
+    };
+  }, [codigo, journalEntries, journalLines]);
+
+  const isLoading = isLoadingLines || isLoadingEntries;
+
   return (
     <div className="flex min-h-screen w-full flex-col bg-muted/40">
       <div className="flex-1 space-y-6 p-4 sm:p-6 md:p-8">
         <div className="flex items-center justify-between">
-            <div className='flex flex-col gap-2'>
-                <Button variant="link" className="p-0 h-auto self-start" asChild>
-                    <Link href="/libro-mayor"><ArrowLeft className="mr-2 h-4 w-4" />Volver al listado</Link>
-                </Button>
-                <h1 className="font-headline text-3xl font-bold">
-                {cuenta.nombre}
-                </h1>
-                <p className="text-muted-foreground">
-                Código: {cuenta.codigo} • <span className='text-green-600'>{cuenta.status}</span>
-                </p>
-            </div>
-            <div className='flex items-center gap-2'>
-                <Button variant="outline">
-                    <Upload className="mr-2 h-4 w-4" />
-                    Exportar
-                </Button>
-                <Button className="bg-[#1e61f0] hover:bg-[#1e61f0]/90">
-                    <Printer className="mr-2 h-4 w-4" />
-                    Imprimir
-                </Button>
-            </div>
+          <div className="flex flex-col gap-2">
+            <Button variant="link" className="h-auto self-start p-0" asChild>
+              <Link href="/libro-mayor">
+                <ArrowLeft className="mr-2 h-4 w-4" />
+                Volver al listado
+              </Link>
+            </Button>
+            <h1 className="font-headline text-3xl font-bold">{detail.cuenta.nombre}</h1>
+            <p className="text-muted-foreground">
+              Código: {detail.cuenta.codigo} •{' '}
+              <span className="text-green-600">{detail.cuenta.status}</span>
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" disabled>
+              <Upload className="mr-2 h-4 w-4" />
+              Exportar
+            </Button>
+            <Button className="bg-[#1e61f0] hover:bg-[#1e61f0]/90" disabled>
+              <Printer className="mr-2 h-4 w-4" />
+              Imprimir
+            </Button>
+          </div>
         </div>
 
-        <Card>
-            <CardHeader className="text-center">
-                <CardTitle className="font-headline text-2xl">{cuenta.nombre}</CardTitle>
-                <p className="text-sm text-muted-foreground">Cuenta: {cuenta.codigo}</p>
-            </CardHeader>
-            <CardContent>
-                <div className="border rounded-lg overflow-hidden">
-                    <div className="grid grid-cols-2">
-                        <div className="bg-slate-800 text-white p-2 text-center font-bold">DEBE</div>
-                        <div className="bg-slate-800 text-white p-2 text-center font-bold">HABER</div>
+        {isLoading ? (
+          <>
+            <Skeleton className="h-80 w-full" />
+            <Skeleton className="h-96 w-full" />
+          </>
+        ) : (
+          <>
+            <Card>
+              <CardHeader className="text-center">
+                <CardTitle className="font-headline text-2xl">{detail.cuenta.nombre}</CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  Cuenta: {detail.cuenta.codigo}
+                </p>
+              </CardHeader>
+              <CardContent>
+                <div className="overflow-hidden rounded-lg border">
+                  <div className="grid grid-cols-2">
+                    <div className="bg-slate-800 p-2 text-center font-bold text-white">DEBE</div>
+                    <div className="bg-slate-800 p-2 text-center font-bold text-white">HABER</div>
+                  </div>
+                  <div className="grid grid-cols-2">
+                    <div className="border-r">
+                      {detail.debeItems.length > 0 ? (
+                        detail.debeItems.map((item, index) => (
+                          <div key={index} className="flex justify-between border-b p-3">
+                            <div>
+                              <p className="font-medium">{item.descripcion}</p>
+                              {(item.fecha || item.ref) && (
+                                <p className="text-xs text-muted-foreground">
+                                  {item.fecha} • {item.ref}
+                                </p>
+                              )}
+                            </div>
+                            <p className="font-mono">{formatCurrency(item.debe)}</p>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="p-4 text-sm text-muted-foreground">Sin movimientos al debe.</div>
+                      )}
                     </div>
-                    <div className="grid grid-cols-2">
-                        <div className="border-r">
-                             {tAccount.debe.map((item, index) => (
-                                <div key={index} className="flex justify-between p-3 border-b">
-                                    <div>
-                                        <p className="font-medium">{item.description}</p>
-                                        {(item.date || item.ref) && <p className="text-xs text-muted-foreground">{item.date} • {item.ref}</p>}
-                                    </div>
-                                    <p className="font-mono">{formatCurrency(item.amount)}</p>
-                                </div>
-                            ))}
-                        </div>
-                        <div>
-                             {tAccount.haber.map((item, index) => (
-                                <div key={index} className="flex justify-between p-3 border-b">
-                                     <div>
-                                        <p className="font-medium">{item.description}</p>
-                                        {(item.date || item.ref) && <p className="text-xs text-muted-foreground">{item.date} • {item.ref}</p>}
-                                    </div>
-                                    <p className="font-mono">{formatCurrency(item.amount)}</p>
-                                </div>
-                            ))}
-                        </div>
+                    <div>
+                      {detail.haberItems.length > 0 ? (
+                        detail.haberItems.map((item, index) => (
+                          <div key={index} className="flex justify-between border-b p-3">
+                            <div>
+                              <p className="font-medium">{item.descripcion}</p>
+                              {(item.fecha || item.ref) && (
+                                <p className="text-xs text-muted-foreground">
+                                  {item.fecha} • {item.ref}
+                                </p>
+                              )}
+                            </div>
+                            <p className="font-mono">{formatCurrency(item.haber)}</p>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="p-4 text-sm text-muted-foreground">Sin movimientos al haber.</div>
+                      )}
                     </div>
-                     <div className="grid grid-cols-2">
-                        <div className="flex justify-between font-bold p-3 border-r bg-muted/50">
-                            <span>TOTAL DEBE:</span>
-                            <span className="font-mono text-blue-600">{formatCurrency(totalDebe)}</span>
-                        </div>
-                         <div className="flex justify-between font-bold p-3 bg-muted/50">
-                            <span>TOTAL HABER:</span>
-                            <span className="font-mono text-blue-600">{formatCurrency(totalHaber)}</span>
-                        </div>
+                  </div>
+                  <div className="grid grid-cols-2">
+                    <div className="flex justify-between border-r bg-muted/50 p-3 font-bold">
+                      <span>TOTAL DEBE:</span>
+                      <span className="font-mono text-blue-600">
+                        {formatCurrency(detail.totalDebe)}
+                      </span>
                     </div>
-                     <div className="grid grid-cols-2">
-                        <div className="border-r"></div>
-                         <div className="flex justify-between font-bold p-3">
-                            <span>Saldo Final (Deudor):</span>
-                            <span className="font-mono text-green-600">{formatCurrency(saldoFinal)}</span>
-                        </div>
+                    <div className="flex justify-between bg-muted/50 p-3 font-bold">
+                      <span>TOTAL HABER:</span>
+                      <span className="font-mono text-blue-600">
+                        {formatCurrency(detail.totalHaber)}
+                      </span>
                     </div>
+                  </div>
+                  <div className="grid grid-cols-2">
+                    <div className="border-r" />
+                    <div className="flex justify-between p-3 font-bold">
+                      <span>Saldo Final:</span>
+                      <span className="font-mono text-green-600">
+                        {formatCurrency(detail.saldoFinal)}
+                      </span>
+                    </div>
+                  </div>
                 </div>
-            </CardContent>
-        </Card>
+              </CardContent>
+            </Card>
 
-        <Card>
-            <CardHeader>
-                 <CardTitle className="font-headline text-xl">
-                    Movimientos Detallados
+            <Card>
+              <CardHeader>
+                <CardTitle className="font-headline text-xl">
+                  Movimientos Detallados
                 </CardTitle>
-            </CardHeader>
-            <CardContent>
-                 <div className="overflow-x-auto rounded-md border">
-                    <Table>
-                        <TableHeader>
-                        <TableRow className="bg-muted/50 hover:bg-muted/50">
-                            <TableHead>Fecha</TableHead>
-                            <TableHead>Referencia</TableHead>
-                            <TableHead>Descripción</TableHead>
-                            <TableHead className="text-right">Debe</TableHead>
-                            <TableHead>Haber</TableHead>
-                            <TableHead className="text-right">Saldo</TableHead>
+              </CardHeader>
+              <CardContent>
+                <div className="overflow-x-auto rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-muted/50 hover:bg-muted/50">
+                        <TableHead>Fecha</TableHead>
+                        <TableHead>Referencia</TableHead>
+                        <TableHead>Descripción</TableHead>
+                        <TableHead className="text-right">Debe</TableHead>
+                        <TableHead className="text-right">Haber</TableHead>
+                        <TableHead className="text-right">Saldo</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {detail.movimientos.length > 0 ? (
+                        detail.movimientos.map((mov, index) => (
+                          <TableRow key={index}>
+                            <TableCell>{mov.fecha}</TableCell>
+                            <TableCell className="text-muted-foreground">{mov.ref}</TableCell>
+                            <TableCell className="font-medium">{mov.descripcion}</TableCell>
+                            <TableCell className="text-right font-mono">
+                              {formatCurrency(mov.debe)}
+                            </TableCell>
+                            <TableCell className="text-right font-mono">
+                              {formatCurrency(mov.haber)}
+                            </TableCell>
+                            <TableCell className="text-right font-mono text-blue-600">
+                              {formatCurrency(mov.saldo)}
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      ) : (
+                        <TableRow>
+                          <TableCell
+                            colSpan={6}
+                            className="py-8 text-center text-sm text-muted-foreground"
+                          >
+                            Esta cuenta todavía no tiene movimientos registrados.
+                          </TableCell>
                         </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                        {movimientos.map((mov, index) => (
-                            <TableRow key={index} className={mov.descripcion === 'Saldo Inicial' || mov.descripcion === 'Saldo Final' ? 'bg-muted/50 font-bold' : ''}>
-                                <TableCell>{mov.fecha}</TableCell>
-                                <TableCell className="text-muted-foreground">{mov.ref}</TableCell>
-                                <TableCell className="font-medium">{mov.descripcion}</TableCell>
-                                <TableCell className="text-right font-mono">{formatCurrency(mov.debe)}</TableCell>
-                                <TableCell className="text-right font-mono">{formatCurrency(mov.haber)}</TableCell>
-                                <TableCell className="text-right font-mono text-blue-600">{formatCurrency(mov.saldo)}</TableCell>
-                            </TableRow>
-                        ))}
-                        </TableBody>
-                        <tfoot>
-                            <TableRow className="bg-muted/50 font-bold text-foreground hover:bg-muted/50">
-                                <TableCell colSpan={3}>SALDO FINAL</TableCell>
-                                <TableCell className="text-right font-mono">
-                                    {formatCurrency(movimientos.reduce((sum, m) => sum + m.debe, 0) + tAccount.debe.find(i=>i.description === 'Depósito cliente')!.amount)}
-                                </TableCell>
-                                 <TableCell className="text-right font-mono">
-                                    {formatCurrency(movimientos.reduce((sum, m) => sum + m.haber, 0))}
-                                </TableCell>
-                                <TableCell className="text-right font-mono text-green-600">
-                                    {formatCurrency(saldoFinal)}
-                                </TableCell>
-                            </TableRow>
-                        </tfoot>
-                    </Table>
+                      )}
+                    </TableBody>
+                  </Table>
                 </div>
-            </CardContent>
-        </Card>
-
+              </CardContent>
+            </Card>
+          </>
+        )}
       </div>
     </div>
   );

@@ -1,0 +1,252 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { FieldValue } from 'firebase-admin/firestore';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { buildInvoiceXml, createAccessKey, sendToSri, signXml } from '@/lib/sri';
+import { createAuditRecordAdmin } from '@/lib/audit-admin';
+
+type PerfilFirma = {
+  certificado_url?: string;
+  certificado_password?: string;
+  ambiente?: 'pruebas' | 'produccion';
+  nombre_comercial?: string;
+  direccion_matriz?: string;
+  direccion_establecimiento?: string;
+  codigo_establecimiento?: string;
+  punto_emision?: string;
+  secuencial_actual?: number;
+};
+
+type Obligaciones = {
+  contribuyente_especial?: boolean;
+  obligado_contabilidad?: boolean;
+};
+
+async function requireMembership(companyId: string, uid: string) {
+  const membershipSnap = await adminDb
+    .collection('companies')
+    .doc(companyId)
+    .collection('users')
+    .doc(uid)
+    .get();
+
+  return membershipSnap.exists;
+}
+
+export async function POST(
+  request: NextRequest,
+  context: { params: Promise<{ invoiceId: string }> }
+) {
+  try {
+    const authHeader = request.headers.get('Authorization');
+    if (!authHeader?.startsWith('Bearer ')) {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
+    }
+
+    const token = authHeader.split('Bearer ')[1];
+    const decodedToken = await adminAuth.verifyIdToken(token);
+    const uid = decodedToken.uid;
+
+    const body = await request.json();
+    const companyId = String(body.companyId || '').trim();
+    const { invoiceId } = await context.params;
+
+    if (!companyId || !invoiceId) {
+      return NextResponse.json({ error: 'companyId e invoiceId son requeridos' }, { status: 400 });
+    }
+
+    const hasMembership = await requireMembership(companyId, uid);
+    if (!hasMembership) {
+      return NextResponse.json({ error: 'No tienes acceso a esta empresa' }, { status: 403 });
+    }
+
+    const companyRef = adminDb.collection('companies').doc(companyId);
+    const invoiceRef = companyRef.collection('facturas').doc(invoiceId);
+    const firmaRef = companyRef.collection('config').doc('perfil_firma');
+    const obligacionesRef = companyRef.collection('config').doc('obligaciones');
+
+    const [companySnap, invoiceSnap, firmaSnap, obligacionesSnap] = await Promise.all([
+      companyRef.get(),
+      invoiceRef.get(),
+      firmaRef.get(),
+      obligacionesRef.get(),
+    ]);
+
+    if (!companySnap.exists) {
+      return NextResponse.json({ error: 'Empresa no encontrada' }, { status: 404 });
+    }
+
+    if (!invoiceSnap.exists) {
+      return NextResponse.json({ error: 'Factura no encontrada' }, { status: 404 });
+    }
+
+    if (!firmaSnap.exists) {
+      return NextResponse.json(
+        { error: 'Configura primero la firma electrónica y los datos SRI.' },
+        { status: 400 }
+      );
+    }
+
+    const company = companySnap.data() as { name?: string; ruc?: string };
+    const invoice = invoiceSnap.data() as Record<string, any>;
+    const firma = firmaSnap.data() as PerfilFirma;
+    const obligaciones = (obligacionesSnap.data() ?? {}) as Obligaciones;
+
+    if (!company.name || !company.ruc) {
+      return NextResponse.json(
+        { error: 'La empresa debe tener nombre y RUC antes de emitir.' },
+        { status: 400 }
+      );
+    }
+
+    if (
+      !firma.certificado_url ||
+      !firma.certificado_password ||
+      !firma.direccion_matriz ||
+      !firma.direccion_establecimiento ||
+      !firma.codigo_establecimiento ||
+      !firma.punto_emision
+    ) {
+      return NextResponse.json(
+        { error: 'La configuración fiscal está incompleta para emitir al SRI.' },
+        { status: 400 }
+      );
+    }
+
+    if (!Array.isArray(invoice.items) || invoice.items.length === 0) {
+      return NextResponse.json(
+        { error: 'La factura no tiene líneas válidas para emitir.' },
+        { status: 400 }
+      );
+    }
+
+    if (!invoice.clienteNombre || !invoice.clienteIdentificacion) {
+      return NextResponse.json(
+        { error: 'La factura no tiene cliente o identificación válidos.' },
+        { status: 400 }
+      );
+    }
+
+    const nextSequence = Number(firma.secuencial_actual ?? 0) + 1;
+    const sequential = String(nextSequence).padStart(9, '0');
+    const numeroSri = `${firma.codigo_establecimiento}-${firma.punto_emision}-${sequential}`;
+    const accessKey = createAccessKey({
+      fechaEmision: String(invoice.fechaEmision),
+      ruc: company.ruc,
+      ambiente: firma.ambiente === 'produccion' ? 'produccion' : 'pruebas',
+      establecimiento: firma.codigo_establecimiento,
+      puntoEmision: firma.punto_emision,
+      secuencial: sequential,
+    });
+
+    await adminDb.runTransaction(async (transaction) => {
+      transaction.update(firmaRef, {
+        secuencial_actual: nextSequence,
+        updated_at: new Date().toISOString(),
+      });
+      transaction.update(invoiceRef, {
+        numero: numeroSri,
+        claveAcceso: accessKey,
+        estadoSRI: 'Pendiente',
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    });
+
+    const xml = buildInvoiceXml({
+      company: {
+        name: company.name,
+        ruc: company.ruc,
+      },
+      firma: {
+        certificado_url: firma.certificado_url,
+        certificado_password: firma.certificado_password,
+        ambiente: firma.ambiente === 'produccion' ? 'produccion' : 'pruebas',
+        codigo_establecimiento: firma.codigo_establecimiento,
+        punto_emision: firma.punto_emision,
+        direccion_matriz: firma.direccion_matriz,
+        direccion_establecimiento: firma.direccion_establecimiento,
+        nombre_comercial: firma.nombre_comercial,
+      },
+      obligaciones,
+      invoice: {
+        numero: numeroSri,
+        fechaEmision: String(invoice.fechaEmision),
+        clienteNombre: String(invoice.clienteNombre),
+        clienteIdentificacion: String(invoice.clienteIdentificacion),
+        clienteDireccion: String(invoice.clienteDireccion || ''),
+        subtotal: Number(invoice.subtotal ?? 0),
+        descuentoTotal: Number(invoice.descuentoTotal ?? 0),
+        ivaTotal: Number(invoice.ivaTotal ?? 0),
+        total: Number(invoice.total ?? 0),
+        items: invoice.items.map((item: Record<string, any>) => ({
+          codigo: String(item.codigo || 'SIN-CODIGO'),
+          descripcion: String(item.descripcion || ''),
+          cantidad: Number(item.cantidad ?? 0),
+          precioUnitario: Number(item.precioUnitario ?? 0),
+          descuento: Number(item.descuento ?? 0),
+          tarifaIva: Number(item.tarifaIva ?? 0),
+          total: Number(item.total ?? 0),
+        })),
+      },
+      accessKey,
+    });
+
+    const xmlFirmado = await signXml({
+      xml,
+      certificadoUrl: firma.certificado_url,
+      password: firma.certificado_password,
+    });
+
+    const sriResult = await sendToSri({
+      signedXml: xmlFirmado,
+      accessKey,
+      environment: firma.ambiente === 'produccion' ? 'produccion' : 'pruebas',
+    });
+
+    await invoiceRef.update({
+      estado: sriResult.ok ? 'Emitida' : invoice.estado ?? 'Borrador',
+      estadoSRI: sriResult.estado,
+      xmlGenerado: xml,
+      xmlFirmado,
+      sriMensajes: sriResult.mensajes,
+      numeroAutorizacion: sriResult.numeroAutorizacion ?? null,
+      fechaAutorizacion: sriResult.fechaAutorizacion ?? null,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    await createAuditRecordAdmin({
+      companyId,
+      uid,
+      action: 'EMITIR',
+      module: 'Facturación',
+      description: sriResult.ok
+        ? `Emitió la factura ${numeroSri} al SRI con estado ${sriResult.estado}.`
+        : `Intentó emitir la factura ${numeroSri} al SRI y obtuvo estado ${sriResult.estado}.`,
+    });
+
+    if (!sriResult.ok) {
+      return NextResponse.json(
+        {
+          error: 'El SRI rechazó o dejó pendiente el comprobante.',
+          estadoSRI: sriResult.estado,
+          mensajes: sriResult.mensajes,
+        },
+        { status: 422 }
+      );
+    }
+
+    return NextResponse.json({
+      success: true,
+      numero: numeroSri,
+      claveAcceso: accessKey,
+      estadoSRI: sriResult.estado,
+      numeroAutorizacion: sriResult.numeroAutorizacion ?? null,
+      fechaAutorizacion: sriResult.fechaAutorizacion ?? null,
+    });
+  } catch (error: any) {
+    console.error('Error emitiendo factura al SRI:', error);
+    return NextResponse.json(
+      { error: error.message || 'No se pudo emitir la factura al SRI.' },
+      { status: 500 }
+    );
+  }
+}

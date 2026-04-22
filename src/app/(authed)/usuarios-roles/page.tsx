@@ -1,5 +1,6 @@
 'use client';
 
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,10 +28,10 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-  DialogFooter,
 } from '@/components/ui/dialog';
 import {
   Select,
@@ -42,44 +43,220 @@ import {
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { MoreHorizontal, Trash2, UserPlus } from 'lucide-react';
-import { useState } from 'react';
+import { Loader2, MoreHorizontal, Trash2, UserPlus } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/contexts/auth-context';
 
-const initialUsers = [
-  {
-    id: 'user_1',
-    name: 'John Doe',
-    email: 'john.doe@example.com',
-    role: 'Owner',
-    avatar: 'https://avatar.vercel.sh/john.doe@example.com.png',
-  },
-  {
-    id: 'user_2',
-    name: 'Jane Smith',
-    email: 'jane.smith@example.com',
-    role: 'Admin',
-    avatar: 'https://avatar.vercel.sh/jane.smith@example.com.png',
-  },
-  {
-    id: 'user_3',
-    name: 'Mike Johnson',
-    email: 'mike.johnson@example.com',
-    role: 'Accountant',
-    avatar: 'https://avatar.vercel.sh/mike.johnson@example.com.png',
-  },
-];
+type CompanyRole = 'owner' | 'admin' | 'accountant';
 
-type User = typeof initialUsers[0];
+type TeamMember = {
+  id: string;
+  name: string;
+  email: string;
+  avatar?: string;
+  role: CompanyRole;
+  joinedAt?: string | null;
+};
+
+const ROLE_LABELS: Record<CompanyRole, string> = {
+  owner: 'Propietario',
+  admin: 'Administrador',
+  accountant: 'Contador',
+};
 
 export default function UsuariosRolesPage() {
-  const [users, setUsers] = useState<User[]>(initialUsers);
+  const { toast } = useToast();
+  const { user, userProfile } = useAuth();
+  const companyId = userProfile?.activeCompanyId;
 
-  const handleRoleChange = (userId: string, newRole: string) => {
-    setUsers(
-      users.map((user) =>
-        user.id === userId ? { ...user, role: newRole } : user
-      )
-    );
+  const [companyName, setCompanyName] = useState('Empresa');
+  const [currentUserRole, setCurrentUserRole] = useState<CompanyRole>('accountant');
+  const [members, setMembers] = useState<TeamMember[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<CompanyRole>('accountant');
+  const [savingInvite, setSavingInvite] = useState(false);
+  const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
+
+  const canManageMembers = useMemo(
+    () => currentUserRole === 'owner' || currentUserRole === 'admin',
+    [currentUserRole]
+  );
+
+  const getToken = useCallback(async () => {
+    if (!user) {
+      throw new Error('Usuario no autenticado.');
+    }
+    return user.getIdToken();
+  }, [user]);
+
+  const loadMembers = useCallback(async () => {
+    if (!companyId || !user) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const token = await getToken();
+      const response = await fetch(
+        `/api/company/users?companyId=${encodeURIComponent(companyId)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo cargar el equipo.');
+      }
+
+      setCompanyName(result.company?.name || 'Empresa');
+      setCurrentUserRole(result.currentUserRole || 'accountant');
+      setMembers(Array.isArray(result.members) ? result.members : []);
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: error.message || 'No se pudo cargar el equipo.',
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [companyId, getToken, toast, user]);
+
+  useEffect(() => {
+    loadMembers();
+  }, [loadMembers]);
+
+  const handleInvite = async () => {
+    if (!companyId) return;
+    if (!inviteEmail.trim()) {
+      toast({
+        variant: 'destructive',
+        title: 'Correo requerido',
+        description: 'Ingresa un correo electrónico para agregar a la empresa.',
+      });
+      return;
+    }
+
+    setSavingInvite(true);
+    try {
+      const token = await getToken();
+      const response = await fetch('/api/company/users', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          companyId,
+          email: inviteEmail.trim().toLowerCase(),
+          role: inviteRole,
+        }),
+      });
+
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo agregar el usuario.');
+      }
+
+      toast({
+        title: 'Usuario agregado',
+        description: result.message,
+      });
+      setInviteEmail('');
+      setInviteRole('accountant');
+      setInviteOpen(false);
+      await loadMembers();
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error al agregar usuario',
+        description: error.message || 'No se pudo agregar el usuario.',
+      });
+    } finally {
+      setSavingInvite(false);
+    }
+  };
+
+  const handleRoleChange = async (member: TeamMember, newRole: CompanyRole) => {
+    if (!companyId || member.role === newRole) return;
+
+    setBusyMemberId(member.id);
+    try {
+      const token = await getToken();
+      const response = await fetch(`/api/company/users/${member.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          companyId,
+          role: newRole,
+        }),
+      });
+
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo actualizar el rol.');
+      }
+
+      toast({
+        title: 'Rol actualizado',
+        description: result.message,
+      });
+      await loadMembers();
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error al actualizar rol',
+        description: error.message || 'No se pudo actualizar el rol.',
+      });
+    } finally {
+      setBusyMemberId(null);
+    }
+  };
+
+  const handleDelete = async (member: TeamMember) => {
+    if (!companyId) return;
+
+    setBusyMemberId(member.id);
+    try {
+      const token = await getToken();
+      const response = await fetch(
+        `/api/company/users/${member.id}?companyId=${encodeURIComponent(companyId)}`,
+        {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo eliminar el usuario.');
+      }
+
+      toast({
+        title: 'Usuario eliminado',
+        description: result.message,
+      });
+      await loadMembers();
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error al eliminar usuario',
+        description: error.message || 'No se pudo eliminar el usuario.',
+      });
+    } finally {
+      setBusyMemberId(null);
+    }
   };
 
   return (
@@ -92,137 +269,153 @@ export default function UsuariosRolesPage() {
               Usuarios y Roles
             </h1>
             <p className="text-sm text-muted-foreground">
-              Gestiona los miembros de tu equipo y sus permisos.
+              Gestiona los miembros reales de la empresa y sus permisos.
             </p>
           </div>
         </div>
-        <Dialog>
+
+        <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
           <DialogTrigger asChild>
-            <Button className="rounded-[3px]">
+            <Button className="rounded-[3px]" disabled={!canManageMembers}>
               <UserPlus className="mr-2 h-4 w-4" />
-              Invitar Usuario
+              Agregar Usuario
             </Button>
           </DialogTrigger>
           <DialogContent className="sm:max-w-[425px]">
             <DialogHeader>
-              <DialogTitle>Invitar nuevo usuario</DialogTitle>
+              <DialogTitle>Agregar usuario existente</DialogTitle>
               <DialogDescription>
-                Envia una invitación para unirse a tu empresa.
+                El usuario debe existir previamente en Firestore para poder asociarlo a esta empresa.
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-4">
               <div className="space-y-2">
-                <Label htmlFor="email">Correo Electrónico</Label>
+                <Label htmlFor="email">Correo electrónico</Label>
                 <Input
                   id="email"
                   type="email"
                   placeholder="nombre@ejemplo.com"
+                  value={inviteEmail}
+                  onChange={(event) => setInviteEmail(event.target.value)}
                 />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="role">Rol</Label>
-                <Select defaultValue="Accountant">
+                <Select value={inviteRole} onValueChange={(value) => setInviteRole(value as CompanyRole)}>
                   <SelectTrigger id="role">
                     <SelectValue placeholder="Seleccionar rol" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="Admin">Administrador</SelectItem>
-                    <SelectItem value="Accountant">Contador</SelectItem>
-                    <SelectItem value="User">Usuario</SelectItem>
+                    <SelectItem value="admin">Administrador</SelectItem>
+                    <SelectItem value="accountant">Contador</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
             </div>
             <DialogFooter>
-              <Button type="submit">Enviar Invitación</Button>
+              <Button onClick={handleInvite} disabled={savingInvite}>
+                {savingInvite ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Guardando...
+                  </>
+                ) : (
+                  'Agregar a la empresa'
+                )}
+              </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
       </header>
+
       <main className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto max-w-4xl space-y-6">
           <Card>
             <CardHeader>
               <CardTitle>Miembros del Equipo</CardTitle>
               <CardDescription>
-                Un total de {users.length} miembros en Mi Empresa Principal S.A.
+                Un total de {members.length} miembros en {companyName}.
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="overflow-x-auto rounded-md border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Usuario</TableHead>
-                      <TableHead>Rol</TableHead>
-                      <TableHead className="w-[80px] text-right">
-                        Acciones
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {users.map((user) => (
-                      <TableRow key={user.id}>
-                        <TableCell>
-                          <div className="flex items-center gap-3">
-                            <Avatar className="h-9 w-9">
-                              <AvatarImage src={user.avatar} alt={user.name} />
-                              <AvatarFallback>
-                                {user.name.charAt(0)}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div>
-                              <p className="font-medium">{user.name}</p>
-                              <p className="text-sm text-muted-foreground">
-                                {user.email}
-                              </p>
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Select
-                            value={user.role}
-                            onValueChange={(newRole) =>
-                              handleRoleChange(user.id, newRole)
-                            }
-                            disabled={user.role === 'Owner'}
-                          >
-                            <SelectTrigger className="w-[180px]">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="Owner" disabled>
-                                Propietario
-                              </SelectItem>
-                              <SelectItem value="Admin">
-                                Administrador
-                              </SelectItem>
-                              <SelectItem value="Accountant">Contador</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {user.role !== 'Owner' && (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="icon">
-                                  <MoreHorizontal className="h-4 w-4" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                <DropdownMenuItem className="text-destructive">
-                                  <Trash2 className="mr-2 h-4 w-4" />
-                                  Eliminar
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          )}
-                        </TableCell>
+              {loading ? (
+                <div className="flex items-center justify-center gap-3 py-12 text-muted-foreground">
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                  Cargando miembros...
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Usuario</TableHead>
+                        <TableHead>Rol</TableHead>
+                        <TableHead className="w-[80px] text-right">Acciones</TableHead>
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
+                    </TableHeader>
+                    <TableBody>
+                      {members.map((member) => (
+                        <TableRow key={member.id}>
+                          <TableCell>
+                            <div className="flex items-center gap-3">
+                              <Avatar className="h-9 w-9">
+                                <AvatarImage src={member.avatar} alt={member.name} />
+                                <AvatarFallback>{member.name.charAt(0)}</AvatarFallback>
+                              </Avatar>
+                              <div>
+                                <p className="font-medium">{member.name}</p>
+                                <p className="text-sm text-muted-foreground">{member.email}</p>
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <Select
+                              value={member.role}
+                              onValueChange={(value) => void handleRoleChange(member, value as CompanyRole)}
+                              disabled={!canManageMembers || member.role === 'owner' || busyMemberId === member.id}
+                            >
+                              <SelectTrigger className="w-[180px]">
+                                <SelectValue>{ROLE_LABELS[member.role]}</SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="owner" disabled>
+                                  Propietario
+                                </SelectItem>
+                                <SelectItem value="admin">Administrador</SelectItem>
+                                <SelectItem value="accountant">Contador</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {member.role !== 'owner' && canManageMembers && (
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button variant="ghost" size="icon" disabled={busyMemberId === member.id}>
+                                    {busyMemberId === member.id ? (
+                                      <Loader2 className="h-4 w-4 animate-spin" />
+                                    ) : (
+                                      <MoreHorizontal className="h-4 w-4" />
+                                    )}
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                  <DropdownMenuItem
+                                    className="text-destructive"
+                                    onClick={() => void handleDelete(member)}
+                                  >
+                                    <Trash2 className="mr-2 h-4 w-4" />
+                                    Eliminar
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>

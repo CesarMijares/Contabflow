@@ -3,7 +3,7 @@ import { adminDb, adminAuth } from '@/lib/firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
 
 // Internal accounting error for clear logging
-function throwAccountingError(code: string, message: string, details?: object) {
+function throwAccountingError(code: string, message: string, details?: object): never {
   console.error(`Accounting Error ${code}: ${message}`, details);
   const error = new Error(`Error Contable: ${message}`);
   (error as any).code = code;
@@ -34,6 +34,63 @@ function validateEntry(lines: any[]) {
       debe,
       haber,
     });
+  }
+}
+
+async function requireMembership(companyId: string, uid: string) {
+  const membershipRef = adminDb
+    .collection('companies')
+    .doc(companyId)
+    .collection('users')
+    .doc(uid);
+  const membershipSnap = await membershipRef.get();
+  return membershipSnap.exists;
+}
+
+async function validateAccounts(companyId: string, lines: any[]) {
+  const accountIds = Array.from(
+    new Set(lines.map((line) => String(line.accountId || '').trim()).filter(Boolean))
+  );
+
+  if (accountIds.length === 0) {
+    throwAccountingError('ACC-004', 'No se seleccionaron cuentas contables válidas.');
+  }
+
+  const accountSnaps = await Promise.all(
+    accountIds.map((accountId) =>
+      adminDb
+        .collection('companies')
+        .doc(companyId)
+        .collection('chart_of_accounts')
+        .doc(accountId)
+        .get()
+    )
+  );
+
+  const accountsMap = new Map(
+    accountSnaps.filter((snap) => snap.exists).map((snap) => [snap.id, snap.data()])
+  );
+
+  for (const line of lines) {
+    const accountId = String(line.accountId || '').trim();
+    const account = accountsMap.get(accountId);
+
+    if (!account) {
+      throwAccountingError('ACC-005', `La cuenta ${accountId} no existe en el plan de cuentas.`);
+    }
+
+    const validatedAccount = account;
+
+    if (validatedAccount.isActive === false) {
+      throwAccountingError('ACC-006', `La cuenta ${validatedAccount.code} está inactiva.`);
+    }
+
+    if (validatedAccount.acceptsEntries === false) {
+      throwAccountingError(
+        'ACC-007',
+        `La cuenta ${validatedAccount.code} es de grupo y no acepta movimientos contables.`
+      );
+    }
   }
 }
 
@@ -91,8 +148,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const hasMembership = await requireMembership(companyId, userId);
+    if (!hasMembership) {
+      return NextResponse.json({ error: 'No tienes acceso a esta empresa.' }, { status: 403 });
+    }
+
     // 3. VALIDACIONES
     validateEntry(lines);
+    await validateAccounts(companyId, lines);
     await validateFiscalRules(companyId, date, lines);
 
     // 4. CREAR ASIENTO
