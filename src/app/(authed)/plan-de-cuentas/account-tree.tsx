@@ -11,6 +11,7 @@ import { ChevronRight, Folder, File, MoreHorizontal, Pencil, Trash2 } from 'luci
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { getEffectiveAccountNature } from '@/lib/chart-of-accounts-import';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -22,6 +23,7 @@ export type Account = {
   code: string;
   name: string;
   type: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
+  nature?: 'DEBIT' | 'CREDIT' | null;
   children?: Account[];
 };
 
@@ -119,6 +121,9 @@ const AccountRow: React.FC<AccountRowProps> = ({ account, level, onDelete }) => 
               )}
             >
               {accountTypeToSpanish[account.type]}
+            </Badge>
+            <Badge variant="secondary" className="rounded-[5px]">
+              {getEffectiveAccountNature(account) === 'CREDIT' ? 'Acreedora' : 'Deudora'}
             </Badge>
             {!hasChildren && (
               <Button variant="outline" size="sm" className="h-7 rounded-md">

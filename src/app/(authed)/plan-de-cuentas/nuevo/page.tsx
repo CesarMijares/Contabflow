@@ -39,6 +39,7 @@ export default function NuevaCuentaPage() {
   const [codigo, setCodigo] = useState('');
   const [nombre, setNombre] = useState('');
   const [tipoCuenta, setTipoCuenta] = useState('');
+  const [naturalezaCuenta, setNaturalezaCuenta] = useState('');
   const [cuentaPadre, setCuentaPadre] = useState(SIN_CUENTA_PADRE);
   const [nivelCuenta, setNivelCuenta] = useState('detalle');
   const [descripcion, setDescripcion] = useState('');
@@ -46,12 +47,7 @@ export default function NuevaCuentaPage() {
   const accountsQuery = useMemoFirebase(() => {
     if (!firestore || !userProfile?.activeCompanyId) return null;
     return query(
-      collection(
-        firestore,
-        'companies',
-        userProfile.activeCompanyId,
-        'chart_of_accounts'
-      ),
+      collection(firestore, 'companies', userProfile.activeCompanyId, 'chart_of_accounts'),
       orderBy('code')
     );
   }, [firestore, userProfile?.activeCompanyId]);
@@ -64,11 +60,11 @@ export default function NuevaCuentaPage() {
   );
 
   const handleGuardar = async () => {
-    if (!codigo.trim() || !nombre.trim() || !tipoCuenta) {
+    if (!codigo.trim() || !nombre.trim() || !tipoCuenta || !naturalezaCuenta) {
       toast({
         variant: 'destructive',
         title: 'Campos requeridos',
-        description: 'Completa el código, nombre y tipo de cuenta.',
+        description: 'Completa el código, nombre, tipo y naturaleza de la cuenta.',
       });
       return;
     }
@@ -97,6 +93,7 @@ export default function NuevaCuentaPage() {
           codigo: codigo.trim(),
           nombre: nombre.trim(),
           tipoCuenta,
+          naturalezaCuenta,
           cuentaPadre: cuentaPadre === SIN_CUENTA_PADRE ? null : cuentaPadre,
           nivelCuenta,
           descripcion: descripcion.trim() || null,
@@ -189,6 +186,19 @@ export default function NuevaCuentaPage() {
               </div>
 
               <div className="space-y-2">
+                <Label>Naturaleza de la Cuenta *</Label>
+                <Select value={naturalezaCuenta} onValueChange={setNaturalezaCuenta}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Seleccione la naturaleza" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="deudora">Deudora</SelectItem>
+                    <SelectItem value="acreedora">Acreedora</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
                 <Label>Cuenta Padre (Opcional)</Label>
                 <Select value={cuentaPadre} onValueChange={setCuentaPadre}>
                   <SelectTrigger>
@@ -207,11 +217,7 @@ export default function NuevaCuentaPage() {
 
               <div className="space-y-2 md:col-span-2">
                 <Label>Nivel de la Cuenta *</Label>
-                <RadioGroup
-                  value={nivelCuenta}
-                  onValueChange={setNivelCuenta}
-                  className="flex gap-4"
-                >
+                <RadioGroup value={nivelCuenta} onValueChange={setNivelCuenta} className="flex gap-4">
                   <div className="flex items-center space-x-2">
                     <RadioGroupItem value="grupo" id="grupo" />
                     <Label htmlFor="grupo" className="font-normal">
@@ -263,3 +269,4 @@ export default function NuevaCuentaPage() {
     </div>
   );
 }
+

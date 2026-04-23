@@ -1,0 +1,1579 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useMemo, useState } from 'react';
+import { collection, doc, orderBy, query } from 'firebase/firestore';
+import {
+  BookCheck,  Download,  Landmark,
+  Plus,} from 'lucide-react';
+import { SidebarTrigger } from '@/components/ui/sidebar';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Badge } from '@/components/ui/badge';
+import { SriFormCenter } from './_components/sri-form-center';
+import { useAuth } from '@/contexts/auth-context';
+import { useDoc, useCollection, useFirebase, useMemoFirebase } from '@/firebase';
+import { useToast } from '@/hooks/use-toast';
+import { saveJournalDraft } from '@/services/accounting-service';
+
+type FirestoreAccount = {
+  id: string;
+  code: string;
+  name: string;
+  type: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
+  isActive: boolean;
+  acceptsEntries?: boolean;
+  parentId?: string | null;
+};
+
+type TaxConfig = {
+  iva?: number;
+  retencion_bienes?: number;
+  retencion_servicios?: number;
+  retencion_honorarios?: number;
+  impuesto_renta_sociedades?: number;
+  isd?: number;
+  ice_referencial?: number;
+};
+
+type JournalLineDraft = {
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  debe: number;
+  haber: number;
+};
+
+type AtsTransaction = {
+  id: string;
+  tipo: 'compra' | 'venta';
+  comprobante: string;
+  ruc: string;
+  numero: string;
+  base15: number;
+  base0: number;
+  iva: number;
+  retIrPct: number;
+  retIvaPct: number;
+  sustento: string;
+};
+
+type IVAFormState = {
+  mes: string;
+  anio: number;
+  tarifaIva: number;
+  ventas15: number;
+  ventas0: number;
+  exportaciones: number;
+  notasCreditoEmitidas: number;
+  compras15: number;
+  compras0: number;
+  notasCreditoRecibidas: number;
+  creditoAnterior: number;
+  retIvaRecibidas: number;
+};
+
+type AnticipoIRState = {
+  anio: number;
+  activos: number;
+  patrimonio: number;
+  ingresos: number;
+  costos: number;
+  retencionesAnteriores: number;
+  exoneraciones: number;
+  utilidadAntesIr: number;
+  tasaIr: number;
+};
+
+type TaxGroupKey = 'activo-corriente' | 'pasivo-corriente' | 'gastos-tributarios';
+
+type TaxAccountSuggestion = {
+  key: string;
+  code: string;
+  name: string;
+  group: TaxGroupKey;
+  type: 'activo' | 'pasivo' | 'gasto';
+  naturaleza: 'deudora' | 'acreedora';
+  description: string;
+  matches: string[][];
+};
+
+const monthOptions = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+];
+
+const defaultIvaState = (ivaRate: number): IVAFormState => ({
+  mes: monthOptions[new Date().getMonth()] ?? 'Enero',
+  anio: new Date().getFullYear(),
+  tarifaIva: ivaRate,
+  ventas15: 0,
+  ventas0: 0,
+  exportaciones: 0,
+  notasCreditoEmitidas: 0,
+  compras15: 0,
+  compras0: 0,
+  notasCreditoRecibidas: 0,
+  creditoAnterior: 0,
+  retIvaRecibidas: 0,
+});
+
+const defaultAnticipoState = (tasaIr: number): AnticipoIRState => ({
+  anio: new Date().getFullYear(),
+  activos: 0,
+  patrimonio: 0,
+  ingresos: 0,
+  costos: 0,
+  retencionesAnteriores: 0,
+  exoneraciones: 0,
+  utilidadAntesIr: 0,
+  tasaIr,
+});
+
+const hierarchySuggestionMap: Record<
+  TaxGroupKey,
+  {
+    label: string;
+    type: 'activo' | 'pasivo' | 'gasto';
+    naturaleza: 'deudora' | 'acreedora';
+    rootType: FirestoreAccount['type'];
+    rootFallbackCode: string;
+    preferredTerms: string[][];
+    groupName: string;
+    startCode: number;
+  }
+> = {
+  'activo-corriente': {
+    label: 'Activo corriente',
+    type: 'activo',
+    naturaleza: 'deudora',
+    rootType: 'ASSET',
+    rootFallbackCode: '1000',
+    preferredTerms: [
+      ['activo', 'corriente'],
+      ['tributario', 'activo'],
+    ],
+    groupName: 'Activo Corriente Tributario',
+    startCode: 1300,
+  },
+  'pasivo-corriente': {
+    label: 'Pasivo corriente',
+    type: 'pasivo',
+    naturaleza: 'acreedora',
+    rootType: 'LIABILITY',
+    rootFallbackCode: '2000',
+    preferredTerms: [
+      ['pasivo', 'corriente'],
+      ['tributario', 'pasivo'],
+    ],
+    groupName: 'Pasivo Corriente Tributario',
+    startCode: 2200,
+  },
+  'gastos-tributarios': {
+    label: 'Gastos tributarios',
+    type: 'gasto',
+    naturaleza: 'deudora',
+    rootType: 'EXPENSE',
+    rootFallbackCode: '5000',
+    preferredTerms: [['gastos', 'tributarios'], ['tributario']],
+    groupName: 'Gastos Tributarios',
+    startCode: 5100,
+  },
+};
+
+const normalize = (value: string) =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+const formatMoney = (value: number) =>
+  new Intl.NumberFormat('es-EC', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+  }).format(value);
+
+const parseNumber = (value: string) => {
+  const next = Number(value);
+  return Number.isFinite(next) ? next : 0;
+};
+
+const makeLine = (
+  account: FirestoreAccount | null,
+  debe: number,
+  haber: number
+): JournalLineDraft => ({
+  accountId: account?.id ?? '',
+  accountCode: account?.code ?? '',
+  accountName: account?.name ?? '',
+  debe,
+  haber,
+});
+
+const findAccount = (
+  accounts: FirestoreAccount[],
+  options: {
+    include: string[];
+    exclude?: string[];
+    types?: FirestoreAccount['type'][];
+    allowGroup?: boolean;
+  }
+) => {
+  const include = options.include.map(normalize);
+  const exclude = (options.exclude ?? []).map(normalize);
+
+  return (
+    accounts.find((account) => {
+      const haystack = normalize(`${account.code} ${account.name} ${account.type}`);
+      const includesAll = include.every((term) => haystack.includes(term));
+      const excludesAny = exclude.some((term) => haystack.includes(term));
+      const validType = !options.types || options.types.includes(account.type);
+      const validLeaf = options.allowGroup ? true : account.acceptsEntries !== false;
+      return includesAll && !excludesAny && validType && account.isActive && validLeaf;
+    }) ?? null
+  );
+};
+
+const findRootAccountForType = (
+  accounts: FirestoreAccount[],
+  config: (typeof hierarchySuggestionMap)[TaxGroupKey]
+) => {
+  const exactCode = accounts.find((account) => account.code === config.rootFallbackCode);
+  if (exactCode) return exactCode;
+
+  return (
+    accounts
+      .filter(
+        (account) =>
+          account.type === config.rootType &&
+          (!account.parentId || account.code.endsWith('000'))
+      )
+      .sort((a, b) => a.code.localeCompare(b.code))[0] ?? null
+  );
+};
+
+const findHierarchyGroupAccount = (accounts: FirestoreAccount[], groupKey: TaxGroupKey) => {
+  const config = hierarchySuggestionMap[groupKey];
+
+  for (const terms of config.preferredTerms) {
+    const match =
+      accounts.find((account) => {
+        const haystack = normalize(`${account.code} ${account.name} ${account.type}`);
+        const includesAll = terms.every((term) => haystack.includes(normalize(term)));
+
+        return (
+          includesAll &&
+          account.type === config.rootType &&
+          account.isActive &&
+          account.acceptsEntries === false
+        );
+      }) ?? null;
+
+    if (match) return match;
+  }
+
+  return null;
+};
+
+const nextAvailableGroupCode = (
+  accounts: FirestoreAccount[],
+  config: (typeof hierarchySuggestionMap)[TaxGroupKey]
+) => {
+  const usedCodes = new Set(
+    accounts
+      .map((account) => Number(account.code))
+      .filter((code) => Number.isFinite(code))
+  );
+
+  let candidate = config.startCode;
+  while (usedCodes.has(candidate)) {
+    candidate += 100;
+  }
+  return String(candidate);
+};
+
+const nextAvailableChildCode = (accounts: FirestoreAccount[], parentCode: string) => {
+  const parentNumeric = Number(parentCode);
+  if (!Number.isFinite(parentNumeric)) return `${parentCode}-01`;
+
+  const siblingCodes = accounts
+    .filter((account) => account.parentId === parentCode)
+    .map((account) => Number(account.code))
+    .filter((code) => Number.isFinite(code) && code > parentNumeric)
+    .sort((a, b) => a - b);
+
+  const next = siblingCodes.length > 0 ? siblingCodes[siblingCodes.length - 1] + 1 : parentNumeric + 1;
+  return String(next);
+};
+
+const buildCsv = (rows: AtsTransaction[]) => {
+  const header = [
+    'tipo',
+    'comprobante',
+    'ruc',
+    'numero',
+    'base_15',
+    'base_0',
+    'iva',
+    'ret_ir_pct',
+    'ret_iva_pct',
+    'sustento',
+  ];
+
+  return [
+    header.join(','),
+    ...rows.map((row) =>
+      [
+        row.tipo,
+        row.comprobante,
+        row.ruc,
+        row.numero,
+        row.base15.toFixed(2),
+        row.base0.toFixed(2),
+        row.iva.toFixed(2),
+        row.retIrPct.toFixed(2),
+        row.retIvaPct.toFixed(2),
+        row.sustento,
+      ].join(',')
+    ),
+  ].join('\n');
+};
+
+const buildTxt = (rows: AtsTransaction[]) =>
+  rows
+    .map((row) =>
+      [
+        row.tipo.toUpperCase(),
+        row.comprobante,
+        row.ruc,
+        row.numero,
+        row.base15.toFixed(2),
+        row.base0.toFixed(2),
+        row.iva.toFixed(2),
+        row.retIrPct.toFixed(2),
+        row.retIvaPct.toFixed(2),
+        row.sustento,
+      ].join('|')
+    )
+    .join('\n');
+
+function downloadTextFile(filename: string, content: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+export default function TributosSriPage() {
+  const { userProfile, user } = useAuth();
+  const { firestore } = useFirebase();
+  const { toast } = useToast();
+  const companyId = userProfile?.activeCompanyId;
+
+  const accountsQuery = useMemoFirebase(() => {
+    if (!firestore || !companyId) return null;
+    return query(
+      collection(firestore, 'companies', companyId, 'chart_of_accounts'),
+      orderBy('code')
+    );
+  }, [firestore, companyId]);
+
+  const impuestosDocRef = useMemoFirebase(() => {
+    if (!firestore || !companyId) return null;
+    return doc(firestore, 'companies', companyId, 'config', 'impuestos');
+  }, [firestore, companyId]);
+
+  const { data: accounts } = useCollection<FirestoreAccount>(accountsQuery);
+  const { data: impuestosConfig } = useDoc<TaxConfig>(impuestosDocRef);
+
+  const ivaRate = impuestosConfig?.iva ?? 15;
+  const tasaIrBase = impuestosConfig?.impuesto_renta_sociedades ?? 25;
+
+  const [ivaForm, setIvaForm] = useState<IVAFormState>(() => defaultIvaState(15));
+  const [anticipoForm, setAnticipoForm] = useState<AnticipoIRState>(() =>
+    defaultAnticipoState(25)
+  );
+  const [saving104, setSaving104] = useState(false);
+  const [savingAnticipo, setSavingAnticipo] = useState(false);
+  const [creatingAccounts, setCreatingAccounts] = useState(false);
+  const [atsRows, setAtsRows] = useState<AtsTransaction[]>([]);
+  const [atsDraft, setAtsDraft] = useState<Omit<AtsTransaction, 'id'>>({
+    tipo: 'compra',
+    comprobante: '01 - Factura',
+    ruc: '',
+    numero: '',
+    base15: 0,
+    base0: 0,
+    iva: 0,
+    retIrPct: 0,
+    retIvaPct: 0,
+    sustento: '01 - Credito tributario IVA',
+  });
+
+  useEffect(() => {
+    setIvaForm((current) => ({ ...current, tarifaIva: ivaRate }));
+  }, [ivaRate]);
+
+  useEffect(() => {
+    setAnticipoForm((current) => ({ ...current, tasaIr: tasaIrBase }));
+  }, [tasaIrBase]);
+
+  const taxAccountSuggestions = useMemo<TaxAccountSuggestion[]>(
+      () => [
+      {
+        key: 'iva-compras',
+        code: '1103',
+        name: 'IVA en Compras',
+        group: 'activo-corriente',
+        type: 'activo',
+        naturaleza: 'deudora',
+        description: 'Crédito tributario de IVA por compras locales e importaciones.',
+        matches: [['iva', 'compras'], ['credito', 'tributario', 'iva']],
+      },
+      {
+        key: 'retencion-ir-cobrar',
+        code: '1104',
+        name: 'Retención IR por Cobrar',
+        group: 'activo-corriente',
+        type: 'activo',
+        naturaleza: 'deudora',
+        description: 'Crédito tributario por retenciones de impuesto a la renta recibidas.',
+        matches: [['retencion', 'ir', 'cobrar']],
+      },
+      {
+        key: 'retencion-iva-cobrar',
+        code: '1105',
+        name: 'Retención IVA por Cobrar',
+        group: 'activo-corriente',
+        type: 'activo',
+        naturaleza: 'deudora',
+        description: 'Crédito tributario por retenciones de IVA recibidas.',
+        matches: [['retencion', 'iva', 'cobrar']],
+      },
+      {
+        key: 'anticipo-ir',
+        code: '1106',
+        name: 'Anticipo IR Pagado',
+        group: 'activo-corriente',
+        type: 'activo',
+        naturaleza: 'deudora',
+        description: 'Anticipos pagados de impuesto a la renta pendientes de aplicar.',
+        matches: [['anticipo', 'renta'], ['anticipo', 'ir']],
+      },
+      {
+        key: 'credito-renta',
+        code: '1107',
+        name: 'Crédito Tributario IR',
+        group: 'activo-corriente',
+        type: 'activo',
+        naturaleza: 'deudora',
+        description: 'Saldo a favor o crédito tributario relacionado con impuesto a la renta.',
+        matches: [['credito', 'tributario', 'renta']],
+      },
+      {
+        key: 'iva-ventas',
+        code: '2102',
+        name: 'IVA en Ventas',
+        group: 'pasivo-corriente',
+        type: 'pasivo',
+        naturaleza: 'acreedora',
+        description: 'IVA cobrado en ventas gravadas.',
+        matches: [['iva', 'ventas'], ['iva', 'cobrado']],
+      },
+      {
+        key: 'iva-pagar',
+        code: '2103',
+        name: 'IVA por Pagar al SRI',
+        group: 'pasivo-corriente',
+        type: 'pasivo',
+        naturaleza: 'acreedora',
+        description: 'Saldo neto de IVA pendiente de pago al SRI.',
+        matches: [['iva', 'pagar']],
+      },
+      {
+        key: 'retencion-ir-pagar',
+        code: '2104',
+        name: 'Retención IR por Pagar',
+        group: 'pasivo-corriente',
+        type: 'pasivo',
+        naturaleza: 'acreedora',
+        description: 'Retenciones de impuesto a la renta por enterar al SRI.',
+        matches: [['retencion', 'ir', 'pagar']],
+      },
+      {
+        key: 'retencion-iva-pagar',
+        code: '2105',
+        name: 'Retención IVA por Pagar',
+        group: 'pasivo-corriente',
+        type: 'pasivo',
+        naturaleza: 'acreedora',
+        description: 'Retenciones de IVA practicadas a terceros.',
+        matches: [['retencion', 'iva', 'pagar']],
+      },
+      {
+        key: 'renta-pagar',
+        code: '2106',
+        name: 'Impuesto a la Renta por Pagar',
+        group: 'pasivo-corriente',
+        type: 'pasivo',
+        naturaleza: 'acreedora',
+        description: 'Obligación por impuesto a la renta causado.',
+        matches: [['renta', 'pagar']],
+      },
+      {
+        key: 'gasto-renta',
+        code: '5102',
+        name: 'Gasto Impuesto a la Renta',
+        group: 'gastos-tributarios',
+        type: 'gasto',
+        naturaleza: 'deudora',
+        description: 'Reconocimiento del gasto por impuesto a la renta.',
+        matches: [['impuesto', 'renta']],
+      },
+      {
+        key: 'gasto-isd',
+        code: '5103',
+        name: 'Gasto ISD',
+        group: 'gastos-tributarios',
+        type: 'gasto',
+        naturaleza: 'deudora',
+        description: 'Impuesto a la salida de divisas asociado a pagos al exterior.',
+        matches: [['isd']],
+      },
+      {
+        key: 'ice-pagado',
+        code: '5104',
+        name: 'ICE Pagado',
+        group: 'gastos-tributarios',
+        type: 'gasto',
+        naturaleza: 'deudora',
+        description: 'ICE incorporado al costo o gasto del bien gravado.',
+        matches: [['ice']],
+      },
+    ],
+    []
+  );
+
+  const missingTaxAccounts = useMemo(() => {
+    if (!accounts) return [];
+
+    return taxAccountSuggestions.filter((suggestion) => {
+      const matched = suggestion.matches.some((terms) =>
+        Boolean(findAccount(accounts, { include: terms as string[] }))
+      );
+      return !matched;
+    });
+  }, [accounts, taxAccountSuggestions]);
+
+  const createSuggestedTaxAccounts = async () => {
+    if (!companyId || !user) {
+      toast({
+        variant: 'destructive',
+        title: 'Empresa no disponible',
+        description: 'Necesitas una empresa activa y una sesión válida para crear cuentas.',
+      });
+      return;
+    }
+
+      if (missingTaxAccounts.length === 0) {
+        toast({
+          title: 'Plan completo',
+          description:
+            'No faltan cuentas tributarias sugeridas y la jerarquía base ya está disponible en el plan actual.',
+        });
+        return;
+      }
+
+    setCreatingAccounts(true);
+
+    try {
+      const token = await user.getIdToken();
+      const workingAccounts = [...(accounts ?? [])];
+      const parentByGroup = new Map<TaxGroupKey, string>();
+
+      const missingGroups = Array.from(new Set(missingTaxAccounts.map((account) => account.group)));
+
+      for (const groupKey of missingGroups) {
+        let groupAccount = findHierarchyGroupAccount(workingAccounts, groupKey);
+
+        if (!groupAccount) {
+          const config = hierarchySuggestionMap[groupKey];
+          const rootAccount = findRootAccountForType(workingAccounts, config);
+          const groupCode = nextAvailableGroupCode(workingAccounts, config);
+
+          const response = await fetch('/api/plan-cuentas', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              codigo: groupCode,
+              nombre: config.groupName,
+              tipoCuenta: config.type,
+              naturalezaCuenta: config.naturaleza,
+              cuentaPadre: rootAccount?.code ?? null,
+              nivelCuenta: 'grupo',
+              descripcion: `Subgrupo sugerido para cuentas tributarias de ${config.label.toLowerCase()}.`,
+              companyId,
+            }),
+          });
+
+          const result = await response.json();
+          if (!response.ok && response.status !== 409) {
+            throw new Error(result.error || `No se pudo crear el grupo ${config.groupName}.`);
+          }
+
+          groupAccount = {
+            id: groupCode,
+            code: groupCode,
+            name: config.groupName,
+            type: config.rootType,
+            isActive: true,
+            acceptsEntries: false,
+            parentId: rootAccount?.code ?? null,
+          };
+
+          workingAccounts.push(groupAccount);
+        }
+
+        parentByGroup.set(groupKey, groupAccount.code);
+      }
+
+      for (const account of missingTaxAccounts) {
+        const parentCode = parentByGroup.get(account.group) ?? null;
+        const nextCode = parentCode
+          ? nextAvailableChildCode(workingAccounts, parentCode)
+          : account.code;
+
+        const response = await fetch('/api/plan-cuentas', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            codigo: nextCode,
+            nombre: account.name,
+            tipoCuenta: account.type,
+            naturalezaCuenta: account.naturaleza,
+            cuentaPadre: parentCode,
+            nivelCuenta: 'detalle',
+            descripcion: account.description,
+            companyId,
+          }),
+        });
+
+        const result = await response.json();
+        if (!response.ok && response.status !== 409) {
+          throw new Error(result.error || `No se pudo crear la cuenta ${account.name}.`);
+        }
+
+        workingAccounts.push({
+          id: nextCode,
+          code: nextCode,
+          name: account.name,
+          type: account.type === 'activo'
+            ? 'ASSET'
+            : account.type === 'pasivo'
+              ? 'LIABILITY'
+              : 'EXPENSE',
+          isActive: true,
+          acceptsEntries: true,
+          parentId: parentCode,
+        });
+      }
+
+        toast({
+          title: 'Cuentas tributarias creadas',
+          description:
+            'Se crearon las cuentas faltantes y se organizaron dentro de los subgrupos tributarios sugeridos del plan de cuentas.',
+        });
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudieron crear las cuentas sugeridas',
+        description: error.message || 'Revisa el plan de cuentas y vuelve a intentar.',
+      });
+    } finally {
+      setCreatingAccounts(false);
+    }
+  };
+
+  const ivaResult = useMemo(() => {
+    const baseVentas = Math.max(ivaForm.ventas15 - ivaForm.notasCreditoEmitidas, 0);
+    const baseCompras = Math.max(ivaForm.compras15 - ivaForm.notasCreditoRecibidas, 0);
+    const ivaVentas = baseVentas * (ivaForm.tarifaIva / 100);
+    const ivaCompras = baseCompras * (ivaForm.tarifaIva / 100);
+    const creditoDisponible = ivaCompras + ivaForm.creditoAnterior + ivaForm.retIvaRecibidas;
+    const saldo = ivaVentas - creditoDisponible;
+
+    return {
+      baseVentas,
+      baseCompras,
+      ivaVentas,
+      ivaCompras,
+      creditoDisponible,
+      ivaPagar: saldo > 0 ? saldo : 0,
+      creditoAcumulado: saldo < 0 ? Math.abs(saldo) : 0,
+    };
+  }, [ivaForm]);
+
+  const anticipoResult = useMemo(() => {
+    const componenteActivos = ivaSafe(anticipoForm.activos * 0.002);
+    const componentePatrimonio = ivaSafe(anticipoForm.patrimonio * 0.002);
+    const componenteIngresos = ivaSafe(anticipoForm.ingresos * 0.004);
+    const componenteCostos = ivaSafe(anticipoForm.costos * 0.004);
+    const anticipoBruto = ivaSafe(
+      componenteActivos + componentePatrimonio + componenteIngresos + componenteCostos
+    );
+    const anticipoNeto = Math.max(
+      anticipoBruto - anticipoForm.retencionesAnteriores - anticipoForm.exoneraciones,
+      0
+    );
+    const cuota = anticipoNeto / 2;
+    const impuestoCausado = Math.max(
+      anticipoForm.utilidadAntesIr * (anticipoForm.tasaIr / 100),
+      0
+    );
+    const saldoFinal = impuestoCausado - anticipoNeto - anticipoForm.retencionesAnteriores;
+
+    return {
+      componenteActivos,
+      componentePatrimonio,
+      componenteIngresos,
+      componenteCostos,
+      anticipoBruto,
+      anticipoNeto,
+      cuota,
+      impuestoCausado,
+      saldoFinal,
+    };
+  }, [anticipoForm]);
+
+  const atsSummary = useMemo(() => {
+    return atsRows.reduce(
+      (summary, row) => {
+        const total = row.base15 + row.base0 + row.iva;
+        if (row.tipo === 'compra') {
+          summary.compras += total;
+        } else {
+          summary.ventas += total;
+        }
+        summary.iva += row.iva;
+        summary.retIr += row.base15 * (row.retIrPct / 100);
+        summary.retIva += row.iva * (row.retIvaPct / 100);
+        return summary;
+      },
+      { compras: 0, ventas: 0, iva: 0, retIr: 0, retIva: 0 }
+    );
+  }, [atsRows]);
+
+  const createDraft = async (
+    description: string,
+    date: string,
+    referenceOperationId: string,
+    lines: JournalLineDraft[]
+  ) => {
+    if (!companyId) {
+      throw new Error('No hay empresa activa.');
+    }
+
+    const validLines = lines.filter(
+      (line) => line.accountId && (line.debe > 0 || line.haber > 0)
+    );
+
+    if (validLines.length < 2) {
+      throw new Error('No se pudieron construir líneas contables válidas para el borrador.');
+    }
+
+    return saveJournalDraft({
+      companyId,
+      date,
+      description,
+      reference: {
+        module: 'tributos-sri',
+        operationId: referenceOperationId,
+      },
+      lines: validLines,
+    });
+  };
+
+  const handleSaveIvaDrafts = async () => {
+    if (!accounts || !companyId) return;
+    setSaving104(true);
+
+    try {
+      const ivaVentasAccount =
+        findAccount(accounts, { include: ['iva', 'ventas'], types: ['LIABILITY'] }) ??
+        findAccount(accounts, { include: ['iva', 'cobrado'], types: ['LIABILITY'] });
+      const ivaComprasAccount =
+        findAccount(accounts, { include: ['iva', 'compras'], types: ['ASSET'] }) ??
+        findAccount(accounts, { include: ['credito', 'tributario', 'iva'], types: ['ASSET'] });
+      const ivaPagarAccount = findAccount(accounts, {
+        include: ['iva', 'pagar'],
+        types: ['LIABILITY'],
+      });
+      const creditoIvaAccount =
+        findAccount(accounts, { include: ['credito', 'tributario', 'iva'], types: ['ASSET'] }) ??
+        ivaComprasAccount;
+      const bancosAccount =
+        findAccount(accounts, { include: ['banco'], types: ['ASSET'] }) ??
+        findAccount(accounts, { include: ['caja'], types: ['ASSET'] });
+
+      if (!ivaVentasAccount || !ivaComprasAccount) {
+        const missing = [
+          !ivaVentasAccount && 'IVA en Ventas',
+          !ivaComprasAccount && 'IVA en Compras',
+        ].filter(Boolean);
+        throw new Error(`Faltan cuentas base para el 104: ${missing.join(', ')}.`);
+      }
+
+      const monthNumber = String(monthOptions.indexOf(ivaForm.mes) + 1).padStart(2, '0');
+      const liquidationDate = `${ivaForm.anio}-${monthNumber}-28`;
+
+      const liquidationLines: JournalLineDraft[] =
+        ivaResult.ivaPagar > 0
+          ? [
+              makeLine(ivaVentasAccount, ivaResult.ivaVentas, 0),
+              makeLine(ivaComprasAccount, 0, ivaResult.ivaCompras),
+              makeLine(ivaPagarAccount, 0, ivaResult.ivaPagar),
+            ]
+          : [
+              makeLine(ivaVentasAccount, ivaResult.ivaVentas, 0),
+              makeLine(creditoIvaAccount, ivaResult.creditoAcumulado, 0),
+              makeLine(ivaComprasAccount, 0, ivaResult.ivaCompras),
+            ];
+
+      await createDraft(
+        `Liquidación IVA ${ivaForm.mes} ${ivaForm.anio}`,
+        liquidationDate,
+        `IVA-${ivaForm.anio}-${monthNumber}-LIQ`,
+        liquidationLines
+      );
+
+      if (ivaResult.ivaPagar > 0) {
+        if (!ivaPagarAccount || !bancosAccount) {
+          const missing = [
+            !ivaPagarAccount && 'IVA por Pagar al SRI',
+            !bancosAccount && 'Bancos o Caja',
+          ].filter(Boolean);
+          throw new Error(`Faltan cuentas para el asiento de pago: ${missing.join(', ')}.`);
+        }
+
+        await createDraft(
+          `Pago IVA SRI ${ivaForm.mes} ${ivaForm.anio}`,
+          liquidationDate,
+          `IVA-${ivaForm.anio}-${monthNumber}-PAGO`,
+          [
+            makeLine(ivaPagarAccount, ivaResult.ivaPagar, 0),
+            makeLine(bancosAccount, 0, ivaResult.ivaPagar),
+          ]
+        );
+      }
+
+      toast({
+        title: 'Borradores creados',
+        description:
+          ivaResult.ivaPagar > 0
+            ? 'Se guardaron los borradores de liquidación y pago del IVA en Asientos.'
+            : 'Se guardó el borrador de liquidación con crédito tributario acumulado.',
+      });
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo guardar el módulo 104',
+        description: error.message || 'Revisa el plan de cuentas y la configuración tributaria.',
+      });
+    } finally {
+      setSaving104(false);
+    }
+  };
+
+  const handleSaveAnticipoDrafts = async () => {
+    if (!accounts || !companyId) return;
+    setSavingAnticipo(true);
+
+    try {
+      const anticipoAccount = findAccount(accounts, {
+        include: ['anticipo', 'renta'],
+        types: ['ASSET'],
+      });
+      const bancosAccount =
+        findAccount(accounts, { include: ['banco'], types: ['ASSET'] }) ??
+        findAccount(accounts, { include: ['caja'], types: ['ASSET'] });
+      const gastoIrAccount = findAccount(accounts, {
+        include: ['impuesto', 'renta'],
+        types: ['EXPENSE'],
+      });
+      const irPagarAccount = findAccount(accounts, {
+        include: ['renta', 'pagar'],
+        types: ['LIABILITY'],
+      });
+      const retencionIrCobrarAccount = findAccount(accounts, {
+        include: ['retencion', 'ir', 'cobrar'],
+        types: ['ASSET'],
+      });
+      const creditoIrAccount =
+        findAccount(accounts, {
+          include: ['credito', 'tributario', 'renta'],
+          types: ['ASSET'],
+        }) ?? retencionIrCobrarAccount;
+
+      if (!anticipoAccount || !bancosAccount || !gastoIrAccount || !irPagarAccount) {
+        const missing = [
+          !anticipoAccount && 'Anticipo IR Pagado',
+          !bancosAccount && 'Bancos o Caja',
+          !gastoIrAccount && 'Gasto Impuesto a la Renta',
+          !irPagarAccount && 'Impuesto a la Renta por Pagar',
+        ].filter(Boolean);
+        throw new Error(`Faltan cuentas para Anticipo IR: ${missing.join(', ')}.`);
+      }
+
+      const year = anticipoForm.anio;
+      const cuota = anticipoResult.cuota;
+      const impuestoCausado = anticipoResult.impuestoCausado;
+      const saldoFinal = anticipoResult.saldoFinal;
+
+      await createDraft(
+        `Pago primera cuota anticipo IR ${year}`,
+        `${year}-07-15`,
+        `ANTICIPO-IR-${year}-CUOTA-1`,
+        [makeLine(anticipoAccount, cuota, 0), makeLine(bancosAccount, 0, cuota)]
+      );
+
+      await createDraft(
+        `Pago segunda cuota anticipo IR ${year}`,
+        `${year}-09-15`,
+        `ANTICIPO-IR-${year}-CUOTA-2`,
+        [makeLine(anticipoAccount, cuota, 0), makeLine(bancosAccount, 0, cuota)]
+      );
+
+      await createDraft(
+        `Provisión impuesto a la renta ${year}`,
+        `${year}-12-31`,
+        `ANTICIPO-IR-${year}-PROVISION`,
+        [makeLine(gastoIrAccount, impuestoCausado, 0), makeLine(irPagarAccount, 0, impuestoCausado)]
+      );
+
+      const liquidationLines: JournalLineDraft[] = [
+        makeLine(irPagarAccount, impuestoCausado, 0),
+        makeLine(anticipoAccount, 0, anticipoResult.anticipoNeto),
+      ];
+
+      if (anticipoForm.retencionesAnteriores > 0 && retencionIrCobrarAccount) {
+        liquidationLines.push(
+          makeLine(retencionIrCobrarAccount, 0, anticipoForm.retencionesAnteriores)
+        );
+      }
+
+      if (saldoFinal > 0) {
+        liquidationLines.push(makeLine(bancosAccount, 0, saldoFinal));
+      } else if (saldoFinal < 0 && creditoIrAccount) {
+        liquidationLines.push(makeLine(creditoIrAccount, Math.abs(saldoFinal), 0));
+      }
+
+      await createDraft(
+        `Liquidación final impuesto a la renta ${year + 1}`,
+        `${year + 1}-04-15`,
+        `ANTICIPO-IR-${year}-LIQUIDACION`,
+        liquidationLines
+      );
+
+      toast({
+        title: 'Ciclo contable generado',
+        description:
+          'Se guardaron los 4 borradores del anticipo IR en Asientos para su revisión y publicación.',
+      });
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo guardar el anticipo IR',
+        description: error.message || 'Revisa el plan de cuentas y los datos del cálculo.',
+      });
+    } finally {
+      setSavingAnticipo(false);
+    }
+  };
+
+  const addAtsRow = () => {
+    if (!atsDraft.ruc.trim() || !atsDraft.numero.trim()) {
+      toast({
+        variant: 'destructive',
+        title: 'Datos incompletos',
+        description: 'Ingresa RUC y número de comprobante antes de agregar la transacción.',
+      });
+      return;
+    }
+
+    setAtsRows((current) => [
+      ...current,
+      {
+        id: `${Date.now()}`,
+        ...atsDraft,
+      },
+    ]);
+    setAtsDraft((current) => ({
+      ...current,
+      ruc: '',
+      numero: '',
+      base15: 0,
+      base0: 0,
+      iva: 0,
+      retIrPct: 0,
+      retIvaPct: 0,
+    }));
+  };
+
+  const exportAts = (format: 'csv' | 'txt') => {
+    if (atsRows.length === 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Sin transacciones',
+        description: 'Agrega compras o ventas antes de exportar el ATS.',
+      });
+      return;
+    }
+
+    if (format === 'csv') {
+      downloadTextFile('ats-transaccional.csv', buildCsv(atsRows), 'text/csv;charset=utf-8');
+    } else {
+      downloadTextFile('ats-transaccional.txt', buildTxt(atsRows), 'text/plain;charset=utf-8');
+    }
+  };
+
+  const operationalForms = [
+    {
+      key: 'f104',
+      code: '104',
+      title: 'IVA mensual',
+      subtitle:
+        'Ventas, compras, notas de crédito y crédito tributario del mes. Genera los borradores contables del ciclo.',
+      frequency: 'Mensual',
+      category: 'Módulos operativos' as const,
+      content: (
+        <Card>
+          <CardContent className="grid gap-4 px-0 pt-0 lg:grid-cols-2">
+            <div className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="space-y-2">
+                  <Label>Mes</Label>
+                  <Select
+                    value={ivaForm.mes}
+                    onValueChange={(value) => setIvaForm((current) => ({ ...current, mes: value }))}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {monthOptions.map((month) => (
+                        <SelectItem key={month} value={month}>
+                          {month}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Año</Label>
+                  <Input
+                    type="number"
+                    value={ivaForm.anio}
+                    onChange={(event) =>
+                      setIvaForm((current) => ({
+                        ...current,
+                        anio: parseNumber(event.target.value),
+                      }))
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Tarifa IVA %</Label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    value={ivaForm.tarifaIva}
+                    onChange={(event) =>
+                      setIvaForm((current) => ({
+                        ...current,
+                        tarifaIva: parseNumber(event.target.value),
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <Card className="border-dashed">
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base">Ventas del período</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <FieldNumber label="Ventas gravadas 15%" value={ivaForm.ventas15} onChange={(value) => setIvaForm((c) => ({ ...c, ventas15: value }))} />
+                    <FieldNumber label="Ventas tarifa 0%" value={ivaForm.ventas0} onChange={(value) => setIvaForm((c) => ({ ...c, ventas0: value }))} />
+                    <FieldNumber label="Exportaciones" value={ivaForm.exportaciones} onChange={(value) => setIvaForm((c) => ({ ...c, exportaciones: value }))} />
+                    <FieldNumber label="Notas de crédito emitidas" value={ivaForm.notasCreditoEmitidas} onChange={(value) => setIvaForm((c) => ({ ...c, notasCreditoEmitidas: value }))} />
+                  </CardContent>
+                </Card>
+
+                <Card className="border-dashed">
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base">Compras del período</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <FieldNumber label="Compras gravadas" value={ivaForm.compras15} onChange={(value) => setIvaForm((c) => ({ ...c, compras15: value }))} />
+                    <FieldNumber label="Compras tarifa 0%" value={ivaForm.compras0} onChange={(value) => setIvaForm((c) => ({ ...c, compras0: value }))} />
+                    <FieldNumber label="Notas de crédito recibidas" value={ivaForm.notasCreditoRecibidas} onChange={(value) => setIvaForm((c) => ({ ...c, notasCreditoRecibidas: value }))} />
+                    <FieldNumber label="Crédito mes anterior" value={ivaForm.creditoAnterior} onChange={(value) => setIvaForm((c) => ({ ...c, creditoAnterior: value }))} />
+                    <FieldNumber label="Ret. IVA recibidas" value={ivaForm.retIvaRecibidas} onChange={(value) => setIvaForm((c) => ({ ...c, retIvaRecibidas: value }))} />
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <MetricCard label="IVA en ventas" value={formatMoney(ivaResult.ivaVentas)} />
+                <MetricCard label="IVA en compras" value={formatMoney(ivaResult.ivaCompras)} />
+                <MetricCard label="IVA a pagar" value={formatMoney(ivaResult.ivaPagar)} tone={ivaResult.ivaPagar > 0 ? 'danger' : 'neutral'} />
+                <MetricCard label="Crédito acumulado" value={formatMoney(ivaResult.creditoAcumulado)} tone={ivaResult.creditoAcumulado > 0 ? 'success' : 'neutral'} />
+              </div>
+
+              <Card className="border-dashed">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base">Casilleros principales</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2 text-sm">
+                  <RowValue label="Ventas gravadas" value={formatMoney(ivaForm.ventas15)} />
+                  <RowValue label="Compras gravadas" value={formatMoney(ivaForm.compras15)} />
+                  <RowValue label="IVA generado" value={formatMoney(ivaResult.ivaVentas)} />
+                  <RowValue label="Crédito tributario" value={formatMoney(ivaResult.creditoDisponible)} />
+                  <RowValue label="Resultado del 104" value={formatMoney(Math.max(ivaResult.ivaPagar, ivaResult.creditoAcumulado))} />
+                </CardContent>
+              </Card>
+
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={handleSaveIvaDrafts} disabled={saving104 || !companyId}>
+                  <BookCheck className="mr-2 h-4 w-4" />
+                  {saving104 ? 'Guardando...' : 'Guardar borradores 104'}
+                </Button>
+                <Button variant="outline" asChild>
+                  <Link href="/asientos">Revisar en Asientos</Link>
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      ),
+    },
+    {
+      key: 'anticipo',
+      code: 'IR-ANT',
+      title: 'Anticipo IR',
+      subtitle:
+        'Aplica la fórmula oficial de los cuatro componentes y prepara los cuatro asientos del ciclo.',
+      frequency: 'Anual',
+      category: 'Módulos operativos' as const,
+      content: (
+        <Card>
+          <CardContent className="space-y-4 px-0 pt-0">
+            <div className="grid gap-4 md:grid-cols-4">
+              <FieldNumber label="Año fiscal" value={anticipoForm.anio} onChange={(value) => setAnticipoForm((c) => ({ ...c, anio: value }))} />
+              <FieldNumber label="Activos" value={anticipoForm.activos} onChange={(value) => setAnticipoForm((c) => ({ ...c, activos: value }))} />
+              <FieldNumber label="Patrimonio" value={anticipoForm.patrimonio} onChange={(value) => setAnticipoForm((c) => ({ ...c, patrimonio: value }))} />
+              <FieldNumber label="Ingresos" value={anticipoForm.ingresos} onChange={(value) => setAnticipoForm((c) => ({ ...c, ingresos: value }))} />
+              <FieldNumber label="Costos y gastos" value={anticipoForm.costos} onChange={(value) => setAnticipoForm((c) => ({ ...c, costos: value }))} />
+              <FieldNumber label="Retenciones año anterior" value={anticipoForm.retencionesAnteriores} onChange={(value) => setAnticipoForm((c) => ({ ...c, retencionesAnteriores: value }))} />
+              <FieldNumber label="Exoneraciones" value={anticipoForm.exoneraciones} onChange={(value) => setAnticipoForm((c) => ({ ...c, exoneraciones: value }))} />
+              <FieldNumber label="Utilidad antes IR" value={anticipoForm.utilidadAntesIr} onChange={(value) => setAnticipoForm((c) => ({ ...c, utilidadAntesIr: value }))} />
+              <FieldNumber label="Tasa IR %" value={anticipoForm.tasaIr} onChange={(value) => setAnticipoForm((c) => ({ ...c, tasaIr: value }))} />
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-5">
+              <MetricCard label="Anticipo bruto" value={formatMoney(anticipoResult.anticipoBruto)} />
+              <MetricCard label="Anticipo neto" value={formatMoney(anticipoResult.anticipoNeto)} />
+              <MetricCard label="Cuota julio" value={formatMoney(anticipoResult.cuota)} />
+              <MetricCard label="Cuota septiembre" value={formatMoney(anticipoResult.cuota)} />
+              <MetricCard label="IR causado" value={formatMoney(anticipoResult.impuestoCausado)} />
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Card className="border-dashed">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base">Desglose de la fórmula</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2 text-sm">
+                  <RowValue label="0.2% Activos" value={formatMoney(anticipoResult.componenteActivos)} />
+                  <RowValue label="0.2% Patrimonio" value={formatMoney(anticipoResult.componentePatrimonio)} />
+                  <RowValue label="0.4% Ingresos" value={formatMoney(anticipoResult.componenteIngresos)} />
+                  <RowValue label="0.4% Costos" value={formatMoney(anticipoResult.componenteCostos)} />
+                  <RowValue label="(-) Retenciones anteriores" value={formatMoney(anticipoForm.retencionesAnteriores)} />
+                  <RowValue label="(-) Exoneraciones" value={formatMoney(anticipoForm.exoneraciones)} />
+                </CardContent>
+              </Card>
+
+              <Card className="border-dashed">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base">Liquidación final en abril</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2 text-sm">
+                  <RowValue label="Impuesto causado" value={formatMoney(anticipoResult.impuestoCausado)} />
+                  <RowValue label="Anticipo acumulado" value={formatMoney(anticipoResult.anticipoNeto)} />
+                  <RowValue label="Retenciones aplicadas" value={formatMoney(anticipoForm.retencionesAnteriores)} />
+                  <RowValue label={anticipoResult.saldoFinal >= 0 ? 'Saldo a pagar' : 'Saldo a favor'} value={formatMoney(Math.abs(anticipoResult.saldoFinal))} />
+                </CardContent>
+              </Card>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={handleSaveAnticipoDrafts} disabled={savingAnticipo || !companyId}>
+                <Landmark className="mr-2 h-4 w-4" />
+                {savingAnticipo ? 'Guardando...' : 'Guardar ciclo contable'}
+              </Button>
+              <Button variant="outline" asChild>
+                <Link href="/asientos">Revisar borradores</Link>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      ),
+    },
+    {
+      key: 'ats',
+      code: 'ATS',
+      title: 'ATS Transaccional',
+      subtitle:
+        'Registra compras y ventas con retenciones, calcula el resumen del período y exporta TXT o CSV.',
+      frequency: 'Mensual',
+      category: 'Módulos operativos' as const,
+      content: (
+        <Card>
+          <CardContent className="space-y-4 px-0 pt-0">
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
+              <div className="space-y-2">
+                <Label>Tipo</Label>
+                <Select
+                  value={atsDraft.tipo}
+                  onValueChange={(value: 'compra' | 'venta') =>
+                    setAtsDraft((current) => ({ ...current, tipo: value }))
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="compra">Compra</SelectItem>
+                    <SelectItem value="venta">Venta</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <FieldText label="RUC / CI" value={atsDraft.ruc} onChange={(value) => setAtsDraft((c) => ({ ...c, ruc: value }))} />
+              <FieldText label="N.º comprobante" value={atsDraft.numero} onChange={(value) => setAtsDraft((c) => ({ ...c, numero: value }))} />
+              <FieldNumber label="Base 15%" value={atsDraft.base15} onChange={(value) => setAtsDraft((c) => ({ ...c, base15: value }))} />
+              <FieldNumber label="Base 0%" value={atsDraft.base0} onChange={(value) => setAtsDraft((c) => ({ ...c, base0: value }))} />
+              <FieldNumber label="IVA" value={atsDraft.iva} onChange={(value) => setAtsDraft((c) => ({ ...c, iva: value }))} />
+              <FieldNumber label="Ret. IR %" value={atsDraft.retIrPct} onChange={(value) => setAtsDraft((c) => ({ ...c, retIrPct: value }))} />
+              <FieldNumber label="Ret. IVA %" value={atsDraft.retIvaPct} onChange={(value) => setAtsDraft((c) => ({ ...c, retIvaPct: value }))} />
+              <FieldText label="Comprobante" value={atsDraft.comprobante} onChange={(value) => setAtsDraft((c) => ({ ...c, comprobante: value }))} />
+              <FieldText label="Sustento tributario" value={atsDraft.sustento} onChange={(value) => setAtsDraft((c) => ({ ...c, sustento: value }))} />
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={addAtsRow}>
+                <Plus className="mr-2 h-4 w-4" />
+                Agregar transacción
+              </Button>
+              <Button variant="outline" onClick={() => exportAts('csv')}>
+                <Download className="mr-2 h-4 w-4" />
+                Exportar CSV
+              </Button>
+              <Button variant="outline" onClick={() => exportAts('txt')}>
+                <Download className="mr-2 h-4 w-4" />
+                Exportar TXT
+              </Button>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-5">
+              <MetricCard label="Compras" value={formatMoney(atsSummary.compras)} />
+              <MetricCard label="Ventas" value={formatMoney(atsSummary.ventas)} />
+              <MetricCard label="IVA" value={formatMoney(atsSummary.iva)} />
+              <MetricCard label="Ret. IR" value={formatMoney(atsSummary.retIr)} />
+              <MetricCard label="Ret. IVA" value={formatMoney(atsSummary.retIva)} />
+            </div>
+
+            <div className="overflow-x-auto rounded-md border">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50 text-left">
+                  <tr>
+                    <th className="px-3 py-2 font-semibold">Tipo</th>
+                    <th className="px-3 py-2 font-semibold">RUC</th>
+                    <th className="px-3 py-2 font-semibold">Comprobante</th>
+                    <th className="px-3 py-2 font-semibold">Base 15%</th>
+                    <th className="px-3 py-2 font-semibold">IVA</th>
+                    <th className="px-3 py-2 font-semibold">Ret. IR %</th>
+                    <th className="px-3 py-2 font-semibold">Ret. IVA %</th>
+                    <th className="px-3 py-2 font-semibold">Sustento</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {atsRows.length > 0 ? (
+                    atsRows.map((row) => (
+                      <tr key={row.id} className="border-t">
+                        <td className="px-3 py-2 capitalize">{row.tipo}</td>
+                        <td className="px-3 py-2 font-mono">{row.ruc}</td>
+                        <td className="px-3 py-2">{row.numero}</td>
+                        <td className="px-3 py-2">{formatMoney(row.base15)}</td>
+                        <td className="px-3 py-2">{formatMoney(row.iva)}</td>
+                        <td className="px-3 py-2">{row.retIrPct.toFixed(2)}%</td>
+                        <td className="px-3 py-2">{row.retIvaPct.toFixed(2)}%</td>
+                        <td className="px-3 py-2">{row.sustento}</td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={8} className="px-3 py-10 text-center text-muted-foreground">
+                        Aún no has registrado transacciones ATS en este módulo.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      ),
+    },
+  ];
+
+  return (
+    <div className="flex h-full flex-col bg-background">
+      <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-6">
+        <div className="flex items-center gap-4">
+          <SidebarTrigger className="md:hidden" />
+          <div className="flex flex-col">
+            <h1 className="font-headline text-2xl font-semibold text-foreground">
+              Módulos Tributarios SRI
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Herramientas interactivas para IVA, anticipo de renta y ATS integradas con ContabFlow.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" asChild>
+            <Link href="/configuracion-fiscal">Configuración fiscal</Link>
+          </Button>
+          <Button asChild className="rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90">
+            <Link href="/asientos">Ver Asientos</Link>
+          </Button>
+        </div>
+      </header>
+
+      <main className="flex-1 overflow-y-auto p-6">
+        <div className="mx-auto max-w-7xl space-y-6">
+          <Card className={missingTaxAccounts.length > 0 ? 'border-amber-200' : 'border-green-200'}>
+            <CardHeader>
+              <CardTitle className="text-base">Validación del plan de cuentas tributario</CardTitle>
+              <CardDescription>
+                Verifica si el plan actual ya tiene las cuentas mínimas para IVA, retenciones, renta, ISD e ICE.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {missingTaxAccounts.length > 0 ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-amber-700">
+                    <Badge variant="outline" className="border-amber-300 text-amber-700">
+                      {missingTaxAccounts.length} cuentas faltantes
+                    </Badge>
+                    <span>
+                      Si no las creas, los módulos tributarios seguirán calculando pero no podrán generar todos
+                      los borradores contables.
+                    </span>
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    {missingTaxAccounts.map((account) => (
+                      <div key={account.key} className="rounded-md border border-amber-200 bg-amber-50/60 p-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="font-medium text-foreground">
+                              {account.code} - {account.name}
+                            </p>
+                            <p className="mt-1 text-sm text-muted-foreground">{account.description}</p>
+                          </div>
+                          <Badge variant="outline">{account.type}</Badge>
+                        </div>
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          Naturaleza {account.naturaleza}
+                        </p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Grupo sugerido: {hierarchySuggestionMap[account.group].label}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button onClick={createSuggestedTaxAccounts} disabled={creatingAccounts}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      {creatingAccounts ? 'Creando cuentas...' : 'Crear cuentas sugeridas'}
+                    </Button>
+                    <Button variant="outline" asChild>
+                      <Link href="/plan-de-cuentas">Abrir Plan de Cuentas</Link>
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2 text-sm text-green-700">
+                  <Badge variant="outline" className="border-green-300 text-green-700">
+                    Plan tributario completo
+                  </Badge>
+                  <span>El plan de cuentas ya tiene la base mínima para operar los módulos tributarios.</span>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <div className="grid gap-4 md:grid-cols-3">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium">Dónde quedó integrado</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm text-muted-foreground">
+                <p>• Formulario 104: módulo fiscal con salida a borradores contables.</p>
+                <p>• Anticipo IR: módulo fiscal con ciclo completo de 4 asientos.</p>
+                <p>• ATS: registro transaccional y exportación lista para SRI.</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium">Parámetros activos</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">IVA</span>
+                  <Badge variant="outline">{ivaRate}%</Badge>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">IR sociedades</span>
+                  <Badge variant="outline">{tasaIrBase}%</Badge>
+                </div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium">Salida contable</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm text-muted-foreground">
+                <p>Los módulos 104 y Anticipo IR guardan borradores reales en `Asientos`.</p>
+                <p>ATS exporta TXT o CSV y deja resumen operativo del período.</p>
+              </CardContent>
+            </Card>
+          </div>
+
+          <SriFormCenter companyId={companyId} operationalForms={operationalForms} />
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function FieldNumber({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label>{label}</Label>
+      <Input type="number" step="0.01" value={value} onChange={(event) => onChange(parseNumber(event.target.value))} />
+    </div>
+  );
+}
+
+function FieldText({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label>{label}</Label>
+      <Input value={value} onChange={(event) => onChange(event.target.value)} />
+    </div>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  tone = 'neutral',
+}: {
+  label: string;
+  value: string;
+  tone?: 'neutral' | 'danger' | 'success';
+}) {
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-sm font-medium">{label}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <span
+          className={`text-2xl font-bold ${
+            tone === 'danger'
+              ? 'text-red-600'
+              : tone === 'success'
+                ? 'text-green-600'
+                : 'text-foreground'
+          }`}
+        >
+          {value}
+        </span>
+      </CardContent>
+    </Card>
+  );
+}
+
+function RowValue({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="font-medium text-foreground">{value}</span>
+    </div>
+  );
+}
+
+function ivaSafe(value: number) {
+  return Number.isFinite(value) ? value : 0;
+}
+

@@ -1599,7 +1599,7 @@ export default function AsientosPage() {
                   <CardHeader>
                     <CardTitle>Catálogo sugerido de plantillas</CardTitle>
                     <CardDescription>
-                      Genera plantillas predefinidas usando tu plan de cuentas actual. Si falta una cuenta clave, el sistema te lo dirá antes de crearla.
+                      Genera plantillas predefinidas usando tu plan de cuentas actual. Incluye plantillas operativas y tributarias; si falta una cuenta clave, el sistema te lo dirá antes de crearla.
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -1627,7 +1627,7 @@ export default function AsientosPage() {
                   <CardHeader>
                     <CardTitle>Plantillas contables</CardTitle>
                     <CardDescription>
-                      Nómina, depreciación, provisiones, cierre, apertura, ajustes e impuestos.
+                      Nómina, depreciación, provisiones, cierre, apertura, ajustes e impuestos, más IVA, retenciones, renta, ISD e ICE.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
@@ -2136,3 +2136,4 @@ export default function AsientosPage() {
     </div>
   );
 }
+

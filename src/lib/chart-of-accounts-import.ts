@@ -5,10 +5,13 @@ export type ChartAccountType =
   | 'INCOME'
   | 'EXPENSE';
 
+export type ChartAccountNature = 'DEBIT' | 'CREDIT';
+
 export type ParsedChartAccount = {
   code: string;
   name: string;
   type: ChartAccountType;
+  nature: ChartAccountNature;
   parentId: string | null;
   isActive: boolean;
   acceptsEntries: boolean;
@@ -34,12 +37,27 @@ const TYPE_ALIASES: Record<string, ChartAccountType> = {
   expenses: 'EXPENSE',
 };
 
+const NATURE_ALIASES: Record<string, ChartAccountNature> = {
+  deudora: 'DEBIT',
+  debito: 'DEBIT',
+  débito: 'DEBIT',
+  debit: 'DEBIT',
+  debe: 'DEBIT',
+  acreedora: 'CREDIT',
+  credito: 'CREDIT',
+  crédito: 'CREDIT',
+  credit: 'CREDIT',
+  haber: 'CREDIT',
+};
+
 const TRUE_VALUES = new Set(['si', 'sí', 'yes', 'true', '1', 'activo', 'activa']);
 const FALSE_VALUES = new Set(['no', 'false', '0', 'inactivo', 'inactiva']);
 
 function normalizeText(value: unknown) {
   return String(value ?? '')
     .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
 }
 
@@ -56,6 +74,40 @@ export function normalizeAccountType(rawType: unknown) {
   return TYPE_ALIASES[normalized] ?? null;
 }
 
+export function getDefaultAccountNature(type: ChartAccountType): ChartAccountNature {
+  switch (type) {
+    case 'ASSET':
+    case 'EXPENSE':
+      return 'DEBIT';
+    case 'LIABILITY':
+    case 'EQUITY':
+    case 'INCOME':
+      return 'CREDIT';
+    default:
+      return 'DEBIT';
+  }
+}
+
+export function normalizeAccountNature(
+  rawNature: unknown,
+  type?: ChartAccountType
+): ChartAccountNature | null {
+  const normalized = normalizeText(rawNature);
+
+  if (!normalized) {
+    return type ? getDefaultAccountNature(type) : null;
+  }
+
+  return NATURE_ALIASES[normalized] ?? (type ? getDefaultAccountNature(type) : null);
+}
+
+export function getEffectiveAccountNature(account: {
+  nature?: ChartAccountNature | null;
+  type: ChartAccountType;
+}) {
+  return account.nature ?? getDefaultAccountNature(account.type);
+}
+
 export function parseChartAccountRow(
   row: Record<string, unknown>,
   rowIndex: number
@@ -64,8 +116,7 @@ export function parseChartAccountRow(
   const name = String(row.nombre ?? row.name ?? '').trim();
   const rawType = row.tipo ?? row.type ?? '';
   const type = normalizeAccountType(rawType);
-  const parentId = String(row.codigo_padre ?? row.parentId ?? row.parent_id ?? '')
-    .trim();
+  const parentId = String(row.codigo_padre ?? row.parentId ?? row.parent_id ?? '').trim();
 
   if (!code) {
     return { error: `Fila ${rowIndex}: falta el código.` };
@@ -81,11 +132,23 @@ export function parseChartAccountRow(
     };
   }
 
+  const nature = normalizeAccountNature(
+    row.naturaleza ?? row.nature ?? row.naturaleza_cuenta,
+    type
+  );
+
+  if (!nature) {
+    return {
+      error: `Fila ${rowIndex}: la naturaleza no es válida para la cuenta ${code}.`,
+    };
+  }
+
   return {
     account: {
       code,
       name,
       type,
+      nature,
       parentId: parentId || null,
       isActive: parseBooleanLike(row.activa ?? row.estado ?? row.isActive, true),
       acceptsEntries: parseBooleanLike(

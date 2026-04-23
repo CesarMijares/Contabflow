@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
-import { normalizeAccountType } from '@/lib/chart-of-accounts-import';
+import {
+  normalizeAccountNature,
+  normalizeAccountType,
+} from '@/lib/chart-of-accounts-import';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 
 async function requireMembership(companyId: string, uid: string) {
@@ -97,6 +100,7 @@ export async function PATCH(
     const {
       nombre,
       tipoCuenta,
+      naturalezaCuenta,
       cuentaPadre,
       descripcion,
       companyId,
@@ -104,7 +108,7 @@ export async function PATCH(
       aceptaMovimientos,
     } = body;
 
-    if (!companyId || !nombre || !tipoCuenta) {
+    if (!companyId || !nombre || !tipoCuenta || !naturalezaCuenta) {
       return NextResponse.json({ error: 'Faltan campos requeridos' }, { status: 400 });
     }
 
@@ -116,6 +120,11 @@ export async function PATCH(
     const type = normalizeAccountType(tipoCuenta);
     if (!type) {
       return NextResponse.json({ error: 'Tipo de cuenta inválido' }, { status: 400 });
+    }
+
+    const nature = normalizeAccountNature(naturalezaCuenta, type);
+    if (!nature) {
+      return NextResponse.json({ error: 'Naturaleza de cuenta inválida' }, { status: 400 });
     }
 
     const normalizedParentId =
@@ -160,6 +169,7 @@ export async function PATCH(
     await accountRef.update({
       name: String(nombre).trim(),
       type,
+      nature,
       parentId: normalizedParentId,
       description: typeof descripcion === 'string' ? descripcion.trim() || null : null,
       isActive: Boolean(isActive),

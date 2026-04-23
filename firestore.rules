@@ -89,5 +89,9 @@ service cloud.firestore {
     match /companies/{companyId}/config/{configId} {
       allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
     }
+
+    match /companies/{companyId}/sri_forms/{formId} {
+      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
+    }
   }
 }

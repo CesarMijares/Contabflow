@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -35,8 +35,8 @@ import { Skeleton } from '../ui/skeleton';
 
 const principalMenu = [{ href: '/dashboard', label: 'Resumen', icon: Home }];
 const contabilidadMenu = [
-  { href: '/plan-de-cuentas', label: 'Plan de Cuentas', icon: BookCopy },
-  { href: '/libro-diario', label: 'Libro Diario', icon: BookOpen },
+  { href: '/plan-de-cuentas', label: 'Plan de Cuentas', icon: BookCopy, tourId: 'sidebar-plan-cuentas' },
+  { href: '/libro-diario', label: 'Libro Diario', icon: BookOpen, tourId: 'sidebar-libro-diario' },
   { href: '/libro-mayor', label: 'Libro Mayor', icon: Book },
   { href: '/asientos', label: 'Asientos', icon: ClipboardPlus },
   { href: '/balance-comprobacion', label: 'Balance de Comprobación', icon: Scale },
@@ -47,7 +47,7 @@ const contabilidadMenu = [
 const operacionesMenu = [
   { href: '/clientes', label: 'Clientes', icon: Users },
   { href: '/proveedores', label: 'Proveedores', icon: ShoppingCart },
-  { href: '/inventario', label: 'Inventario', icon: Package },
+  { href: '/inventario', label: 'Inventario', icon: Package, tourId: 'sidebar-inventario' },
   { href: '/produccion', label: 'Producción', icon: FlaskConical },
   { href: '/facturacion', label: 'Fact. Electrónica', icon: ClipboardList },
   { href: '/facturacion-fisica', label: 'Fact. Física', icon: Printer },
@@ -59,6 +59,7 @@ const configuracionMenu = [
   { href: '/empresas', label: 'Empresas', icon: Building },
   { href: '/usuarios-roles', label: 'Usuarios y Roles', icon: Users },
   { href: '/configuracion-fiscal', label: 'Configuración Fiscal', icon: ReceiptText },
+  { href: '/tributos-sri', label: 'Módulos Tributarios', icon: ClipboardList },
   { href: '/seguridad', label: 'Seguridad', icon: Shield },
   { href: '/auditoria', label: 'Auditoría', icon: History },
   { href: '/settings', label: 'Configuración General', icon: Settings },
@@ -85,15 +86,18 @@ function NavItem({
   label,
   icon: Icon,
   active,
+  tourId,
 }: {
   href: string;
   label: string;
   icon: any;
   active: boolean;
+  tourId?: string;
 }) {
   return (
     <Link
       href={href}
+      data-tour={tourId}
       className={`mx-2 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-all ${
         active
           ? 'bg-gradient-to-r from-blue-50 to-blue-100 text-blue-700 font-semibold shadow-sm'
@@ -112,7 +116,7 @@ function NavGroup({
   pathname,
 }: {
   label: string;
-  items: { href: string; label: string; icon: any }[];
+  items: { href: string; label: string; icon: any; tourId?: string }[];
   pathname: string;
 }) {
   return (
@@ -126,6 +130,7 @@ function NavGroup({
           href={item.href}
           label={item.label}
           icon={item.icon}
+          tourId={item.tourId}
           active={
             label === 'Principal'
               ? pathname === item.href
@@ -176,7 +181,14 @@ export function MainSidebar({}: { onClose?: () => void }) {
       )}
 
       <nav className="flex-1 overflow-y-auto py-2">
-        <NavGroup label="Principal" items={principalMenu} pathname={pathname} />
+        <NavGroup
+          label="Principal"
+          items={principalMenu.map((item) => ({
+            ...item,
+            tourId: item.href === '/dashboard' ? 'sidebar-dashboard' : undefined,
+          }))}
+          pathname={pathname}
+        />
         <NavGroup label="Contabilidad" items={contabilidadMenu} pathname={pathname} />
         <NavGroup label="Operaciones" items={operacionesMenu} pathname={pathname} />
         <NavGroup label="Reportes" items={reportesMenu} pathname={pathname} />
@@ -207,3 +219,6 @@ export function MainSidebar({}: { onClose?: () => void }) {
     </div>
   );
 }
+
+
+

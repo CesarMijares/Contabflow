@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { createContext, useContext, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
@@ -97,18 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (email: string, password: string): Promise<void> => {
     if (!auth) return;
-
-    try {
-      await signInWithEmailAndPassword(auth, email, password);
-    } catch (error: any) {
-      console.error('Login Error:', error);
-      toast({
-        variant: 'destructive',
-        title: 'Error al iniciar sesión',
-        description: 'Credenciales inválidas. Por favor, inténtalo de nuevo.',
-      });
-      throw error;
-    }
+    await signInWithEmailAndPassword(auth, email, password);
   };
 
   const loginWithGoogle = async (): Promise<void> => {
@@ -132,7 +121,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         lastLoginAt: serverTimestamp(),
       });
     } catch (error: any) {
-      console.error('Google Login Error:', error);
       toast({
         variant: 'destructive',
         title: 'Error al iniciar sesión con Google',
@@ -168,7 +156,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         status: 'active',
       });
     } catch (error: any) {
-      console.error('Signup Error:', error);
       toast({
         variant: 'destructive',
         title: 'Error en el registro',
@@ -213,3 +200,5 @@ export function useAuth() {
   }
   return context;
 }
+
+

@@ -239,7 +239,10 @@ export default function DashboardPage() {
 
       <main className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto max-w-7xl space-y-8">
-          <Card className="border-none bg-gradient-to-r from-blue-50 via-white to-blue-50 shadow-lg">
+          <Card
+            className="border-none bg-gradient-to-r from-blue-50 via-white to-blue-50 shadow-lg"
+            data-tour="dashboard-welcome"
+          >
             <CardContent className="p-6">
               <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
                 <div>
@@ -278,7 +281,7 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
 
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-3" data-tour="dashboard-metrics">
             <Card className="transition-shadow hover:shadow-lg">
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">

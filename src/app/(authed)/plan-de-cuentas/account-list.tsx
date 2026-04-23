@@ -19,12 +19,14 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { getEffectiveAccountNature } from '@/lib/chart-of-accounts-import';
 
 export type FirestoreAccount = {
   id: string;
   code: string;
   name: string;
   type: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
+  nature?: 'DEBIT' | 'CREDIT' | null;
   parentId: string | null;
   isActive: boolean;
 };
@@ -37,6 +39,7 @@ interface AccountListProps {
 type FlatAccount = FirestoreAccount & {
   level: string;
   status: string;
+  natureLabel: string;
 };
 
 const accountTypeToSpanish = {
@@ -71,6 +74,8 @@ export function AccountList({ accounts, onDelete }: AccountListProps) {
     ...account,
     level: parentIds.has(account.code) ? 'Grupo' : 'Detalle',
     status: account.isActive ? 'Activa' : 'Inactiva',
+    natureLabel:
+      getEffectiveAccountNature(account) === 'CREDIT' ? 'Acreedora' : 'Deudora',
   }));
 
   return (
@@ -80,6 +85,7 @@ export function AccountList({ accounts, onDelete }: AccountListProps) {
           <TableHead>Código</TableHead>
           <TableHead>Nombre</TableHead>
           <TableHead>Tipo</TableHead>
+          <TableHead>Naturaleza</TableHead>
           <TableHead>Nivel</TableHead>
           <TableHead>Estado</TableHead>
           <TableHead className="text-right">Acciones</TableHead>
@@ -99,6 +105,11 @@ export function AccountList({ accounts, onDelete }: AccountListProps) {
                 )}
               >
                 {accountTypeToSpanish[account.type]}
+              </Badge>
+            </TableCell>
+            <TableCell>
+              <Badge variant="secondary" className="rounded-[5px]">
+                {account.natureLabel}
               </Badge>
             </TableCell>
             <TableCell>

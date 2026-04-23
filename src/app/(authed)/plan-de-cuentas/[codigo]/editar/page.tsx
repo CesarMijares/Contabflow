@@ -26,6 +26,7 @@ type ApiAccount = {
   code: string;
   name: string;
   type: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
+  nature?: 'DEBIT' | 'CREDIT' | null;
   parentId: string | null;
   isActive: boolean;
   acceptsEntries?: boolean;
@@ -42,6 +43,13 @@ const typeToFormValue: Record<ApiAccount['type'], string> = {
   EXPENSE: 'gasto',
 };
 
+const natureToFormValue = (nature?: ApiAccount['nature'], type?: ApiAccount['type']) => {
+  if (nature === 'CREDIT') return 'acreedora';
+  if (nature === 'DEBIT') return 'deudora';
+  if (type === 'LIABILITY' || type === 'EQUITY' || type === 'INCOME') return 'acreedora';
+  return 'deudora';
+};
+
 export default function EditarCuentaPage() {
   const params = useParams<{ codigo: string }>();
   const codigo = typeof params?.codigo === 'string' ? params.codigo : '';
@@ -54,6 +62,7 @@ export default function EditarCuentaPage() {
   const [codigoCuenta, setCodigoCuenta] = useState('');
   const [nombre, setNombre] = useState('');
   const [tipoCuenta, setTipoCuenta] = useState('');
+  const [naturalezaCuenta, setNaturalezaCuenta] = useState('');
   const [cuentaPadre, setCuentaPadre] = useState(SIN_CUENTA_PADRE);
   const [nivelCuenta, setNivelCuenta] = useState<'grupo' | 'detalle'>('detalle');
   const [descripcion, setDescripcion] = useState('');
@@ -86,14 +95,11 @@ export default function EditarCuentaPage() {
             },
           }
         ),
-        fetch(
-          `/api/plan-cuentas?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          }
-        ),
+        fetch(`/api/plan-cuentas?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }),
       ]);
 
       const accountData = await accountResponse.json();
@@ -111,6 +117,7 @@ export default function EditarCuentaPage() {
       setCodigoCuenta(cuenta.code);
       setNombre(cuenta.name);
       setTipoCuenta(typeToFormValue[cuenta.type]);
+      setNaturalezaCuenta(natureToFormValue(cuenta.nature, cuenta.type));
       setCuentaPadre(cuenta.parentId || SIN_CUENTA_PADRE);
       setNivelCuenta(cuenta.acceptsEntries === false ? 'grupo' : 'detalle');
       setDescripcion(cuenta.description || '');
@@ -133,11 +140,11 @@ export default function EditarCuentaPage() {
   }, [loadAccount]);
 
   const handleGuardar = async () => {
-    if (!codigoCuenta.trim() || !nombre.trim() || !tipoCuenta) {
+    if (!codigoCuenta.trim() || !nombre.trim() || !tipoCuenta || !naturalezaCuenta) {
       toast({
         variant: 'destructive',
         title: 'Campos requeridos',
-        description: 'Completa el código, nombre y tipo de cuenta.',
+        description: 'Completa el código, nombre, tipo y naturaleza de la cuenta.',
       });
       return;
     }
@@ -164,6 +171,7 @@ export default function EditarCuentaPage() {
         body: JSON.stringify({
           nombre: nombre.trim(),
           tipoCuenta,
+          naturalezaCuenta,
           cuentaPadre: cuentaPadre === SIN_CUENTA_PADRE ? null : cuentaPadre,
           descripcion: descripcion.trim() || null,
           companyId: userProfile.activeCompanyId,
@@ -235,12 +243,7 @@ export default function EditarCuentaPage() {
             <form className="grid gap-6 md:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="codigo">Código de la Cuenta</Label>
-                <Input
-                  id="codigo"
-                  value={codigoCuenta}
-                  onChange={(e) => setCodigoCuenta(e.target.value)}
-                  disabled
-                />
+                <Input id="codigo" value={codigoCuenta} onChange={(e) => setCodigoCuenta(e.target.value)} disabled />
                 <p className="text-xs text-muted-foreground">
                   El código se mantiene bloqueado para no romper relaciones contables.
                 </p>
@@ -268,6 +271,19 @@ export default function EditarCuentaPage() {
                     <SelectItem value="patrimonio">Patrimonio</SelectItem>
                     <SelectItem value="ingreso">Ingreso</SelectItem>
                     <SelectItem value="gasto">Gasto</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Naturaleza de la Cuenta *</Label>
+                <Select value={naturalezaCuenta} onValueChange={setNaturalezaCuenta}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Seleccione la naturaleza" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="deudora">Deudora</SelectItem>
+                    <SelectItem value="acreedora">Acreedora</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -353,11 +369,7 @@ export default function EditarCuentaPage() {
                 onClick={handleGuardar}
                 disabled={saving}
               >
-                {saving ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <FileCheck2 className="mr-2 h-4 w-4" />
-                )}
+                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileCheck2 className="mr-2 h-4 w-4" />}
                 {saving ? 'Guardando...' : 'Guardar Cambios'}
               </Button>
             </div>

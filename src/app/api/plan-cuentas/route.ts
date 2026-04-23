@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
-import { normalizeAccountType } from '@/lib/chart-of-accounts-import';
+import {
+  normalizeAccountNature,
+  normalizeAccountType,
+} from '@/lib/chart-of-accounts-import';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 
 async function requireMembership(companyId: string, uid: string) {
@@ -26,12 +29,14 @@ export async function POST(request: NextRequest) {
       codigo,
       nombre,
       tipoCuenta,
+      naturalezaCuenta,
       cuentaPadre,
+      nivelCuenta,
       descripcion,
       companyId,
     } = body;
 
-    if (!codigo || !nombre || !tipoCuenta || !companyId) {
+    if (!codigo || !nombre || !tipoCuenta || !naturalezaCuenta || !companyId) {
       return NextResponse.json({ error: 'Faltan campos requeridos' }, { status: 400 });
     }
 
@@ -43,9 +48,14 @@ export async function POST(request: NextRequest) {
     const code = String(codigo).trim();
     const name = String(nombre).trim();
     const type = normalizeAccountType(tipoCuenta);
+    const nature = normalizeAccountNature(naturalezaCuenta, type ?? undefined);
 
     if (!type) {
       return NextResponse.json({ error: 'Tipo de cuenta inválido' }, { status: 400 });
+    }
+
+    if (!nature) {
+      return NextResponse.json({ error: 'Naturaleza de cuenta inválida' }, { status: 400 });
     }
 
     const accountRef = adminDb
@@ -62,13 +72,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const acceptsEntries = nivelCuenta === 'grupo' ? false : true;
+
     await accountRef.set({
       code,
       name,
       type,
+      nature,
       parentId: cuentaPadre || null,
       isActive: true,
-      acceptsEntries: true,
+      acceptsEntries,
       description: descripcion?.trim() || null,
       balance: 0,
       createdAt: FieldValue.serverTimestamp(),
@@ -93,9 +106,10 @@ export async function POST(request: NextRequest) {
           code,
           name,
           type,
+          nature,
           parentId: cuentaPadre || null,
           isActive: true,
-          acceptsEntries: true,
+          acceptsEntries,
           description: descripcion?.trim() || null,
           balance: 0,
         },

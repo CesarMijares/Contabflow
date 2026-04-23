@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useAuth } from '@/contexts/auth-context';
 import { useState } from 'react';
@@ -266,3 +266,4 @@ export default function SignupForm() {
     </Card>
   );
 }
+

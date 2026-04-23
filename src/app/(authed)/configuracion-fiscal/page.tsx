@@ -36,6 +36,12 @@ type PerfilFirma = {
 
 type Impuestos = {
   iva:                      number
+  retencion_bienes:         number
+  retencion_servicios:      number
+  retencion_honorarios:     number
+  impuesto_renta_sociedades:number
+  isd:                      number
+  ice_referencial:          number
   updated_at?:              string
 }
 
@@ -58,7 +64,15 @@ const DEFAULT_FIRMA: PerfilFirma = {
   punto_emision: '001',
   secuencial_actual: 0,
 }
-const DEFAULT_IMPUESTOS: Impuestos = { iva: 15 }
+const DEFAULT_IMPUESTOS: Impuestos = {
+  iva: 15,
+  retencion_bienes: 1.75,
+  retencion_servicios: 2,
+  retencion_honorarios: 10,
+  impuesto_renta_sociedades: 25,
+  isd: 5,
+  ice_referencial: 0,
+}
 const DEFAULT_OBLIGACIONES: Obligaciones = {
   agente_retencion: false, contribuyente_especial: false,
   contribuyente_rimpe: false, negocio_popular: false,
@@ -71,7 +85,7 @@ export default function ConfiguracionFiscalPage() {
   const { firestore, storage } = useFirebase() as any
   const companyId              = userProfile?.activeCompanyId
 
-  const [tab, setTab]          = useState<'firma' | 'impuestos' | 'obligaciones'>('firma')
+  const [tab, setTab]          = useState<'firma' | 'impuestos' | 'obligaciones' | 'sri'>('firma')
   const [loading, setLoading]  = useState(true)
   const [guardando, setGuardando] = useState(false)
   const [msg, setMsg]          = useState<{ t: string; ok: boolean } | null>(null)
@@ -219,6 +233,7 @@ export default function ConfiguracionFiscalPage() {
     { k: 'firma',        l: 'Firma electrónica', icon: Shield },
     { k: 'impuestos',    l: 'Impuestos',         icon: Receipt },
     { k: 'obligaciones', l: 'Obligaciones',      icon: Scale },
+    { k: 'sri',          l: 'Guía SRI',          icon: FileCheck },
   ] as const
 
   return (
@@ -563,38 +578,46 @@ export default function ConfiguracionFiscalPage() {
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-gray-900">Impuestos</h2>
-                  <p className="text-sm text-gray-500">Configura los porcentajes de impuestos aplicables</p>
+                  <p className="text-sm text-gray-500">Configura tasas base y porcentajes referenciales para Ecuador</p>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-gray-200 p-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-semibold text-gray-900">
-                      IVA (Impuesto al Valor Agregado)
-                    </p>
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      Porcentaje de IVA para tus transacciones
-                    </p>
+              <div className="grid gap-4 md:grid-cols-2">
+                {[
+                  { key: 'iva', label: 'IVA', hint: 'Tarifa general vigente.', step: '1' },
+                  { key: 'retencion_bienes', label: 'Retención IR bienes', hint: 'Referencial para compra de bienes.', step: '0.01' },
+                  { key: 'retencion_servicios', label: 'Retención IR servicios', hint: 'Servicios generales o mano de obra.', step: '0.01' },
+                  { key: 'retencion_honorarios', label: 'Retención IR honorarios', hint: 'Honorarios profesionales.', step: '0.01' },
+                  { key: 'impuesto_renta_sociedades', label: 'Impuesto a la renta sociedades', hint: 'Tasa anual referencial.', step: '0.01' },
+                  { key: 'isd', label: 'ISD', hint: 'Impuesto a la salida de divisas.', step: '0.01' },
+                  { key: 'ice_referencial', label: 'ICE referencial', hint: 'Solo si tu giro usa bienes gravados.', step: '0.01' },
+                ].map(({ key, label, hint, step }) => (
+                  <div key={key} className="rounded-xl border border-gray-200 p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-gray-900">{label}</p>
+                        <p className="text-xs text-gray-500 mt-0.5">{hint}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step={step}
+                          value={Number((impuestos as any)[key] ?? 0)}
+                          onChange={e => setImpuestos(p => ({ ...p, [key]: Number(e.target.value) || 0 }))}
+                          className="w-24 rounded-lg border border-gray-300 px-3 py-2 text-sm text-center font-mono font-bold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                        />
+                        <span className="text-sm font-semibold text-gray-600">%</span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="1"
-                      value={impuestos.iva}
-                      onChange={e => setImpuestos(p => ({ ...p, iva: Number(e.target.value) }))}
-                      className="w-20 rounded-lg border border-gray-300 px-3 py-2 text-sm text-center font-mono font-bold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                    />
-                    <span className="text-sm font-semibold text-gray-600">%</span>
-                  </div>
-                </div>
+                ))}
               </div>
 
               <div className="mt-4 flex items-center gap-2 rounded-xl bg-blue-50 border border-blue-200 px-4 py-3 text-xs text-blue-700">
                 <AlertCircle className="h-4 w-4 shrink-0" />
-                Ecuador aplica IVA del 15% desde mayo 2024. Verifica con tu contador antes de cambiar.
+                Usa estos porcentajes como referencia operativa. La parametrización fina de cada retención debe validarse con tu contador antes de automatizar asientos o formularios.
               </div>
             </div>
           )}
@@ -649,13 +672,141 @@ export default function ConfiguracionFiscalPage() {
             </div>
           )}
 
+          {tab === 'sri' && (
+            <div className="space-y-5">
+              <div className="rounded-xl border border-gray-200 bg-white p-5">
+                <div className="flex items-start gap-3 mb-5">
+                  <div className="h-10 w-10 rounded-xl bg-emerald-50 flex items-center justify-center shrink-0">
+                    <FileCheck className="h-5 w-5 text-emerald-600" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-gray-900">Calendario base SRI</h2>
+                    <p className="text-sm text-gray-500">
+                      Resumen operativo de las obligaciones tributarias que más impactan la contabilidad.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {[
+                    { form: '104', title: 'Declaración IVA', freq: 'Mensual', note: 'Compensa IVA compras vs IVA ventas.' },
+                    { form: '103', title: 'Retenciones', freq: 'Mensual', note: 'IR e IVA retenidos a terceros.' },
+                    { form: '101 / 102', title: 'Impuesto a la renta', freq: 'Anual', note: 'Sociedades y personas naturales.' },
+                    { form: 'ATS', title: 'Anexo transaccional', freq: 'Mensual', note: 'Ventas, compras y comprobantes.' },
+                    { form: 'RDEP', title: 'Relación dependencia', freq: 'Anual', note: 'Información laboral y retenciones.' },
+                    { form: 'Anticipo IR', title: 'Cuotas de anticipo', freq: 'Julio / Septiembre', note: 'Si aplica para el contribuyente.' },
+                  ].map((item) => (
+                    <div key={item.form} className="rounded-xl border border-gray-200 p-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
+                          Formulario {item.form}
+                        </span>
+                        <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">
+                          {item.freq}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-sm font-semibold text-gray-900">{item.title}</p>
+                      <p className="mt-1 text-xs text-gray-500">{item.note}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-gray-200 bg-white p-5">
+                <h2 className="text-base font-bold text-gray-900 mb-4">Mapa de cuentas tributarias</h2>
+                <div className="grid gap-4 md:grid-cols-2">
+                  {[
+                    {
+                      title: 'Naturaleza deudora',
+                      items: [
+                        'IVA en compras / crédito tributario',
+                        'Retención IR por cobrar',
+                        'Retención IVA por cobrar',
+                        'Anticipo IR pagado',
+                        'Gasto ISD',
+                      ],
+                    },
+                    {
+                      title: 'Naturaleza acreedora',
+                      items: [
+                        'IVA en ventas / IVA cobrado',
+                        'IVA por pagar al SRI',
+                        'Retención IR por pagar',
+                        'Retención IVA por pagar',
+                        'Impuesto a la renta por pagar',
+                      ],
+                    },
+                  ].map((group) => (
+                    <div key={group.title} className="rounded-xl border border-gray-200 p-4">
+                      <p className="text-sm font-semibold text-gray-900">{group.title}</p>
+                      <ul className="mt-3 space-y-1.5 text-sm text-gray-600">
+                        {group.items.map((item) => (
+                          <li key={item}>• {item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-gray-200 bg-white p-5">
+                <h2 className="text-base font-bold text-gray-900 mb-4">Asientos sugeridos</h2>
+                <div className="grid gap-4 md:grid-cols-2">
+                  {[
+                    {
+                      title: 'Compra gravada con IVA',
+                      lines: [
+                        'Debe: Inventario',
+                        'Debe: IVA en compras / crédito tributario',
+                        'Haber: Cuentas por pagar o bancos',
+                      ],
+                    },
+                    {
+                      title: 'Venta gravada con IVA',
+                      lines: [
+                        'Debe: Caja o cuentas por cobrar',
+                        'Haber: Ventas',
+                        'Haber: IVA en ventas',
+                      ],
+                    },
+                    {
+                      title: 'Retención IR',
+                      lines: [
+                        'Debe: Gasto o inventario base',
+                        'Haber: Retención IR por pagar',
+                        'Haber: Bancos por el neto',
+                      ],
+                    },
+                    {
+                      title: 'Liquidación IVA 104',
+                      lines: [
+                        'Debe: IVA en ventas',
+                        'Haber: IVA en compras',
+                        'Haber: IVA por pagar al SRI',
+                      ],
+                    },
+                  ].map((entry) => (
+                    <div key={entry.title} className="rounded-xl border border-dashed border-gray-300 p-4">
+                      <p className="text-sm font-semibold text-gray-900">{entry.title}</p>
+                      <ul className="mt-2 space-y-1 text-sm text-gray-600">
+                        {entry.lines.map((line) => (
+                          <li key={line}>• {line}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Footer guardar */}
           <div className="flex justify-end gap-3 pb-6">
             <Button variant="outline"
               onClick={() => {
                 if (tab === 'firma') setFirma(DEFAULT_FIRMA)
                 else if (tab === 'impuestos') setImpuestos(DEFAULT_IMPUESTOS)
-                else setObligaciones(DEFAULT_OBLIGACIONES)
+                else if (tab === 'obligaciones') setObligaciones(DEFAULT_OBLIGACIONES)
               }}>
               Restablecer
             </Button>

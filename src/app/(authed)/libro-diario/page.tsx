@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import {
   Search,
@@ -473,17 +473,24 @@ export default function LibroDiarioPage() {
                                 </TooltipContent>
                               </Tooltip>
 
-                              {asiento.status === 'POSTED' && (
+{asiento.status === 'POSTED' && (
                                 <AlertDialog>
-                                  <AlertDialogTrigger asChild>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-8 w-8 text-orange-500 hover:text-orange-600"
-                                    >
-                                      <RefreshCcw className="h-4 w-4" />
-                                    </Button>
-                                  </AlertDialogTrigger>
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <AlertDialogTrigger asChild>
+                                        <Button
+                                          variant="ghost"
+                                          size="icon"
+                                          className="h-8 w-8 text-orange-500 hover:text-orange-600"
+                                        >
+                                          <RefreshCcw className="h-4 w-4" />
+                                        </Button>
+                                      </AlertDialogTrigger>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                      <p>Reversar</p>
+                                    </TooltipContent>
+                                  </Tooltip>
                                   <AlertDialogContent>
                                     <AlertDialogHeader>
                                       <AlertDialogTitle>¿Confirmas la reversión?</AlertDialogTitle>
@@ -597,3 +604,4 @@ export default function LibroDiarioPage() {
     </>
   );
 }
+

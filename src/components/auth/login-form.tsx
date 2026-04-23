@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useAuth } from '@/contexts/auth-context';
 import { useEffect, useState } from 'react';
@@ -223,3 +223,4 @@ export function LoginForm() {
     </Card>
   );
 }
+

@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import {
   Search,
   Plus,
@@ -12,7 +13,6 @@ import {
   Upload,
   AlertCircle,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -38,9 +38,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { SidebarTrigger } from '@/components/ui/sidebar';
-import { AccountTree } from './account-tree';
 import { useState, useMemo, useRef } from 'react';
-import { AccountList, type FirestoreAccount } from './account-list';
+import type { FirestoreAccount } from './account-list';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
 import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
@@ -51,6 +50,22 @@ import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import { parseChartAccountRow } from '@/lib/chart-of-accounts-import';
 
+const AccountTree = dynamic(
+  () => import('./account-tree').then((mod) => mod.AccountTree),
+  {
+    ssr: false,
+    loading: () => <Skeleton className="h-48 w-full" />,
+  }
+);
+
+const AccountList = dynamic(
+  () => import('./account-list').then((mod) => mod.AccountList),
+  {
+    ssr: false,
+    loading: () => <Skeleton className="h-48 w-full" />,
+  }
+);
+
 const initialStats = [
   { title: 'Total Cuentas', value: 0, color: 'text-foreground' },
   { title: 'Activos', value: 0, color: 'text-blue-500' },
@@ -58,6 +73,54 @@ const initialStats = [
   { title: 'Patrimonio', value: 0, color: 'text-purple-500' },
   { title: 'Ingresos', value: 0, color: 'text-green-500' },
   { title: 'Gastos', value: 0, color: 'text-orange-500' },
+];
+
+const accountNatureGuide = [
+  {
+    title: 'Naturaleza deudora',
+    description: 'Aumenta al Debe y disminuye al Haber.',
+    items: ['Activo', 'Gasto', 'Costo de ventas', 'Descuento en ventas'],
+  },
+  {
+    title: 'Naturaleza acreedora',
+    description: 'Aumenta al Haber y disminuye al Debe.',
+    items: ['Pasivo', 'Patrimonio', 'Ingreso', 'Depreciacion acumulada'],
+  },
+  {
+    title: 'Cuentas reguladoras',
+    description: 'Reducen la cuenta que regulan y suelen llevar naturaleza contraria.',
+    items: ['Provision cuentas incobrables', 'Devolucion en ventas', 'Depreciacion acumulada'],
+  },
+];
+
+const taxAccountGuide = [
+  {
+    title: 'IVA',
+    items: [
+      'IVA en compras o credito tributario',
+      'IVA en ventas o IVA cobrado',
+      'IVA por pagar al SRI',
+    ],
+  },
+  {
+    title: 'Retenciones',
+    items: [
+      'Retencion IR por pagar',
+      'Retencion IR por cobrar',
+      'Retencion IVA por pagar',
+      'Retencion IVA por cobrar',
+    ],
+  },
+  {
+    title: 'Impuesto a la renta y otros',
+    items: [
+      'Gasto impuesto a la renta',
+      'Impuesto a la renta por pagar',
+      'Anticipo IR pagado',
+      'Gasto ISD',
+      'ICE pagado',
+    ],
+  },
 ];
 
 type AccountTreeNode = FirestoreAccount & {
@@ -188,7 +251,7 @@ export default function PlanDeCuentasPage() {
   );
 
   const statsCalculated = useMemo(() => {
-    if (isLoading || !accounts || !accountTree) return initialStats;
+    if (isLoading || !accounts) return initialStats;
     return [
       {
         title: 'Total Cuentas',
@@ -197,31 +260,31 @@ export default function PlanDeCuentasPage() {
       },
       {
         title: 'Activos',
-        value: accountTree.filter((a) => a.type === 'ASSET').length,
+        value: accounts.filter((a) => a.type === 'ASSET').length,
         color: 'text-blue-500',
       },
       {
         title: 'Pasivos',
-        value: accountTree.filter((a) => a.type === 'LIABILITY').length,
+        value: accounts.filter((a) => a.type === 'LIABILITY').length,
         color: 'text-red-500',
       },
       {
         title: 'Patrimonio',
-        value: accountTree.filter((a) => a.type === 'EQUITY').length,
+        value: accounts.filter((a) => a.type === 'EQUITY').length,
         color: 'text-purple-500',
       },
       {
         title: 'Ingresos',
-        value: accountTree.filter((a) => a.type === 'INCOME').length,
+        value: accounts.filter((a) => a.type === 'INCOME').length,
         color: 'text-green-500',
       },
       {
         title: 'Gastos',
-        value: accountTree.filter((a) => a.type === 'EXPENSE').length,
+        value: accounts.filter((a) => a.type === 'EXPENSE').length,
         color: 'text-orange-500',
       },
     ];
-  }, [accounts, accountTree, isLoading]);
+  }, [accounts, isLoading]);
 
   const resetImportState = () => {
     setImportFile(null);
@@ -246,6 +309,7 @@ export default function PlanDeCuentasPage() {
     setIsPreviewing(true);
 
     try {
+      const XLSX = await import('xlsx');
       const buffer = await file.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: 'array' });
       const sheetName =
@@ -424,6 +488,57 @@ export default function PlanDeCuentasPage() {
 
               <div className="flex-1 overflow-y-auto px-6 py-5">
               <div className="space-y-6">
+                <div className="grid gap-4 lg:grid-cols-[1.1fr,0.9fr]">
+                  <div className="rounded-lg border p-4">
+                    <div className="mb-3 flex items-center gap-2">
+                      <BookCopy className="h-4 w-4 text-primary" />
+                      <div>
+                        <p className="text-sm font-semibold">Naturaleza contable</p>
+                        <p className="text-sm text-muted-foreground">
+                          Usa la naturaleza correcta al crear o importar cuentas.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="grid gap-3 md:grid-cols-3">
+                      {accountNatureGuide.map((group) => (
+                        <div key={group.title} className="rounded-md border bg-muted/20 p-3">
+                          <p className="text-sm font-semibold">{group.title}</p>
+                          <p className="mt-1 text-xs text-muted-foreground">{group.description}</p>
+                          <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+                            {group.items.map((item) => (
+                              <li key={item}>• {item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border p-4">
+                    <div className="mb-3 flex items-center gap-2">
+                      <FileSpreadsheet className="h-4 w-4 text-primary" />
+                      <div>
+                        <p className="text-sm font-semibold">Cuentas tributarias sugeridas</p>
+                        <p className="text-sm text-muted-foreground">
+                          Base minima para IVA, retenciones, renta, ISD e ICE.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="space-y-3">
+                      {taxAccountGuide.map((group) => (
+                        <div key={group.title} className="rounded-md border bg-muted/20 p-3">
+                          <p className="text-sm font-semibold">{group.title}</p>
+                          <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+                            {group.items.map((item) => (
+                              <li key={item}>• {item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
                 <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
                   <div className="mb-3 flex items-start gap-2">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -434,7 +549,7 @@ export default function PlanDeCuentasPage() {
                         <span className="font-mono"> codigo</span>,
                         <span className="font-mono"> nombre</span>,
                         <span className="font-mono"> tipo</span>,
-                        <span className="font-mono"> codigo_padre</span>,
+                        <span className="font-mono"> naturaleza</span>,`r`n                        <span className="font-mono"> codigo_padre</span>,
                         <span className="font-mono"> activa</span>,
                         <span className="font-mono"> acepta_movimientos</span>,
                         <span className="font-mono"> descripcion</span>.
@@ -462,10 +577,7 @@ export default function PlanDeCuentasPage() {
                           <td className="px-3 py-2">Banco Pichincha</td>
                         </tr>
                         <tr className="border-t">
-                          <td className="px-3 py-2 font-mono">tipo</td>
-                          <td className="px-3 py-2">Sí</td>
-                          <td className="px-3 py-2">Activo</td>
-                        </tr>
+                          <td className="px-3 py-2 font-mono">tipo</td>`r`n                          <td className="px-3 py-2">Sí</td>`r`n                          <td className="px-3 py-2">Activo</td>`r`n                        </tr>`r`n                        <tr className="border-t">`r`n                          <td className="px-3 py-2 font-mono">naturaleza</td>`r`n                          <td className="px-3 py-2">No*</td>`r`n                          <td className="px-3 py-2">Deudora</td>`r`n                        </tr>
                         <tr className="border-t">
                           <td className="px-3 py-2 font-mono">codigo_padre</td>
                           <td className="px-3 py-2">No</td>
@@ -488,7 +600,7 @@ export default function PlanDeCuentasPage() {
                         </tr>
                       </tbody>
                     </table>
-                  </div>
+                  </div>`r`n                  <p className="mt-3 text-xs text-blue-700">`r`n                    * Si no informas <span className="font-mono">naturaleza</span>, el sistema asigna la predeterminada segun el tipo: Activo/Gasto = Deudora; Pasivo/Patrimonio/Ingreso = Acreedora.`r`n                  </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
@@ -569,6 +681,7 @@ export default function PlanDeCuentasPage() {
                     )}
 
                     {previewRows.length > 0 && (
+                      <>
                       <div className="overflow-x-auto rounded-md border">
                         <table className="w-full text-sm">
                           <thead className="bg-slate-50 text-left">
@@ -617,6 +730,10 @@ export default function PlanDeCuentasPage() {
                           </tbody>
                         </table>
                       </div>
+                      <p className="mt-3 text-xs text-blue-700">
+                        * Si no informas <span className="font-mono">naturaleza</span>, el sistema asigna la predeterminada segun el tipo: Activo/Gasto = Deudora; Pasivo/Patrimonio/Ingreso = Acreedora.
+                      </p>
+                      </>
                     )}
 
                     {previewRows.length > 0 && !isPreviewing && (
@@ -838,3 +955,4 @@ export default function PlanDeCuentasPage() {
     </div>
   );
 }
+

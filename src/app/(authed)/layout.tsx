@@ -19,6 +19,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { useDoc, useFirebase, useMemoFirebase } from '@/firebase';
 import { doc } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
+import { InteractiveTour } from '@/components/onboarding/interactive-tour';
 
 type Company = { id: string; name: string; plan: string };
 
@@ -26,6 +27,7 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
   const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
   const [isLocked, setIsLocked]       = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [tourOpenSignal, setTourOpenSignal] = useState(0);
 
   const { userProfile } = useAuth();
   const { firestore }   = useFirebase();
@@ -127,7 +129,13 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
                   )}
                 </div>
 
-                <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 rounded-full"
+                  data-tour="header-help"
+                  onClick={() => setTourOpenSignal((current) => current + 1)}
+                >
                   <HelpCircle className="h-5 w-5" />
                 </Button>
 
@@ -166,6 +174,7 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
               </header>
 
               <div className="flex-1 overflow-auto">{children}</div>
+              <InteractiveTour manualOpenSignal={tourOpenSignal} />
             </div>
           </div>
       </SidebarProvider>
