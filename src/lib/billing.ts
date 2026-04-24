@@ -1,0 +1,175 @@
+export type BillingPlan = 'trial' | 'basic' | 'pro' | 'enterprise';
+export type BillingPaymentMethod = 'TRANSFERENCIA' | 'DEPOSITO';
+export type ManualPaymentStatus =
+  | 'PENDING_REVIEW'
+  | 'OBSERVED'
+  | 'APPROVED'
+  | 'REJECTED';
+
+export const BILLING_PLANS: Record<
+  BillingPlan,
+  {
+    name: string;
+    monthlyPrice: number;
+    validityDays: number;
+    description: string;
+  }
+> = {
+  trial: {
+    name: 'Trial',
+    monthlyPrice: 0,
+    validityDays: 14,
+    description: 'Periodo de prueba para validar el sistema.',
+  },
+  basic: {
+    name: 'Básico',
+    monthlyPrice: 19.99,
+    validityDays: 30,
+    description: 'Operación contable base para pequeñas empresas.',
+  },
+  pro: {
+    name: 'Profesional',
+    monthlyPrice: 49.99,
+    validityDays: 30,
+    description: 'Operación avanzada con módulos tributarios y de producción.',
+  },
+  enterprise: {
+    name: 'Empresarial',
+    monthlyPrice: 99.99,
+    validityDays: 30,
+    description: 'Operación extendida con capacidad de crecimiento.',
+  },
+};
+
+export const AUTHORIZED_BANK_ACCOUNTS = [
+  {
+    bank: 'Banco Pichincha',
+    accountNumber: '2200456123',
+    beneficiary: 'ContabFlow',
+    accountType: 'Corriente',
+  },
+  {
+    bank: 'Banco de Guayaquil',
+    accountNumber: '1030088123',
+    beneficiary: 'ContabFlow',
+    accountType: 'Ahorros',
+  },
+  {
+    bank: 'Produbanco',
+    accountNumber: '4567812300',
+    beneficiary: 'ContabFlow',
+    accountType: 'Corriente',
+  },
+  {
+    bank: 'Banco del Pacífico',
+    accountNumber: '8745123001',
+    beneficiary: 'ContabFlow',
+    accountType: 'Corriente',
+  },
+] as const;
+
+export function normalizeBillingPlan(plan?: string | null): BillingPlan {
+  switch ((plan ?? '').trim().toLowerCase()) {
+    case 'basic':
+      return 'basic';
+    case 'pro':
+      return 'pro';
+    case 'enterprise':
+      return 'enterprise';
+    default:
+      return 'trial';
+  }
+}
+
+export function isBillingPlan(plan?: string | null): plan is BillingPlan {
+  return ['trial', 'basic', 'pro', 'enterprise'].includes(
+    (plan ?? '').trim().toLowerCase()
+  );
+}
+
+export function isBillingPaymentMethod(
+  method?: string | null
+): method is BillingPaymentMethod {
+  return method === 'TRANSFERENCIA' || method === 'DEPOSITO';
+}
+
+export function getPlanValidityDays(plan: BillingPlan) {
+  return BILLING_PLANS[plan].validityDays;
+}
+
+export function getPlanPrice(plan: BillingPlan) {
+  return BILLING_PLANS[plan].monthlyPrice;
+}
+
+export function computePlanWindow(plan: BillingPlan, activatedAt = new Date()) {
+  const validityDays = getPlanValidityDays(plan);
+  const expiresAt = new Date(activatedAt);
+  expiresAt.setDate(expiresAt.getDate() + validityDays);
+
+  return {
+    activatedAt,
+    expiresAt,
+    validityDays,
+  };
+}
+
+export function isUpgradePath(currentPlan: BillingPlan, requestedPlan: BillingPlan) {
+  const order: BillingPlan[] = ['trial', 'basic', 'pro', 'enterprise'];
+  return order.indexOf(requestedPlan) >= order.indexOf(currentPlan);
+}
+
+export function getAuthorizedBankAccount(bankName: string) {
+  return AUTHORIZED_BANK_ACCOUNTS.find(
+    (item) => item.bank.toLowerCase() === bankName.trim().toLowerCase()
+  );
+}
+
+export function parsePlanExpiration(value: unknown): Date | null {
+  if (!value) return null;
+
+  if (value instanceof Date) {
+    return value;
+  }
+
+  if (typeof value === 'string' || typeof value === 'number') {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'toDate' in value &&
+    typeof (value as { toDate: () => Date }).toDate === 'function'
+  ) {
+    const parsed = (value as { toDate: () => Date }).toDate();
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+
+  return null;
+}
+
+export function isPlanExpired(value: unknown) {
+  const expiration = parsePlanExpiration(value);
+  if (!expiration) return false;
+  return expiration.getTime() < Date.now();
+}
+
+export function getRemainingPlanDays(value: unknown) {
+  const expiration = parsePlanExpiration(value);
+  if (!expiration) return null;
+
+  const diff = expiration.getTime() - Date.now();
+  return Math.ceil(diff / (1000 * 60 * 60 * 24));
+}
+
+export function formatPlanDate(value: unknown, locale = 'es-EC') {
+  const parsed = parsePlanExpiration(value);
+  if (!parsed) return 'No definido';
+
+  return new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  }).format(parsed);
+}

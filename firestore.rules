@@ -2,96 +2,391 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // A user can read, create, and update their own profile.
-    // Deletion is not allowed from the client.
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function userDoc() {
+      return get(userPath(request.auth.uid));
+    }
+
+    function userExists() {
+      return signedIn() && exists(userPath(request.auth.uid));
+    }
+
+    function userActive() {
+      return userExists() &&
+        (!('status' in userDoc().data) || userDoc().data.status == 'active');
+    }
+
+    function companyPath(companyId) {
+      return /databases/$(database)/documents/companies/$(companyId);
+    }
+
+    function companyDoc(companyId) {
+      return get(companyPath(companyId));
+    }
+
+    function companyExists(companyId) {
+      return exists(companyPath(companyId));
+    }
+
+    function companyActive(companyId) {
+      return companyExists(companyId) &&
+        (!('status' in companyDoc(companyId).data) || companyDoc(companyId).data.status == 'active');
+    }
+
+    function companyPlan(companyId) {
+      return companyExists(companyId) && 'plan' in companyDoc(companyId).data
+        ? companyDoc(companyId).data.plan
+        : 'trial';
+    }
+
+    function subscriptionStatus(companyId) {
+      return companyExists(companyId) && 'subscriptionStatus' in companyDoc(companyId).data
+        ? companyDoc(companyId).data.subscriptionStatus
+        : null;
+    }
+
+    function subscriptionAllowed(companyId) {
+      return (
+        companyPlan(companyId) == 'trial' ||
+        subscriptionStatus(companyId) == null ||
+        subscriptionStatus(companyId) in ['active', 'trialing']
+      ) && (
+        !(companyExists(companyId) && 'planExpiresAt' in companyDoc(companyId).data) ||
+        request.time < companyDoc(companyId).data.planExpiresAt
+      );
+    }
+
+    function hasBasicPlan(companyId) {
+      return companyPlan(companyId) in ['basic', 'pro', 'enterprise'];
+    }
+
+    function hasProPlan(companyId) {
+      return companyPlan(companyId) in ['pro', 'enterprise'];
+    }
+
+    function membershipPath(companyId, uid) {
+      return /databases/$(database)/documents/companies/$(companyId)/users/$(uid);
+    }
+
+    function isMember(companyId) {
+      return userActive() && companyActive(companyId) && exists(membershipPath(companyId, request.auth.uid));
+    }
+
+    function membershipDoc(companyId) {
+      return get(membershipPath(companyId, request.auth.uid));
+    }
+
+    function memberRole(companyId) {
+      return isMember(companyId) && 'role' in membershipDoc(companyId).data
+        ? membershipDoc(companyId).data.role
+        : null;
+    }
+
+    function hasRole(companyId, roles) {
+      return isMember(companyId) && memberRole(companyId) in roles;
+    }
+
+    function canUseTrialModule(companyId) {
+      return isMember(companyId) && subscriptionAllowed(companyId);
+    }
+
+    function canUseBasicModule(companyId) {
+      return canUseTrialModule(companyId) && hasBasicPlan(companyId);
+    }
+
+    function canUseProModule(companyId) {
+      return canUseTrialModule(companyId) && hasProPlan(companyId);
+    }
+
+    function validAccountType(value) {
+      return value in ['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE', 'COST', 'ORDER'];
+    }
+
+    function validAccountNature(value) {
+      return value in ['DEBIT', 'CREDIT'];
+    }
+
+    function validFinancialGroup(value) {
+      return value in [
+        'CURRENT_ASSET',
+        'NON_CURRENT_ASSET',
+        'CURRENT_LIABILITY',
+        'NON_CURRENT_LIABILITY',
+        'EQUITY',
+        'INCOME',
+        'EXPENSE',
+      ];
+    }
+
+    function validJournalStatus(value) {
+      return value in ['DRAFT', 'POSTED', 'REVERSED', 'ANNULED'];
+    }
+
+    function isNonEmptyString(value) {
+      return value is string && value.size() > 0;
+    }
+
+    function isBoolean(value) {
+      return value is bool;
+    }
+
+    function isPositiveNumber(value) {
+      return (value is int || value is float) && value >= 0;
+    }
+
+    function accountPath(companyId, accountId) {
+      return /databases/$(database)/documents/companies/$(companyId)/chart_of_accounts/$(accountId);
+    }
+
+    function accountExists(companyId, accountId) {
+      return exists(accountPath(companyId, accountId));
+    }
+
+    function matchingCompanyId(data, companyId) {
+      return !('companyId' in data) || data.companyId == companyId;
+    }
+
     match /users/{userId} {
-      allow read, create, update: if request.auth.uid == userId;
+      allow read: if signedIn() && request.auth.uid == userId;
+
+      allow create: if signedIn() &&
+        request.auth.uid == userId &&
+        (!('status' in request.resource.data) || request.resource.data.status == 'active');
+
+      allow update: if signedIn() &&
+        request.auth.uid == userId &&
+        (
+          (!('role' in resource.data) && !('role' in request.resource.data)) ||
+          request.resource.data.role == resource.data.role
+        ) &&
+        (
+          (!('companyIds' in resource.data) && !('companyIds' in request.resource.data)) ||
+          request.resource.data.companyIds == resource.data.companyIds
+        ) &&
+        (
+          (!('plan' in resource.data) && !('plan' in request.resource.data)) ||
+          request.resource.data.plan == resource.data.plan
+        ) &&
+        (
+          (!('subscriptionStatus' in resource.data) && !('subscriptionStatus' in request.resource.data)) ||
+          request.resource.data.subscriptionStatus == resource.data.subscriptionStatus
+        ) &&
+        (
+          (!('status' in resource.data) && !('status' in request.resource.data)) ||
+          request.resource.data.status == resource.data.status
+        ) &&
+        (
+          (!('createdAt' in resource.data) && !('createdAt' in request.resource.data)) ||
+          request.resource.data.createdAt == resource.data.createdAt
+        ) &&
+        (
+          !('activeCompanyId' in request.resource.data) ||
+          request.resource.data.activeCompanyId == null ||
+          exists(/databases/$(database)/documents/companies/$(request.resource.data.activeCompanyId)/users/$(request.auth.uid))
+        );
+
       allow delete: if false;
     }
 
-    // Company documents can only be created by the 'createCompany' Cloud Function.
-    // Reading is allowed for company members.
-    // Updates are allowed for owners/admins, Deletes for owners only.
     match /companies/{companyId} {
-      allow read: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
-      allow create: if false; // Creation is only allowed via the createCompany Cloud Function.
-      allow update: if get(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid)).data.role in ['owner', 'admin'];
-      allow delete: if get(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid)).data.role == 'owner';
-    }
+      allow read: if isMember(companyId);
 
-    // Company membership rules:
-    // Read: Any member of the company can see other members.
-    // Create: An owner/admin can invite others. A user can create their own 'owner' membership when creating a company.
-    // Update: Owners/Admins can change roles.
-    // Delete: Owners/Admins can remove members.
-    match /companies/{companyId}/users/{userId} {
-      allow read: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
-      allow create: if (get(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid)).data.role in ['owner', 'admin']) || (request.auth.uid == userId && request.resource.data.role == 'owner');
-      allow update, delete: if get(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid)).data.role in ['owner', 'admin'];
-    }
+      allow create: if false;
 
-    // Allow company members to read accounting data.
-    // Writes are disallowed from the client to maintain data integrity.
-    match /companies/{companyId}/chart_of_accounts/{accountId} {
-       allow read: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
+      allow update: if isMember(companyId) &&
+        hasRole(companyId, ['owner', 'admin']) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.plan == resource.data.plan &&
+        (
+          (!('subscriptionStatus' in resource.data) && !('subscriptionStatus' in request.resource.data)) ||
+          request.resource.data.subscriptionStatus == resource.data.subscriptionStatus
+        );
 
-       // Permitir al propietario de la empresa crear cuentas contables.
-       // Esto asegura que la lógica de creación inicial funcione sin problemas de permisos.
-       allow create: if request.auth != null &&
-                        exists(/databases/$(database)/documents/companies/$(companyId)) &&
-                        request.auth.uid == get(/databases/$(database)/documents/companies/$(companyId)).data.ownerId;
-                        
-       allow update, delete: if false; // Solo Cloud Functions pueden modificar o borrar.
-    }
-    
-    match /companies/{companyId}/journal_entries/{entryId} {
-      allow read: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
-      allow write: if false; // Journal entries are written via backend functions
-    }
+      allow delete: if false;
 
-    match /companies/{companyId}/journal_lines/{lineId} {
-      allow read: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
-      allow write: if false; // Journal lines are written via backend functions
-    }
+      match /users/{userId} {
+        allow read: if isMember(companyId);
 
-    match /companies/{companyId}/clientes/{clientId} {
-      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
-    }
+        allow create: if isMember(companyId) &&
+          hasRole(companyId, ['owner', 'admin']) &&
+          request.resource.data.role in ['owner', 'admin', 'accountant'];
 
-    match /companies/{companyId}/proveedores/{providerId} {
-      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
-    }
+        allow update: if isMember(companyId) &&
+          hasRole(companyId, ['owner', 'admin']) &&
+          request.resource.data.role in ['owner', 'admin', 'accountant'];
 
-    match /companies/{companyId}/notasCredito/{noteId} {
-      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
-    }
+        allow delete: if isMember(companyId) &&
+          hasRole(companyId, ['owner', 'admin']);
+      }
 
-    match /companies/{companyId}/productos/{productId} {
-      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
-    }
+      match /chart_of_accounts/{accountId} {
+        allow read: if canUseTrialModule(companyId);
 
-    match /companies/{companyId}/product_categories/{categoryId} {
-      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
-    }
+        allow create: if canUseTrialModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']) &&
+          request.resource.data.code == accountId &&
+          isNonEmptyString(request.resource.data.code) &&
+          isNonEmptyString(request.resource.data.name) &&
+          validAccountType(request.resource.data.type) &&
+          validAccountNature(request.resource.data.nature) &&
+          validFinancialGroup(request.resource.data.financialGroup) &&
+          isBoolean(request.resource.data.isActive) &&
+          isBoolean(request.resource.data.acceptsEntries) &&
+          isPositiveNumber(request.resource.data.balance) &&
+          matchingCompanyId(request.resource.data, companyId) &&
+          (
+            !('parentId' in request.resource.data) ||
+            request.resource.data.parentId == null ||
+            accountExists(companyId, request.resource.data.parentId)
+          );
 
-    match /companies/{companyId}/production_orders/{orderId} {
-      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
-    }
+        allow update: if canUseTrialModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']) &&
+          request.resource.data.code == resource.data.code &&
+          request.resource.data.code == accountId &&
+          request.resource.data.createdBy == resource.data.createdBy &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          validAccountType(request.resource.data.type) &&
+          validAccountNature(request.resource.data.nature) &&
+          validFinancialGroup(request.resource.data.financialGroup) &&
+          isBoolean(request.resource.data.isActive) &&
+          isBoolean(request.resource.data.acceptsEntries) &&
+          isPositiveNumber(request.resource.data.balance) &&
+          matchingCompanyId(request.resource.data, companyId) &&
+          (
+            !('parentId' in request.resource.data) ||
+            request.resource.data.parentId == null ||
+            accountExists(companyId, request.resource.data.parentId)
+          );
 
-    match /companies/{companyId}/facturas/{invoiceId} {
-      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
-    }
+        allow delete: if canUseTrialModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin']);
+      }
 
-    match /companies/{companyId}/auditoria/{auditId} {
-      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
-    }
+      match /journal_entries/{entryId} {
+        allow read: if canUseTrialModule(companyId);
+        allow create, update, delete: if false;
+      }
 
-    match /companies/{companyId}/config/{configId} {
-      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
-    }
+      match /journal_lines/{lineId} {
+        allow read: if canUseTrialModule(companyId);
+        allow create, update, delete: if false;
+      }
 
-    match /companies/{companyId}/sri_forms/{formId} {
-      allow read, write: if exists(/databases/$(database)/documents/companies/$(companyId)/users/$(request.auth.uid));
+      match /accounting_templates/{templateId} {
+        allow read: if canUseTrialModule(companyId);
+        allow create, update, delete: if false;
+      }
+
+      match /accounting_recurring_entries/{recurringId} {
+        allow read: if canUseTrialModule(companyId);
+        allow create, update, delete: if false;
+      }
+
+      match /closed_periods/{periodId} {
+        allow read: if canUseTrialModule(companyId);
+        allow create, update, delete: if hasRole(companyId, ['owner', 'admin', 'accountant']);
+      }
+
+      match /clientes/{clientId} {
+        allow read: if canUseBasicModule(companyId);
+        allow create, update: if canUseBasicModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']) &&
+          matchingCompanyId(request.resource.data, companyId);
+        allow delete: if canUseBasicModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']);
+      }
+
+      match /proveedores/{providerId} {
+        allow read: if canUseBasicModule(companyId);
+        allow create, update: if canUseBasicModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']) &&
+          matchingCompanyId(request.resource.data, companyId);
+        allow delete: if canUseBasicModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']);
+      }
+
+      match /productos/{productId} {
+        allow read: if canUseBasicModule(companyId);
+        allow create, update: if canUseBasicModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']) &&
+          matchingCompanyId(request.resource.data, companyId);
+        allow delete: if canUseBasicModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']);
+      }
+
+      match /product_categories/{categoryId} {
+        allow read: if canUseBasicModule(companyId);
+        allow create, update: if canUseBasicModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']) &&
+          matchingCompanyId(request.resource.data, companyId);
+        allow delete: if canUseBasicModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']);
+      }
+
+      match /facturas/{invoiceId} {
+        allow read: if canUseBasicModule(companyId);
+        allow create, update: if canUseBasicModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']) &&
+          matchingCompanyId(request.resource.data, companyId);
+        allow delete: if canUseBasicModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']);
+      }
+
+      match /notasCredito/{noteId} {
+        allow read: if canUseBasicModule(companyId);
+        allow create, update: if canUseBasicModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']) &&
+          matchingCompanyId(request.resource.data, companyId);
+        allow delete: if canUseBasicModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']);
+      }
+
+      match /production_orders/{orderId} {
+        allow read: if canUseProModule(companyId);
+        allow create, update: if canUseProModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']) &&
+          matchingCompanyId(request.resource.data, companyId);
+        allow delete: if canUseProModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']);
+      }
+
+      match /auditoria/{auditId} {
+        allow read: if canUseProModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']);
+
+        allow create: if canUseTrialModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']) &&
+          matchingCompanyId(request.resource.data, companyId);
+
+        allow update, delete: if canUseProModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin']);
+      }
+
+      match /config/{configId} {
+        allow read: if canUseBasicModule(companyId);
+        allow create, update: if canUseBasicModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']);
+        allow delete: if false;
+      }
+
+      match /sri_forms/{formId} {
+        allow read: if canUseProModule(companyId);
+        allow create, update: if canUseProModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']) &&
+          matchingCompanyId(request.resource.data, companyId);
+        allow delete: if canUseProModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']);
+      }
     }
   }
 }

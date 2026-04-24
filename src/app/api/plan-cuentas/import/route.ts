@@ -120,6 +120,7 @@ export async function POST(request: NextRequest) {
           name: account.name,
           type: account.type,
           nature: account.nature,
+          financialGroup: account.financialGroup,
           parentId: account.parentId,
           isActive: account.isActive,
           acceptsEntries: account.acceptsEntries,

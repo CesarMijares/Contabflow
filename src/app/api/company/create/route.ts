@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb, adminAuth } from '@/lib/firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
+import admin from 'firebase-admin';
+import { computePlanWindow, normalizeBillingPlan } from '@/lib/billing';
 
 // Plan de cuentas básico
 const defaultChartOfAccounts = [
@@ -62,13 +64,19 @@ export async function POST(request: NextRequest) {
     console.log("3️⃣ Creando empresa...");
     const companyRef = adminDb.collection("companies").doc();
     const companyId = companyRef.id;
+    const normalizedPlan = normalizeBillingPlan(companyData.plan);
+    const planWindow = computePlanWindow(normalizedPlan);
 
     await companyRef.set({
       id: companyId,
       name: companyData.companyName,
       country: companyData.country || "EC",
       currency: companyData.currency || "USD",
-      plan: companyData.plan || "trial",
+      plan: normalizedPlan,
+      subscriptionStatus: normalizedPlan !== 'trial' ? 'active' : 'trialing',
+      planActivatedAt: admin.firestore.Timestamp.fromDate(planWindow.activatedAt),
+      planExpiresAt: admin.firestore.Timestamp.fromDate(planWindow.expiresAt),
+      planDurationDays: planWindow.validityDays,
       ruc: companyData.ruc || "",
       ownerId: uid,
       status: "active",
@@ -111,6 +119,11 @@ export async function POST(request: NextRequest) {
       companyIds: FieldValue.arrayUnion(companyId),
       activeCompanyId: companyId,
       role: "owner",
+      plan: normalizedPlan,
+      subscriptionStatus: normalizedPlan !== 'trial' ? 'active' : 'trialing',
+      planActivatedAt: admin.firestore.Timestamp.fromDate(planWindow.activatedAt),
+      planExpiresAt: admin.firestore.Timestamp.fromDate(planWindow.expiresAt),
+      planDurationDays: planWindow.validityDays,
       wizard: FieldValue.delete(),
     });
     console.log("✅ Usuario actualizado");

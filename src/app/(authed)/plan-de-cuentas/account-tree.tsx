@@ -11,7 +11,7 @@ import { ChevronRight, Folder, File, MoreHorizontal, Pencil, Trash2 } from 'luci
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { getEffectiveAccountNature } from '@/lib/chart-of-accounts-import';
+import { getEffectiveAccountNature, getEffectiveFinancialGroup } from '@/lib/chart-of-accounts-import';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,6 +24,15 @@ export type Account = {
   name: string;
   type: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
   nature?: 'DEBIT' | 'CREDIT' | null;
+  financialGroup?:
+    | 'CURRENT_ASSET'
+    | 'NON_CURRENT_ASSET'
+    | 'CURRENT_LIABILITY'
+    | 'NON_CURRENT_LIABILITY'
+    | 'EQUITY'
+    | 'INCOME'
+    | 'EXPENSE'
+    | null;
   children?: Account[];
 };
 
@@ -45,6 +54,16 @@ const accountTypeToSpanish = {
   INCOME: 'Ingreso',
   EXPENSE: 'Gasto',
 };
+
+const financialGroupToSpanish = {
+  CURRENT_ASSET: 'Activo corriente',
+  NON_CURRENT_ASSET: 'Activo no corriente',
+  CURRENT_LIABILITY: 'Pasivo corriente',
+  NON_CURRENT_LIABILITY: 'Pasivo no corriente',
+  EQUITY: 'Patrimonio',
+  INCOME: 'Ingreso',
+  EXPENSE: 'Gasto',
+} as const;
 
 const AccountRow: React.FC<AccountRowProps> = ({ account, level, onDelete }) => {
   const [isOpen, setIsOpen] = React.useState(level < 2);
@@ -124,6 +143,9 @@ const AccountRow: React.FC<AccountRowProps> = ({ account, level, onDelete }) => 
             </Badge>
             <Badge variant="secondary" className="rounded-[5px]">
               {getEffectiveAccountNature(account) === 'CREDIT' ? 'Acreedora' : 'Deudora'}
+            </Badge>
+            <Badge variant="outline" className="rounded-[5px]">
+              {financialGroupToSpanish[getEffectiveFinancialGroup(account)]}
             </Badge>
             {!hasChildren && (
               <Button variant="outline" size="sm" className="h-7 rounded-md">

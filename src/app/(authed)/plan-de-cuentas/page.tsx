@@ -549,7 +549,9 @@ export default function PlanDeCuentasPage() {
                         <span className="font-mono"> codigo</span>,
                         <span className="font-mono"> nombre</span>,
                         <span className="font-mono"> tipo</span>,
-                        <span className="font-mono"> naturaleza</span>,`r`n                        <span className="font-mono"> codigo_padre</span>,
+                        <span className="font-mono"> naturaleza</span>,
+                        <span className="font-mono"> grupo_estado_financiero</span>,
+                        <span className="font-mono"> codigo_padre</span>,
                         <span className="font-mono"> activa</span>,
                         <span className="font-mono"> acepta_movimientos</span>,
                         <span className="font-mono"> descripcion</span>.
@@ -577,7 +579,20 @@ export default function PlanDeCuentasPage() {
                           <td className="px-3 py-2">Banco Pichincha</td>
                         </tr>
                         <tr className="border-t">
-                          <td className="px-3 py-2 font-mono">tipo</td>`r`n                          <td className="px-3 py-2">Sí</td>`r`n                          <td className="px-3 py-2">Activo</td>`r`n                        </tr>`r`n                        <tr className="border-t">`r`n                          <td className="px-3 py-2 font-mono">naturaleza</td>`r`n                          <td className="px-3 py-2">No*</td>`r`n                          <td className="px-3 py-2">Deudora</td>`r`n                        </tr>
+                          <td className="px-3 py-2 font-mono">tipo</td>
+                          <td className="px-3 py-2">Sí</td>
+                          <td className="px-3 py-2">Activo</td>
+                        </tr>
+                        <tr className="border-t">
+                          <td className="px-3 py-2 font-mono">naturaleza</td>
+                          <td className="px-3 py-2">No*</td>
+                          <td className="px-3 py-2">Deudora</td>
+                        </tr>
+                        <tr className="border-t">
+                          <td className="px-3 py-2 font-mono">grupo_estado_financiero</td>
+                          <td className="px-3 py-2">No*</td>
+                          <td className="px-3 py-2">CURRENT_ASSET</td>
+                        </tr>
                         <tr className="border-t">
                           <td className="px-3 py-2 font-mono">codigo_padre</td>
                           <td className="px-3 py-2">No</td>
@@ -600,7 +615,10 @@ export default function PlanDeCuentasPage() {
                         </tr>
                       </tbody>
                     </table>
-                  </div>`r`n                  <p className="mt-3 text-xs text-blue-700">`r`n                    * Si no informas <span className="font-mono">naturaleza</span>, el sistema asigna la predeterminada segun el tipo: Activo/Gasto = Deudora; Pasivo/Patrimonio/Ingreso = Acreedora.`r`n                  </p>
+                  </div>
+                  <p className="mt-3 text-xs text-blue-700">
+                    * Si no informas <span className="font-mono">naturaleza</span> o <span className="font-mono">grupo_estado_financiero</span>, el sistema asigna valores predeterminados según el tipo de cuenta.
+                  </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
@@ -731,7 +749,7 @@ export default function PlanDeCuentasPage() {
                         </table>
                       </div>
                       <p className="mt-3 text-xs text-blue-700">
-                        * Si no informas <span className="font-mono">naturaleza</span>, el sistema asigna la predeterminada segun el tipo: Activo/Gasto = Deudora; Pasivo/Patrimonio/Ingreso = Acreedora.
+                        * Si no informas <span className="font-mono">naturaleza</span> o <span className="font-mono">grupo_estado_financiero</span>, el sistema asigna valores predeterminados según el tipo de cuenta.
                       </p>
                       </>
                     )}

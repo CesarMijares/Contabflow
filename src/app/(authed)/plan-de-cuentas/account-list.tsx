@@ -19,7 +19,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { getEffectiveAccountNature } from '@/lib/chart-of-accounts-import';
+import { getEffectiveAccountNature, getEffectiveFinancialGroup } from '@/lib/chart-of-accounts-import';
 
 export type FirestoreAccount = {
   id: string;
@@ -27,6 +27,15 @@ export type FirestoreAccount = {
   name: string;
   type: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
   nature?: 'DEBIT' | 'CREDIT' | null;
+  financialGroup?:
+    | 'CURRENT_ASSET'
+    | 'NON_CURRENT_ASSET'
+    | 'CURRENT_LIABILITY'
+    | 'NON_CURRENT_LIABILITY'
+    | 'EQUITY'
+    | 'INCOME'
+    | 'EXPENSE'
+    | null;
   parentId: string | null;
   isActive: boolean;
 };
@@ -40,6 +49,7 @@ type FlatAccount = FirestoreAccount & {
   level: string;
   status: string;
   natureLabel: string;
+  financialGroupLabel: string;
 };
 
 const accountTypeToSpanish = {
@@ -49,6 +59,16 @@ const accountTypeToSpanish = {
   INCOME: 'Ingreso',
   EXPENSE: 'Gasto',
 };
+
+const financialGroupToSpanish = {
+  CURRENT_ASSET: 'Activo corriente',
+  NON_CURRENT_ASSET: 'Activo no corriente',
+  CURRENT_LIABILITY: 'Pasivo corriente',
+  NON_CURRENT_LIABILITY: 'Pasivo no corriente',
+  EQUITY: 'Patrimonio',
+  INCOME: 'Ingreso',
+  EXPENSE: 'Gasto',
+} as const;
 
 const tipoCuentaBadgeColor = (tipo: FirestoreAccount['type']) => {
   switch (tipo) {
@@ -76,6 +96,7 @@ export function AccountList({ accounts, onDelete }: AccountListProps) {
     status: account.isActive ? 'Activa' : 'Inactiva',
     natureLabel:
       getEffectiveAccountNature(account) === 'CREDIT' ? 'Acreedora' : 'Deudora',
+    financialGroupLabel: financialGroupToSpanish[getEffectiveFinancialGroup(account)],
   }));
 
   return (
@@ -86,6 +107,7 @@ export function AccountList({ accounts, onDelete }: AccountListProps) {
           <TableHead>Nombre</TableHead>
           <TableHead>Tipo</TableHead>
           <TableHead>Naturaleza</TableHead>
+          <TableHead>Clasificación</TableHead>
           <TableHead>Nivel</TableHead>
           <TableHead>Estado</TableHead>
           <TableHead className="text-right">Acciones</TableHead>
@@ -110,6 +132,11 @@ export function AccountList({ accounts, onDelete }: AccountListProps) {
             <TableCell>
               <Badge variant="secondary" className="rounded-[5px]">
                 {account.natureLabel}
+              </Badge>
+            </TableCell>
+            <TableCell>
+              <Badge variant="outline" className="rounded-[5px]">
+                {account.financialGroupLabel}
               </Badge>
             </TableCell>
             <TableCell>

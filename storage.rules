@@ -1,0 +1,83 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function companyDoc(companyId) {
+      return firestore.get(/databases/(default)/documents/companies/$(companyId));
+    }
+
+    function companyExists(companyId) {
+      return firestore.exists(/databases/(default)/documents/companies/$(companyId));
+    }
+
+    function companyActive(companyId) {
+      return companyExists(companyId) &&
+        (!('status' in companyDoc(companyId).data) || companyDoc(companyId).data.status == 'active');
+    }
+
+    function membershipExists(companyId) {
+      return signedIn() &&
+        firestore.exists(/databases/(default)/documents/companies/$(companyId)/users/$(request.auth.uid));
+    }
+
+    function membershipDoc(companyId) {
+      return firestore.get(/databases/(default)/documents/companies/$(companyId)/users/$(request.auth.uid));
+    }
+
+    function memberActive(companyId) {
+      return membershipExists(companyId) &&
+        (!('status' in membershipDoc(companyId).data) || membershipDoc(companyId).data.status == 'active');
+    }
+
+    function memberRole(companyId) {
+      return membershipDoc(companyId).data.role;
+    }
+
+    function isAccountingRole(companyId) {
+      return memberActive(companyId) &&
+        memberRole(companyId) in ['owner', 'admin', 'accountant'];
+    }
+
+    function isImageUpload() {
+      return request.resource.contentType.matches('image/.*');
+    }
+
+    function isPaymentProofUpload() {
+      return request.resource.contentType.matches('image/.*') ||
+        request.resource.contentType == 'application/pdf';
+    }
+
+    match /manual-payments/{companyId}/{fileName} {
+      allow read: if companyActive(companyId) && memberActive(companyId);
+      allow create: if companyActive(companyId) &&
+        memberActive(companyId) &&
+        isPaymentProofUpload() &&
+        request.resource.size < 10 * 1024 * 1024;
+      allow update, delete: if false;
+    }
+
+    match /companies/{companyId}/logo/{fileName} {
+      allow read: if companyActive(companyId) && memberActive(companyId);
+      allow create: if companyActive(companyId) &&
+        isAccountingRole(companyId) &&
+        isImageUpload() &&
+        request.resource.size < 5 * 1024 * 1024;
+      allow update, delete: if false;
+    }
+
+    match /companies/{companyId}/certificado/{fileName} {
+      allow read: if companyActive(companyId) && isAccountingRole(companyId);
+      allow create: if companyActive(companyId) &&
+        isAccountingRole(companyId) &&
+        request.resource.size < 10 * 1024 * 1024;
+      allow update, delete: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

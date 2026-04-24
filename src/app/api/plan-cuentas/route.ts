@@ -4,6 +4,7 @@ import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import {
   normalizeAccountNature,
   normalizeAccountType,
+  normalizeFinancialGroup,
 } from '@/lib/chart-of-accounts-import';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 
@@ -30,6 +31,7 @@ export async function POST(request: NextRequest) {
       nombre,
       tipoCuenta,
       naturalezaCuenta,
+      grupoEstadoFinanciero,
       cuentaPadre,
       nivelCuenta,
       descripcion,
@@ -49,6 +51,7 @@ export async function POST(request: NextRequest) {
     const name = String(nombre).trim();
     const type = normalizeAccountType(tipoCuenta);
     const nature = normalizeAccountNature(naturalezaCuenta, type ?? undefined);
+    const financialGroup = normalizeFinancialGroup(grupoEstadoFinanciero, type ?? undefined);
 
     if (!type) {
       return NextResponse.json({ error: 'Tipo de cuenta inválido' }, { status: 400 });
@@ -56,6 +59,10 @@ export async function POST(request: NextRequest) {
 
     if (!nature) {
       return NextResponse.json({ error: 'Naturaleza de cuenta inválida' }, { status: 400 });
+    }
+
+    if (!financialGroup) {
+      return NextResponse.json({ error: 'Clasificación financiera inválida' }, { status: 400 });
     }
 
     const accountRef = adminDb
@@ -79,6 +86,7 @@ export async function POST(request: NextRequest) {
       name,
       type,
       nature,
+      financialGroup,
       parentId: cuentaPadre || null,
       isActive: true,
       acceptsEntries,
@@ -107,6 +115,7 @@ export async function POST(request: NextRequest) {
           name,
           type,
           nature,
+          financialGroup,
           parentId: cuentaPadre || null,
           isActive: true,
           acceptsEntries,

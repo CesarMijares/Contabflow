@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { collection, orderBy, query } from 'firebase/firestore';
@@ -28,6 +28,20 @@ type FirestoreAccount = {
   name: string;
 };
 
+const financialGroupOptions = {
+  activo: [
+    { value: 'CURRENT_ASSET', label: 'Activo corriente' },
+    { value: 'NON_CURRENT_ASSET', label: 'Activo no corriente' },
+  ],
+  pasivo: [
+    { value: 'CURRENT_LIABILITY', label: 'Pasivo corriente' },
+    { value: 'NON_CURRENT_LIABILITY', label: 'Pasivo no corriente' },
+  ],
+  patrimonio: [{ value: 'EQUITY', label: 'Patrimonio' }],
+  ingreso: [{ value: 'INCOME', label: 'Ingreso' }],
+  gasto: [{ value: 'EXPENSE', label: 'Gasto' }],
+} as const;
+
 export default function NuevaCuentaPage() {
   const SIN_CUENTA_PADRE = '__sin_cuenta_padre__';
   const router = useRouter();
@@ -40,6 +54,7 @@ export default function NuevaCuentaPage() {
   const [nombre, setNombre] = useState('');
   const [tipoCuenta, setTipoCuenta] = useState('');
   const [naturalezaCuenta, setNaturalezaCuenta] = useState('');
+  const [grupoEstadoFinanciero, setGrupoEstadoFinanciero] = useState('');
   const [cuentaPadre, setCuentaPadre] = useState(SIN_CUENTA_PADRE);
   const [nivelCuenta, setNivelCuenta] = useState('detalle');
   const [descripcion, setDescripcion] = useState('');
@@ -59,8 +74,30 @@ export default function NuevaCuentaPage() {
     [accounts, codigo]
   );
 
+  const financialOptions = useMemo(
+    () =>
+      (financialGroupOptions[tipoCuenta as keyof typeof financialGroupOptions] ?? []) as readonly {
+        value: string;
+        label: string;
+      }[],
+    [tipoCuenta]
+  );
+
+  useEffect(() => {
+    if (!financialOptions.length) {
+      setGrupoEstadoFinanciero('');
+      return;
+    }
+
+    setGrupoEstadoFinanciero((current) =>
+      financialOptions.some((option) => option.value === current)
+        ? current
+        : financialOptions[0]?.value ?? ''
+    );
+  }, [financialOptions]);
+
   const handleGuardar = async () => {
-    if (!codigo.trim() || !nombre.trim() || !tipoCuenta || !naturalezaCuenta) {
+    if (!codigo.trim() || !nombre.trim() || !tipoCuenta || !naturalezaCuenta || !grupoEstadoFinanciero) {
       toast({
         variant: 'destructive',
         title: 'Campos requeridos',
@@ -94,6 +131,7 @@ export default function NuevaCuentaPage() {
           nombre: nombre.trim(),
           tipoCuenta,
           naturalezaCuenta,
+          grupoEstadoFinanciero,
           cuentaPadre: cuentaPadre === SIN_CUENTA_PADRE ? null : cuentaPadre,
           nivelCuenta,
           descripcion: descripcion.trim() || null,
@@ -196,6 +234,29 @@ export default function NuevaCuentaPage() {
                     <SelectItem value="acreedora">Acreedora</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Clasificación financiera *</Label>
+                <Select
+                  value={grupoEstadoFinanciero}
+                  onValueChange={setGrupoEstadoFinanciero}
+                  disabled={financialOptions.length === 0}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Seleccione el grupo financiero" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {financialOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Define dónde aparecerá esta cuenta en el balance general o estado de resultados.
+                </p>
               </div>
 
               <div className="space-y-2">

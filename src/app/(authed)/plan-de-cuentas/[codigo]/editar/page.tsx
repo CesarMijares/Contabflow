@@ -27,6 +27,15 @@ type ApiAccount = {
   name: string;
   type: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
   nature?: 'DEBIT' | 'CREDIT' | null;
+  financialGroup?:
+    | 'CURRENT_ASSET'
+    | 'NON_CURRENT_ASSET'
+    | 'CURRENT_LIABILITY'
+    | 'NON_CURRENT_LIABILITY'
+    | 'EQUITY'
+    | 'INCOME'
+    | 'EXPENSE'
+    | null;
   parentId: string | null;
   isActive: boolean;
   acceptsEntries?: boolean;
@@ -50,6 +59,20 @@ const natureToFormValue = (nature?: ApiAccount['nature'], type?: ApiAccount['typ
   return 'deudora';
 };
 
+const financialGroupOptions = {
+  activo: [
+    { value: 'CURRENT_ASSET', label: 'Activo corriente' },
+    { value: 'NON_CURRENT_ASSET', label: 'Activo no corriente' },
+  ],
+  pasivo: [
+    { value: 'CURRENT_LIABILITY', label: 'Pasivo corriente' },
+    { value: 'NON_CURRENT_LIABILITY', label: 'Pasivo no corriente' },
+  ],
+  patrimonio: [{ value: 'EQUITY', label: 'Patrimonio' }],
+  ingreso: [{ value: 'INCOME', label: 'Ingreso' }],
+  gasto: [{ value: 'EXPENSE', label: 'Gasto' }],
+} as const;
+
 export default function EditarCuentaPage() {
   const params = useParams<{ codigo: string }>();
   const codigo = typeof params?.codigo === 'string' ? params.codigo : '';
@@ -63,6 +86,7 @@ export default function EditarCuentaPage() {
   const [nombre, setNombre] = useState('');
   const [tipoCuenta, setTipoCuenta] = useState('');
   const [naturalezaCuenta, setNaturalezaCuenta] = useState('');
+  const [grupoEstadoFinanciero, setGrupoEstadoFinanciero] = useState('');
   const [cuentaPadre, setCuentaPadre] = useState(SIN_CUENTA_PADRE);
   const [nivelCuenta, setNivelCuenta] = useState<'grupo' | 'detalle'>('detalle');
   const [descripcion, setDescripcion] = useState('');
@@ -73,6 +97,28 @@ export default function EditarCuentaPage() {
     () => accounts.filter((account) => account.code !== codigoCuenta),
     [accounts, codigoCuenta]
   );
+
+  const financialOptions = useMemo(
+    () =>
+      (financialGroupOptions[tipoCuenta as keyof typeof financialGroupOptions] ?? []) as readonly {
+        value: string;
+        label: string;
+      }[],
+    [tipoCuenta]
+  );
+
+  useEffect(() => {
+    if (!financialOptions.length) {
+      setGrupoEstadoFinanciero('');
+      return;
+    }
+
+    setGrupoEstadoFinanciero((current) =>
+      financialOptions.some((option) => option.value === current)
+        ? current
+        : financialOptions[0]?.value ?? ''
+    );
+  }, [financialOptions]);
 
   const loadAccount = useCallback(async () => {
     if (!user || !userProfile?.activeCompanyId || !codigo) {
@@ -118,6 +164,7 @@ export default function EditarCuentaPage() {
       setNombre(cuenta.name);
       setTipoCuenta(typeToFormValue[cuenta.type]);
       setNaturalezaCuenta(natureToFormValue(cuenta.nature, cuenta.type));
+      setGrupoEstadoFinanciero(cuenta.financialGroup || '');
       setCuentaPadre(cuenta.parentId || SIN_CUENTA_PADRE);
       setNivelCuenta(cuenta.acceptsEntries === false ? 'grupo' : 'detalle');
       setDescripcion(cuenta.description || '');
@@ -140,7 +187,7 @@ export default function EditarCuentaPage() {
   }, [loadAccount]);
 
   const handleGuardar = async () => {
-    if (!codigoCuenta.trim() || !nombre.trim() || !tipoCuenta || !naturalezaCuenta) {
+    if (!codigoCuenta.trim() || !nombre.trim() || !tipoCuenta || !naturalezaCuenta || !grupoEstadoFinanciero) {
       toast({
         variant: 'destructive',
         title: 'Campos requeridos',
@@ -172,6 +219,7 @@ export default function EditarCuentaPage() {
           nombre: nombre.trim(),
           tipoCuenta,
           naturalezaCuenta,
+          grupoEstadoFinanciero,
           cuentaPadre: cuentaPadre === SIN_CUENTA_PADRE ? null : cuentaPadre,
           descripcion: descripcion.trim() || null,
           companyId: userProfile.activeCompanyId,
@@ -286,6 +334,29 @@ export default function EditarCuentaPage() {
                     <SelectItem value="acreedora">Acreedora</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Clasificación financiera *</Label>
+                <Select
+                  value={grupoEstadoFinanciero}
+                  onValueChange={setGrupoEstadoFinanciero}
+                  disabled={financialOptions.length === 0}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Seleccione el grupo financiero" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {financialOptions.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Define dónde aparecerá esta cuenta en balance general o estado de resultados.
+                </p>
               </div>
 
               <div className="space-y-2">

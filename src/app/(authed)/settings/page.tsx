@@ -1,207 +1,188 @@
 'use client';
 
+import Link from 'next/link';
+import { doc } from 'firebase/firestore';
+import { AlertTriangle, Building, CalendarDays, CreditCard, Save, User } from 'lucide-react';
+import { useAuth } from '@/contexts/auth-context';
+import { useDoc, useFirebase, useMemoFirebase } from '@/firebase';
+import { formatPlanName } from '@/lib/access-control';
+import { formatPlanDate, getRemainingPlanDays, isPlanExpired } from '@/lib/billing';
 import { SidebarTrigger } from '@/components/ui/sidebar';
-import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  CardFooter,
-} from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { User, Building, CreditCard, Save } from 'lucide-react';
-import { Separator } from '@/components/ui/separator';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+
+type Company = {
+  id: string;
+  name?: string;
+  ruc?: string;
+  currency?: string;
+  plan?: string;
+  planActivatedAt?: unknown;
+  planExpiresAt?: unknown;
+  subscriptionStatus?: string;
+};
 
 export default function SettingsPage() {
+  const { userProfile } = useAuth();
+  const { firestore } = useFirebase();
+
+  const companyDocRef = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.activeCompanyId) return null;
+    return doc(firestore, 'companies', userProfile.activeCompanyId);
+  }, [firestore, userProfile?.activeCompanyId]);
+
+  const { data: company, isLoading } = useDoc<Company>(companyDocRef);
+  const remainingDays = getRemainingPlanDays(company?.planExpiresAt);
+  const expired = isPlanExpired(company?.planExpiresAt);
+
   return (
     <div className="flex h-full flex-col bg-background">
       <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-6">
         <div className="flex items-center gap-4">
           <SidebarTrigger className="md:hidden" />
           <div className="flex flex-col">
-            <h1 className="font-headline text-2xl font-semibold text-foreground">
-              Configuración
-            </h1>
+            <h1 className="font-headline text-2xl font-semibold text-foreground">Configuración</h1>
             <p className="text-sm text-muted-foreground">
-              Gestiona la información de tu empresa, perfil y plan.
+              Gestiona la información principal de tu empresa, perfil y plan.
             </p>
           </div>
         </div>
       </header>
 
       <main className="flex-1 overflow-y-auto p-6">
-        <div className="mx-auto max-w-2xl space-y-8">
-          {/* Empresa Card */}
-          <Card className="rounded-[5px]">
+        <div className="mx-auto max-w-3xl space-y-8">
+          <Card>
             <CardHeader className="flex-row items-center gap-3 space-y-0">
               <Building className="h-6 w-6" />
               <div>
-                <CardTitle className="font-headline text-xl">
-                  Información de la Empresa
-                </CardTitle>
-                <CardDescription>
-                  Actualiza los datos de tu compañía.
-                </CardDescription>
+                <CardTitle className="font-headline text-xl">Información de la empresa</CardTitle>
+                <CardDescription>Datos base usados por los módulos operativos.</CardDescription>
               </div>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="company-name">Nombre de la Empresa</Label>
-                <Input
-                  id="company-name"
-                  defaultValue="Mi Empresa S.A."
-                />
+            <CardContent className="grid gap-4 md:grid-cols-2">
+              <div>
+                <p className="text-sm text-muted-foreground">Nombre</p>
+                <p className="font-medium text-foreground">
+                  {isLoading ? <Skeleton className="h-5 w-36" /> : company?.name || 'No definido'}
+                </p>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="company-ruc">RUC</Label>
-                <Input id="company-ruc" defaultValue="0991234567001" />
+              <div>
+                <p className="text-sm text-muted-foreground">RUC</p>
+                <p className="font-medium text-foreground">
+                  {isLoading ? <Skeleton className="h-5 w-28" /> : company?.ruc || 'No definido'}
+                </p>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="company-currency">Moneda</Label>
-                <Select defaultValue="usd">
-                  <SelectTrigger id="company-currency">
-                    <SelectValue placeholder="Seleccionar moneda" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="usd">USD - Dólar Americano</SelectItem>
-                    <SelectItem value="eur">EUR - Euro</SelectItem>
-                  </SelectContent>
-                </Select>
+              <div>
+                <p className="text-sm text-muted-foreground">Moneda</p>
+                <p className="font-medium text-foreground">
+                  {isLoading ? <Skeleton className="h-5 w-20" /> : company?.currency || 'USD'}
+                </p>
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Empresa activa</p>
+                <p className="font-medium text-foreground">{userProfile?.activeCompanyId || 'No definida'}</p>
               </div>
             </CardContent>
-            <CardFooter className="border-t px-6 py-4">
-              <Button className="ml-auto rounded-[3px]">
-                <Save className="mr-2 h-4 w-4" />
-                Guardar Cambios
-              </Button>
-            </CardFooter>
           </Card>
 
-          {/* Usuario Card */}
-          <Card className="rounded-[5px]">
+          <Card>
             <CardHeader className="flex-row items-center gap-3 space-y-0">
               <User className="h-6 w-6" />
               <div>
-                <CardTitle className="font-headline text-xl">
-                  Perfil de Usuario
-                </CardTitle>
-                <CardDescription>
-                  Gestiona los datos de tu cuenta.
-                </CardDescription>
+                <CardTitle className="font-headline text-xl">Perfil de usuario</CardTitle>
+                <CardDescription>Resumen del acceso con el que estás operando.</CardDescription>
               </div>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="user-name">Nombre</Label>
-                <Input id="user-name" defaultValue="John Doe" />
+            <CardContent className="grid gap-4 md:grid-cols-2">
+              <div>
+                <p className="text-sm text-muted-foreground">Nombre</p>
+                <p className="font-medium text-foreground">{userProfile?.name || 'No definido'}</p>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="user-email">Correo Electrónico</Label>
-                <Input
-                  id="user-email"
-                  type="email"
-                  defaultValue="john.doe@example.com"
-                />
+              <div>
+                <p className="text-sm text-muted-foreground">Correo</p>
+                <p className="font-medium text-foreground">{userProfile?.email || 'No definido'}</p>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="user-password">Nueva Contraseña</Label>
-                <Input
-                  id="user-password"
-                  type="password"
-                  placeholder="Dejar en blanco para no cambiar"
-                />
+              <div>
+                <p className="text-sm text-muted-foreground">Rol</p>
+                <p className="font-medium capitalize text-foreground">{userProfile?.role || 'No definido'}</p>
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground">Estado</p>
+                <p className="font-medium capitalize text-foreground">{userProfile?.status || 'No definido'}</p>
               </div>
             </CardContent>
-            <CardFooter className="border-t px-6 py-4">
-              <Button className="ml-auto rounded-[3px]">
-                <Save className="mr-2 h-4 w-4" />
-                Actualizar Perfil
-              </Button>
-            </CardFooter>
           </Card>
 
-          {/* Plan Card */}
-          <Card className="rounded-[5px]">
+          <Card>
             <CardHeader className="flex-row items-center gap-3 space-y-0">
               <CreditCard className="h-6 w-6" />
               <div>
-                <CardTitle className="font-headline text-xl">
-                  Gestión del Plan
-                </CardTitle>
-                <CardDescription>
-                  Consulta tu plan actual y opciones de mejora.
-                </CardDescription>
+                <CardTitle className="font-headline text-xl">Gestión del plan</CardTitle>
+                <CardDescription>Vigencia real desde activación y estado actual de la suscripción.</CardDescription>
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="rounded-lg border bg-background p-4">
-                <div className="flex items-start justify-between">
-                  <div className="space-y-0.5">
-                    <p className="font-medium">Plan Actual</p>
-                    <p className="text-sm text-muted-foreground">
-                      Tu suscripción{' '}
-                      <TooltipProvider>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <span className="font-semibold text-green-600 cursor-pointer hover:underline">
-                              activa
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipContent className="bg-green-100 text-green-800 border-green-200">
-                            <p>Tu plan se renovará automáticamente.</p>
-                          </TooltipContent>
-                        </Tooltip>
-                      </TooltipProvider>
-                      .
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="font-medium">Plan actual</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge className="border border-primary/20 bg-primary/10 text-primary hover:bg-primary/20">
+                        {formatPlanName(((company?.plan as 'trial' | 'basic' | 'pro' | 'enterprise' | undefined) ?? 'trial'))}
+                      </Badge>
+                      <Badge variant="outline" className={expired ? 'border-red-500 text-red-600' : ''}>
+                        {(company?.subscriptionStatus || userProfile?.subscriptionStatus || 'trialing').toString()}
+                      </Badge>
+                    </div>
+                  </div>
+                  {expired ? (
+                    <div className="flex items-center gap-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+                      <AlertTriangle className="h-4 w-4" />
+                      Plan vencido
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="mt-4 grid gap-4 md:grid-cols-3">
+                  <div>
+                    <p className="text-sm text-muted-foreground">Activado</p>
+                    <p className="font-medium text-foreground">
+                      {isLoading ? <Skeleton className="h-5 w-28" /> : formatPlanDate(company?.planActivatedAt)}
                     </p>
                   </div>
-                  <Badge className="font-bold text-lg text-primary bg-primary/10 hover:bg-primary/20 border border-primary/20">
-                    Starter
-                  </Badge>
-                </div>
-                <Separator className="my-4" />
-                <div className="space-y-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Desde:</span>
-                    <span className="font-medium text-green-600">
-                      01 de Enero, 2024
-                    </span>
+                  <div>
+                    <p className="text-sm text-muted-foreground">Vence</p>
+                    <p className="font-medium text-foreground">
+                      {isLoading ? <Skeleton className="h-5 w-28" /> : formatPlanDate(company?.planExpiresAt)}
+                    </p>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Hasta:</span>
-                    <span className="font-medium text-green-600">
-                      31 de Diciembre, 2024
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Costo:</span>
-                     <Badge className="font-bold text-lg text-green-600 bg-green-600/10 hover:bg-green-600/20 border border-green-600/20">
-                      30,00 $
-                    </Badge>
+                  <div>
+                    <p className="text-sm text-muted-foreground">Días restantes</p>
+                    <p className={`font-medium ${expired ? 'text-red-600' : 'text-foreground'}`}>
+                      {remainingDays === null ? 'No definido' : remainingDays}
+                    </p>
                   </div>
                 </div>
               </div>
+
+              <div className="rounded-lg bg-muted/50 p-4 text-sm text-muted-foreground">
+                <div className="mb-2 flex items-center gap-2 font-medium text-foreground">
+                  <CalendarDays className="h-4 w-4" />
+                  Vigencia operativa
+                </div>
+                <p>
+                  La fecha de vencimiento se calcula desde la activación real del plan, ya sea por Stripe o por aprobación administrativa de un depósito o transferencia.
+                </p>
+              </div>
             </CardContent>
             <CardFooter className="border-t px-6 py-4">
-              <Button className="ml-auto rounded-[3px]" variant="secondary">
-                Cambiar de Plan
+              <Button asChild className="ml-auto">
+                <Link href="/pricing">
+                  <Save className="mr-2 h-4 w-4" />
+                  Ver planes
+                </Link>
               </Button>
             </CardFooter>
           </Card>

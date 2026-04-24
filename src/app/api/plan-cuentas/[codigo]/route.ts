@@ -4,6 +4,7 @@ import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import {
   normalizeAccountNature,
   normalizeAccountType,
+  normalizeFinancialGroup,
 } from '@/lib/chart-of-accounts-import';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 
@@ -101,6 +102,7 @@ export async function PATCH(
       nombre,
       tipoCuenta,
       naturalezaCuenta,
+      grupoEstadoFinanciero,
       cuentaPadre,
       descripcion,
       companyId,
@@ -125,6 +127,11 @@ export async function PATCH(
     const nature = normalizeAccountNature(naturalezaCuenta, type);
     if (!nature) {
       return NextResponse.json({ error: 'Naturaleza de cuenta inválida' }, { status: 400 });
+    }
+
+    const financialGroup = normalizeFinancialGroup(grupoEstadoFinanciero, type);
+    if (!financialGroup) {
+      return NextResponse.json({ error: 'Clasificación financiera inválida' }, { status: 400 });
     }
 
     const normalizedParentId =
@@ -170,6 +177,7 @@ export async function PATCH(
       name: String(nombre).trim(),
       type,
       nature,
+      financialGroup,
       parentId: normalizedParentId,
       description: typeof descripcion === 'string' ? descripcion.trim() || null : null,
       isActive: Boolean(isActive),

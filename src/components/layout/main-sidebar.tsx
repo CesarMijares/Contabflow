@@ -27,11 +27,12 @@ import {
   FlaskConical,
   History,
   FileMinus,
+  Lock,
+  type LucideIcon,
 } from 'lucide-react';
-import { useAuth } from '@/contexts/auth-context';
-import { doc } from 'firebase/firestore';
-import { useDoc, useFirebase, useMemoFirebase } from '@/firebase';
+import { useCompanyAccess } from '@/hooks/use-company-access';
 import { Skeleton } from '../ui/skeleton';
+import { evaluateAccess, formatPlanName } from '@/lib/access-control';
 
 const principalMenu = [{ href: '/dashboard', label: 'Resumen', icon: Home }];
 const contabilidadMenu = [
@@ -66,9 +67,7 @@ const configuracionMenu = [
   { href: '/pricing', label: 'Planes', icon: CreditCard },
 ];
 
-type Company = { id: string; name: string; plan: string };
-
-const getPlanColor = (plan: string) => {
+const getPlanColor = (plan?: string | null) => {
   switch (plan?.toLowerCase()) {
     case 'pro':
     case 'profesional':
@@ -87,13 +86,31 @@ function NavItem({
   icon: Icon,
   active,
   tourId,
+  disabled,
+  disabledReason,
 }: {
   href: string;
   label: string;
-  icon: any;
+  icon: LucideIcon;
   active: boolean;
   tourId?: string;
+  disabled?: boolean;
+  disabledReason?: string | null;
 }) {
+  if (disabled) {
+    return (
+      <div
+        data-tour={tourId}
+        title={disabledReason || 'No disponible'}
+        className="mx-2 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-gray-400 opacity-70"
+      >
+        <Icon className="h-5 w-5 shrink-0" />
+        <span className="flex-1">{label}</span>
+        <Lock className="h-4 w-4 shrink-0" />
+      </div>
+    );
+  }
+
   return (
     <Link
       href={href}
@@ -114,10 +131,18 @@ function NavGroup({
   label,
   items,
   pathname,
+  currentRole,
+  currentPlan,
+  subscriptionStatus,
+  companyStatus,
 }: {
   label: string;
-  items: { href: string; label: string; icon: any; tourId?: string }[];
+  items: { href: string; label: string; icon: LucideIcon; tourId?: string }[];
   pathname: string;
+  currentRole?: string | null;
+  currentPlan?: string | null;
+  subscriptionStatus?: string | null;
+  companyStatus?: string | null;
 }) {
   return (
     <div className="mb-1">
@@ -131,6 +156,22 @@ function NavGroup({
           label={item.label}
           icon={item.icon}
           tourId={item.tourId}
+          disabled={
+            !evaluateAccess(item.href, {
+              role: currentRole,
+              plan: currentPlan,
+              subscriptionStatus,
+              companyStatus,
+            }).allowed
+          }
+          disabledReason={
+            evaluateAccess(item.href, {
+              role: currentRole,
+              plan: currentPlan,
+              subscriptionStatus,
+              companyStatus,
+            }).reason
+          }
           active={
             label === 'Principal'
               ? pathname === item.href
@@ -144,15 +185,7 @@ function NavGroup({
 
 export function MainSidebar({}: { onClose?: () => void }) {
   const pathname = usePathname();
-  const { userProfile } = useAuth();
-  const { firestore } = useFirebase();
-
-  const companyDocRef = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return doc(firestore, 'companies', userProfile.activeCompanyId);
-  }, [firestore, userProfile?.activeCompanyId]);
-
-  const { data: company, isLoading } = useDoc<Company>(companyDocRef);
+  const { company, plan, role, subscriptionStatus, companyStatus, isLoading } = useCompanyAccess();
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -168,11 +201,11 @@ export function MainSidebar({}: { onClose?: () => void }) {
 
       {!isLoading && company && (
         <div className="px-3 py-3 shrink-0">
-          <div className={`bg-gradient-to-r ${getPlanColor(company.plan)} rounded-lg p-2.5`}>
+          <div className={`bg-gradient-to-r ${getPlanColor(plan)} rounded-lg p-2.5`}>
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-xs font-medium text-white/80">Plan Actual</p>
-                <p className="text-sm font-bold capitalize text-white">{company.plan}</p>
+                <p className="text-sm font-bold capitalize text-white">{formatPlanName((plan as any) || 'trial')}</p>
               </div>
               <CreditCard className="h-5 w-5 text-white/80" />
             </div>
@@ -188,11 +221,15 @@ export function MainSidebar({}: { onClose?: () => void }) {
             tourId: item.href === '/dashboard' ? 'sidebar-dashboard' : undefined,
           }))}
           pathname={pathname}
+          currentRole={role}
+          currentPlan={plan}
+          subscriptionStatus={subscriptionStatus}
+          companyStatus={companyStatus}
         />
-        <NavGroup label="Contabilidad" items={contabilidadMenu} pathname={pathname} />
-        <NavGroup label="Operaciones" items={operacionesMenu} pathname={pathname} />
-        <NavGroup label="Reportes" items={reportesMenu} pathname={pathname} />
-        <NavGroup label="Configuración" items={configuracionMenu} pathname={pathname} />
+        <NavGroup label="Contabilidad" items={contabilidadMenu} pathname={pathname} currentRole={role} currentPlan={plan} subscriptionStatus={subscriptionStatus} companyStatus={companyStatus} />
+        <NavGroup label="Operaciones" items={operacionesMenu} pathname={pathname} currentRole={role} currentPlan={plan} subscriptionStatus={subscriptionStatus} companyStatus={companyStatus} />
+        <NavGroup label="Reportes" items={reportesMenu} pathname={pathname} currentRole={role} currentPlan={plan} subscriptionStatus={subscriptionStatus} companyStatus={companyStatus} />
+        <NavGroup label="Configuración" items={configuracionMenu} pathname={pathname} currentRole={role} currentPlan={plan} subscriptionStatus={subscriptionStatus} companyStatus={companyStatus} />
       </nav>
 
       <div className="border-t border-gray-100 p-3 shrink-0">
@@ -211,7 +248,7 @@ export function MainSidebar({}: { onClose?: () => void }) {
             </div>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-gray-900">{company.name}</p>
-              <p className="text-xs capitalize text-gray-500">Plan {company.plan}</p>
+              <p className="text-xs capitalize text-gray-500">Plan {formatPlanName((plan as any) || 'trial')}</p>
             </div>
           </div>
         ) : null}

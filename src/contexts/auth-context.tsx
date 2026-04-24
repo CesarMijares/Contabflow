@@ -24,6 +24,8 @@ interface UserProfile {
   role: string | null;
   plan?: string;
   subscriptionStatus?: string;
+  planActivatedAt?: unknown;
+  planExpiresAt?: unknown;
   status: 'active' | 'inactive';
   wizard?: Record<string, unknown>;
 }

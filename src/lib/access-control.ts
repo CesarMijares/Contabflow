@@ -1,0 +1,204 @@
+import { isPlanExpired } from '@/lib/billing';
+
+export type AppPlan = 'trial' | 'basic' | 'pro' | 'enterprise';
+export type CompanyRole = 'owner' | 'admin' | 'accountant';
+export type SubscriptionStatus =
+  | 'trialing'
+  | 'active'
+  | 'past_due'
+  | 'canceled'
+  | 'inactive'
+  | string
+  | null
+  | undefined;
+
+type AccessContext = {
+  role?: string | null;
+  plan?: string | null;
+  subscriptionStatus?: SubscriptionStatus;
+  companyStatus?: string | null;
+  planExpiresAt?: unknown;
+};
+
+type RouteRule = {
+  prefix: string;
+  minPlan: AppPlan;
+  roles: CompanyRole[];
+  label: string;
+};
+
+const PLAN_ORDER: Record<AppPlan, number> = {
+  trial: 0,
+  basic: 1,
+  pro: 2,
+  enterprise: 3,
+};
+
+const DEFAULT_RULE: RouteRule = {
+  prefix: '/',
+  minPlan: 'trial',
+  roles: ['owner', 'admin', 'accountant'],
+  label: 'Módulo',
+};
+
+const ROUTE_RULES: RouteRule[] = [
+  { prefix: '/dashboard', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Resumen' },
+  { prefix: '/plan-de-cuentas', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Plan de Cuentas' },
+  { prefix: '/libro-diario', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Libro Diario' },
+  { prefix: '/libro-mayor', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Libro Mayor' },
+  { prefix: '/asientos', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Asientos' },
+  { prefix: '/balance-comprobacion', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Balance de Comprobación' },
+  { prefix: '/periodos', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Períodos' },
+  { prefix: '/clientes', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Clientes' },
+  { prefix: '/proveedores', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Proveedores' },
+  { prefix: '/inventario', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Inventario' },
+  { prefix: '/facturacion', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Facturación' },
+  { prefix: '/facturacion-fisica', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Facturación Física' },
+  { prefix: '/notas-credito', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Notas de Crédito' },
+  { prefix: '/tesoreria', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Tesorería' },
+  { prefix: '/estados-financieros', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Estados Financieros' },
+  { prefix: '/reports', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Reportes' },
+  { prefix: '/produccion', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Producción' },
+  { prefix: '/conciliacion', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Conciliación Bancaria' },
+  { prefix: '/tributos-sri', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Módulos Tributarios' },
+  { prefix: '/auditoria', minPlan: 'pro', roles: ['owner', 'admin'], label: 'Auditoría' },
+  { prefix: '/seguridad', minPlan: 'pro', roles: ['owner', 'admin'], label: 'Seguridad' },
+  { prefix: '/usuarios-roles', minPlan: 'basic', roles: ['owner', 'admin'], label: 'Usuarios y Roles' },
+  { prefix: '/empresas', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Empresas' },
+  { prefix: '/settings', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Configuración General' },
+  { prefix: '/pricing', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Planes' },
+  { prefix: '/payment-success', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Pago' },
+];
+
+export function normalizePlan(plan?: string | null): AppPlan {
+  switch ((plan ?? '').trim().toLowerCase()) {
+    case 'basic':
+      return 'basic';
+    case 'pro':
+      return 'pro';
+    case 'enterprise':
+      return 'enterprise';
+    default:
+      return 'trial';
+  }
+}
+
+export function normalizeRole(role?: string | null): CompanyRole | null {
+  switch ((role ?? '').trim().toLowerCase()) {
+    case 'owner':
+      return 'owner';
+    case 'admin':
+      return 'admin';
+    case 'accountant':
+    case 'contador':
+      return 'accountant';
+    default:
+      return null;
+  }
+}
+
+export function isSubscriptionAllowed(plan: AppPlan, subscriptionStatus?: SubscriptionStatus) {
+  if (plan === 'trial') return true;
+  if (!subscriptionStatus) return true;
+  return ['active', 'trialing'].includes(String(subscriptionStatus).toLowerCase());
+}
+
+export function getRouteRule(pathname: string): RouteRule {
+  const match =
+    [...ROUTE_RULES]
+      .sort((a, b) => b.prefix.length - a.prefix.length)
+      .find((rule) => pathname === rule.prefix || pathname.startsWith(`${rule.prefix}/`)) ?? DEFAULT_RULE;
+  return match;
+}
+
+export function hasRequiredPlan(currentPlan: AppPlan, requiredPlan: AppPlan) {
+  return PLAN_ORDER[currentPlan] >= PLAN_ORDER[requiredPlan];
+}
+
+export function evaluateAccess(pathname: string, context: AccessContext) {
+  const rule = getRouteRule(pathname);
+  const role = normalizeRole(context.role);
+  const plan = normalizePlan(context.plan);
+  const companyStatus = (context.companyStatus ?? 'active').toLowerCase();
+
+  if (!role) {
+    return {
+      allowed: false,
+      reason: 'Tu usuario no tiene un rol válido en la empresa activa.',
+      rule,
+      role,
+      plan,
+    };
+  }
+
+  if (companyStatus !== 'active') {
+    return {
+      allowed: false,
+      reason: 'La empresa activa está suspendida o inactiva.',
+      rule,
+      role,
+      plan,
+    };
+  }
+
+  if (!isSubscriptionAllowed(plan, context.subscriptionStatus)) {
+    return {
+      allowed: false,
+      reason: 'La suscripción actual no permite operar este módulo.',
+      rule,
+      role,
+      plan,
+    };
+  }
+
+  if (isPlanExpired(context.planExpiresAt)) {
+    return {
+      allowed: false,
+      reason: 'La vigencia del plan expiró. Debes renovar antes de seguir operando.',
+      rule,
+      role,
+      plan,
+    };
+  }
+
+  if (!rule.roles.includes(role)) {
+    return {
+      allowed: false,
+      reason: `Tu rol actual no permite usar ${rule.label}.`,
+      rule,
+      role,
+      plan,
+    };
+  }
+
+  if (!hasRequiredPlan(plan, rule.minPlan)) {
+    return {
+      allowed: false,
+      reason: `${rule.label} requiere como mínimo el plan ${formatPlanName(rule.minPlan)}.`,
+      rule,
+      role,
+      plan,
+    };
+  }
+
+  return {
+    allowed: true,
+    reason: null,
+    rule,
+    role,
+    plan,
+  };
+}
+
+export function formatPlanName(plan: AppPlan) {
+  switch (plan) {
+    case 'basic':
+      return 'Básico';
+    case 'pro':
+      return 'Profesional';
+    case 'enterprise':
+      return 'Empresarial';
+    default:
+      return 'Prueba';
+  }
+}

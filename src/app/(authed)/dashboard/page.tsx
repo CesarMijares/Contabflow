@@ -9,16 +9,14 @@ import { RecentTransactions } from './recent-transactions';
 import { StatsCards } from './stats-cards';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { LogOut, User, Settings, Bell, Building, CreditCard, TrendingUp } from 'lucide-react';
+import { Bell, Building, CreditCard, TrendingUp, User } from 'lucide-react';
 import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 
 type JournalEntry = {
@@ -36,7 +34,7 @@ type DashboardMetric = {
 };
 
 export default function DashboardPage() {
-  const { user, userProfile, isLoading, logout } = useAuth();
+  const { user, userProfile, isLoading } = useAuth();
   const { firestore } = useFirebase();
   const router = useRouter();
 
@@ -122,21 +120,6 @@ export default function DashboardPage() {
 
   const notifications = useMemo(() => [], []);
 
-  const handleLogout = async () => {
-    try {
-      await logout();
-    } catch (error) {
-      console.error('Error al cerrar sesión:', error);
-    }
-  };
-
-  const getInitials = (name: string) =>
-    name
-      .split(' ')
-      .map((part) => part[0])
-      .join('')
-      .toUpperCase()
-      .substring(0, 2);
 
   if (isLoading) {
     return (
@@ -193,47 +176,6 @@ export default function DashboardPage() {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="relative h-10 w-10 rounded-full">
-                <Avatar className="h-10 w-10 border-2 border-blue-100">
-                  <AvatarImage src={user.photoURL || ''} alt={userProfile.name} />
-                  <AvatarFallback className="bg-gradient-to-r from-blue-500 to-blue-600 font-semibold text-white">
-                    {userProfile.name ? getInitials(userProfile.name) : 'CF'}
-                  </AvatarFallback>
-                </Avatar>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-56" align="end" forceMount>
-              <DropdownMenuLabel className="font-normal">
-                <div className="flex flex-col space-y-1">
-                  <p className="text-sm font-medium leading-none">
-                    {userProfile.name || 'Usuario'}
-                  </p>
-                  <p className="text-xs leading-none text-gray-500">
-                    {userProfile.email || user.email || 'No disponible'}
-                  </p>
-                </div>
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => router.push('/profile')}>
-                <User className="mr-2 h-4 w-4" />
-                <span>Perfil</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => router.push('/settings')}>
-                <Settings className="mr-2 h-4 w-4" />
-                <span>Configuración</span>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onClick={handleLogout}
-                className="text-red-600 focus:text-red-600"
-              >
-                <LogOut className="mr-2 h-4 w-4" />
-                <span>Cerrar Sesión</span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
         </div>
       </header>
 

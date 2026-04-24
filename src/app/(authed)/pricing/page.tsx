@@ -1,5 +1,7 @@
-import { PricingCards } from '@/components/pricing/pricing-cards';
+import Link from 'next/link';
 import { Shield, Zap, Users } from 'lucide-react';
+import { PricingCards } from '@/components/pricing/pricing-cards';
+import { Button } from '@/components/ui/button';
 
 export default function PricingPage() {
   return (
@@ -10,7 +12,7 @@ export default function PricingPage() {
             Planes y Precios
           </h1>
           <p className="mb-4 text-xl text-gray-600">
-            Elige el plan perfecto para tu empresa y comienza a gestionar tu contabilidad hoy
+            Elige el plan correcto para tu empresa y empieza a gestionar tu contabilidad hoy.
           </p>
           <p className="text-lg text-gray-500">
             Todos los planes incluyen 14 días de prueba gratis • Cancela cuando quieras
@@ -20,6 +22,14 @@ export default function PricingPage() {
 
       <div className="pb-16">
         <PricingCards />
+        <div className="mx-auto mt-8 max-w-3xl px-4 text-center">
+          <p className="mb-4 text-sm text-gray-600">
+            Si prefieres depósito o transferencia, puedes reportar el pago manualmente para validación administrativa.
+          </p>
+          <Button asChild variant="outline">
+            <Link href="/pricing/manual-payment">Reportar depósito o transferencia</Link>
+          </Button>
+        </div>
       </div>
 
       <div className="bg-white/50 py-16 backdrop-blur-sm">
@@ -31,9 +41,9 @@ export default function PricingPage() {
               <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-blue-100">
                 <Shield className="h-8 w-8 text-blue-600" />
               </div>
-              <h3 className="mb-2 text-xl font-semibold">Seguro y Confiable</h3>
+              <h3 className="mb-2 text-xl font-semibold">Seguro y confiable</h3>
               <p className="text-gray-600">
-                Tus datos están protegidos con encriptación de nivel bancario
+                Tus datos están protegidos con encriptación de nivel bancario.
               </p>
             </div>
 
@@ -41,17 +51,17 @@ export default function PricingPage() {
               <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-purple-100">
                 <Zap className="h-8 w-8 text-purple-600" />
               </div>
-              <h3 className="mb-2 text-xl font-semibold">Rápido y Eficiente</h3>
-              <p className="text-gray-600">Procesa tus transacciones contables en segundos</p>
+              <h3 className="mb-2 text-xl font-semibold">Rápido y eficiente</h3>
+              <p className="text-gray-600">Procesa tus transacciones contables en segundos.</p>
             </div>
 
             <div className="text-center">
               <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-pink-100">
                 <Users className="h-8 w-8 text-pink-600" />
               </div>
-              <h3 className="mb-2 text-xl font-semibold">Soporte Dedicado</h3>
+              <h3 className="mb-2 text-xl font-semibold">Soporte dedicado</h3>
               <p className="text-gray-600">
-                Nuestro equipo está listo para ayudarte cuando lo necesites
+                Nuestro equipo está listo para ayudarte cuando lo necesites.
               </p>
             </div>
           </div>
@@ -60,27 +70,27 @@ export default function PricingPage() {
 
       <div className="px-4 py-16">
         <div className="mx-auto max-w-3xl">
-          <h2 className="mb-12 text-center text-3xl font-bold">Preguntas Frecuentes</h2>
+          <h2 className="mb-12 text-center text-3xl font-bold">Preguntas frecuentes</h2>
 
           <div className="space-y-6">
             <div className="rounded-lg bg-white p-6 shadow-sm">
               <h3 className="mb-2 text-lg font-semibold">¿Puedo cambiar de plan en cualquier momento?</h3>
               <p className="text-gray-600">
-                Sí, puedes actualizar o degradar tu plan en cualquier momento. Los cambios se reflejarán en tu próxima factura.
+                Sí. Puedes actualizar o bajar de plan en cualquier momento. Los cambios se reflejan en tu siguiente ciclo.
               </p>
             </div>
 
             <div className="rounded-lg bg-white p-6 shadow-sm">
               <h3 className="mb-2 text-lg font-semibold">¿Qué métodos de pago aceptan?</h3>
               <p className="text-gray-600">
-                Aceptamos todas las principales tarjetas de crédito y débito a través de Stripe.
+                Aceptamos tarjetas por Stripe y también depósitos o transferencias con validación administrativa.
               </p>
             </div>
 
             <div className="rounded-lg bg-white p-6 shadow-sm">
-              <h3 className="mb-2 text-lg font-semibold">¿Hay un periodo de prueba gratuito?</h3>
+              <h3 className="mb-2 text-lg font-semibold">¿Hay un período de prueba gratuito?</h3>
               <p className="text-gray-600">
-                Sí, todos los planes incluyen 14 días de prueba gratis. No necesitas tarjeta de crédito para comenzar.
+                Sí. Todos los planes incluyen 14 días de prueba gratis. No necesitas tarjeta para comenzar.
               </p>
             </div>
           </div>
