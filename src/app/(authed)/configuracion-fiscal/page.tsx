@@ -6,7 +6,6 @@ import Image from 'next/image'
 import { useAuth } from '@/contexts/auth-context'
 import { useFirebase } from '@/firebase'
 import { doc, getDoc, setDoc } from 'firebase/firestore'
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -19,11 +18,13 @@ import { createAuditRecordClient } from '@/lib/audit-client'
 type PerfilFirma = {
   tipo_firma:               'archivo' | 'token'
   certificado_url?:         string
+  certificado_pathname?:    string
   certificado_nombre?:      string
   certificado_password?:    string
   fecha_vigencia?:          string
   propietario?:             string
   logo_url?:                string
+  logo_pathname?:           string
   nombre_comercial?:        string
   direccion_matriz?:        string
   direccion_establecimiento?: string
@@ -82,7 +83,7 @@ const DEFAULT_OBLIGACIONES: Obligaciones = {
 // ─── Componente principal ─────────────────────────────────────────
 export default function ConfiguracionFiscalPage() {
   const { userProfile, user }  = useAuth()
-  const { firestore, storage } = useFirebase() as any
+  const { firestore } = useFirebase() as any
   const companyId              = userProfile?.activeCompanyId
 
   const [tab, setTab]          = useState<'firma' | 'impuestos' | 'obligaciones' | 'sri'>('firma')
@@ -96,6 +97,7 @@ export default function ConfiguracionFiscalPage() {
 
   const [uploadingP12, setUploadingP12]   = useState(false)
   const [uploadingLogo, setUploadingLogo] = useState(false)
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null)
   const p12Ref  = useRef<HTMLInputElement>(null)
   const logoRef = useRef<HTMLInputElement>(null)
 
@@ -117,6 +119,45 @@ export default function ConfiguracionFiscalPage() {
     cargar()
   }, [firestore, companyId])
 
+  useEffect(() => {
+    let revokedUrl: string | null = null
+
+    const cargarLogoPrivado = async () => {
+      if (!firma.logo_pathname || !companyId || !user) {
+        setLogoPreviewUrl(null)
+        return
+      }
+
+      try {
+        const token = await user.getIdToken()
+        const response = await fetch(
+          `/api/blob/file?companyId=${encodeURIComponent(companyId)}&pathname=${encodeURIComponent(firma.logo_pathname)}`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        )
+        if (!response.ok) {
+          setLogoPreviewUrl(null)
+          return
+        }
+
+        const blob = await response.blob()
+        revokedUrl = URL.createObjectURL(blob)
+        setLogoPreviewUrl(revokedUrl)
+      } catch {
+        setLogoPreviewUrl(null)
+      }
+    }
+
+    void cargarLogoPrivado()
+
+    return () => {
+      if (revokedUrl) URL.revokeObjectURL(revokedUrl)
+    }
+  }, [companyId, firma.logo_pathname, user])
+
   function flash(t: string, ok = true) {
     setMsg({ t, ok })
     setTimeout(() => setMsg(null), 4000)
@@ -125,33 +166,64 @@ export default function ConfiguracionFiscalPage() {
   // ── Subir .p12 ──
   async function subirP12(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
-    if (!file || !storage || !companyId) return
+    if (!file || !companyId || !user) return
     if (!file.name.endsWith('.p12') && !file.name.endsWith('.pfx')) {
       flash('El certificado debe ser .p12 o .pfx', false); return
     }
     setUploadingP12(true)
     try {
-      const storageRef = ref(storage, `companies/${companyId}/certificado/${file.name}`)
-      await uploadBytes(storageRef, file)
-      const url = await getDownloadURL(storageRef)
+      const token = await user.getIdToken()
+      const formData = new FormData()
+      formData.append('file', file)
+      formData.append('companyId', companyId)
+      formData.append('scope', 'fiscal-certificate')
+
+      const uploadResponse = await fetch('/api/blob/upload', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: formData,
+      })
+
+      if (!uploadResponse.ok) {
+        throw new Error('No se pudo cargar el certificado')
+      }
+
+      const uploadResult = await uploadResponse.json()
+      const pathname = String(uploadResult.pathname || '')
+      const downloadPath = String(uploadResult.downloadPath || '')
       // Leer metadata
       try {
         const resp = await fetch('/api/sri/leer-certificado', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url, companyId }),
+          body: JSON.stringify({ pathname, companyId }),
         })
         if (resp.ok) {
           const data = await resp.json()
           setFirma(p => ({
-            ...p, certificado_url: url, certificado_nombre: file.name,
+            ...p,
+            certificado_url: downloadPath,
+            certificado_pathname: pathname,
+            certificado_nombre: file.name,
             fecha_vigencia: data.fecha_vigencia, propietario: data.propietario,
           }))
         } else {
-          setFirma(p => ({ ...p, certificado_url: url, certificado_nombre: file.name }))
+          setFirma(p => ({
+            ...p,
+            certificado_url: downloadPath,
+            certificado_pathname: pathname,
+            certificado_nombre: file.name,
+          }))
         }
       } catch {
-        setFirma(p => ({ ...p, certificado_url: url, certificado_nombre: file.name }))
+        setFirma(p => ({
+          ...p,
+          certificado_url: downloadPath,
+          certificado_pathname: pathname,
+          certificado_nombre: file.name,
+        }))
       }
       flash('Certificado cargado ✓')
     } catch { flash('Error al subir el certificado', false) }
@@ -161,17 +233,43 @@ export default function ConfiguracionFiscalPage() {
   // ── Subir logo ──
   async function subirLogo(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
-    if (!file || !storage || !companyId) return
+    if (!file || !companyId || !user) return
     if (file.size > 100 * 1024) { flash('El logo debe ser menor a 100 KB', false); return }
     if (!['image/jpeg', 'image/png'].includes(file.type)) {
       flash('El logo debe ser JPG o PNG', false); return
     }
     setUploadingLogo(true)
     try {
-      const storageRef = ref(storage, `companies/${companyId}/logo/${file.name}`)
-      await uploadBytes(storageRef, file)
-      const url = await getDownloadURL(storageRef)
-      setFirma(p => ({ ...p, logo_url: url }))
+      const token = await user.getIdToken()
+      const formData = new FormData()
+      formData.append('file', file)
+      formData.append('companyId', companyId)
+      formData.append('scope', 'company-logo')
+
+      const uploadResponse = await fetch('/api/blob/upload', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: formData,
+      })
+
+      if (!uploadResponse.ok) {
+        throw new Error('No se pudo cargar el logo')
+      }
+
+      const uploadResult = await uploadResponse.json()
+      const pathname = String(uploadResult.pathname || '')
+      const downloadPath = String(uploadResult.downloadPath || '')
+      const localPreview = URL.createObjectURL(file)
+
+      setLogoPreviewUrl(current => {
+        if (current?.startsWith('blob:')) {
+          URL.revokeObjectURL(current)
+        }
+        return localPreview
+      })
+      setFirma(p => ({ ...p, logo_url: downloadPath, logo_pathname: pathname }))
       flash('Logo subido ✓')
     } catch { flash('Error al subir el logo', false) }
     finally { setUploadingLogo(false) }
@@ -337,9 +435,9 @@ export default function ConfiguracionFiscalPage() {
                 Máx. 100 KB · JPG o PNG · 200×200 px · Aparece en el RIDE del comprobante
               </p>
               <div className="flex items-center gap-4">
-                {firma.logo_url ? (
+                {logoPreviewUrl || firma.logo_url ? (
                   <Image
-                    src={firma.logo_url}
+                    src={logoPreviewUrl || firma.logo_url || ''}
                     alt="Logo"
                     width={64}
                     height={64}
@@ -359,7 +457,7 @@ export default function ConfiguracionFiscalPage() {
                       ? <><RefreshCw className="h-3.5 w-3.5 mr-2 animate-spin" />Subiendo...</>
                       : <><Upload className="h-3.5 w-3.5 mr-2" />Buscar archivo</>}
                   </Button>
-                  {firma.logo_url && (
+                  {(logoPreviewUrl || firma.logo_pathname || firma.logo_url) && (
                     <p className="text-xs text-green-600 flex items-center gap-1">
                       <CheckCircle2 className="h-3 w-3" />Logo cargado
                     </p>
@@ -502,11 +600,11 @@ export default function ConfiguracionFiscalPage() {
 
                   {/* Upload zone */}
                   <div className={`rounded-xl border-2 border-dashed p-6 text-center transition-all ${
-                    firma.certificado_url
+                    firma.certificado_pathname || firma.certificado_url
                       ? 'border-green-300 bg-green-50'
                       : 'border-gray-300 hover:border-blue-400'
                   }`}>
-                    {firma.certificado_url ? (
+                    {firma.certificado_pathname || firma.certificado_url ? (
                       <>
                         <FileCheck className="h-8 w-8 text-green-600 mx-auto mb-2" />
                         <p className="text-sm font-semibold text-green-700">{firma.certificado_nombre}</p>
@@ -526,7 +624,7 @@ export default function ConfiguracionFiscalPage() {
                       {uploadingP12
                         ? <><RefreshCw className="h-3.5 w-3.5 mr-2 animate-spin" />Cargando...</>
                         : <><Upload className="h-3.5 w-3.5 mr-2" />
-                          {firma.certificado_url ? 'Cambiar certificado' : 'Cargar certificado'}</>}
+                          {firma.certificado_pathname || firma.certificado_url ? 'Cambiar certificado' : 'Cargar certificado'}</>}
                     </Button>
                     <input ref={p12Ref} type="file" accept=".p12,.pfx" className="hidden" onChange={subirP12} />
                   </div>

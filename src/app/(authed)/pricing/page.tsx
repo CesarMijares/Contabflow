@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Shield, Zap, Users } from 'lucide-react';
+import { Shield, Wallet, Zap, Users } from 'lucide-react';
 import { PricingCards } from '@/components/pricing/pricing-cards';
 import { Button } from '@/components/ui/button';
 
@@ -22,13 +22,28 @@ export default function PricingPage() {
 
       <div className="pb-16">
         <PricingCards />
-        <div className="mx-auto mt-8 max-w-3xl px-4 text-center">
-          <p className="mb-4 text-sm text-gray-600">
-            Si prefieres depósito o transferencia, puedes reportar el pago manualmente para validación administrativa.
-          </p>
-          <Button asChild variant="outline">
-            <Link href="/pricing/manual-payment">Reportar depósito o transferencia</Link>
-          </Button>
+
+        <div className="mx-auto mt-10 max-w-4xl px-4">
+          <div className="rounded-xl border border-amber-200 bg-gradient-to-r from-amber-50 via-white to-orange-50 p-6 text-center shadow-sm">
+            <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+              <Wallet className="h-6 w-6" />
+            </div>
+
+            <h2 className="mb-3 text-2xl font-bold text-gray-900">
+              También puedes pagar por depósito o transferencia
+            </h2>
+
+            <p className="mx-auto mb-6 max-w-2xl text-sm text-gray-600 md:text-base">
+              Si no quieres usar la pasarela de pago, puedes reportar tu depósito o transferencia para validación administrativa.
+            </p>
+
+            <Button
+              asChild
+              className="h-12 rounded-md bg-gradient-to-r from-amber-500 to-orange-500 px-6 text-base font-semibold text-white shadow-lg hover:from-amber-600 hover:to-orange-600"
+            >
+              <Link href="/pricing/manual-payment">Reportar depósito o transferencia</Link>
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -76,7 +91,7 @@ export default function PricingPage() {
             <div className="rounded-lg bg-white p-6 shadow-sm">
               <h3 className="mb-2 text-lg font-semibold">¿Puedo cambiar de plan en cualquier momento?</h3>
               <p className="text-gray-600">
-                Sí. Puedes actualizar o bajar de plan en cualquier momento. Los cambios se reflejan en tu siguiente ciclo.
+                Sí. Puedes actualizar tu plan cuando lo necesites. En esta pantalla solo mostramos mejoras posibles.
               </p>
             </div>
 

@@ -44,13 +44,13 @@ export const BILLING_PLANS: Record<
 export const AUTHORIZED_BANK_ACCOUNTS = [
   {
     bank: 'Banco Pichincha',
-    accountNumber: '2200456123',
+    accountNumber: '5858788500',
     beneficiary: 'ContabFlow',
-    accountType: 'Corriente',
+    accountType: 'Ahorros',
   },
   {
     bank: 'Banco de Guayaquil',
-    accountNumber: '1030088123',
+    accountNumber: '0012831115',
     beneficiary: 'ContabFlow',
     accountType: 'Ahorros',
   },
@@ -63,6 +63,18 @@ export const AUTHORIZED_BANK_ACCOUNTS = [
   {
     bank: 'Banco del Pacífico',
     accountNumber: '8745123001',
+    beneficiary: 'ContabFlow',
+    accountType: 'Corriente',
+  },
+  {
+    bank: 'Banco Bolivariano',
+    accountNumber: '3214509876',
+    beneficiary: 'ContabFlow',
+    accountType: 'Corriente',
+  },
+  {
+    bank: 'Banco Internacional',
+    accountNumber: '6547801234',
     beneficiary: 'ContabFlow',
     accountType: 'Corriente',
   },

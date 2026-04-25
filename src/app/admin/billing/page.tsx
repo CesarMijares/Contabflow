@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FileSpreadsheet, Loader2, ShieldCheck, ShieldX, Wallet } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
@@ -38,7 +38,7 @@ export default function AdminBillingPage() {
   const [bankFile, setBankFile] = useState<File | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<string | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     if (!user) return;
 
     setLoading(true);
@@ -63,7 +63,7 @@ export default function AdminBillingPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [toast, user]);
 
   useEffect(() => {
     if (!isLoading && !user) {
@@ -74,7 +74,7 @@ export default function AdminBillingPage() {
     if (user) {
       void load();
     }
-  }, [isLoading, router, user]);
+  }, [isLoading, load, router, user]);
 
   const suggestions = useMemo(() => {
     return manualRequests.reduce<Record<string, BankMovement | null>>((acc, request) => {
@@ -146,6 +146,38 @@ export default function AdminBillingPage() {
       });
     } finally {
       setIsSubmitting(null);
+    }
+  };
+
+  const openProof = async (companyId: string, pathname: string) => {
+    if (!user || !pathname) return;
+
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/blob/file?companyId=${encodeURIComponent(companyId)}&pathname=${encodeURIComponent(pathname)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || 'No se pudo abrir el comprobante.');
+      }
+
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      window.open(objectUrl, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo abrir el comprobante',
+        description: error.message || 'Intenta nuevamente.',
+      });
     }
   };
 
@@ -282,7 +314,15 @@ export default function AdminBillingPage() {
                             <p><span className="font-semibold">Banco:</span> {request.bankName} · {request.destinationAccount}</p>
                             <p><span className="font-semibold">Referencia:</span> {request.referenceNumber}</p>
                             <p><span className="font-semibold">Estado:</span> {request.status}</p>
-                            {request.proofUrl ? (
+                            {request.proofStoragePath ? (
+                              <button
+                                type="button"
+                                className="text-left text-primary underline"
+                                onClick={() => void openProof(String(request.companyId || ''), String(request.proofStoragePath))}
+                              >
+                                Ver comprobante
+                              </button>
+                            ) : request.proofUrl ? (
                               <a className="text-primary underline" href={request.proofUrl} target="_blank" rel="noreferrer">
                                 Ver comprobante
                               </a>

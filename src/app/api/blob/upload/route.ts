@@ -1,0 +1,105 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { put } from '@vercel/blob';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
+
+type UploadScope = 'billing-proof' | 'company-logo' | 'fiscal-certificate';
+
+async function requireAuth(request: NextRequest) {
+  const authHeader = request.headers.get('authorization');
+  if (!authHeader?.startsWith('Bearer ')) {
+    throw new Error('No autorizado');
+  }
+
+  const token = authHeader.split('Bearer ')[1];
+  return adminAuth.verifyIdToken(token);
+}
+
+async function requireMembership(companyId: string, uid: string) {
+  const membershipSnap = await adminDb
+    .collection('companies')
+    .doc(companyId)
+    .collection('users')
+    .doc(uid)
+    .get();
+
+  if (!membershipSnap.exists) {
+    throw new Error('No tienes acceso a esta empresa.');
+  }
+
+  return membershipSnap.data() as Record<string, any>;
+}
+
+function sanitizeFileName(name: string) {
+  return name.replace(/[^a-zA-Z0-9._-]/g, '-');
+}
+
+function getPathname(scope: UploadScope, companyId: string, fileName: string) {
+  const safeName = sanitizeFileName(fileName);
+  const timestamp = Date.now();
+
+  switch (scope) {
+    case 'billing-proof':
+      return `billing-proofs/${companyId}/${timestamp}-${safeName}`;
+    case 'company-logo':
+      return `company-assets/${companyId}/logo/${timestamp}-${safeName}`;
+    case 'fiscal-certificate':
+      return `company-assets/${companyId}/certificado/${timestamp}-${safeName}`;
+    default:
+      return `uploads/${companyId}/${timestamp}-${safeName}`;
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const decoded = await requireAuth(request);
+    const formData = await request.formData();
+    const file = formData.get('file');
+    const companyId = String(formData.get('companyId') || '').trim();
+    const scope = String(formData.get('scope') || '').trim() as UploadScope;
+
+    if (!(file instanceof File)) {
+      return NextResponse.json({ error: 'Archivo no enviado.' }, { status: 400 });
+    }
+
+    if (!companyId) {
+      return NextResponse.json({ error: 'companyId es obligatorio.' }, { status: 400 });
+    }
+
+    if (!['billing-proof', 'company-logo', 'fiscal-certificate'].includes(scope)) {
+      return NextResponse.json({ error: 'Scope inválido.' }, { status: 400 });
+    }
+
+    const membership = await requireMembership(companyId, decoded.uid);
+    const role = String(membership.role || '').toLowerCase();
+
+    if (
+      scope !== 'billing-proof' &&
+      !['owner', 'admin', 'accountant', 'contador'].includes(role)
+    ) {
+      return NextResponse.json(
+        { error: 'Tu rol no permite cargar este archivo.' },
+        { status: 403 }
+      );
+    }
+
+    const pathname = getPathname(scope, companyId, file.name);
+    const blob = await put(pathname, file, {
+      access: 'private',
+      addRandomSuffix: false,
+      contentType: file.type || undefined,
+    });
+
+    return NextResponse.json({
+      success: true,
+      pathname: blob.pathname,
+      url: blob.url,
+      downloadPath: `/api/blob/file?companyId=${encodeURIComponent(companyId)}&pathname=${encodeURIComponent(blob.pathname)}`,
+      contentType: file.type || 'application/octet-stream',
+    });
+  } catch (error: any) {
+    return NextResponse.json(
+      { error: error.message || 'No se pudo cargar el archivo.' },
+      { status: 500 }
+    );
+  }
+}
