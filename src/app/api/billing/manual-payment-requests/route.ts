@@ -3,6 +3,7 @@ import admin from 'firebase-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import {
   AUTHORIZED_BANK_ACCOUNTS,
+  AuthorizedBankAccount,
   BILLING_PLANS,
   computePlanWindow,
   getAuthorizedBankAccount,
@@ -43,6 +44,37 @@ async function requireMembership(companyId: string, uid: string) {
   return membershipSnap.exists;
 }
 
+async function loadAuthorizedBankAccounts() {
+  try {
+    const snapshot = await adminDb
+      .collection('billing_bank_accounts')
+      .where('isActive', '==', true)
+      .orderBy('bank')
+      .get();
+
+    if (!snapshot.empty) {
+      return snapshot.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data(),
+      })) as (AuthorizedBankAccount & { id: string })[];
+    }
+  } catch {
+    // fallback below
+  }
+
+  return AUTHORIZED_BANK_ACCOUNTS.map((account, index) => ({
+    id: `default-${index + 1}`,
+    ...account,
+  }));
+}
+
+async function createBillingAuditEntry(data: Record<string, unknown>) {
+  await adminDb.collection('billing_audit_log').add({
+    ...data,
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { uid, profile } = await requireUser(request);
@@ -57,16 +89,25 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'No tienes acceso a esta empresa.' }, { status: 403 });
     }
 
-    const snapshot = await adminDb
-      .collection('billing_manual_requests')
-      .where('companyId', '==', companyId)
-      .orderBy('createdAt', 'desc')
-      .limit(30)
-      .get();
+    const bankAccounts = await loadAuthorizedBankAccounts();
+    let requests: Array<Record<string, any>> = [];
+
+    try {
+      const snapshot = await adminDb
+        .collection('billing_manual_requests')
+        .where('companyId', '==', companyId)
+        .orderBy('createdAt', 'desc')
+        .limit(30)
+        .get();
+
+      requests = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+    } catch {
+      requests = [];
+    }
 
     return NextResponse.json({
-      requests: snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })),
-      bankAccounts: AUTHORIZED_BANK_ACCOUNTS,
+      requests,
+      bankAccounts,
       plans: BILLING_PLANS,
     });
   } catch (error: any) {
@@ -128,7 +169,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const authorizedAccount = getAuthorizedBankAccount(bankName);
+    const bankAccounts = await loadAuthorizedBankAccounts();
+    const authorizedAccount = getAuthorizedBankAccount(bankName, bankAccounts);
     if (!authorizedAccount || authorizedAccount.accountNumber !== destinationAccount) {
       return NextResponse.json(
         { error: 'La cuenta bancaria destino no corresponde a una cuenta autorizada.' },
@@ -186,6 +228,28 @@ export async function POST(request: NextRequest) {
       adminNotes: null,
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    await createBillingAuditEntry({
+      category: 'MANUAL_REQUEST',
+      action: 'CREATED',
+      actorEmail: profile.email || '',
+      requestId: requestRef.id,
+      companyId,
+      companyName: company.name || 'Empresa',
+      userId: uid,
+      userEmail: profile.email || '',
+      currentPlan,
+      requestedPlan,
+      paymentMethod,
+      amount,
+      paymentDate,
+      referenceNumber,
+      bankAccountId: (authorizedAccount as any).id || null,
+      bankName,
+      destinationAccount,
+      beneficiary: authorizedAccount.beneficiary || null,
+      accountType: authorizedAccount.accountType || null,
     });
 
     const planWindow = computePlanWindow(requestedPlan);

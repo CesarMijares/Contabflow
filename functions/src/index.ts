@@ -145,3 +145,4 @@ export const createCompany = functions
 
 export { onUserCreate } from "./auth";
 export { postJournalEntry, reverseJournalEntry } from "./accounting";
+export { expirePlansDaily, planExpirationRemindersDaily } from "./billing";

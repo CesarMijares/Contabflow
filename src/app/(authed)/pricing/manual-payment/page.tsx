@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, ArrowUpRight, Landmark, Loader2, Receipt, ShieldCheck, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Copy, Landmark, Loader2, Receipt, ShieldCheck, Upload } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { BILLING_PLANS, BillingPaymentMethod } from '@/lib/billing';
@@ -16,10 +16,12 @@ import { Textarea } from '@/components/ui/textarea';
 type ManualPaymentResponse = {
   requests: Array<Record<string, any>>;
   bankAccounts: Array<{
+    id?: string;
     bank: string;
     accountNumber: string;
     beneficiary: string;
     accountType: string;
+    isActive?: boolean;
   }>;
 };
 
@@ -106,6 +108,35 @@ export default function ManualPaymentPage() {
   const selectedPlan = form.requestedPlan
     ? BILLING_PLANS[form.requestedPlan]
     : null;
+  const availableBankAccounts = useMemo(
+    () => (data?.bankAccounts || []).filter((item) => item.isActive !== false),
+    [data?.bankAccounts]
+  );
+  const selectedBank =
+    availableBankAccounts.find((item) => item.bank === form.bankName) || null;
+
+  useEffect(() => {
+    if (!availableBankAccounts.length) return;
+
+    const firstAccount = availableBankAccounts[0];
+    setForm((current) => {
+      const stillExists = availableBankAccounts.some(
+        (account) =>
+          account.bank === current.bankName &&
+          account.accountNumber === current.destinationAccount
+      );
+
+      if (stillExists) {
+        return current;
+      }
+
+      return {
+        ...current,
+        bankName: firstAccount.bank,
+        destinationAccount: firstAccount.accountNumber,
+      };
+    });
+  }, [availableBankAccounts]);
 
   const handlePlanChange = (plan: string) => {
     setForm((current) => ({
@@ -208,6 +239,24 @@ export default function ManualPaymentPage() {
     }
   };
 
+  const copyAccountNumber = async () => {
+    if (!form.destinationAccount) return;
+
+    try {
+      await navigator.clipboard.writeText(form.destinationAccount);
+      toast({
+        title: 'Cuenta copiada',
+        description: 'El número de cuenta quedó copiado al portapapeles.',
+      });
+    } catch {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo copiar',
+        description: 'Copia manualmente el número de cuenta.',
+      });
+    }
+  };
+
   return (
     <div className="min-h-screen bg-background p-6">
       <div className="mx-auto max-w-5xl space-y-6">
@@ -298,23 +347,51 @@ export default function ManualPaymentPage() {
                   <Select
                     value={form.bankName}
                     onValueChange={handleBankChange}
-                    disabled={upgradePlans.length === 0}
+                    disabled={upgradePlans.length === 0 || !availableBankAccounts.length}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Selecciona banco" />
                     </SelectTrigger>
                     <SelectContent>
-                      {data?.bankAccounts.map((account) => (
+                      {availableBankAccounts.map((account) => (
                         <SelectItem key={account.bank} value={account.bank}>
                           {account.bank}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
+                  {selectedBank ? (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                        Cuenta recomendada
+                      </span>
+                    </div>
+                  ) : null}
                 </div>
                 <div className="space-y-2">
                   <Label>Cuenta destino</Label>
-                  <Input value={form.destinationAccount} readOnly />
+                  <div className="flex gap-2">
+                    <Input value={form.destinationAccount} readOnly />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      onClick={() => void copyAccountNumber()}
+                      disabled={!form.destinationAccount}
+                      aria-label="Copiar número de cuenta"
+                    >
+                      <Copy className="h-4 w-4" />
+                    </Button>
+                  </div>
+                  {selectedBank ? (
+                    <div className="rounded-md border bg-muted/40 px-3 py-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Beneficiario
+                      </p>
+                      <p className="text-sm font-medium">{selectedBank.beneficiary}</p>
+                      <p className="text-xs text-muted-foreground">{selectedBank.accountType}</p>
+                    </div>
+                  ) : null}
                 </div>
               </div>
 
@@ -463,8 +540,12 @@ export default function ManualPaymentPage() {
               <CardContent className="space-y-3">
                 {isLoading ? (
                   <div className="text-sm text-muted-foreground">Cargando cuentas...</div>
+                ) : !availableBankAccounts.length ? (
+                  <div className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
+                    No hay cuentas bancarias configuradas. Regístralas en el panel administrativo.
+                  </div>
                 ) : (
-                  data?.bankAccounts.map((account) => (
+                  availableBankAccounts.map((account) => (
                     <div key={`${account.bank}-${account.accountNumber}`} className="rounded-lg border p-3">
                       <p className="font-medium">{account.bank}</p>
                       <p className="text-sm text-muted-foreground">
@@ -527,3 +608,6 @@ export default function ManualPaymentPage() {
     </div>
   );
 }
+
+
+

@@ -6,6 +6,14 @@ export type ManualPaymentStatus =
   | 'APPROVED'
   | 'REJECTED';
 
+export type AuthorizedBankAccount = {
+  bank: string;
+  accountNumber: string;
+  beneficiary: string;
+  accountType: string;
+  isActive?: boolean;
+};
+
 export const BILLING_PLANS: Record<
   BillingPlan,
   {
@@ -41,44 +49,52 @@ export const BILLING_PLANS: Record<
   },
 };
 
-export const AUTHORIZED_BANK_ACCOUNTS = [
+export const DEFAULT_AUTHORIZED_BANK_ACCOUNTS: AuthorizedBankAccount[] = [
   {
     bank: 'Banco Pichincha',
     accountNumber: '5858788500',
     beneficiary: 'ContabFlow',
     accountType: 'Ahorros',
+    isActive: true,
   },
   {
     bank: 'Banco de Guayaquil',
     accountNumber: '0012831115',
     beneficiary: 'ContabFlow',
     accountType: 'Ahorros',
+    isActive: true,
   },
   {
     bank: 'Produbanco',
     accountNumber: '4567812300',
     beneficiary: 'ContabFlow',
     accountType: 'Corriente',
+    isActive: true,
   },
   {
     bank: 'Banco del Pacífico',
     accountNumber: '8745123001',
     beneficiary: 'ContabFlow',
     accountType: 'Corriente',
+    isActive: true,
   },
   {
     bank: 'Banco Bolivariano',
     accountNumber: '3214509876',
     beneficiary: 'ContabFlow',
     accountType: 'Corriente',
+    isActive: true,
   },
   {
     bank: 'Banco Internacional',
     accountNumber: '6547801234',
     beneficiary: 'ContabFlow',
     accountType: 'Corriente',
+    isActive: true,
   },
 ] as const;
+
+export const AUTHORIZED_BANK_ACCOUNTS = DEFAULT_AUTHORIZED_BANK_ACCOUNTS;
 
 export function normalizeBillingPlan(plan?: string | null): BillingPlan {
   switch ((plan ?? '').trim().toLowerCase()) {
@@ -130,8 +146,11 @@ export function isUpgradePath(currentPlan: BillingPlan, requestedPlan: BillingPl
   return order.indexOf(requestedPlan) >= order.indexOf(currentPlan);
 }
 
-export function getAuthorizedBankAccount(bankName: string) {
-  return AUTHORIZED_BANK_ACCOUNTS.find(
+export function getAuthorizedBankAccount(
+  bankName: string,
+  bankAccounts: AuthorizedBankAccount[] = AUTHORIZED_BANK_ACCOUNTS
+) {
+  return bankAccounts.find(
     (item) => item.bank.toLowerCase() === bankName.trim().toLowerCase()
   );
 }
@@ -185,3 +204,4 @@ export function formatPlanDate(value: unknown, locale = 'es-EC') {
     day: 'numeric',
   }).format(parsed);
 }
+

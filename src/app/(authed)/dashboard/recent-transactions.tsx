@@ -84,7 +84,7 @@ export function RecentTransactions() {
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle className="font-headline text-lg">Transacciones Recientes</CardTitle>
         {!isLoading && normalizedTransactions.length > 0 && (
-          <Link href="/transactions" className="text-sm font-medium text-primary hover:underline">
+          <Link href="/libro-diario" className="text-sm font-medium text-primary hover:underline">
             Ver todas
           </Link>
         )}

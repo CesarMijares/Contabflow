@@ -43,7 +43,9 @@ const DEFAULT_RULE: RouteRule = {
 
 const ROUTE_RULES: RouteRule[] = [
   { prefix: '/dashboard', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Resumen' },
+  { prefix: '/accounts', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Plan de Cuentas' },
   { prefix: '/plan-de-cuentas', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Plan de Cuentas' },
+  { prefix: '/transactions', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Libro Diario' },
   { prefix: '/libro-diario', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Libro Diario' },
   { prefix: '/libro-mayor', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Libro Mayor' },
   { prefix: '/asientos', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Asientos' },
@@ -58,6 +60,7 @@ const ROUTE_RULES: RouteRule[] = [
   { prefix: '/tesoreria', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Tesorería' },
   { prefix: '/estados-financieros', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Estados Financieros' },
   { prefix: '/reports', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Reportes' },
+  { prefix: '/reportes-detallados', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Reportes' },
   { prefix: '/produccion', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Producción' },
   { prefix: '/conciliacion', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Conciliación Bancaria' },
   { prefix: '/tributos-sri', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Módulos Tributarios' },
@@ -104,11 +107,12 @@ export function isSubscriptionAllowed(plan: AppPlan, subscriptionStatus?: Subscr
 }
 
 export function getRouteRule(pathname: string): RouteRule {
-  const match =
+  return (
     [...ROUTE_RULES]
       .sort((a, b) => b.prefix.length - a.prefix.length)
-      .find((rule) => pathname === rule.prefix || pathname.startsWith(`${rule.prefix}/`)) ?? DEFAULT_RULE;
-  return match;
+      .find((rule) => pathname === rule.prefix || pathname.startsWith(`${rule.prefix}/`)) ??
+    DEFAULT_RULE
+  );
 }
 
 export function hasRequiredPlan(currentPlan: AppPlan, requiredPlan: AppPlan) {

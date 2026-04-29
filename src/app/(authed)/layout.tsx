@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { doc } from 'firebase/firestore';
 import { AlertTriangle, Bell, Calendar, Clock, HelpCircle, PanelLeft, ShieldAlert } from 'lucide-react';
@@ -56,6 +56,34 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
   const { data: company, isLoading: isCompanyLoading } = useDoc<Company>(companyDocRef);
   const remainingPlanDays = getRemainingPlanDays(company?.planExpiresAt);
   const planExpired = isPlanExpired(company?.planExpiresAt);
+  const planNotifications = useMemo(() => {
+    if (isCompanyLoading || !company?.planExpiresAt) return [];
+
+    if (planExpired) {
+      return [
+        {
+          title: 'Plan vencido',
+          description: `Tu plan vencio el ${formatPlanDate(company.planExpiresAt)}.`,
+          href: '/pricing',
+        },
+      ];
+    }
+
+    if (remainingPlanDays !== null && [7, 3, 1].includes(remainingPlanDays)) {
+      return [
+        {
+          title: 'Tu plan está por vencer',
+          description:
+            remainingPlanDays === 1
+              ? 'Tu plan vence manana.'
+              : `Tu plan vence en ${remainingPlanDays} días.`,
+          href: '/pricing',
+        },
+      ];
+    }
+
+    return [];
+  }, [company?.planExpiresAt, isCompanyLoading, planExpired, remainingPlanDays]);
 
   useInactivityTimeout(() => setIsLocked(true), 10 * 60 * 1000);
 
@@ -142,7 +170,7 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
                   <div className={planExpired ? 'text-red-600' : 'text-muted-foreground'}>
                     {planExpired
                       ? `Vencido el ${formatPlanDate(company.planExpiresAt)}`
-                      : `Vence ${formatPlanDate(company.planExpiresAt)}${remainingPlanDays !== null ? ` · ${remainingPlanDays} días` : ''}`}
+                      : `Vence ${formatPlanDate(company.planExpiresAt)}${remainingPlanDays !== null ? ` - ${remainingPlanDays} dias` : ''}`}
                   </div>
                 ) : null}
               </div>
@@ -161,29 +189,35 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon" className="relative h-8 w-8 rounded-full">
                     <Bell className="h-5 w-5" />
-                    <div className="absolute right-0 top-0 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-xs font-bold text-white">
-                      3
-                    </div>
+                    {planNotifications.length > 0 ? (
+                      <div className="absolute right-0 top-0 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-xs font-bold text-white">
+                        {planNotifications.length}
+                      </div>
+                    ) : null}
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent className="w-80" align="end">
                   <DropdownMenuLabel>Notificaciones</DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem className="flex flex-col items-start gap-1">
-                    <div className="font-semibold">Factura vencida</div>
-                    <div className="text-xs text-muted-foreground">Factura #001-234 vence hoy</div>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem className="flex flex-col items-start gap-1">
-                    <div className="font-semibold">Conciliación pendiente</div>
-                    <div className="text-xs text-muted-foreground">5 movimientos sin conciliar</div>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem className="flex flex-col items-start gap-1">
-                    <div className="font-semibold">Cierre mensual</div>
-                    <div className="text-xs text-muted-foreground">El periodo Dic-2024 está listo para cerrar</div>
-                  </DropdownMenuItem>
+                  {planNotifications.length === 0 ? (
+                    <div className="px-3 py-4 text-sm text-muted-foreground">
+                      No hay notificaciones nuevas.
+                    </div>
+                  ) : (
+                    planNotifications.map((notification) => (
+                      <DropdownMenuItem key={notification.title} asChild>
+                        <Link href={notification.href} className="flex flex-col items-start gap-1">
+                          <div className="font-semibold">{notification.title}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {notification.description}
+                          </div>
+                        </Link>
+                      </DropdownMenuItem>
+                    ))
+                  )}
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem className="justify-center text-primary hover:!text-primary">
-                    Ver todas las notificaciones
+                  <DropdownMenuItem asChild className="justify-center text-primary hover:!text-primary">
+                    <Link href="/pricing">Gestionar plan</Link>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -206,17 +240,17 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
                       <div>
                         <h2 className="text-xl font-semibold text-foreground">Acceso bloqueado</h2>
                         <p className="text-sm text-muted-foreground">
-                          No puedes usar este módulo con la configuración actual de tu empresa.
+                          No puedes usar este modulo con la configuracion actual de tu empresa.
                         </p>
                       </div>
                     </div>
 
                     <div className="space-y-3 rounded-lg bg-muted/50 p-4 text-sm">
                       <p className="text-foreground">
-                        <span className="font-semibold">Módulo:</span> {access.rule.label}
+                        <span className="font-semibold">Modulo:</span> {access.rule.label}
                       </p>
                       <p className="text-foreground">
-                        <span className="font-semibold">Plan mínimo:</span> {formatPlanName(access.rule.minPlan)}
+                        <span className="font-semibold">Plan minimo:</span> {formatPlanName(access.rule.minPlan)}
                       </p>
                       <p className="text-foreground">
                         <span className="font-semibold">Motivo:</span> {access.reason}

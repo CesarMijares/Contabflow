@@ -16,6 +16,7 @@ type ManualRequest = Record<string, any> & { id: string };
 type StripeTransaction = Record<string, any> & { id: string };
 type BankMovement = Record<string, any> & { id: string };
 type BillingAuditEntry = Record<string, any> & { id: string };
+type AuthorizedBankAccount = Record<string, any> & { id: string };
 
 function normalizeText(value: unknown) {
   return String(value || '')
@@ -33,16 +34,27 @@ export default function AdminBillingPage() {
   const [stripeTransactions, setStripeTransactions] = useState<StripeTransaction[]>([]);
   const [bankMovements, setBankMovements] = useState<BankMovement[]>([]);
   const [billingAuditLog, setBillingAuditLog] = useState<BillingAuditEntry[]>([]);
+  const [bankAccounts, setBankAccounts] = useState<AuthorizedBankAccount[]>([]);
   const [adminNotes, setAdminNotes] = useState<Record<string, string>>({});
   const [rejectionReason, setRejectionReason] = useState<Record<string, string>>({});
   const [bankFile, setBankFile] = useState<File | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<string | null>(null);
+  const [accessDenied, setAccessDenied] = useState(false);
+  const [bankAccountForm, setBankAccountForm] = useState({
+    bankId: '',
+    bank: '',
+    accountNumber: '',
+    beneficiary: 'ContabFlow',
+    accountType: 'Corriente',
+    isActive: true,
+  });
 
   const load = useCallback(async () => {
     if (!user) return;
 
     setLoading(true);
     try {
+      setAccessDenied(false);
       const token = await user.getIdToken();
       const response = await fetch('/api/admin/billing', {
         headers: { Authorization: `Bearer ${token}` },
@@ -54,16 +66,28 @@ export default function AdminBillingPage() {
       setStripeTransactions(result.stripeTransactions || []);
       setBankMovements(result.bankMovements || []);
       setBillingAuditLog(result.billingAuditLog || []);
+      setBankAccounts(result.bankAccounts || []);
     } catch (error: any) {
+      const message = error.message || 'No se pudo cargar el panel.';
+      if (message.includes('No tienes acceso al panel administrativo')) {
+        setAccessDenied(true);
+        toast({
+          variant: 'destructive',
+          title: 'Acceso administrativo',
+          description: message,
+        });
+        router.replace('/dashboard');
+        return;
+      }
       toast({
         variant: 'destructive',
         title: 'Acceso administrativo',
-        description: error.message || 'No se pudo cargar el panel.',
+        description: message,
       });
     } finally {
       setLoading(false);
     }
-  }, [toast, user]);
+  }, [router, toast, user]);
 
   useEffect(() => {
     if (!isLoading && !user) {
@@ -71,10 +95,10 @@ export default function AdminBillingPage() {
       return;
     }
 
-    if (user) {
+    if (user && !accessDenied) {
       void load();
     }
-  }, [isLoading, load, router, user]);
+  }, [accessDenied, isLoading, load, router, user]);
 
   const suggestions = useMemo(() => {
     return manualRequests.reduce<Record<string, BankMovement | null>>((acc, request) => {
@@ -109,6 +133,26 @@ export default function AdminBillingPage() {
       return acc;
     }, {});
   }, [billingAuditLog]);
+
+  const auditByBankAccount = useMemo(() => {
+    return billingAuditLog.reduce<Record<string, BillingAuditEntry[]>>((acc, entry) => {
+      const bankAccountId = String(entry.bankAccountId || '');
+      if (!bankAccountId) return acc;
+      if (!acc[bankAccountId]) acc[bankAccountId] = [];
+      acc[bankAccountId].push(entry);
+      return acc;
+    }, {});
+  }, [billingAuditLog]);
+
+  const activeBankAccounts = useMemo(
+    () => bankAccounts.filter((account) => account.isActive !== false),
+    [bankAccounts]
+  );
+
+  const inactiveBankAccounts = useMemo(
+    () => bankAccounts.filter((account) => account.isActive === false),
+    [bankAccounts]
+  );
 
   const handleAction = async (requestId: string, action: 'APPROVE' | 'OBSERVE' | 'REJECT') => {
     if (!user) return;
@@ -240,6 +284,85 @@ export default function AdminBillingPage() {
     }
   };
 
+  const resetBankAccountForm = () => {
+    setBankAccountForm({
+      bankId: '',
+      bank: '',
+      accountNumber: '',
+      beneficiary: 'ContabFlow',
+      accountType: 'Corriente',
+      isActive: true,
+    });
+  };
+
+  const saveBankAccount = async () => {
+    if (!user) return;
+
+    setIsSubmitting('save-bank-account');
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch('/api/admin/billing', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(bankAccountForm),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo guardar la cuenta bancaria.');
+
+      toast({
+        title: bankAccountForm.bankId ? 'Cuenta actualizada' : 'Cuenta creada',
+        description: 'La cuenta bancaria quedó disponible para pagos manuales.',
+      });
+      resetBankAccountForm();
+      await load();
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo guardar la cuenta bancaria',
+        description: error.message || 'Intenta nuevamente.',
+      });
+    } finally {
+      setIsSubmitting(null);
+    }
+  };
+
+  const deactivateBankAccount = async (bankId: string) => {
+    if (!user) return;
+
+    setIsSubmitting(`deactivate-bank-${bankId}`);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/admin/billing?bankId=${encodeURIComponent(bankId)}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo desactivar la cuenta.');
+
+      toast({
+        title: 'Cuenta desactivada',
+        description: 'La cuenta ya no aparecerá en pagos manuales nuevos.',
+      });
+      if (bankAccountForm.bankId === bankId) {
+        resetBankAccountForm();
+      }
+      await load();
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo desactivar la cuenta',
+        description: error.message || 'Intenta nuevamente.',
+      });
+    } finally {
+      setIsSubmitting(null);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-background p-6">
       <div className="mx-auto max-w-7xl space-y-6">
@@ -285,6 +408,7 @@ export default function AdminBillingPage() {
             <TabsTrigger value="manual">Pagos manuales</TabsTrigger>
             <TabsTrigger value="stripe">Stripe</TabsTrigger>
             <TabsTrigger value="bank">Estado de cuenta</TabsTrigger>
+            <TabsTrigger value="accounts">Cuentas bancarias</TabsTrigger>
           </TabsList>
 
           <TabsContent value="manual">
@@ -502,6 +626,228 @@ export default function AdminBillingPage() {
                 </Table>
               </CardContent>
             </Card>
+          </TabsContent>
+
+          <TabsContent value="accounts">
+            <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Cuentas autorizadas para cobro</CardTitle>
+                  <CardDescription>
+                    Estas cuentas se muestran en el formulario de depósito o transferencia.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="rounded-lg border bg-emerald-50 p-3">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                        Activas
+                      </p>
+                      <p className="text-2xl font-bold text-emerald-800">{activeBankAccounts.length}</p>
+                    </div>
+                    <div className="rounded-lg border bg-slate-50 p-3">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                        Inactivas
+                      </p>
+                      <p className="text-2xl font-bold text-slate-700">{inactiveBankAccounts.length}</p>
+                    </div>
+                  </div>
+
+                  {bankAccounts.length === 0 ? (
+                    <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+                      No hay cuentas bancarias configuradas.
+                    </div>
+                  ) : (
+                    activeBankAccounts.map((account) => (
+                      <div key={account.id} className="rounded-lg border border-emerald-200 p-4">
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="space-y-1">
+                            <p className="font-medium">{account.bank}</p>
+                            <p className="text-sm text-muted-foreground">
+                              {account.accountType} · {account.accountNumber}
+                            </p>
+                            <p className="text-sm text-muted-foreground">{account.beneficiary}</p>
+                            <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                              {account.isActive === false ? 'Inactiva' : 'Activa'}
+                            </p>
+                            {auditByBankAccount[account.id]?.length ? (
+                              <div className="mt-3 rounded-md bg-muted/50 p-3">
+                                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                  Historial
+                                </p>
+                                <div className="space-y-1.5">
+                                  {auditByBankAccount[account.id].slice(0, 4).map((entry) => (
+                                    <p key={entry.id} className="text-xs text-muted-foreground">
+                                      <span className="font-medium text-foreground">{entry.action}</span>
+                                      {' · '}
+                                      {entry.actorEmail || 'sistema'}
+                                    </p>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : null}
+                          </div>
+                          <div className="flex flex-col gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                setBankAccountForm({
+                                  bankId: account.id,
+                                  bank: String(account.bank || ''),
+                                  accountNumber: String(account.accountNumber || ''),
+                                  beneficiary: String(account.beneficiary || 'ContabFlow'),
+                                  accountType: String(account.accountType || 'Corriente'),
+                                  isActive: account.isActive !== false,
+                                })
+                              }
+                            >
+                              Editar
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              onClick={() => void deactivateBankAccount(account.id)}
+                              disabled={isSubmitting === `deactivate-bank-${account.id}` || account.isActive === false}
+                            >
+                              Desactivar
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+
+                  {inactiveBankAccounts.length > 0 ? (
+                    <div className="space-y-3 pt-2">
+                      <p className="text-sm font-semibold text-muted-foreground">Cuentas inactivas</p>
+                      {inactiveBankAccounts.map((account) => (
+                        <div key={account.id} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                          <div className="flex items-start justify-between gap-4">
+                            <div className="space-y-1">
+                              <p className="font-medium text-slate-800">{account.bank}</p>
+                              <p className="text-sm text-muted-foreground">
+                                {account.accountType} · {account.accountNumber}
+                              </p>
+                              <p className="text-sm text-muted-foreground">{account.beneficiary}</p>
+                              <p className="text-xs uppercase tracking-wide text-slate-500">Inactiva</p>
+                              {auditByBankAccount[account.id]?.length ? (
+                                <div className="mt-3 rounded-md bg-white/70 p-3">
+                                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                                    Historial
+                                  </p>
+                                  <div className="space-y-1.5">
+                                    {auditByBankAccount[account.id].slice(0, 4).map((entry) => (
+                                      <p key={entry.id} className="text-xs text-slate-600">
+                                        <span className="font-medium text-slate-800">{entry.action}</span>
+                                        {' · '}
+                                        {entry.actorEmail || 'sistema'}
+                                      </p>
+                                    ))}
+                                  </div>
+                                </div>
+                              ) : null}
+                            </div>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                setBankAccountForm({
+                                  bankId: account.id,
+                                  bank: String(account.bank || ''),
+                                  accountNumber: String(account.accountNumber || ''),
+                                  beneficiary: String(account.beneficiary || 'ContabFlow'),
+                                  accountType: String(account.accountType || 'Corriente'),
+                                  isActive: true,
+                                })
+                              }
+                            >
+                              Reactivar editando
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>{bankAccountForm.bankId ? 'Editar cuenta bancaria' : 'Nueva cuenta bancaria'}</CardTitle>
+                  <CardDescription>
+                    Define banco, número de cuenta, beneficiario y tipo de cuenta.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div className="space-y-2">
+                      <Input
+                        placeholder="Banco"
+                        value={bankAccountForm.bank}
+                        onChange={(event) =>
+                          setBankAccountForm((current) => ({ ...current, bank: event.target.value }))
+                        }
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Input
+                        placeholder="Número de cuenta"
+                        value={bankAccountForm.accountNumber}
+                        onChange={(event) =>
+                          setBankAccountForm((current) => ({
+                            ...current,
+                            accountNumber: event.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div className="space-y-2">
+                      <Input
+                        placeholder="Beneficiario"
+                        value={bankAccountForm.beneficiary}
+                        onChange={(event) =>
+                          setBankAccountForm((current) => ({
+                            ...current,
+                            beneficiary: event.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Input
+                        placeholder="Tipo de cuenta"
+                        value={bankAccountForm.accountType}
+                        onChange={(event) =>
+                          setBankAccountForm((current) => ({
+                            ...current,
+                            accountType: event.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      onClick={() => void saveBankAccount()}
+                      disabled={isSubmitting === 'save-bank-account'}
+                    >
+                      {isSubmitting === 'save-bank-account' ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : null}
+                      {bankAccountForm.bankId ? 'Guardar cambios' : 'Crear cuenta'}
+                    </Button>
+                    <Button variant="outline" onClick={resetBankAccountForm}>
+                      Limpiar
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
           </TabsContent>
         </Tabs>
       </div>

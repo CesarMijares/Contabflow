@@ -16,8 +16,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Bell, Building, CreditCard, TrendingUp, User } from 'lucide-react';
+import { AlertTriangle, Bell, Building, CreditCard, TrendingUp, User } from 'lucide-react';
 import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
+import { useCompanyAccess } from '@/hooks/use-company-access';
+import { formatPlanDate, getRemainingPlanDays, isPlanExpired } from '@/lib/billing';
 
 type JournalEntry = {
   id: string;
@@ -37,6 +39,7 @@ export default function DashboardPage() {
   const { user, userProfile, isLoading } = useAuth();
   const { firestore } = useFirebase();
   const router = useRouter();
+  const { company } = useCompanyAccess();
 
   useEffect(() => {
     if (isLoading) return;
@@ -119,6 +122,10 @@ export default function DashboardPage() {
   }, [journalEntries]);
 
   const notifications = useMemo(() => [], []);
+  const remainingPlanDays = getRemainingPlanDays(company?.planExpiresAt);
+  const planExpired = isPlanExpired(company?.planExpiresAt);
+  const showPlanWarning =
+    planExpired || (remainingPlanDays !== null && [7, 3, 1].includes(remainingPlanDays));
 
 
   if (isLoading) {
@@ -189,16 +196,16 @@ export default function DashboardPage() {
               <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
                 <div>
                   <h1 className="mb-2 font-headline text-3xl font-bold text-gray-900">
-                    ¡Bienvenido de nuevo, {userProfile.name?.split(' ')[0] || 'Usuario'}!
+                    Bienvenido de nuevo, {userProfile.name?.split(' ')[0] || 'Usuario'}
                   </h1>
                   <p className="text-gray-600">
-                    Resumen completo de tu actividad financiera y métricas clave.
+                    Resumen completo de tu actividad financiera y metricas clave.
                     {userProfile.role === 'admin' && ' (Modo Administrador)'}
                   </p>
                   <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-gray-500">
                     <span className="flex items-center gap-1">
                       <User className="h-4 w-4" />
-                      {userProfile.role === 'admin' ? 'Administrador' : 'Usuario Estándar'}
+                      {userProfile.role === 'admin' ? 'Administrador' : 'Usuario estandar'}
                     </span>
                     <span className="flex items-center gap-1">
                       <Building className="h-4 w-4" />
@@ -214,7 +221,7 @@ export default function DashboardPage() {
                     <Building className="mr-2 h-4 w-4" />
                     Gestionar Empresas
                   </Button>
-                  <Button variant="outline" onClick={() => router.push('/transactions')}>
+                  <Button variant="outline" onClick={() => router.push('/libro-diario')}>
                     <CreditCard className="mr-2 h-4 w-4" />
                     Ver Transacciones
                   </Button>
@@ -222,6 +229,33 @@ export default function DashboardPage() {
               </div>
             </CardContent>
           </Card>
+
+          {showPlanWarning && company?.planExpiresAt ? (
+            <Card className="border-amber-200 bg-amber-50">
+              <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3">
+                  <div className="rounded-md bg-amber-100 p-2 text-amber-700">
+                    <AlertTriangle className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="font-semibold text-amber-950">
+                      {planExpired ? 'Tu plan esta vencido' : 'Tu plan esta por vencer'}
+                    </p>
+                    <p className="text-sm text-amber-900">
+                      {planExpired
+                        ? `Vencio el ${formatPlanDate(company.planExpiresAt)}. Renueva para mantener el acceso completo.`
+                        : remainingPlanDays === 1
+                          ? 'Vence manana. Renueva para evitar interrupciones.'
+                          : `Vence en ${remainingPlanDays} dias. Renueva con tiempo para evitar interrupciones.`}
+                    </p>
+                  </div>
+                </div>
+                <Button onClick={() => router.push('/pricing')} className="shrink-0">
+                  Renovar plan
+                </Button>
+              </CardContent>
+            </Card>
+          ) : null}
 
           <div className="grid grid-cols-1 gap-6 md:grid-cols-3" data-tour="dashboard-metrics">
             <Card className="transition-shadow hover:shadow-lg">

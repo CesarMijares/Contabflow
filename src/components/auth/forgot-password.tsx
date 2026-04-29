@@ -44,7 +44,7 @@ export function ForgotPasswordForm() {
       } else if (error.code === 'auth/network-request-failed') {
         setError('Error de conexión. Verifica tu internet.');
       } else {
-        setError(error.message || 'Error al enviar el correo de recuperaciÃ³n.');
+        setError(error.message || 'Error al enviar el correo de recuperación.');
       }
     } finally {
       setLoading(false);
