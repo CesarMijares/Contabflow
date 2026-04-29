@@ -28,13 +28,17 @@ import {
   History,
   FileMinus,
   Lock,
+  Bell,
   type LucideIcon,
 } from 'lucide-react';
 import { useCompanyAccess } from '@/hooks/use-company-access';
 import { Skeleton } from '../ui/skeleton';
 import { evaluateAccess, formatPlanName } from '@/lib/access-control';
 
-const principalMenu = [{ href: '/dashboard', label: 'Resumen', icon: Home }];
+const principalMenu = [
+  { href: '/dashboard', label: 'Resumen', icon: Home },
+  { href: '/notificaciones', label: 'Notificaciones', icon: Bell },
+];
 const contabilidadMenu = [
   { href: '/plan-de-cuentas', label: 'Plan de Cuentas', icon: BookCopy, tourId: 'sidebar-plan-cuentas' },
   { href: '/libro-diario', label: 'Libro Diario', icon: BookOpen, tourId: 'sidebar-libro-diario' },

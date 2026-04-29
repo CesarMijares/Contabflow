@@ -95,20 +95,14 @@ async function validateAccounts(companyId: string, lines: any[]) {
 }
 
 async function validateFiscalRules(companyId: string, entryDate: string, lines: any[]) {
-  // 1. Check for closed accounting period
   const periodId = entryDate.slice(0, 7);
   const periodRef = adminDb.collection('companies').doc(companyId).collection('closed_periods').doc(periodId);
-  
-  try {
-    const periodSnap = await periodRef.get();
-    if (periodSnap.exists) {
-      throwAccountingError('FIS-001', `El período ${periodId} está cerrado y no se pueden registrar nuevas transacciones.`);
-    }
-  } catch (e) {
-    console.warn("Could not check for closed periods. This might be expected if it's the first run.", e);
+
+  const periodSnap = await periodRef.get();
+  if (periodSnap.exists) {
+    throwAccountingError('FIS-001', `El periodo ${periodId} esta cerrado y no se pueden registrar nuevas transacciones.`);
   }
 
-  // 2. Validate VAT (IVA) for sales (assuming 15%)
   const ventaLine = lines.find(l => l.accountName === 'Ventas' && l.haber > 0);
   const ivaLine = lines.find(l => l.accountName === 'IVA por Pagar' && l.haber > 0);
 
@@ -125,7 +119,7 @@ async function validateFiscalRules(companyId: string, entryDate: string, lines: 
 }
 
 export async function POST(request: NextRequest) {
-  console.log("🚀 === INICIO postJournalEntry API ===");
+  console.log("=== INICIO postJournalEntry API ===");
   
   try {
     // 1. VERIFICAR AUTENTICACIÓN
@@ -205,11 +199,11 @@ export async function POST(request: NextRequest) {
       }
     });
 
-    console.log("✅ Asiento creado:", entryRef.id);
+    console.log("Asiento creado:", entryRef.id);
     return NextResponse.json({ success: true, entryId: entryRef.id });
 
   } catch (error: any) {
-    console.error("💥 ERROR:", error);
+    console.error("ERROR:", error);
     
     if (error.code) {
       return NextResponse.json(

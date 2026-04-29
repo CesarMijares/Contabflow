@@ -1,12 +1,32 @@
 'use client';
 
-import { useState } from 'react';
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  collection,
+  doc,
+  documentId,
+  getDoc,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import {
+  Building,
+  Check,
+  Edit,
+  Loader2,
+  Plus,
+  Power,
+  ShieldCheck,
+} from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import {
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
@@ -21,31 +41,99 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Plus, Building, Check, Loader2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { useAuth } from '@/contexts/auth-context';
 import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
-import { doc, collection, query, where, getDoc, updateDoc, documentId } from 'firebase/firestore';
-import { Skeleton } from '@/components/ui/skeleton';
-import { createNewCompany } from '@/services/company-service';
 import { useToast } from '@/hooks/use-toast';
+import { createAuditRecordClient } from '@/lib/audit-client';
+import { createCompany } from '@/services/company-service';
 
 type Company = {
   id: string;
   name: string;
-  role?: string; // Role might be added dynamically
+  legalName?: string;
+  ruc?: string;
+  country?: string;
+  currency?: string;
+  status?: string;
+  plan?: string;
+  subscriptionStatus?: string;
+  planExpiresAt?: unknown;
+  ownerId?: string;
 };
 
-export default function EmpresasPage() {
-  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
-  const [newCompanyName, setNewCompanyName] = useState('');
-  const [isCreating, setIsCreating] = useState(false);
-  const [isSelecting, setIsSelecting] = useState<string | null>(null);
-  const { toast } = useToast();
-  const router = useRouter();
+type CompanyForm = {
+  name: string;
+  legalName: string;
+  ruc: string;
+  country: string;
+  currency: string;
+};
 
+const COUNTRY_LABELS: Record<string, string> = {
+  EC: 'Ecuador',
+  CO: 'Colombia',
+  PE: 'Peru',
+};
+
+const PLAN_LABELS: Record<string, string> = {
+  trial: 'Prueba',
+  basic: 'Basico',
+  pro: 'Profesional',
+  enterprise: 'Empresarial',
+};
+
+function emptyForm(): CompanyForm {
+  return {
+    name: '',
+    legalName: '',
+    ruc: '',
+    country: 'EC',
+    currency: 'USD',
+  };
+}
+
+function formatDate(value: unknown) {
+  if (!value) return 'Sin vencimiento';
+
+  const maybeTimestamp = value as { toDate?: () => Date };
+  const date = typeof maybeTimestamp.toDate === 'function'
+    ? maybeTimestamp.toDate()
+    : new Date(String(value));
+
+  if (Number.isNaN(date.getTime())) return 'Sin vencimiento';
+
+  return new Intl.DateTimeFormat('es-EC', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(date);
+}
+
+export default function EmpresasPage() {
+  const router = useRouter();
+  const { toast } = useToast();
   const { user, userProfile, isLoading: isAuthLoading } = useAuth();
   const { firestore } = useFirebase();
+
+  const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
+  const [createForm, setCreateForm] = useState<CompanyForm>(emptyForm());
+  const [editForm, setEditForm] = useState<CompanyForm>(emptyForm());
+  const [editingCompany, setEditingCompany] = useState<Company | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isSelecting, setIsSelecting] = useState<string | null>(null);
+  const [isTogglingStatus, setIsTogglingStatus] = useState<string | null>(null);
 
   const companiesQuery = useMemoFirebase(() => {
     if (!firestore || !userProfile?.companyIds?.length) return null;
@@ -57,25 +145,54 @@ export default function EmpresasPage() {
 
   const { data: companies, isLoading: areCompaniesLoading } = useCollection<Company>(companiesQuery);
 
+  const activeCompany = useMemo(
+    () => companies?.find((company) => company.id === userProfile?.activeCompanyId) ?? null,
+    [companies, userProfile?.activeCompanyId]
+  );
+
+  const canManageActiveCompany = ['owner', 'admin'].includes(userProfile?.role ?? '');
+  const activeCompaniesCount = companies?.filter((company) => company.status !== 'inactive').length ?? 0;
+  const inactiveCompaniesCount = companies?.filter((company) => company.status === 'inactive').length ?? 0;
+
+  useEffect(() => {
+    if (!isCreateDialogOpen) {
+      setCreateForm(emptyForm());
+    }
+  }, [isCreateDialogOpen]);
+
   const handleCreateCompany = async () => {
-    if (!newCompanyName.trim()) return;
+    if (!createForm.name.trim()) {
+      toast({
+        variant: 'destructive',
+        title: 'Nombre requerido',
+        description: 'Ingresa el nombre comercial de la empresa.',
+      });
+      return;
+    }
 
     setIsCreating(true);
     try {
-      await createNewCompany(newCompanyName);
+      await createCompany({
+        companyName: createForm.name.trim(),
+        legalName: createForm.legalName.trim(),
+        ruc: createForm.ruc.trim(),
+        country: createForm.country,
+        currency: createForm.currency,
+        plan: 'trial',
+      });
+
       toast({
-        title: '¡Empresa Creada!',
-        description: `${newCompanyName} ha sido creada y seleccionada como activa.`,
+        title: 'Empresa creada',
+        description: `${createForm.name.trim()} fue creada y seleccionada como activa.`,
       });
       setIsCreateDialogOpen(false);
-      setNewCompanyName('');
       router.push('/dashboard');
+      router.refresh();
     } catch (error: any) {
       toast({
         variant: 'destructive',
         title: 'Error al crear la empresa',
-        description:
-          error.message || 'No se pudo crear la empresa. Inténtalo de nuevo.',
+        description: error.message || 'No se pudo crear la empresa.',
       });
     } finally {
       setIsCreating(false);
@@ -84,30 +201,166 @@ export default function EmpresasPage() {
 
   const handleSelectCompany = async (companyId: string) => {
     if (!firestore || !user) return;
+
     setIsSelecting(companyId);
     try {
       const userRef = doc(firestore, 'users', user.uid);
       const companyUserRef = doc(firestore, 'companies', companyId, 'users', user.uid);
-
       const companyUserSnap = await getDoc(companyUserRef);
       const role = companyUserSnap.data()?.role || null;
-      
+
       await updateDoc(userRef, {
         activeCompanyId: companyId,
-        role: role,
+        role,
       });
 
+      toast({
+        title: 'Empresa activa actualizada',
+        description: 'El sistema trabajara con la empresa seleccionada.',
+      });
       router.push('/dashboard');
-
+      router.refresh();
     } catch {
       toast({
         variant: 'destructive',
         title: 'Error al seleccionar',
-        description: 'No se pudo seleccionar la empresa.'
-      })
+        description: 'No se pudo seleccionar la empresa.',
+      });
       setIsSelecting(null);
     }
-  }
+  };
+
+  const openEditDialog = (company: Company) => {
+    setEditingCompany(company);
+    setEditForm({
+      name: company.name || '',
+      legalName: company.legalName || '',
+      ruc: company.ruc || '',
+      country: company.country || 'EC',
+      currency: company.currency || 'USD',
+    });
+    setIsEditDialogOpen(true);
+  };
+
+  const handleSaveCompany = async () => {
+    if (!firestore || !user || !editingCompany || !canManageActiveCompany) return;
+
+    if (!editForm.name.trim()) {
+      toast({
+        variant: 'destructive',
+        title: 'Nombre requerido',
+        description: 'Ingresa el nombre comercial de la empresa.',
+      });
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      await updateDoc(doc(firestore, 'companies', editingCompany.id), {
+        name: editForm.name.trim(),
+        legalName: editForm.legalName.trim(),
+        ruc: editForm.ruc.trim(),
+        country: editForm.country,
+        currency: editForm.currency,
+        updatedAt: serverTimestamp(),
+        updatedBy: user.uid,
+      });
+
+      await createAuditRecordClient({
+        firestore,
+        companyId: editingCompany.id,
+        user,
+        profile: userProfile,
+        action: 'UPDATE_COMPANY',
+        module: 'Empresas',
+        description: `Actualizo los datos generales de ${editForm.name.trim()}.`,
+      });
+
+      toast({
+        title: 'Empresa actualizada',
+        description: 'Los datos generales fueron guardados.',
+      });
+      setIsEditDialogOpen(false);
+    } catch (error) {
+      console.error('Error updating company:', error);
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo guardar',
+        description: 'Verifica tus permisos y vuelve a intentarlo.',
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleToggleStatus = async (company: Company) => {
+    if (!firestore || !user || !canManageActiveCompany) return;
+
+    const nextStatus = company.status === 'inactive' ? 'active' : 'inactive';
+    const isCurrentActiveCompany = company.id === userProfile?.activeCompanyId;
+    const replacementCompany = companies?.find(
+      (candidate) => candidate.id !== company.id && candidate.status !== 'inactive'
+    );
+
+    if (nextStatus === 'inactive' && isCurrentActiveCompany && !replacementCompany) {
+      toast({
+        variant: 'destructive',
+        title: 'No se puede inactivar',
+        description: 'Antes debes tener otra empresa activa disponible para seguir operando.',
+      });
+      return;
+    }
+
+    setIsTogglingStatus(company.id);
+    try {
+      await updateDoc(doc(firestore, 'companies', company.id), {
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+        updatedBy: user.uid,
+      });
+
+      await createAuditRecordClient({
+        firestore,
+        companyId: company.id,
+        user,
+        profile: userProfile,
+        action: nextStatus === 'active' ? 'ACTIVATE_COMPANY' : 'DEACTIVATE_COMPANY',
+        module: 'Empresas',
+        description: `${nextStatus === 'active' ? 'Activo' : 'Inactivo'} la empresa ${company.name}.`,
+      });
+
+      if (nextStatus === 'inactive' && isCurrentActiveCompany && replacementCompany) {
+        const replacementMembershipRef = doc(
+          firestore,
+          'companies',
+          replacementCompany.id,
+          'users',
+          user.uid
+        );
+        const replacementMembershipSnap = await getDoc(replacementMembershipRef);
+
+        await updateDoc(doc(firestore, 'users', user.uid), {
+          activeCompanyId: replacementCompany.id,
+          role: replacementMembershipSnap.data()?.role || null,
+        });
+      }
+
+      toast({
+        title: nextStatus === 'active' ? 'Empresa activada' : 'Empresa inactivada',
+        description: 'El estado de la empresa fue actualizado.',
+      });
+      router.refresh();
+    } catch (error) {
+      console.error('Error toggling company status:', error);
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo cambiar el estado',
+        description: 'Verifica tus permisos y vuelve a intentarlo.',
+      });
+    } finally {
+      setIsTogglingStatus(null);
+    }
+  };
 
   const isLoading = isAuthLoading || areCompaniesLoading;
 
@@ -121,50 +374,33 @@ export default function EmpresasPage() {
               Mis Empresas
             </h1>
             <p className="text-sm text-muted-foreground">
-              Selecciona una empresa para trabajar o crea una nueva.
+              Administra empresas, datos fiscales y la empresa activa.
             </p>
           </div>
         </div>
+
         <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
-           <DialogTrigger asChild>
-                <Button
-                  onClick={() => setIsCreateDialogOpen(true)}
-                  className="rounded-[3px]"
-                >
-                  <Plus className="mr-2 h-4 w-4" />
-                  Crear Nueva Empresa
-                </Button>
-              </DialogTrigger>
-          <DialogContent className="sm:max-w-[425px]">
+          <DialogTrigger asChild>
+            <Button className="rounded-[3px]">
+              <Plus className="mr-2 h-4 w-4" />
+              Crear Empresa
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="sm:max-w-[520px]">
             <DialogHeader>
-              <DialogTitle className="font-headline text-xl">
-                Crear Nueva Empresa
-              </DialogTitle>
+              <DialogTitle className="font-headline text-xl">Crear Empresa</DialogTitle>
               <DialogDescription>
-                Ingresa el nombre de tu nueva empresa. Serás el propietario por
-                defecto.
+                Registra los datos base. Luego podras completar la configuracion fiscal.
               </DialogDescription>
             </DialogHeader>
-            <div className="grid gap-4 py-4">
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="name" className="text-right">
-                  Nombre
-                </Label>
-                <Input
-                  id="name"
-                  value={newCompanyName}
-                  onChange={(e) => setNewCompanyName(e.target.value)}
-                  className="col-span-3"
-                  placeholder="El Nombre de tu Empresa"
-                />
-              </div>
-            </div>
+
+            <CompanyFormFields form={createForm} onChange={setCreateForm} />
+
             <DialogFooter>
-              <Button
-                type="submit"
-                onClick={handleCreateCompany}
-                disabled={!newCompanyName || isCreating}
-              >
+              <Button variant="outline" onClick={() => setIsCreateDialogOpen(false)}>
+                Cancelar
+              </Button>
+              <Button onClick={handleCreateCompany} disabled={isCreating || !createForm.name.trim()}>
                 {isCreating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Crear
               </Button>
@@ -174,83 +410,270 @@ export default function EmpresasPage() {
       </header>
 
       <main className="flex-1 overflow-y-auto p-6">
-        <div className="mx-auto max-w-2xl space-y-4">
-          {isLoading ? (
-            Array.from({length: 2}).map((_, i) => (
-              <Card key={i} className="rounded-[5px]">
-                <CardHeader className="flex flex-row items-center justify-between p-4">
-                  <div className="flex items-center gap-4">
-                    <Skeleton className="h-12 w-12 rounded-md" />
-                    <div>
-                      <Skeleton className="h-6 w-48" />
-                      <Skeleton className="mt-2 h-4 w-32" />
-                    </div>
-                  </div>
-                  <Skeleton className="h-8 w-8" />
-                </CardHeader>
-              </Card>
-            ))
-          ) : companies && companies.length > 0 ? (
-            companies.map(company => (
-              <Card
-                key={company.id}
-                className="rounded-[5px] transition-all hover:shadow-md hover:border-primary"
-              >
-                <CardHeader className="flex flex-row items-center justify-between p-4">
-                  <div className="flex items-center gap-4">
-                    <div className="rounded-md bg-muted p-3">
-                      <Building className="h-6 w-6 text-muted-foreground" />
-                    </div>
-                    <div>
-                      <CardTitle className="text-lg font-semibold">
-                        {company.name}
-                      </CardTitle>
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        {company.id === userProfile?.activeCompanyId && (
-                           <Badge
-                            variant="default"
-                            className="rounded-sm capitalize bg-green-100 text-green-800"
-                          >
-                            Activa
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  <Button size="sm" onClick={() => handleSelectCompany(company.id)} disabled={isSelecting !== null || company.id === userProfile?.activeCompanyId}>
-                    {isSelecting === company.id ? (
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin"/>
-                    ) : (
-                      <Check className="mr-2 h-4 w-4" />
-                    )}
-                    Seleccionar
-                  </Button>
-                </CardHeader>
-              </Card>
-            ))
-          ) : (
-            <Card className="rounded-[5px]">
-              <CardContent className="flex flex-col items-center justify-center gap-4 p-8 text-center">
-                <Building className="h-12 w-12 text-muted-foreground" />
-                <h3 className="text-xl font-semibold text-foreground">
-                  No perteneces a ninguna empresa
-                </h3>
-                <p className="text-sm text-muted-foreground">
-                  Crea tu primera empresa para empezar a gestionar tu
-                  contabilidad.
-                </p>
-                <Button
-                  onClick={() => setIsCreateDialogOpen(true)}
-                  className="rounded-[3px]"
-                >
-                  <Plus className="mr-2 h-4 w-4" />
-                  Crear Primera Empresa
-                </Button>
+        <div className="mx-auto max-w-5xl space-y-6">
+          <div className="grid gap-4 md:grid-cols-3">
+            <Card>
+              <CardContent className="flex items-center justify-between p-5">
+                <div>
+                  <p className="text-sm text-muted-foreground">Empresas</p>
+                  <p className="text-2xl font-bold">{companies?.length ?? 0}</p>
+                </div>
+                <Building className="h-7 w-7 text-primary" />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="flex items-center justify-between p-5">
+                <div>
+                  <p className="text-sm text-muted-foreground">Activas</p>
+                  <p className="text-2xl font-bold">{activeCompaniesCount}</p>
+                </div>
+                <ShieldCheck className="h-7 w-7 text-emerald-600" />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="flex items-center justify-between p-5">
+                <div>
+                  <p className="text-sm text-muted-foreground">Inactivas</p>
+                  <p className="text-2xl font-bold">{inactiveCompaniesCount}</p>
+                </div>
+                <Power className="h-7 w-7 text-amber-600" />
+              </CardContent>
+            </Card>
+          </div>
+
+          {activeCompany && (
+            <Card className="rounded-[5px] border-primary/30 bg-primary/5">
+              <CardHeader>
+                <CardTitle className="text-lg">Empresa activa</CardTitle>
+                <CardDescription>
+                  Todos los modulos trabajan actualmente con esta empresa.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                <InfoItem label="Nombre" value={activeCompany.name} />
+                <InfoItem label="RUC" value={activeCompany.ruc || 'Sin registrar'} />
+                <InfoItem label="Plan" value={PLAN_LABELS[activeCompany.plan || 'trial'] || activeCompany.plan || 'Prueba'} />
+                <InfoItem label="Vence" value={formatDate(activeCompany.planExpiresAt)} />
               </CardContent>
             </Card>
           )}
+
+          <div className="space-y-4">
+            {isLoading ? (
+              Array.from({ length: 3 }).map((_, index) => (
+                <Card key={index} className="rounded-[5px]">
+                  <CardContent className="p-5">
+                    <Skeleton className="h-20 w-full" />
+                  </CardContent>
+                </Card>
+              ))
+            ) : companies && companies.length > 0 ? (
+              companies.map((company) => {
+                const isActive = company.id === userProfile?.activeCompanyId;
+                const isInactive = company.status === 'inactive';
+                const canEditThisCompany = isActive && canManageActiveCompany;
+
+                return (
+                  <Card
+                    key={company.id}
+                    className="rounded-[5px] transition-all hover:border-primary hover:shadow-md"
+                  >
+                    <CardContent className="p-5">
+                      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="flex min-w-0 items-start gap-4">
+                          <div className="rounded-md bg-muted p-3">
+                            <Building className="h-6 w-6 text-muted-foreground" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h2 className="truncate text-lg font-semibold">{company.name}</h2>
+                              {isActive && (
+                                <Badge className="rounded-sm bg-green-100 text-green-800">
+                                  Activa
+                                </Badge>
+                              )}
+                              <Badge
+                                variant="outline"
+                                className={isInactive ? 'border-amber-200 bg-amber-50 text-amber-700' : ''}
+                              >
+                                {isInactive ? 'Inactiva' : 'Operativa'}
+                              </Badge>
+                            </div>
+                            <div className="mt-2 grid gap-1 text-sm text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
+                              <span>RUC: {company.ruc || 'Sin registrar'}</span>
+                              <span>Pais: {COUNTRY_LABELS[company.country || 'EC'] || company.country}</span>
+                              <span>Moneda: {company.currency || 'USD'}</span>
+                              <span>Plan: {PLAN_LABELS[company.plan || 'trial'] || company.plan || 'Prueba'}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                          {canEditThisCompany && (
+                            <>
+                              <div className="flex items-center gap-2 rounded-md border px-3 py-2">
+                                <Switch
+                                  checked={!isInactive}
+                                  disabled={isTogglingStatus === company.id}
+                                  onCheckedChange={() => void handleToggleStatus(company)}
+                                />
+                                <span className="text-sm">{isInactive ? 'Inactiva' : 'Activa'}</span>
+                              </div>
+                              <Button variant="outline" size="sm" onClick={() => openEditDialog(company)}>
+                                <Edit className="mr-2 h-4 w-4" />
+                                Editar
+                              </Button>
+                            </>
+                          )}
+
+                          <Button
+                            size="sm"
+                            onClick={() => void handleSelectCompany(company.id)}
+                            disabled={isSelecting !== null || isActive || isInactive}
+                          >
+                            {isSelecting === company.id ? (
+                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            ) : (
+                              <Check className="mr-2 h-4 w-4" />
+                            )}
+                            Seleccionar
+                          </Button>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })
+            ) : (
+              <Card className="rounded-[5px]">
+                <CardContent className="flex flex-col items-center justify-center gap-4 p-8 text-center">
+                  <Building className="h-12 w-12 text-muted-foreground" />
+                  <h3 className="text-xl font-semibold text-foreground">
+                    No perteneces a ninguna empresa
+                  </h3>
+                  <p className="text-sm text-muted-foreground">
+                    Crea tu primera empresa para empezar a gestionar tu contabilidad.
+                  </p>
+                  <Button onClick={() => setIsCreateDialogOpen(true)} className="rounded-[3px]">
+                    <Plus className="mr-2 h-4 w-4" />
+                    Crear Primera Empresa
+                  </Button>
+                </CardContent>
+              </Card>
+            )}
+          </div>
         </div>
       </main>
+
+      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+        <DialogContent className="sm:max-w-[520px]">
+          <DialogHeader>
+            <DialogTitle className="font-headline text-xl">Editar Empresa</DialogTitle>
+            <DialogDescription>
+              Actualiza los datos generales de la empresa activa.
+            </DialogDescription>
+          </DialogHeader>
+
+          <CompanyFormFields form={editForm} onChange={setEditForm} />
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
+              Cancelar
+            </Button>
+            <Button onClick={handleSaveCompany} disabled={isSaving || !editForm.name.trim()}>
+              {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Guardar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function InfoItem({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="font-medium">{value}</p>
+    </div>
+  );
+}
+
+function CompanyFormFields({
+  form,
+  onChange,
+}: {
+  form: CompanyForm;
+  onChange: Dispatch<SetStateAction<CompanyForm>>;
+}) {
+  return (
+    <div className="grid gap-4 py-4">
+      <div className="space-y-2">
+        <Label htmlFor="company-name">Nombre comercial *</Label>
+        <Input
+          id="company-name"
+          value={form.name}
+          onChange={(event) => onChange((current) => ({ ...current, name: event.target.value }))}
+          placeholder="Mi Empresa"
+        />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="legal-name">Razon social</Label>
+        <Input
+          id="legal-name"
+          value={form.legalName}
+          onChange={(event) => onChange((current) => ({ ...current, legalName: event.target.value }))}
+          placeholder="Mi Empresa S.A."
+        />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="ruc">RUC</Label>
+        <Input
+          id="ruc"
+          value={form.ruc}
+          onChange={(event) => onChange((current) => ({ ...current, ruc: event.target.value }))}
+          placeholder="1790012345001"
+        />
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-2">
+          <Label>Pais</Label>
+          <Select
+            value={form.country}
+            onValueChange={(country) => onChange((current) => ({ ...current, country }))}
+          >
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="EC">Ecuador</SelectItem>
+              <SelectItem value="CO">Colombia</SelectItem>
+              <SelectItem value="PE">Peru</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-2">
+          <Label>Moneda</Label>
+          <Select
+            value={form.currency}
+            onValueChange={(currency) => onChange((current) => ({ ...current, currency }))}
+          >
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="USD">USD</SelectItem>
+              <SelectItem value="COP">COP</SelectItem>
+              <SelectItem value="PEN">PEN</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
     </div>
   );
 }

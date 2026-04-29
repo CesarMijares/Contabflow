@@ -6,6 +6,8 @@ const EXPIRED_STATUS = "expired";
 const ACTIVE_STATUSES = ["active", "trialing"];
 const REMINDER_DAYS = [7, 3, 1];
 
+type NotificationSeverity = "info" | "warning" | "critical";
+
 function timestampToMillis(value: FirebaseFirestore.Timestamp | Date | string | number | undefined) {
   if (!value) return null;
   if (value instanceof admin.firestore.Timestamp) return value.toMillis();
@@ -84,6 +86,7 @@ async function expireCompany(
     action: "PLAN_EXPIRED",
     source: "scheduled_function",
     companyId: companyDoc.id,
+    companyName: companyData.name ?? null,
     ownerId: companyData.ownerId ?? null,
     plan: companyData.plan ?? "trial",
     previousSubscriptionStatus: companyData.subscriptionStatus ?? null,
@@ -93,12 +96,45 @@ async function expireCompany(
     createdAt: now,
   });
 
+  await createCompanyNotification(
+    companyDoc,
+    {
+      type: "PLAN_EXPIRED",
+      title: "Plan vencido",
+      description: "Tu plan vencio. Renueva para mantener el acceso completo.",
+      href: "/pricing",
+      severity: "critical",
+    },
+    now
+  );
+
   return true;
 }
 
 function getRemainingDays(expiresAtMillis: number, nowMillis: number) {
   const diff = expiresAtMillis - nowMillis;
   return Math.ceil(diff / (1000 * 60 * 60 * 24));
+}
+
+async function createCompanyNotification(
+  companyDoc: FirebaseFirestore.QueryDocumentSnapshot,
+  data: {
+    type: string;
+    title: string;
+    description: string;
+    href: string;
+    severity: NotificationSeverity;
+    remainingDays?: number;
+  },
+  now: FirebaseFirestore.Timestamp
+) {
+  await companyDoc.ref.collection("notifications").add({
+    ...data,
+    source: "billing",
+    isActive: true,
+    readBy: [],
+    createdAt: now,
+  });
 }
 
 async function createExpirationReminder(
@@ -131,6 +167,7 @@ async function createExpirationReminder(
     action: "PLAN_EXPIRATION_REMINDER",
     source: "scheduled_function",
     companyId: companyDoc.id,
+    companyName: companyData.name ?? null,
     ownerId: companyData.ownerId ?? null,
     plan: companyData.plan ?? "trial",
     subscriptionStatus: companyData.subscriptionStatus ?? null,
@@ -139,6 +176,22 @@ async function createExpirationReminder(
     planExpiresAt: companyData.planExpiresAt ?? null,
     createdAt: now,
   });
+
+  await createCompanyNotification(
+    companyDoc,
+    {
+      type: "PLAN_EXPIRATION_REMINDER",
+      title: "Tu plan esta por vencer",
+      description:
+        remainingDays === 1
+          ? "Tu plan vence manana. Renueva para evitar interrupciones."
+          : `Tu plan vence en ${remainingDays} dias. Renueva con tiempo para evitar interrupciones.`,
+      href: "/pricing",
+      severity: remainingDays === 1 ? "critical" : "warning",
+      remainingDays,
+    },
+    now
+  );
 
   return true;
 }
@@ -155,7 +208,6 @@ export const expirePlansDaily = functions
       .get();
 
     let expiredCount = 0;
-    let reminderCount = 0;
 
     for (const companyDoc of companiesSnap.docs) {
       const expired = await expireCompany(companyDoc, now);

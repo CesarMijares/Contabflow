@@ -38,37 +38,38 @@ const DEFAULT_RULE: RouteRule = {
   prefix: '/',
   minPlan: 'trial',
   roles: ['owner', 'admin', 'accountant'],
-  label: 'Módulo',
+  label: 'Modulo',
 };
 
 const ROUTE_RULES: RouteRule[] = [
   { prefix: '/dashboard', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Resumen' },
+  { prefix: '/notificaciones', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Notificaciones' },
   { prefix: '/accounts', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Plan de Cuentas' },
   { prefix: '/plan-de-cuentas', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Plan de Cuentas' },
   { prefix: '/transactions', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Libro Diario' },
   { prefix: '/libro-diario', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Libro Diario' },
   { prefix: '/libro-mayor', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Libro Mayor' },
   { prefix: '/asientos', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Asientos' },
-  { prefix: '/balance-comprobacion', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Balance de Comprobación' },
-  { prefix: '/periodos', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Períodos' },
+  { prefix: '/balance-comprobacion', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Balance de Comprobacion' },
+  { prefix: '/periodos', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Periodos' },
   { prefix: '/clientes', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Clientes' },
   { prefix: '/proveedores', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Proveedores' },
   { prefix: '/inventario', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Inventario' },
-  { prefix: '/facturacion', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Facturación' },
-  { prefix: '/facturacion-fisica', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Facturación Física' },
-  { prefix: '/notas-credito', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Notas de Crédito' },
-  { prefix: '/tesoreria', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Tesorería' },
+  { prefix: '/facturacion', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Facturacion' },
+  { prefix: '/facturacion-fisica', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Facturacion Fisica' },
+  { prefix: '/notas-credito', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Notas de Credito' },
+  { prefix: '/tesoreria', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Tesoreria' },
   { prefix: '/estados-financieros', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Estados Financieros' },
   { prefix: '/reports', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Reportes' },
   { prefix: '/reportes-detallados', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Reportes' },
-  { prefix: '/produccion', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Producción' },
-  { prefix: '/conciliacion', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Conciliación Bancaria' },
-  { prefix: '/tributos-sri', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Módulos Tributarios' },
-  { prefix: '/auditoria', minPlan: 'pro', roles: ['owner', 'admin'], label: 'Auditoría' },
+  { prefix: '/produccion', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Produccion' },
+  { prefix: '/conciliacion', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Conciliacion Bancaria' },
+  { prefix: '/tributos-sri', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Modulos Tributarios' },
+  { prefix: '/auditoria', minPlan: 'pro', roles: ['owner', 'admin'], label: 'Auditoria' },
   { prefix: '/seguridad', minPlan: 'pro', roles: ['owner', 'admin'], label: 'Seguridad' },
   { prefix: '/usuarios-roles', minPlan: 'basic', roles: ['owner', 'admin'], label: 'Usuarios y Roles' },
   { prefix: '/empresas', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Empresas' },
-  { prefix: '/settings', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Configuración General' },
+  { prefix: '/settings', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Configuracion General' },
   { prefix: '/pricing', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Planes' },
   { prefix: '/payment-success', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Pago' },
 ];
@@ -128,7 +129,7 @@ export function evaluateAccess(pathname: string, context: AccessContext) {
   if (!role) {
     return {
       allowed: false,
-      reason: 'Tu usuario no tiene un rol válido en la empresa activa.',
+      reason: 'Tu usuario no tiene un rol valido en la empresa activa.',
       rule,
       role,
       plan,
@@ -138,7 +139,7 @@ export function evaluateAccess(pathname: string, context: AccessContext) {
   if (companyStatus !== 'active') {
     return {
       allowed: false,
-      reason: 'La empresa activa está suspendida o inactiva.',
+      reason: 'La empresa activa esta suspendida o inactiva.',
       rule,
       role,
       plan,
@@ -148,7 +149,7 @@ export function evaluateAccess(pathname: string, context: AccessContext) {
   if (!isSubscriptionAllowed(plan, context.subscriptionStatus)) {
     return {
       allowed: false,
-      reason: 'La suscripción actual no permite operar este módulo.',
+      reason: 'La suscripcion actual no permite operar este modulo.',
       rule,
       role,
       plan,
@@ -158,7 +159,7 @@ export function evaluateAccess(pathname: string, context: AccessContext) {
   if (isPlanExpired(context.planExpiresAt)) {
     return {
       allowed: false,
-      reason: 'La vigencia del plan expiró. Debes renovar antes de seguir operando.',
+      reason: 'La vigencia del plan expiro. Debes renovar antes de seguir operando.',
       rule,
       role,
       plan,
@@ -178,7 +179,7 @@ export function evaluateAccess(pathname: string, context: AccessContext) {
   if (!hasRequiredPlan(plan, rule.minPlan)) {
     return {
       allowed: false,
-      reason: `${rule.label} requiere como mínimo el plan ${formatPlanName(rule.minPlan)}.`,
+      reason: `${rule.label} requiere como minimo el plan ${formatPlanName(rule.minPlan)}.`,
       rule,
       role,
       plan,
@@ -197,7 +198,7 @@ export function evaluateAccess(pathname: string, context: AccessContext) {
 export function formatPlanName(plan: AppPlan) {
   switch (plan) {
     case 'basic':
-      return 'Básico';
+      return 'Basico';
     case 'pro':
       return 'Profesional';
     case 'enterprise':

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { FileSpreadsheet, Loader2, ShieldCheck, ShieldX, Wallet } from 'lucide-react';
+import { CalendarClock, FileSpreadsheet, Loader2, ShieldCheck, ShieldX, Wallet } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -22,6 +22,36 @@ function normalizeText(value: unknown) {
   return String(value || '')
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
+}
+
+function formatAuditDate(value: any) {
+  if (!value) return '-';
+  const seconds = value.seconds ?? value._seconds;
+  const date =
+    typeof seconds === 'number'
+      ? new Date(seconds * 1000)
+      : new Date(String(value));
+
+  if (Number.isNaN(date.getTime())) return '-';
+
+  return date.toLocaleString('es-EC', {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function formatPlanEventAction(action: string) {
+  switch (action) {
+    case 'PLAN_EXPIRATION_REMINDER':
+      return 'Aviso de vencimiento';
+    case 'PLAN_EXPIRED':
+      return 'Plan vencido';
+    default:
+      return action;
+  }
 }
 
 export default function AdminBillingPage() {
@@ -152,6 +182,14 @@ export default function AdminBillingPage() {
   const inactiveBankAccounts = useMemo(
     () => bankAccounts.filter((account) => account.isActive === false),
     [bankAccounts]
+  );
+
+  const planEvents = useMemo(
+    () =>
+      billingAuditLog.filter((entry) =>
+        ['PLAN_EXPIRATION_REMINDER', 'PLAN_EXPIRED'].includes(String(entry.action || ''))
+      ),
+    [billingAuditLog]
   );
 
   const handleAction = async (requestId: string, action: 'APPROVE' | 'OBSERVE' | 'REJECT') => {
@@ -409,6 +447,7 @@ export default function AdminBillingPage() {
             <TabsTrigger value="stripe">Stripe</TabsTrigger>
             <TabsTrigger value="bank">Estado de cuenta</TabsTrigger>
             <TabsTrigger value="accounts">Cuentas bancarias</TabsTrigger>
+            <TabsTrigger value="plan-events">Eventos de plan</TabsTrigger>
           </TabsList>
 
           <TabsContent value="manual">
@@ -848,6 +887,56 @@ export default function AdminBillingPage() {
                 </CardContent>
               </Card>
             </div>
+          </TabsContent>
+
+          <TabsContent value="plan-events">
+            <Card>
+              <CardHeader>
+                <CardTitle>Eventos automaticos de plan</CardTitle>
+                <CardDescription>
+                  Avisos de vencimiento y expiraciones generadas por las funciones programadas.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {planEvents.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed p-10 text-center text-muted-foreground">
+                    <CalendarClock className="h-8 w-8" />
+                    <p>No hay eventos automaticos de plan registrados.</p>
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Fecha</TableHead>
+                        <TableHead>Evento</TableHead>
+                        <TableHead>Empresa</TableHead>
+                        <TableHead>Plan</TableHead>
+                        <TableHead>Dias</TableHead>
+                        <TableHead>Estado</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {planEvents.map((entry) => (
+                        <TableRow key={entry.id}>
+                          <TableCell>{formatAuditDate(entry.createdAt)}</TableCell>
+                          <TableCell className="font-medium">
+                            {formatPlanEventAction(String(entry.action || ''))}
+                          </TableCell>
+                          <TableCell>{entry.companyName || entry.companyId || '-'}</TableCell>
+                          <TableCell>{entry.plan || '-'}</TableCell>
+                          <TableCell>
+                            {entry.remainingDays !== undefined && entry.remainingDays !== null
+                              ? `${entry.remainingDays} dias`
+                              : '-'}
+                          </TableCell>
+                          <TableCell>{entry.subscriptionStatus || '-'}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+              </CardContent>
+            </Card>
           </TabsContent>
         </Tabs>
       </div>

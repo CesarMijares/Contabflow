@@ -1,14 +1,17 @@
 'use client';
 
+import { useMemo, useState } from 'react';
+import { collection, deleteDoc, doc, orderBy, query, serverTimestamp, setDoc } from 'firebase/firestore';
+import { BookLock, CalendarClock, CheckCircle2, Lock, RotateCcw } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
-  CardFooter
 } from '@/components/ui/card';
 import {
   Table,
@@ -19,8 +22,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { cn } from '@/lib/utils';
-import { CheckCircle2, Lock, BookLock, CalendarClock } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -32,17 +33,213 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useAuth } from '@/contexts/auth-context';
+import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
+import { useToast } from '@/hooks/use-toast';
+import { useCompanyAccess } from '@/hooks/use-company-access';
+import { createAuditRecordClient } from '@/lib/audit-client';
+import { cn } from '@/lib/utils';
 
-const periodos = [
-  { anio: 2026, mes: 'Enero', inicio: '01/01/2026', fin: '31/01/2026', estado: 'Abierto' },
-  { anio: 2025, mes: 'Diciembre', inicio: '01/12/2025', fin: '31/12/2025', estado: 'Cerrado' },
-  { anio: 2025, mes: 'Noviembre', inicio: '01/11/2025', fin: '30/11/2025', estado: 'Cerrado' },
-  { anio: 2025, mes: 'Octubre', inicio: '01/10/2025', fin: '31/10/2025', estado: 'Cerrado' },
-  { anio: 2025, mes: 'Septiembre', inicio: '01/09/2025', fin: '30/09/2025', estado: 'Cerrado' },
-];
+type ClosedPeriod = {
+  id: string;
+  year?: number;
+  month?: number;
+  periodId?: string;
+  startDate?: string;
+  endDate?: string;
+  status?: string;
+  closedAt?: unknown;
+  closedBy?: string;
+};
+
+type JournalEntry = {
+  id: string;
+  date?: string;
+  status?: string;
+};
+
+type PeriodRow = {
+  id: string;
+  year: number;
+  month: number;
+  monthName: string;
+  startDate: string;
+  endDate: string;
+  isClosed: boolean;
+  entriesCount: number;
+  closedPeriod?: ClosedPeriod;
+};
+
+const monthFormatter = new Intl.DateTimeFormat('es-EC', { month: 'long' });
+
+function formatInputDate(date: Date) {
+  return date.toISOString().slice(0, 10);
+}
+
+function formatDisplayDate(value: string) {
+  const [year, month, day] = value.split('-');
+  return `${day}/${month}/${year}`;
+}
+
+function formatPeriodId(year: number, monthIndex: number) {
+  return `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
+}
+
+function buildRecentPeriods(months = 12) {
+  const now = new Date();
+  return Array.from({ length: months }, (_, index) => {
+    const date = new Date(now.getFullYear(), now.getMonth() - index, 1);
+    const year = date.getFullYear();
+    const month = date.getMonth();
+    const start = new Date(year, month, 1);
+    const end = new Date(year, month + 1, 0);
+
+    return {
+      id: formatPeriodId(year, month),
+      year,
+      month: month + 1,
+      monthName: monthFormatter.format(start),
+      startDate: formatInputDate(start),
+      endDate: formatInputDate(end),
+    };
+  });
+}
 
 export default function PeriodosPage() {
-  const periodoActual = periodos.find(p => p.estado === 'Abierto');
+  const { user, userProfile } = useAuth();
+  const { firestore } = useFirebase();
+  const { toast } = useToast();
+  const { role } = useCompanyAccess();
+  const [submittingPeriodId, setSubmittingPeriodId] = useState<string | null>(null);
+
+  const activeCompanyId = userProfile?.activeCompanyId ?? '';
+  const canManagePeriods = ['owner', 'admin', 'accountant'].includes(role ?? '');
+
+  const closedPeriodsQuery = useMemoFirebase(() => {
+    if (!firestore || !activeCompanyId) return null;
+    return query(
+      collection(firestore, 'companies', activeCompanyId, 'closed_periods'),
+      orderBy('periodId', 'desc')
+    );
+  }, [activeCompanyId, firestore]);
+
+  const journalEntriesQuery = useMemoFirebase(() => {
+    if (!firestore || !activeCompanyId) return null;
+    return query(collection(firestore, 'companies', activeCompanyId, 'journal_entries'));
+  }, [activeCompanyId, firestore]);
+
+  const { data: closedPeriods, isLoading: isLoadingClosedPeriods } =
+    useCollection<ClosedPeriod>(closedPeriodsQuery);
+  const { data: journalEntries, isLoading: isLoadingEntries } =
+    useCollection<JournalEntry>(journalEntriesQuery);
+
+  const periodRows = useMemo<PeriodRow[]>(() => {
+    const closedMap = new Map((closedPeriods ?? []).map((period) => [period.id, period]));
+    const entriesByPeriod = new Map<string, number>();
+
+    (journalEntries ?? []).forEach((entry) => {
+      if (!entry.date || entry.status === 'DRAFT') return;
+      const periodId = entry.date.slice(0, 7);
+      entriesByPeriod.set(periodId, (entriesByPeriod.get(periodId) ?? 0) + 1);
+    });
+
+    return buildRecentPeriods(12).map((period) => {
+      const closedPeriod = closedMap.get(period.id);
+      return {
+        ...period,
+        isClosed: Boolean(closedPeriod),
+        entriesCount: entriesByPeriod.get(period.id) ?? 0,
+        closedPeriod,
+      };
+    });
+  }, [closedPeriods, journalEntries]);
+
+  const currentPeriod = periodRows[0];
+  const currentYear = new Date().getFullYear();
+  const currentYearRows = periodRows.filter((period) => period.year === currentYear);
+  const closedCurrentYearCount = currentYearRows.filter((period) => period.isClosed).length;
+  const canCloseYear = currentYearRows.length === 12 && closedCurrentYearCount === 12;
+  const isLoading = isLoadingClosedPeriods || isLoadingEntries;
+
+  const closePeriod = async (period: PeriodRow) => {
+    if (!firestore || !activeCompanyId || !user || !canManagePeriods) return;
+
+    setSubmittingPeriodId(period.id);
+    try {
+      await setDoc(
+        doc(firestore, 'companies', activeCompanyId, 'closed_periods', period.id),
+        {
+          periodId: period.id,
+          year: period.year,
+          month: period.month,
+          startDate: period.startDate,
+          endDate: period.endDate,
+          status: 'CLOSED',
+          entriesCount: period.entriesCount,
+          closedBy: user.uid,
+          closedAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      await createAuditRecordClient({
+        firestore,
+        companyId: activeCompanyId,
+        user,
+        profile: userProfile,
+        action: 'CLOSE_PERIOD',
+        module: 'Periodos Contables',
+        description: `Cerro el periodo ${period.id}.`,
+      });
+      toast({
+        title: 'Periodo cerrado',
+        description: `El periodo ${period.id} quedo bloqueado para nuevos asientos.`,
+      });
+    } catch (error) {
+      console.error('Error closing period:', error);
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo cerrar el periodo',
+        description: 'Verifica tus permisos y vuelve a intentarlo.',
+      });
+    } finally {
+      setSubmittingPeriodId(null);
+    }
+  };
+
+  const reopenPeriod = async (period: PeriodRow) => {
+    if (!firestore || !activeCompanyId || !user || !canManagePeriods) return;
+
+    setSubmittingPeriodId(period.id);
+    try {
+      await deleteDoc(doc(firestore, 'companies', activeCompanyId, 'closed_periods', period.id));
+
+      await createAuditRecordClient({
+        firestore,
+        companyId: activeCompanyId,
+        user,
+        profile: userProfile,
+        action: 'REOPEN_PERIOD',
+        module: 'Periodos Contables',
+        description: `Reabrio el periodo ${period.id}.`,
+      });
+      toast({
+        title: 'Periodo reabierto',
+        description: `El periodo ${period.id} vuelve a aceptar movimientos contables.`,
+      });
+    } catch (error) {
+      console.error('Error reopening period:', error);
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo reabrir el periodo',
+        description: 'Verifica tus permisos y vuelve a intentarlo.',
+      });
+    } finally {
+      setSubmittingPeriodId(null);
+    }
+  };
 
   return (
     <div className="flex h-full flex-col bg-background">
@@ -54,118 +251,236 @@ export default function PeriodosPage() {
               Periodos Contables
             </h1>
             <p className="text-sm text-muted-foreground">
-              Gestiona los ciclos contables y realiza los cierres.
+              Controla cierres mensuales y bloqueo de registros contables.
             </p>
           </div>
         </div>
       </header>
-      
+
       <main className="flex-1 overflow-y-auto p-6">
-        <div className="mx-auto max-w-4xl space-y-6">
+        <div className="mx-auto max-w-5xl space-y-6">
+          <div className="grid gap-4 md:grid-cols-3">
+            <Card>
+              <CardContent className="flex items-center justify-between p-5">
+                <div>
+                  <p className="text-sm text-muted-foreground">Periodo actual</p>
+                  <p className="text-xl font-bold capitalize">
+                    {currentPeriod ? `${currentPeriod.monthName} ${currentPeriod.year}` : '-'}
+                  </p>
+                </div>
+                <CalendarClock className="h-7 w-7 text-primary" />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="flex items-center justify-between p-5">
+                <div>
+                  <p className="text-sm text-muted-foreground">Cerrados visibles</p>
+                  <p className="text-xl font-bold">{periodRows.filter((period) => period.isClosed).length}</p>
+                </div>
+                <Lock className="h-7 w-7 text-emerald-600" />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="flex items-center justify-between p-5">
+                <div>
+                  <p className="text-sm text-muted-foreground">Abiertos visibles</p>
+                  <p className="text-xl font-bold">{periodRows.filter((period) => !period.isClosed).length}</p>
+                </div>
+                <CheckCircle2 className="h-7 w-7 text-blue-600" />
+              </CardContent>
+            </Card>
+          </div>
+
           <Card className="rounded-[5px]">
             <CardHeader>
-              <CardTitle className="font-headline text-xl">
-                Cierre de Periodo
-              </CardTitle>
+              <CardTitle className="font-headline text-xl">Cierre de Periodo</CardTitle>
               <CardDescription>
-                Realiza el cierre del periodo actual para generar los resultados y bloquear los registros.
+                Al cerrar un mes, el sistema bloquea nuevos asientos con fecha dentro de ese periodo.
               </CardDescription>
+              {!canManagePeriods && (
+                <p className="text-sm font-medium text-amber-700">
+                  Tu rol permite consultar periodos, pero no cerrarlos ni reabrirlos.
+                </p>
+              )}
             </CardHeader>
             <CardContent>
-              {periodoActual ? (
+              {isLoading ? (
+                <Skeleton className="h-24 w-full" />
+              ) : currentPeriod ? (
                 <div className="flex flex-col items-start gap-4 rounded-lg border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-4">
-                     <div className="hidden sm:flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
-                        <CalendarClock className="h-6 w-6 text-primary" />
-                     </div>
+                    <div className="hidden h-12 w-12 items-center justify-center rounded-lg bg-primary/10 sm:flex">
+                      <CalendarClock className="h-6 w-6 text-primary" />
+                    </div>
                     <div>
-                      <p className="font-semibold text-foreground">Periodo Actual Abierto</p>
-                      <p className="text-2xl font-bold text-primary">
-                        {periodoActual.mes} {periodoActual.anio}
+                      <p className="font-semibold text-foreground">
+                        {currentPeriod.isClosed ? 'Periodo actual cerrado' : 'Periodo actual abierto'}
+                      </p>
+                      <p className="text-2xl font-bold capitalize text-primary">
+                        {currentPeriod.monthName} {currentPeriod.year}
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        {formatDisplayDate(currentPeriod.startDate)} - {formatDisplayDate(currentPeriod.endDate)}
                       </p>
                     </div>
                   </div>
-                   <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                       <Button className="w-full sm:w-auto" disabled={!periodoActual}>
+
+                  {currentPeriod.isClosed ? (
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button
+                          variant="outline"
+                          className="w-full sm:w-auto"
+                          disabled={!canManagePeriods || submittingPeriodId === currentPeriod.id}
+                        >
+                          <RotateCcw className="mr-2 h-4 w-4" />
+                          Reabrir periodo
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Reabrir periodo actual</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            El periodo {currentPeriod.id} volvera a aceptar movimientos contables. Usa esta accion solo si necesitas corregir registros.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                          <AlertDialogAction onClick={() => void reopenPeriod(currentPeriod)}>
+                            Confirmar reapertura
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  ) : (
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button
+                          className="w-full sm:w-auto"
+                          disabled={!canManagePeriods || submittingPeriodId === currentPeriod.id}
+                        >
                           <Lock className="mr-2 h-4 w-4" />
-                          Realizar Cierre Mensual
-                       </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>¿Confirmas el cierre del periodo?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          Esta acción es irreversible. Una vez cerrado el periodo de <strong>{periodoActual.mes} {periodoActual.anio}</strong>, no podrás agregar ni modificar asientos contables. Se generará el asiento de cierre de resultados.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                        <AlertDialogAction>Confirmar Cierre</AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
+                          Cerrar periodo
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Confirmar cierre del periodo</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            Una vez cerrado el periodo {currentPeriod.id}, no se podran registrar ni publicar asientos con fecha dentro de ese mes.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                          <AlertDialogAction onClick={() => void closePeriod(currentPeriod)}>
+                            Confirmar cierre
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  )}
                 </div>
               ) : (
                 <div className="flex items-center justify-center p-8 text-center">
-                    <p className="text-muted-foreground">No hay periodos abiertos.</p>
+                  <p className="text-muted-foreground">No hay periodos disponibles.</p>
                 </div>
               )}
             </CardContent>
-             <CardFooter className="flex-col items-start gap-4 border-t p-6 md:flex-row md:items-center md:justify-between">
-                <div>
-                  <h3 className="font-semibold">Cierre Anual</h3>
-                  <p className="text-sm text-muted-foreground">
-                    El cierre anual se habilita cuando todos los meses del año fiscal están cerrados.
-                  </p>
-                </div>
-                <Button variant="outline" disabled>
-                  <BookLock className="mr-2 h-4 w-4" />
-                  Realizar Cierre Anual 2025
-                </Button>
+            <CardFooter className="flex-col items-start gap-4 border-t p-6 md:flex-row md:items-center md:justify-between">
+              <div>
+                <h3 className="font-semibold">Cierre Anual</h3>
+                <p className="text-sm text-muted-foreground">
+                  Disponible cuando los 12 meses del anio fiscal estan cerrados.
+                </p>
+              </div>
+              <Button variant="outline" disabled={!canManagePeriods || !canCloseYear}>
+                <BookLock className="mr-2 h-4 w-4" />
+                Cierre Anual {currentYear}
+              </Button>
             </CardFooter>
           </Card>
 
           <Card className="rounded-[5px]">
             <CardHeader>
-              <CardTitle className="font-headline text-xl">
-                Historial de Periodos
-              </CardTitle>
+              <CardTitle className="font-headline text-xl">Historial de Periodos</CardTitle>
+              <CardDescription>Ultimos 12 meses segun la empresa activa.</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="overflow-x-auto rounded-md border">
                 <Table>
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead>Año</TableHead>
-                      <TableHead>Mes</TableHead>
+                      <TableHead>Periodo</TableHead>
                       <TableHead>Desde</TableHead>
                       <TableHead>Hasta</TableHead>
+                      <TableHead className="text-right">Asientos</TableHead>
                       <TableHead className="text-right">Estado</TableHead>
+                      <TableHead className="text-right">Accion</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {periodos.map((p, i) => (
-                      <TableRow key={i}>
-                        <TableCell className="font-medium">{p.anio}</TableCell>
-                        <TableCell>{p.mes}</TableCell>
-                        <TableCell className="text-muted-foreground">{p.inicio}</TableCell>
-                        <TableCell className="text-muted-foreground">{p.fin}</TableCell>
-                        <TableCell className="text-right">
-                          <Badge
-                            className={cn(
-                              'rounded-[5px]',
-                              p.estado === 'Abierto'
-                                ? 'border-green-200 bg-green-100 text-green-800'
-                                : 'border-gray-200 bg-gray-100 text-gray-600'
+                    {isLoading ? (
+                      Array.from({ length: 5 }).map((_, index) => (
+                        <TableRow key={index}>
+                          <TableCell colSpan={6}>
+                            <Skeleton className="h-8 w-full" />
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      periodRows.map((period) => (
+                        <TableRow key={period.id}>
+                          <TableCell className="font-medium capitalize">
+                            {period.monthName} {period.year}
+                            <div className="text-xs text-muted-foreground">{period.id}</div>
+                          </TableCell>
+                          <TableCell className="text-muted-foreground">
+                            {formatDisplayDate(period.startDate)}
+                          </TableCell>
+                          <TableCell className="text-muted-foreground">
+                            {formatDisplayDate(period.endDate)}
+                          </TableCell>
+                          <TableCell className="text-right">{period.entriesCount}</TableCell>
+                          <TableCell className="text-right">
+                            <Badge
+                              className={cn(
+                                'rounded-[5px]',
+                                period.isClosed
+                                  ? 'border-gray-200 bg-gray-100 text-gray-700'
+                                  : 'border-green-200 bg-green-100 text-green-800'
+                              )}
+                            >
+                              {period.isClosed ? (
+                                <Lock className="mr-1.5 h-3 w-3" />
+                              ) : (
+                                <CheckCircle2 className="mr-1.5 h-3 w-3 text-green-600" />
+                              )}
+                              {period.isClosed ? 'Cerrado' : 'Abierto'}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {period.isClosed ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={!canManagePeriods || submittingPeriodId === period.id}
+                                onClick={() => void reopenPeriod(period)}
+                              >
+                                Reabrir
+                              </Button>
+                            ) : (
+                              <Button
+                                size="sm"
+                                disabled={!canManagePeriods || submittingPeriodId === period.id}
+                                onClick={() => void closePeriod(period)}
+                              >
+                                Cerrar
+                              </Button>
                             )}
-                          >
-                             {p.estado === 'Abierto' ? <CheckCircle2 className="mr-1.5 h-3 w-3 text-green-600" /> : <Lock className="mr-1.5 h-3 w-3" />}
-                            {p.estado}
-                          </Badge>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
                   </TableBody>
                 </Table>
               </div>

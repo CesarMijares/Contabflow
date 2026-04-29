@@ -37,19 +37,15 @@ function validateEntry(lines: any[]) {
 async function validateFiscalRules(companyId: string, entryDate: string) {
   const periodId = entryDate.slice(0, 7);
   const periodRef = adminDb.collection('companies').doc(companyId).collection('closed_periods').doc(periodId);
-  
-  try {
-    const periodSnap = await periodRef.get();
-    if (periodSnap.exists) {
-      throwAccountingError('FIS-001', `El período ${periodId} está cerrado y no se pueden registrar nuevas transacciones.`);
-    }
-  } catch (e) {
-    console.warn("Could not check for closed periods.", e);
+
+  const periodSnap = await periodRef.get();
+  if (periodSnap.exists) {
+    throwAccountingError('FIS-001', `El periodo ${periodId} esta cerrado y no se pueden registrar nuevas transacciones.`);
   }
 }
 
 export async function POST(request: NextRequest) {
-  console.log("🚀 === INICIO reverseJournalEntry API ===");
+  console.log("=== INICIO reverseJournalEntry API ===");
   
   try {
     // 1. VERIFICAR AUTENTICACIÓN
@@ -180,7 +176,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, newEntryId: newEntryRef.id });
 
   } catch (error: any) {
-    console.error("💥 ERROR:", error);
+    console.error("ERROR:", error);
     
     if (error.code) {
       return NextResponse.json(

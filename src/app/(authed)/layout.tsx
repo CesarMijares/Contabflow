@@ -3,14 +3,14 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { doc } from 'firebase/firestore';
+import { arrayUnion, collection, doc, limit, orderBy, query, updateDoc } from 'firebase/firestore';
 import { AlertTriangle, Bell, Calendar, Clock, HelpCircle, PanelLeft, ShieldAlert } from 'lucide-react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { useAuth } from '@/contexts/auth-context';
 import { useCompanyAccess } from '@/hooks/use-company-access';
 import { useInactivityTimeout } from '@/hooks/use-inactivity-timeout';
-import { useDoc, useFirebase, useMemoFirebase } from '@/firebase';
+import { useCollection, useDoc, useFirebase, useMemoFirebase } from '@/firebase';
 import { formatPlanName } from '@/lib/access-control';
 import { formatPlanDate, getRemainingPlanDays, isPlanExpired } from '@/lib/billing';
 import { AuthGuard } from '@/components/auth/auth-guard';
@@ -37,6 +37,15 @@ type Company = {
   planExpiresAt?: unknown;
 };
 
+type CompanyNotification = {
+  id: string;
+  title: string;
+  description: string;
+  href?: string;
+  isActive?: boolean;
+  readBy?: string[];
+};
+
 export default function AuthedLayout({ children }: { children: React.ReactNode }) {
   const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
   const [isLocked, setIsLocked] = useState(false);
@@ -44,7 +53,7 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
   const [tourOpenSignal, setTourOpenSignal] = useState(0);
   const pathname = usePathname();
 
-  const { userProfile } = useAuth();
+  const { user, userProfile } = useAuth();
   const { firestore } = useFirebase();
   const { access, isLoading: isAccessLoading } = useCompanyAccess(pathname);
 
@@ -54,9 +63,19 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
   }, [firestore, userProfile?.activeCompanyId]);
 
   const { data: company, isLoading: isCompanyLoading } = useDoc<Company>(companyDocRef);
+  const notificationsQuery = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.activeCompanyId) return null;
+    return query(
+      collection(firestore, 'companies', userProfile.activeCompanyId, 'notifications'),
+      orderBy('createdAt', 'desc'),
+      limit(10)
+    );
+  }, [firestore, userProfile?.activeCompanyId]);
+
+  const { data: storedNotifications } = useCollection<CompanyNotification>(notificationsQuery);
   const remainingPlanDays = getRemainingPlanDays(company?.planExpiresAt);
   const planExpired = isPlanExpired(company?.planExpiresAt);
-  const planNotifications = useMemo(() => {
+  const fallbackPlanNotifications = useMemo(() => {
     if (isCompanyLoading || !company?.planExpiresAt) return [];
 
     if (planExpired) {
@@ -84,6 +103,32 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
 
     return [];
   }, [company?.planExpiresAt, isCompanyLoading, planExpired, remainingPlanDays]);
+  const unreadStoredNotifications = useMemo(
+    () =>
+      (storedNotifications ?? []).filter(
+        (notification) =>
+          notification.isActive !== false &&
+          (!user?.uid || !(notification.readBy ?? []).includes(user.uid))
+      ),
+    [storedNotifications, user?.uid]
+  );
+  const notificationItems =
+    unreadStoredNotifications.length > 0 ? unreadStoredNotifications : fallbackPlanNotifications;
+
+  const markNotificationRead = async (notificationId?: string) => {
+    if (!firestore || !userProfile?.activeCompanyId || !user?.uid || !notificationId) return;
+
+    try {
+      await updateDoc(
+        doc(firestore, 'companies', userProfile.activeCompanyId, 'notifications', notificationId),
+        {
+          readBy: arrayUnion(user.uid),
+        }
+      );
+    } catch {
+      // Notification read state should not block navigation.
+    }
+  };
 
   useInactivityTimeout(() => setIsLocked(true), 10 * 60 * 1000);
 
@@ -189,9 +234,9 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon" className="relative h-8 w-8 rounded-full">
                     <Bell className="h-5 w-5" />
-                    {planNotifications.length > 0 ? (
+                    {notificationItems.length > 0 ? (
                       <div className="absolute right-0 top-0 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-xs font-bold text-white">
-                        {planNotifications.length}
+                        {notificationItems.length}
                       </div>
                     ) : null}
                   </Button>
@@ -199,14 +244,18 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
                 <DropdownMenuContent className="w-80" align="end">
                   <DropdownMenuLabel>Notificaciones</DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  {planNotifications.length === 0 ? (
+                  {notificationItems.length === 0 ? (
                     <div className="px-3 py-4 text-sm text-muted-foreground">
                       No hay notificaciones nuevas.
                     </div>
                   ) : (
-                    planNotifications.map((notification) => (
+                    notificationItems.map((notification) => (
                       <DropdownMenuItem key={notification.title} asChild>
-                        <Link href={notification.href} className="flex flex-col items-start gap-1">
+                        <Link
+                          href={notification.href || '/pricing'}
+                          className="flex flex-col items-start gap-1"
+                          onClick={() => void markNotificationRead('id' in notification ? notification.id : undefined)}
+                        >
                           <div className="font-semibold">{notification.title}</div>
                           <div className="text-xs text-muted-foreground">
                             {notification.description}
@@ -217,7 +266,7 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
                   )}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem asChild className="justify-center text-primary hover:!text-primary">
-                    <Link href="/pricing">Gestionar plan</Link>
+                    <Link href="/notificaciones">Ver notificaciones</Link>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
