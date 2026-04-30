@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import * as XLSX from 'xlsx'
 import { useAuth } from '@/contexts/auth-context'
 import { useFirebase } from '@/firebase'
 import {
@@ -11,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Plus, Search, Trash2, Download, Pencil,
-  Package, AlertCircle, CheckCircle2, X, RefreshCw, FolderTree,
+  Package, AlertCircle, CheckCircle2, X, RefreshCw, FolderTree, Upload,
 } from 'lucide-react'
 
 const TARIFAS_IVA = [
@@ -109,6 +110,11 @@ type Producto = {
   nombre: string
   categoria_id?: string
   categoria_nombre?: string
+  proveedor_ids?: string[]
+  proveedor_nombres?: string[]
+  proveedor_rucs?: string[]
+  proveedor_principal_id?: string | null
+  proveedor_principal_nombre?: string | null
   unidad_medida?: string
   precio_unitario: number
   info_adicional?: string
@@ -128,11 +134,21 @@ type Categoria = {
   updated_at?: string
 }
 
+type Proveedor = {
+  id: string
+  nombre: string
+  ruc?: string
+  email?: string
+  telefono?: string
+  estado?: 'Activo' | 'Inactivo'
+}
+
 const DEFAULT_FORM = {
   codigo_principal: '',
   codigo_auxiliar: '',
   nombre: '',
   categoria_id: '',
+  proveedor_principal_id: '',
   unidad_medida: 'unidad',
   precio_unitario: 0,
   info_adicional: '',
@@ -166,19 +182,24 @@ export default function ProductosServiciosPage() {
 
   const [productos, setProductos] = useState<Producto[]>([])
   const [categorias, setCategorias] = useState<Categoria[]>([])
+  const [proveedores, setProveedores] = useState<Proveedor[]>([])
   const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState(false)
   const [modalCategoria, setModalCategoria] = useState(false)
+  const [modalImportar, setModalImportar] = useState(false)
   const [editando, setEditando] = useState<Producto | null>(null)
   const [guardando, setGuardando] = useState(false)
   const [guardandoCategoria, setGuardandoCategoria] = useState(false)
+  const [importando, setImportando] = useState(false)
   const [confirmElim, setConfirmElim] = useState<'uno' | 'todos' | null>(null)
   const [elimTarget, setElimTarget] = useState<Producto | null>(null)
   const [form, setForm] = useState({ ...DEFAULT_FORM })
   const [categoryForm, setCategoryForm] = useState({ ...DEFAULT_CATEGORY_FORM })
+  const [importFile, setImportFile] = useState<File | null>(null)
   const [busqCodigo, setBusqCodigo] = useState('')
   const [busqNombre, setBusqNombre] = useState('')
   const [busqCategoria, setBusqCategoria] = useState('todas')
+  const [busqProveedor, setBusqProveedor] = useState('todos')
   const [busqActiva, setBusqActiva] = useState(false)
   const [page, setPage] = useState(1)
   const [msg, setMsg] = useState<{ t: string; ok: boolean } | null>(null)
@@ -188,12 +209,14 @@ export default function ProductosServiciosPage() {
     if (!firestore || !companyId) return
     setLoading(true)
     try {
-      const [productosSnap, categoriasSnap] = await Promise.all([
+      const [productosSnap, categoriasSnap, proveedoresSnap] = await Promise.all([
         getDocs(query(collection(firestore, 'companies', companyId, 'productos'), orderBy('created_at', 'desc'))),
         getDocs(query(collection(firestore, 'companies', companyId, 'product_categories'), orderBy('nombre'))),
+        getDocs(query(collection(firestore, 'companies', companyId, 'proveedores'), orderBy('nombre'))),
       ])
 
       const categoriasData = categoriasSnap.docs.map(d => ({ id: d.id, ...d.data() } as Categoria))
+      const proveedoresData = proveedoresSnap.docs.map(d => ({ id: d.id, ...d.data() } as Proveedor))
       const productosData = productosSnap.docs
         .map(d => ({ id: d.id, ...d.data() } as Producto))
         .sort((a, b) => {
@@ -204,6 +227,7 @@ export default function ProductosServiciosPage() {
         })
 
       setCategorias(categoriasData)
+      setProveedores(proveedoresData)
       setProductos(productosData)
     } finally { setLoading(false) }
   }, [firestore, companyId])
@@ -220,10 +244,11 @@ export default function ProductosServiciosPage() {
       ? productos.filter(p =>
           (!busqCodigo || p.codigo_principal.toLowerCase().includes(busqCodigo.toLowerCase())) &&
           (!busqNombre || p.nombre.toLowerCase().includes(busqNombre.toLowerCase())) &&
-          (busqCategoria === 'todas' || p.categoria_id === busqCategoria)
+          (busqCategoria === 'todas' || p.categoria_id === busqCategoria) &&
+          (busqProveedor === 'todos' || (p.proveedor_ids || []).includes(busqProveedor))
         )
       : productos
-  ), [productos, busqActiva, busqCodigo, busqNombre, busqCategoria])
+  ), [productos, busqActiva, busqCodigo, busqNombre, busqCategoria, busqProveedor])
 
   const totalPages = Math.max(1, Math.ceil(lista.length / PER_PAGE))
   const paginated = lista.slice((page - 1) * PER_PAGE, page * PER_PAGE)
@@ -233,6 +258,7 @@ export default function ProductosServiciosPage() {
     setBusqCodigo('')
     setBusqNombre('')
     setBusqCategoria('todas')
+    setBusqProveedor('todos')
     setBusqActiva(false)
     setPage(1)
   }
@@ -251,6 +277,7 @@ export default function ProductosServiciosPage() {
       codigo_auxiliar: p.codigo_auxiliar || '',
       nombre: p.nombre,
       categoria_id: p.categoria_id || '',
+      proveedor_principal_id: p.proveedor_principal_id || '',
       unidad_medida: p.unidad_medida || 'unidad',
       precio_unitario: p.precio_unitario,
       info_adicional: p.info_adicional || '',
@@ -278,6 +305,7 @@ export default function ProductosServiciosPage() {
     try {
       const categoria = categorias.find(c => c.id === form.categoria_id)
       if (!categoria) { flash('La categoría seleccionada no existe', false); return }
+      const proveedorPrincipal = proveedores.find(p => p.id === form.proveedor_principal_id)
 
       const data: Record<string, unknown> = {
         codigo_principal: form.codigo_principal.trim().toUpperCase().slice(0, 25),
@@ -285,6 +313,11 @@ export default function ProductosServiciosPage() {
         nombre: form.nombre.trim(),
         categoria_id: categoria.id,
         categoria_nombre: categoria.nombre,
+        proveedor_ids: proveedorPrincipal ? [proveedorPrincipal.id] : [],
+        proveedor_nombres: proveedorPrincipal ? [proveedorPrincipal.nombre] : [],
+        proveedor_rucs: proveedorPrincipal?.ruc ? [proveedorPrincipal.ruc] : [],
+        proveedor_principal_id: proveedorPrincipal?.id || null,
+        proveedor_principal_nombre: proveedorPrincipal?.nombre || null,
         unidad_medida: form.unidad_medida,
         precio_unitario: Number(form.precio_unitario) || 0,
         info_adicional: form.info_adicional.trim() || null,
@@ -366,9 +399,9 @@ export default function ProductosServiciosPage() {
   }
 
   function descargarCSV() {
-    const header = 'Categoría,Código Principal,Código Auxiliar,Nombre,Unidad,Precio,Tarifa IVA,ICE'
+    const header = 'Categoría,Código Principal,Código Auxiliar,Nombre,Proveedor,Unidad,Precio,Tarifa IVA,ICE'
     const rows = productos.map(p =>
-      `${p.categoria_nombre || ''},${p.codigo_principal},${p.codigo_auxiliar || ''},${p.nombre},${p.unidad_medida || 'unidad'},${p.precio_unitario},${p.tarifa_iva},${p.aplica_ice ? p.codigo_ice : 'No'}`
+      `${p.categoria_nombre || ''},${p.codigo_principal},${p.codigo_auxiliar || ''},${p.nombre},${(p.proveedor_nombres || []).join('|')},${p.unidad_medida || 'unidad'},${p.precio_unitario},${p.tarifa_iva},${p.aplica_ice ? p.codigo_ice : 'No'}`
     )
     const csv = [header, ...rows].join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
@@ -386,6 +419,190 @@ export default function ProductosServiciosPage() {
 
   const f = (k: string, v: string | number | boolean) => setForm(p => ({ ...p, [k]: v }))
 
+  function abrirImportar() {
+    setImportFile(null)
+    setModalImportar(true)
+  }
+
+  function normalizarClave(value: string) {
+    return value
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+  }
+
+  function valorFila(row: Record<string, unknown>, aliases: string[]) {
+    const normalized = Object.fromEntries(
+      Object.entries(row).map(([key, value]) => [normalizarClave(key), value])
+    )
+    for (const alias of aliases) {
+      const value = normalized[normalizarClave(alias)]
+      if (value !== undefined && value !== null) return String(value).trim()
+    }
+    return ''
+  }
+
+  function normalizarProductoImportado(row: Record<string, unknown>) {
+    return {
+      codigo_principal: valorFila(row, ['codigo_principal', 'codigoprincipal', 'codigo', 'sku']).toUpperCase().slice(0, 25),
+      codigo_auxiliar: valorFila(row, ['codigo_auxiliar', 'codigoauxiliar', 'auxiliar']).slice(0, 25),
+      nombre: valorFila(row, ['nombre', 'producto', 'descripcion']),
+      categoria_nombre: valorFila(row, ['categoria', 'categoria_nombre']) || 'Sin categoria',
+      unidad_medida: valorFila(row, ['unidad_medida', 'unidad']) || 'unidad',
+      precio_unitario: Number(valorFila(row, ['precio_unitario', 'preciounitario', 'precio', 'costo'])) || 0,
+      tarifa_iva: valorFila(row, ['tarifa_iva', 'tarifaiva', 'iva']) || '15',
+      info_adicional: valorFila(row, ['info_adicional', 'informacion_adicional', 'detalle']),
+      proveedor_ruc: valorFila(row, ['proveedor_ruc', 'ruc_proveedor', 'identificacion_proveedor', 'ruc']),
+      proveedor_nombre: valorFila(row, ['proveedor_nombre', 'proveedor', 'nombre_proveedor', 'razonsocial', 'razon_social']),
+      proveedor_email: valorFila(row, ['proveedor_email', 'email_proveedor']),
+      proveedor_telefono: valorFila(row, ['proveedor_telefono', 'telefono_proveedor']),
+    }
+  }
+
+  async function leerArchivoImportacion(file: File) {
+    const extension = file.name.split('.').pop()?.toLowerCase()
+
+    if (extension === 'xlsx' || extension === 'xls') {
+      const buffer = await file.arrayBuffer()
+      const workbook = XLSX.read(buffer, { type: 'array' })
+      const sheet = workbook.Sheets[workbook.SheetNames[0]]
+      return XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' })
+    }
+
+    if (extension === 'xml') {
+      const text = await file.text()
+      const xml = new DOMParser().parseFromString(text, 'application/xml')
+      const parseError = xml.querySelector('parsererror')
+      if (parseError) throw new Error('El XML no tiene un formato valido.')
+
+      const proveedorRuc = xml.querySelector('infoTributaria > ruc, ruc')?.textContent || ''
+      const proveedorNombre = xml.querySelector('infoTributaria > razonSocial, razonSocial')?.textContent || ''
+      const nodes = Array.from(xml.querySelectorAll('producto, item, servicio, detalle'))
+      return nodes.map((node) => {
+        const row: Record<string, unknown> = {}
+        Array.from(node.children).forEach((child) => {
+          row[child.tagName] = child.textContent || ''
+        })
+        if (proveedorRuc && !row.proveedor_ruc) row.proveedor_ruc = proveedorRuc
+        if (proveedorNombre && !row.proveedor_nombre) row.proveedor_nombre = proveedorNombre
+        return row
+      })
+    }
+
+    throw new Error('Solo se aceptan archivos Excel .xlsx/.xls o XML .xml.')
+  }
+
+  async function asegurarCategoria(nombre: string, cache: Map<string, Categoria>) {
+    if (!companyId) throw new Error('Empresa activa no disponible.')
+    const key = nombre.trim().toLowerCase()
+    const existing = cache.get(key)
+    if (existing) return existing
+
+    const data = {
+      nombre: nombre.trim() || 'Sin categoria',
+      descripcion: 'Creada desde carga masiva',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    }
+    const ref = await addDoc(collection(firestore, 'companies', companyId, 'product_categories'), data)
+    const categoria = { id: ref.id, ...data }
+    cache.set(key, categoria)
+    return categoria
+  }
+
+  async function asegurarProveedor(item: ReturnType<typeof normalizarProductoImportado>, cache: Map<string, Proveedor>) {
+    if (!companyId) throw new Error('Empresa activa no disponible.')
+    const key = (item.proveedor_ruc || item.proveedor_nombre).trim().toLowerCase()
+    if (!key) return null
+    const existing = cache.get(key)
+    if (existing) return existing
+
+    const data = {
+      nombre: item.proveedor_nombre || `Proveedor ${item.proveedor_ruc}`,
+      ruc: item.proveedor_ruc || '',
+      email: item.proveedor_email || '',
+      telefono: item.proveedor_telefono || '',
+      tipoId: item.proveedor_ruc ? 'ruc' : 'cedula',
+      estado: 'Activo' as const,
+      direccion: '',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }
+    const ref = await addDoc(collection(firestore, 'companies', companyId, 'proveedores'), data)
+    const proveedor = { id: ref.id, ...data }
+    cache.set(key, proveedor)
+    if (item.proveedor_ruc) cache.set(item.proveedor_ruc.trim().toLowerCase(), proveedor)
+    if (item.proveedor_nombre) cache.set(item.proveedor_nombre.trim().toLowerCase(), proveedor)
+    return proveedor
+  }
+
+  async function importarLote() {
+    if (!importFile || !firestore || !companyId) return
+    setImportando(true)
+    try {
+      const rows = await leerArchivoImportacion(importFile)
+      const items = rows.map(normalizarProductoImportado).filter(item => item.codigo_principal && item.nombre)
+      if (items.length === 0) throw new Error('No se encontraron productos validos en el archivo.')
+      if (items.length > 400) throw new Error('Importa maximo 400 productos por lote.')
+
+      const categoriasCache = new Map(categorias.map(c => [c.nombre.trim().toLowerCase(), c]))
+      const proveedoresCache = new Map<string, Proveedor>()
+      proveedores.forEach(p => {
+        if (p.ruc) proveedoresCache.set(p.ruc.trim().toLowerCase(), p)
+        proveedoresCache.set(p.nombre.trim().toLowerCase(), p)
+      })
+      const productosPorCodigo = new Map(productos.map(p => [p.codigo_principal.toUpperCase(), p]))
+      const batch = writeBatch(firestore)
+      let creados = 0
+      let actualizados = 0
+
+      for (const item of items) {
+        const categoria = await asegurarCategoria(item.categoria_nombre, categoriasCache)
+        const proveedor = await asegurarProveedor(item, proveedoresCache)
+        const existing = productosPorCodigo.get(item.codigo_principal)
+        const ref = existing
+          ? doc(firestore, 'companies', companyId, 'productos', existing.id)
+          : doc(collection(firestore, 'companies', companyId, 'productos'))
+
+        batch.set(ref, {
+          codigo_principal: item.codigo_principal,
+          codigo_auxiliar: item.codigo_auxiliar || null,
+          nombre: item.nombre,
+          categoria_id: categoria.id,
+          categoria_nombre: categoria.nombre,
+          proveedor_ids: proveedor ? [proveedor.id] : [],
+          proveedor_nombres: proveedor ? [proveedor.nombre] : [],
+          proveedor_rucs: proveedor?.ruc ? [proveedor.ruc] : [],
+          proveedor_principal_id: proveedor?.id || null,
+          proveedor_principal_nombre: proveedor?.nombre || null,
+          unidad_medida: item.unidad_medida,
+          precio_unitario: item.precio_unitario,
+          info_adicional: item.info_adicional || null,
+          tarifa_iva: item.tarifa_iva,
+          aplica_iva_turismo: false,
+          aplica_ice: false,
+          codigo_ice: null,
+          created_at: existing?.created_at || new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }, { merge: true })
+
+        if (existing) actualizados += 1
+        else creados += 1
+      }
+
+      await batch.commit()
+      flash(`Importacion completada: ${creados} creados, ${actualizados} actualizados.`)
+      setModalImportar(false)
+      await cargar()
+    } catch (error: any) {
+      flash(error.message || 'Error al importar archivo', false)
+    } finally {
+      setImportando(false)
+    }
+  }
+
   return (
     <div className="p-6">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
@@ -399,6 +616,9 @@ export default function ProductosServiciosPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={abrirImportar} className="gap-2">
+            <Upload className="h-4 w-4" />Importar Excel/XML
+          </Button>
           <Button variant="outline" size="sm" onClick={abrirNuevaCategoria} className="gap-2">
             <FolderTree className="h-4 w-4" />Nueva categoría
           </Button>
@@ -425,7 +645,7 @@ export default function ProductosServiciosPage() {
       )}
 
       <div className="mb-5 rounded-xl border border-gray-200 bg-white p-4">
-        <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
           <div>
             <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">Código</label>
             <input value={busqCodigo} onChange={e => setBusqCodigo(e.target.value)}
@@ -451,6 +671,17 @@ export default function ProductosServiciosPage() {
               {categorias.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
             </select>
           </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">Proveedor</label>
+            <select
+              value={busqProveedor}
+              onChange={e => setBusqProveedor(e.target.value)}
+              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+            >
+              <option value="todos">Todos los proveedores</option>
+              {proveedores.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+            </select>
+          </div>
         </div>
         <div className="flex justify-end gap-2">
           {busqActiva && (
@@ -473,6 +704,7 @@ export default function ProductosServiciosPage() {
                 <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide">Código principal</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide">Código auxiliar</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide">Nombre</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide">Proveedor</th>
                 <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide">Unidad</th>
                 <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide">Precio</th>
                 <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide">IVA</th>
@@ -482,13 +714,13 @@ export default function ProductosServiciosPage() {
             <tbody className="divide-y divide-gray-100">
               {loading ? (
                 [...Array(5)].map((_, i) => (
-                  <tr key={i}>{[...Array(8)].map((_, j) => (
+                  <tr key={i}>{[...Array(9)].map((_, j) => (
                     <td key={j} className="px-4 py-3"><Skeleton className="h-4 w-full" /></td>
                   ))}</tr>
                 ))
               ) : paginated.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center">
+                  <td colSpan={9} className="px-4 py-12 text-center">
                     <Package className="mx-auto mb-3 h-10 w-10 text-gray-300" />
                     <p className="text-sm font-medium text-gray-500">
                       {busqActiva ? 'No se encontraron resultados' : 'No hay productos registrados'}
@@ -508,6 +740,22 @@ export default function ProductosServiciosPage() {
                     <td className="max-w-xs px-4 py-3 font-medium text-gray-900">
                       <div className="truncate">{p.nombre}</div>
                       {p.info_adicional && <div className="truncate text-xs text-gray-400">{p.info_adicional}</div>}
+                    </td>
+                    <td className="max-w-xs px-4 py-3 text-xs text-gray-600">
+                      {(p.proveedor_nombres || []).length > 0 ? (
+                        <div className="space-y-1">
+                          {(p.proveedor_nombres || []).map((nombre, index) => (
+                            <div key={`${p.id}-${nombre}-${index}`} className="truncate">
+                              {nombre}
+                              {p.proveedor_rucs?.[index] && (
+                                <span className="ml-1 font-mono text-gray-400">({p.proveedor_rucs[index]})</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-gray-400">Sin proveedor</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span className="rounded-full bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-700">
@@ -558,6 +806,94 @@ export default function ProductosServiciosPage() {
           </div>
         )}
       </div>
+
+      {modalImportar && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl bg-white shadow-xl">
+            <div className="shrink-0 border-b border-gray-100 px-6 py-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-gray-900">Carga masiva de productos y servicios</h2>
+                <button onClick={() => setModalImportar(false)}
+                  className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <p className="mt-1 text-sm text-gray-500">
+                Sube un Excel o XML. Si el proveedor no existe, se crea como proveedor activo con los datos del archivo.
+              </p>
+            </div>
+
+            <div className="flex-1 space-y-5 overflow-y-auto p-6">
+              <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+                <p className="font-semibold">Formato esperado</p>
+                <p className="mt-1">
+                  Columnas Excel o etiquetas XML: codigo_principal, codigo_auxiliar, nombre, categoria,
+                  unidad_medida, precio_unitario, tarifa_iva, proveedor_ruc, proveedor_nombre,
+                  proveedor_email, proveedor_telefono, info_adicional.
+                </p>
+                <div className="mt-3 overflow-x-auto rounded-lg border border-blue-100 bg-white">
+                  <table className="w-full text-xs">
+                    <thead className="bg-blue-100 text-blue-900">
+                      <tr>
+                        <th className="px-3 py-2 text-left">Campo</th>
+                        <th className="px-3 py-2 text-left">Obligatorio</th>
+                        <th className="px-3 py-2 text-left">Ejemplo</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-blue-50">
+                      {[
+                        ['codigo_principal', 'Si', 'JAM-001'],
+                        ['nombre', 'Si', 'Flor de jamaica'],
+                        ['categoria', 'No', 'Insumos'],
+                        ['unidad_medida', 'No', 'gramos'],
+                        ['precio_unitario', 'No', '5.00'],
+                        ['tarifa_iva', 'No', '15'],
+                        ['proveedor_ruc', 'No', '1790012345001'],
+                        ['proveedor_nombre', 'No', 'Proveedor Andino'],
+                      ].map(([campo, obligatorio, ejemplo]) => (
+                        <tr key={campo}>
+                          <td className="px-3 py-2 font-mono">{campo}</td>
+                          <td className="px-3 py-2">{obligatorio}</td>
+                          <td className="px-3 py-2">{ejemplo}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
+                  Archivo Excel o XML
+                </label>
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.xml"
+                  onChange={e => setImportFile(e.target.files?.[0] || null)}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm file:mr-4 file:rounded-md file:border-0 file:bg-green-600 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-white hover:file:bg-green-700"
+                />
+                {importFile && (
+                  <p className="mt-2 text-xs text-gray-500">
+                    Archivo seleccionado: <span className="font-medium">{importFile.name}</span>
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="shrink-0 border-t border-gray-100 px-6 py-4">
+              <div className="flex justify-end gap-3">
+                <Button variant="outline" onClick={() => setModalImportar(false)}>Cancelar</Button>
+                <Button onClick={importarLote} disabled={!importFile || importando}
+                  className="min-w-[150px] bg-blue-600 text-white hover:bg-blue-700">
+                  {importando
+                    ? <><RefreshCw className="mr-2 h-4 w-4 animate-spin" />Importando...</>
+                    : <><Upload className="mr-2 h-4 w-4" />Importar</>}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {modal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -626,6 +962,27 @@ export default function ProductosServiciosPage() {
                   <option value="">Seleccione</option>
                   {categorias.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
                 </select>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
+                  Proveedor principal
+                </label>
+                <select
+                  value={form.proveedor_principal_id}
+                  onChange={e => f('proveedor_principal_id', e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                >
+                  <option value="">Sin proveedor asociado</option>
+                  {proveedores.map(p => (
+                    <option key={p.id} value={p.id}>
+                      {p.nombre}{p.ruc ? ` - ${p.ruc}` : ''}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-xs text-gray-500">
+                  Esta relación permite encontrar a qué proveedor pedir este producto.
+                </p>
               </div>
 
               <div>
