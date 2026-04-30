@@ -116,6 +116,7 @@ type Producto = {
   proveedor_principal_id?: string | null
   proveedor_principal_nombre?: string | null
   unidad_medida?: string
+  cantidad?: number
   precio_unitario: number
   info_adicional?: string
   tarifa_iva: string
@@ -150,6 +151,7 @@ const DEFAULT_FORM = {
   categoria_id: '',
   proveedor_principal_id: '',
   unidad_medida: 'unidad',
+  cantidad: 0,
   precio_unitario: 0,
   info_adicional: '',
   tarifa_iva: '',
@@ -188,10 +190,12 @@ export default function ProductosServiciosPage() {
   const [modalCategoria, setModalCategoria] = useState(false)
   const [modalImportar, setModalImportar] = useState(false)
   const [editando, setEditando] = useState<Producto | null>(null)
+  const [categoriaEditando, setCategoriaEditando] = useState<Categoria | null>(null)
   const [guardando, setGuardando] = useState(false)
   const [guardandoCategoria, setGuardandoCategoria] = useState(false)
   const [importando, setImportando] = useState(false)
   const [confirmElim, setConfirmElim] = useState<'uno' | 'todos' | null>(null)
+  const [confirmCategoriaElim, setConfirmCategoriaElim] = useState<Categoria | null>(null)
   const [elimTarget, setElimTarget] = useState<Producto | null>(null)
   const [form, setForm] = useState({ ...DEFAULT_FORM })
   const [categoryForm, setCategoryForm] = useState({ ...DEFAULT_CATEGORY_FORM })
@@ -279,6 +283,7 @@ export default function ProductosServiciosPage() {
       categoria_id: p.categoria_id || '',
       proveedor_principal_id: p.proveedor_principal_id || '',
       unidad_medida: p.unidad_medida || 'unidad',
+      cantidad: p.cantidad ?? 0,
       precio_unitario: p.precio_unitario,
       info_adicional: p.info_adicional || '',
       tarifa_iva: p.tarifa_iva || '',
@@ -291,7 +296,17 @@ export default function ProductosServiciosPage() {
   }
 
   function abrirNuevaCategoria() {
+    setCategoriaEditando(null)
     setCategoryForm({ ...DEFAULT_CATEGORY_FORM })
+    setModalCategoria(true)
+  }
+
+  function abrirEditarCategoria(categoria: Categoria) {
+    setCategoriaEditando(categoria)
+    setCategoryForm({
+      nombre: categoria.nombre,
+      descripcion: categoria.descripcion || '',
+    })
     setModalCategoria(true)
   }
 
@@ -319,6 +334,7 @@ export default function ProductosServiciosPage() {
         proveedor_principal_id: proveedorPrincipal?.id || null,
         proveedor_principal_nombre: proveedorPrincipal?.nombre || null,
         unidad_medida: form.unidad_medida,
+        cantidad: Math.max(0, Number(form.cantidad) || 0),
         precio_unitario: Number(form.precio_unitario) || 0,
         info_adicional: form.info_adicional.trim() || null,
         tarifa_iva: form.tarifa_iva,
@@ -353,21 +369,62 @@ export default function ProductosServiciosPage() {
     if (!firestore || !companyId) return
     setGuardandoCategoria(true)
     try {
-      const categoria = {
+      const categoria: Record<string, unknown> = {
         nombre: categoryForm.nombre.trim(),
         descripcion: categoryForm.descripcion.trim() || null,
-        created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       }
-      const ref = await addDoc(collection(firestore, 'companies', companyId, 'product_categories'), categoria)
+      if (categoriaEditando) {
+        await updateDoc(doc(firestore, 'companies', companyId, 'product_categories', categoriaEditando.id), categoria)
+
+        const productosCategoria = productos.filter(p => p.categoria_id === categoriaEditando.id)
+        if (productosCategoria.length > 0) {
+          const batch = writeBatch(firestore)
+          productosCategoria.forEach(p => {
+            batch.update(doc(firestore, 'companies', companyId, 'productos', p.id), {
+              categoria_nombre: categoryForm.nombre.trim(),
+              updated_at: new Date().toISOString(),
+            })
+          })
+          await batch.commit()
+        }
+
+        flash('Categoría actualizada ✓')
+      } else {
+        categoria.created_at = new Date().toISOString()
+        const ref = await addDoc(collection(firestore, 'companies', companyId, 'product_categories'), categoria)
+        setForm(prev => ({ ...prev, categoria_id: ref.id }))
+        flash('Categoría creada ✓')
+      }
       setModalCategoria(false)
-      setForm(prev => ({ ...prev, categoria_id: ref.id }))
-      flash('Categoría creada ✓')
+      setCategoriaEditando(null)
       await cargar()
     } catch {
       flash('Error al guardar la categoría', false)
     } finally {
       setGuardandoCategoria(false)
+    }
+  }
+
+  async function eliminarCategoria(categoria: Categoria) {
+    if (!firestore || !companyId) return
+    const productosCategoria = productos.filter(p => p.categoria_id === categoria.id)
+    if (productosCategoria.length > 0) {
+      flash(`No se puede eliminar. Hay ${productosCategoria.length} producto${productosCategoria.length !== 1 ? 's' : ''} usando esta categoría.`, false)
+      setConfirmCategoriaElim(null)
+      return
+    }
+
+    try {
+      await deleteDoc(doc(firestore, 'companies', companyId, 'product_categories', categoria.id))
+      flash('Categoría eliminada')
+      setConfirmCategoriaElim(null)
+      if (form.categoria_id === categoria.id) {
+        setForm(prev => ({ ...prev, categoria_id: '' }))
+      }
+      await cargar()
+    } catch {
+      flash('Error al eliminar la categoría', false)
     }
   }
 
@@ -399,9 +456,9 @@ export default function ProductosServiciosPage() {
   }
 
   function descargarCSV() {
-    const header = 'Categoría,Código Principal,Código Auxiliar,Nombre,Proveedor,Unidad,Precio,Tarifa IVA,ICE'
+    const header = 'Categoría,Código Principal,Código Auxiliar,Nombre,Proveedor,Unidad,Cantidad,Precio,Tarifa IVA,ICE'
     const rows = productos.map(p =>
-      `${p.categoria_nombre || ''},${p.codigo_principal},${p.codigo_auxiliar || ''},${p.nombre},${(p.proveedor_nombres || []).join('|')},${p.unidad_medida || 'unidad'},${p.precio_unitario},${p.tarifa_iva},${p.aplica_ice ? p.codigo_ice : 'No'}`
+      `${p.categoria_nombre || ''},${p.codigo_principal},${p.codigo_auxiliar || ''},${p.nombre},${(p.proveedor_nombres || []).join('|')},${p.unidad_medida || 'unidad'},${p.cantidad ?? 0},${p.precio_unitario},${p.tarifa_iva},${p.aplica_ice ? p.codigo_ice : 'No'}`
     )
     const csv = [header, ...rows].join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
@@ -451,6 +508,7 @@ export default function ProductosServiciosPage() {
       nombre: valorFila(row, ['nombre', 'producto', 'descripcion']),
       categoria_nombre: valorFila(row, ['categoria', 'categoria_nombre']) || 'Sin categoria',
       unidad_medida: valorFila(row, ['unidad_medida', 'unidad']) || 'unidad',
+      cantidad: Number(valorFila(row, ['cantidad', 'stock', 'existencia', 'existencias'])) || 0,
       precio_unitario: Number(valorFila(row, ['precio_unitario', 'preciounitario', 'precio', 'costo'])) || 0,
       tarifa_iva: valorFila(row, ['tarifa_iva', 'tarifaiva', 'iva']) || '15',
       info_adicional: valorFila(row, ['info_adicional', 'informacion_adicional', 'detalle']),
@@ -578,6 +636,7 @@ export default function ProductosServiciosPage() {
           proveedor_principal_id: proveedor?.id || null,
           proveedor_principal_nombre: proveedor?.nombre || null,
           unidad_medida: item.unidad_medida,
+          cantidad: Math.max(0, item.cantidad),
           precio_unitario: item.precio_unitario,
           info_adicional: item.info_adicional || null,
           tarifa_iva: item.tarifa_iva,
@@ -706,6 +765,7 @@ export default function ProductosServiciosPage() {
                 <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide">Nombre</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide">Proveedor</th>
                 <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide">Unidad</th>
+                <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide">Cantidad</th>
                 <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wide">Precio</th>
                 <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide">IVA</th>
                 <th className="px-4 py-3 text-center text-xs font-semibold uppercase tracking-wide">Acciones</th>
@@ -714,13 +774,13 @@ export default function ProductosServiciosPage() {
             <tbody className="divide-y divide-gray-100">
               {loading ? (
                 [...Array(5)].map((_, i) => (
-                  <tr key={i}>{[...Array(9)].map((_, j) => (
+                  <tr key={i}>{[...Array(10)].map((_, j) => (
                     <td key={j} className="px-4 py-3"><Skeleton className="h-4 w-full" /></td>
                   ))}</tr>
                 ))
               ) : paginated.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-12 text-center">
+                  <td colSpan={10} className="px-4 py-12 text-center">
                     <Package className="mx-auto mb-3 h-10 w-10 text-gray-300" />
                     <p className="text-sm font-medium text-gray-500">
                       {busqActiva ? 'No se encontraron resultados' : 'No hay productos registrados'}
@@ -761,6 +821,9 @@ export default function ProductosServiciosPage() {
                       <span className="rounded-full bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-700">
                         {p.unidad_medida || 'unidad'}
                       </span>
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono font-semibold text-gray-900">
+                      {Number(p.cantidad ?? 0).toLocaleString('es-EC', { maximumFractionDigits: 4 })}
                     </td>
                     <td className="px-4 py-3 text-right font-mono font-semibold text-gray-900">
                       $ {Number(p.precio_unitario).toFixed(2)}
@@ -828,7 +891,7 @@ export default function ProductosServiciosPage() {
                 <p className="font-semibold">Formato esperado</p>
                 <p className="mt-1">
                   Columnas Excel o etiquetas XML: codigo_principal, codigo_auxiliar, nombre, categoria,
-                  unidad_medida, precio_unitario, tarifa_iva, proveedor_ruc, proveedor_nombre,
+                  unidad_medida, cantidad, precio_unitario, tarifa_iva, proveedor_ruc, proveedor_nombre,
                   proveedor_email, proveedor_telefono, info_adicional.
                 </p>
                 <div className="mt-3 overflow-x-auto rounded-lg border border-blue-100 bg-white">
@@ -846,6 +909,7 @@ export default function ProductosServiciosPage() {
                         ['nombre', 'Si', 'Flor de jamaica'],
                         ['categoria', 'No', 'Insumos'],
                         ['unidad_medida', 'No', 'gramos'],
+                        ['cantidad', 'No', '25'],
                         ['precio_unitario', 'No', '5.00'],
                         ['tarifa_iva', 'No', '15'],
                         ['proveedor_ruc', 'No', '1790012345001'],
@@ -1003,6 +1067,24 @@ export default function ProductosServiciosPage() {
 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
+                  Cantidad en inventario
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.0001"
+                  value={form.cantidad}
+                  onChange={e => f('cantidad', e.target.value)}
+                  placeholder="0"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                />
+                <p className="mt-1 text-xs text-gray-500">
+                  Stock disponible medido en la unidad base seleccionada.
+                </p>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
                   Precio unitario <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
@@ -1094,8 +1176,10 @@ export default function ProductosServiciosPage() {
           <div className="w-full max-w-md rounded-2xl bg-white shadow-xl">
             <div className="border-b border-gray-100 px-6 py-4">
               <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-gray-900">+ Nueva categoría</h2>
-                <button onClick={() => setModalCategoria(false)}
+                <h2 className="text-base font-bold text-gray-900">
+                  {categoriaEditando ? 'Editar categoría' : '+ Nueva categoría'}
+                </h2>
+                <button onClick={() => { setModalCategoria(false); setCategoriaEditando(null) }}
                   className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100">
                   <X className="h-5 w-5" />
                 </button>
@@ -1131,7 +1215,7 @@ export default function ProductosServiciosPage() {
 
             <div className="border-t border-gray-100 px-6 py-4">
               <div className="flex justify-end gap-3">
-                <Button variant="outline" onClick={() => setModalCategoria(false)}>Cancelar</Button>
+                <Button variant="outline" onClick={() => { setModalCategoria(false); setCategoriaEditando(null) }}>Cancelar</Button>
                 <Button
                   onClick={guardarCategoria}
                   disabled={guardandoCategoria}
@@ -1139,9 +1223,75 @@ export default function ProductosServiciosPage() {
                 >
                   {guardandoCategoria
                     ? <><RefreshCw className="mr-2 h-4 w-4 animate-spin" />Guardando...</>
-                    : '✓ Guardar categoría'}
+                    : categoriaEditando ? '✓ Actualizar categoría' : '✓ Guardar categoría'}
                 </Button>
               </div>
+            </div>
+
+            <div className="border-t border-gray-100 px-6 py-4">
+              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
+                Categorías existentes
+              </h3>
+              <div className="max-h-52 space-y-2 overflow-y-auto">
+                {categorias.length === 0 ? (
+                  <p className="text-sm text-gray-500">No hay categorías registradas.</p>
+                ) : (
+                  categorias.map(categoria => {
+                    const usos = productos.filter(p => p.categoria_id === categoria.id).length
+                    return (
+                      <div key={categoria.id} className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 px-3 py-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-gray-800">{categoria.nombre}</p>
+                          <p className="text-xs text-gray-500">{usos} producto{usos !== 1 ? 's' : ''}</p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => abrirEditarCategoria(categoria)}
+                            className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50"
+                            title="Editar categoría"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmCategoriaElim(categoria)}
+                            className="rounded-lg p-1.5 text-red-500 hover:bg-red-50"
+                            title="Eliminar categoría"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmCategoriaElim && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-xl">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-100">
+              <Trash2 className="h-6 w-6 text-red-600" />
+            </div>
+            <h2 className="mb-2 text-base font-bold text-gray-900">¿Eliminar categoría?</h2>
+            <p className="mb-6 text-sm text-gray-500">
+              "{confirmCategoriaElim.nombre}" será eliminada si no tiene productos asociados.
+            </p>
+            <div className="flex gap-3">
+              <Button variant="outline" className="flex-1" onClick={() => setConfirmCategoriaElim(null)}>
+                Cancelar
+              </Button>
+              <Button
+                className="flex-1 bg-red-600 text-white hover:bg-red-700"
+                onClick={() => void eliminarCategoria(confirmCategoriaElim)}
+              >
+                Sí, eliminar
+              </Button>
             </div>
           </div>
         </div>
