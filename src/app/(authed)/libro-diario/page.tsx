@@ -66,6 +66,39 @@ const statusLabels: Record<JournalEntry['status'], string> = {
 
 type PeriodFilter = 'ALL' | 'TODAY' | 'THIS_MONTH' | 'THIS_YEAR' | 'CUSTOM';
 
+function getEntryTimestamp(asiento: JournalEntry) {
+  const createdAt = asiento.createdAt;
+
+  if (createdAt?.toDate) {
+    return createdAt.toDate().getTime();
+  }
+
+  if (createdAt?.seconds) {
+    return createdAt.seconds * 1000 + Math.floor((createdAt.nanoseconds ?? 0) / 1000000);
+  }
+
+  if (createdAt instanceof Date) {
+    return createdAt.getTime();
+  }
+
+  if (typeof createdAt === 'string' || typeof createdAt === 'number') {
+    const parsed = new Date(createdAt).getTime();
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+
+  return 0;
+}
+
+function compareEntriesNewestFirst(a: JournalEntry, b: JournalEntry) {
+  const dateDiff = parseISO(`${b.date}T00:00:00`).getTime() - parseISO(`${a.date}T00:00:00`).getTime();
+  if (dateDiff !== 0) return dateDiff;
+
+  const createdAtDiff = getEntryTimestamp(b) - getEntryTimestamp(a);
+  if (createdAtDiff !== 0) return createdAtDiff;
+
+  return b.id.localeCompare(a.id);
+}
+
 export default function LibroDiarioPage() {
   const { userProfile } = useAuth();
   const { firestore } = useFirebase();
@@ -199,7 +232,7 @@ export default function LibroDiarioPage() {
   const groupedAsientos = useMemo(() => {
     if (!filteredAsientos) return {};
     return [...filteredAsientos]
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      .sort(compareEntriesNewestFirst)
       .reduce((acc, asiento) => {
         const date = asiento.date;
         if (!acc[date]) {
