@@ -3,6 +3,7 @@ import admin from 'firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { computePlanWindow, normalizeBillingPlan } from '@/lib/billing';
+import { validateEcuadorRuc } from '@/lib/ecuador-ruc';
 
 const defaultChartOfAccounts = [
   {
@@ -85,7 +86,12 @@ export async function POST(request: NextRequest) {
     const companyData = await request.json();
     const companyName = String(companyData.companyName || '').trim();
     const legalName = String(companyData.legalName || '').trim();
-    const ruc = String(companyData.ruc || '').trim();
+    const rucValidation = validateEcuadorRuc(String(companyData.ruc || ''));
+    if (!rucValidation.ok) {
+      return NextResponse.json({ error: rucValidation.message }, { status: 400 });
+    }
+
+    const ruc = rucValidation.value;
     const country = String(companyData.country || 'EC').trim();
     const currency = String(companyData.currency || 'USD').trim();
 

@@ -26,6 +26,8 @@ type PerfilFirma = {
   logo_url?:                string
   logo_pathname?:           string
   nombre_comercial?:        string
+  ruc?:                     string
+  razon_social?:            string
   direccion_matriz?:        string
   direccion_establecimiento?: string
   codigo_establecimiento?:  string
@@ -106,14 +108,25 @@ export default function ConfiguracionFiscalPage() {
     if (!firestore || !companyId) return
     const cargar = async () => {
       try {
-        const [snapFirma, snapImp, snapObl] = await Promise.all([
+        const [snapCompany, snapFirmaConfig, snapImpConfig, snapOblConfig] = await Promise.all([
+          getDoc(doc(firestore, 'companies', companyId)),
           getDoc(doc(firestore, 'companies', companyId, 'config', 'perfil_firma')),
           getDoc(doc(firestore, 'companies', companyId, 'config', 'impuestos')),
           getDoc(doc(firestore, 'companies', companyId, 'config', 'obligaciones')),
         ])
-        if (snapFirma.exists()) setFirma({ ...DEFAULT_FIRMA, ...snapFirma.data() as PerfilFirma })
-        if (snapImp.exists())   setImpuestos({ ...DEFAULT_IMPUESTOS, ...snapImp.data() as Impuestos })
-        if (snapObl.exists())   setObligaciones({ ...DEFAULT_OBLIGACIONES, ...snapObl.data() as Obligaciones })
+        const companyData = snapCompany.exists() ? snapCompany.data() : {}
+        if (snapFirmaConfig.exists()) {
+          setFirma({ ...DEFAULT_FIRMA, ...snapFirmaConfig.data() as PerfilFirma })
+        } else {
+          setFirma({
+            ...DEFAULT_FIRMA,
+            nombre_comercial: companyData.name || '',
+            razon_social: companyData.legalName || companyData.name || '',
+            ruc: companyData.ruc || '',
+          })
+        }
+        if (snapImpConfig.exists()) setImpuestos({ ...DEFAULT_IMPUESTOS, ...snapImpConfig.data() as Impuestos })
+        if (snapOblConfig.exists()) setObligaciones({ ...DEFAULT_OBLIGACIONES, ...snapOblConfig.data() as Obligaciones })
       } finally { setLoading(false) }
     }
     cargar()
@@ -473,6 +486,28 @@ export default function ConfiguracionFiscalPage() {
               </h2>
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                    RUC
+                  </label>
+                  <input
+                    value={firma.ruc || ''}
+                    readOnly
+                    placeholder="Registra el RUC en Mis Empresas"
+                    className="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                    Razon social
+                  </label>
+                  <input
+                    value={firma.razon_social || ''}
+                    onChange={e => setFirma(p => ({ ...p, razon_social: e.target.value }))}
+                    placeholder="Razon social del emisor"
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  />
+                </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">
                     Nombre comercial

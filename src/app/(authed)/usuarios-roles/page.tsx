@@ -43,7 +43,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Loader2, MoreHorizontal, Trash2, UserPlus } from 'lucide-react';
+import { Loader2, MoreHorizontal, ShieldCheck, Trash2, UserCog, UserPlus, Users } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
 
@@ -82,6 +82,14 @@ export default function UsuariosRolesPage() {
   const canManageMembers = useMemo(
     () => currentUserRole === 'owner' || currentUserRole === 'admin',
     [currentUserRole]
+  );
+  const roleStats = useMemo(
+    () => ({
+      total: members.length,
+      admins: members.filter((member) => member.role === 'owner' || member.role === 'admin').length,
+      accountants: members.filter((member) => member.role === 'accountant').length,
+    }),
+    [members]
   );
 
   const getToken = useCallback(async () => {
@@ -330,6 +338,36 @@ export default function UsuariosRolesPage() {
 
       <main className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto max-w-4xl space-y-6">
+          <div className="grid gap-4 md:grid-cols-3">
+            <Card>
+              <CardContent className="flex items-center justify-between p-5">
+                <div>
+                  <p className="text-sm text-muted-foreground">Miembros</p>
+                  <p className="text-2xl font-bold">{roleStats.total}</p>
+                </div>
+                <Users className="h-7 w-7 text-primary" />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="flex items-center justify-between p-5">
+                <div>
+                  <p className="text-sm text-muted-foreground">Administracion</p>
+                  <p className="text-2xl font-bold">{roleStats.admins}</p>
+                </div>
+                <ShieldCheck className="h-7 w-7 text-emerald-600" />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="flex items-center justify-between p-5">
+                <div>
+                  <p className="text-sm text-muted-foreground">Contadores</p>
+                  <p className="text-2xl font-bold">{roleStats.accountants}</p>
+                </div>
+                <UserCog className="h-7 w-7 text-blue-600" />
+              </CardContent>
+            </Card>
+          </div>
+
           <Card>
             <CardHeader>
               <CardTitle>Miembros del Equipo</CardTitle>

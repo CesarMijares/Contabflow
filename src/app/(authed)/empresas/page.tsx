@@ -55,6 +55,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { createAuditRecordClient } from '@/lib/audit-client';
+import { normalizeEcuadorRuc, validateEcuadorRuc } from '@/lib/ecuador-ruc';
 import { createCompany } from '@/services/company-service';
 
 type Company = {
@@ -132,6 +133,7 @@ export default function EmpresasPage() {
   const [editingCompany, setEditingCompany] = useState<Company | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isMigrating, setIsMigrating] = useState(false);
   const [isSelecting, setIsSelecting] = useState<string | null>(null);
   const [isTogglingStatus, setIsTogglingStatus] = useState<string | null>(null);
 
@@ -169,13 +171,22 @@ export default function EmpresasPage() {
       });
       return;
     }
+    const rucValidation = validateEcuadorRuc(createForm.ruc);
+    if (!rucValidation.ok) {
+      toast({
+        variant: 'destructive',
+        title: 'RUC invalido',
+        description: rucValidation.message || 'Revisa el RUC ingresado.',
+      });
+      return;
+    }
 
     setIsCreating(true);
     try {
       await createCompany({
         companyName: createForm.name.trim(),
         legalName: createForm.legalName.trim(),
-        ruc: createForm.ruc.trim(),
+        ruc: rucValidation.value,
         country: createForm.country,
         currency: createForm.currency,
         plan: 'trial',
@@ -253,13 +264,22 @@ export default function EmpresasPage() {
       });
       return;
     }
+    const rucValidation = validateEcuadorRuc(editForm.ruc);
+    if (!rucValidation.ok) {
+      toast({
+        variant: 'destructive',
+        title: 'RUC invalido',
+        description: rucValidation.message || 'Revisa el RUC ingresado.',
+      });
+      return;
+    }
 
     setIsSaving(true);
     try {
       await updateDoc(doc(firestore, 'companies', editingCompany.id), {
         name: editForm.name.trim(),
         legalName: editForm.legalName.trim(),
-        ruc: editForm.ruc.trim(),
+        ruc: rucValidation.value,
         country: editForm.country,
         currency: editForm.currency,
         updatedAt: serverTimestamp(),
@@ -290,6 +310,40 @@ export default function EmpresasPage() {
       });
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleMigrateCompanies = async () => {
+    if (!user) return;
+
+    setIsMigrating(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch('/api/company/migrate', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo reparar la informacion.');
+      }
+
+      toast({
+        title: 'Empresas verificadas',
+        description: `Se revisaron ${result.companiesChecked} empresas y ${result.accountsUpdated} cuentas contables.`,
+      });
+      router.refresh();
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo reparar',
+        description: error.message || 'Intentalo nuevamente.',
+      });
+    } finally {
+      setIsMigrating(false);
     }
   };
 
@@ -440,6 +494,21 @@ export default function EmpresasPage() {
               </CardContent>
             </Card>
           </div>
+
+          <Card className="rounded-[5px]">
+            <CardContent className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-semibold">Mantenimiento de datos</h2>
+                <p className="text-sm text-muted-foreground">
+                  Normaliza empresas existentes y completa campos contables base faltantes.
+                </p>
+              </div>
+              <Button variant="outline" onClick={handleMigrateCompanies} disabled={isMigrating}>
+                {isMigrating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Verificar empresas
+              </Button>
+            </CardContent>
+          </Card>
 
           {activeCompany && (
             <Card className="rounded-[5px] border-primary/30 bg-primary/5">
@@ -634,9 +703,15 @@ function CompanyFormFields({
         <Input
           id="ruc"
           value={form.ruc}
-          onChange={(event) => onChange((current) => ({ ...current, ruc: event.target.value }))}
+          onChange={(event) =>
+            onChange((current) => ({ ...current, ruc: normalizeEcuadorRuc(event.target.value) }))
+          }
           placeholder="1790012345001"
+          maxLength={13}
         />
+        <p className="text-xs text-muted-foreground">
+          Ecuador usa RUC de 13 digitos numericos para personas naturales y sociedades.
+        </p>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">

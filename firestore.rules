@@ -153,6 +153,16 @@ service cloud.firestore {
       return !('companyId' in data) || data.companyId == companyId;
     }
 
+    function roleMatchesActiveMembership(data) {
+      return !('role' in data) ||
+        !('activeCompanyId' in data) ||
+        data.activeCompanyId == null ||
+        (
+          exists(/databases/$(database)/documents/companies/$(data.activeCompanyId)/users/$(request.auth.uid)) &&
+          data.role == get(/databases/$(database)/documents/companies/$(data.activeCompanyId)/users/$(request.auth.uid)).data.role
+        );
+    }
+
     match /users/{userId} {
       allow read: if signedIn() && request.auth.uid == userId;
 
@@ -162,10 +172,7 @@ service cloud.firestore {
 
       allow update: if signedIn() &&
         request.auth.uid == userId &&
-        (
-          (!('role' in resource.data) && !('role' in request.resource.data)) ||
-          request.resource.data.role == resource.data.role
-        ) &&
+        roleMatchesActiveMembership(request.resource.data) &&
         (
           (!('companyIds' in resource.data) && !('companyIds' in request.resource.data)) ||
           request.resource.data.companyIds == resource.data.companyIds
