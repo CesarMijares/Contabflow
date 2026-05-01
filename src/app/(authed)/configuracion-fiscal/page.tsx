@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import {
   Upload, FileCheck, AlertCircle, CheckCircle2,
   Building2, Shield, Save, RefreshCw, Receipt, Scale,
+  ShoppingCart,
 } from 'lucide-react'
 import { createAuditRecordClient } from '@/lib/audit-client'
 
@@ -57,6 +58,15 @@ type Obligaciones = {
   updated_at?:              string
 }
 
+type FacturacionFisicaConfig = {
+  prefijo:                  string
+  secuencial_actual:        number
+  iva_porcentaje:           number
+  descontar_inventario:     boolean
+  consumidor_final_nombre:  string
+  updated_at?:              string
+}
+
 const DEFAULT_FIRMA: PerfilFirma = {
   tipo_firma: 'archivo',
   ambiente: 'pruebas',
@@ -81,6 +91,13 @@ const DEFAULT_OBLIGACIONES: Obligaciones = {
   contribuyente_rimpe: false, negocio_popular: false,
   obligado_contabilidad: false,
 }
+const DEFAULT_FACTURACION_FISICA: FacturacionFisicaConfig = {
+  prefijo: 'POS-001-001',
+  secuencial_actual: 0,
+  iva_porcentaje: 15,
+  descontar_inventario: true,
+  consumidor_final_nombre: 'Consumidor Final',
+}
 
 // ─── Componente principal ─────────────────────────────────────────
 export default function ConfiguracionFiscalPage() {
@@ -88,7 +105,7 @@ export default function ConfiguracionFiscalPage() {
   const { firestore } = useFirebase() as any
   const companyId              = userProfile?.activeCompanyId
 
-  const [tab, setTab]          = useState<'firma' | 'impuestos' | 'obligaciones' | 'sri'>('firma')
+  const [tab, setTab]          = useState<'firma' | 'impuestos' | 'obligaciones' | 'facturacion_fisica' | 'sri'>('firma')
   const [loading, setLoading]  = useState(true)
   const [guardando, setGuardando] = useState(false)
   const [msg, setMsg]          = useState<{ t: string; ok: boolean } | null>(null)
@@ -96,6 +113,7 @@ export default function ConfiguracionFiscalPage() {
   const [firma, setFirma]            = useState<PerfilFirma>(DEFAULT_FIRMA)
   const [impuestos, setImpuestos]    = useState<Impuestos>(DEFAULT_IMPUESTOS)
   const [obligaciones, setObligaciones] = useState<Obligaciones>(DEFAULT_OBLIGACIONES)
+  const [facturacionFisica, setFacturacionFisica] = useState<FacturacionFisicaConfig>(DEFAULT_FACTURACION_FISICA)
 
   const [uploadingP12, setUploadingP12]   = useState(false)
   const [uploadingLogo, setUploadingLogo] = useState(false)
@@ -108,15 +126,23 @@ export default function ConfiguracionFiscalPage() {
     if (!firestore || !companyId) return
     const cargar = async () => {
       try {
-        const [snapCompany, snapFirmaConfig, snapImpConfig, snapOblConfig] = await Promise.all([
+        const [snapCompany, snapFirmaConfig, snapImpConfig, snapOblConfig, snapFactFisicaConfig] = await Promise.all([
           getDoc(doc(firestore, 'companies', companyId)),
           getDoc(doc(firestore, 'companies', companyId, 'config', 'perfil_firma')),
           getDoc(doc(firestore, 'companies', companyId, 'config', 'impuestos')),
           getDoc(doc(firestore, 'companies', companyId, 'config', 'obligaciones')),
+          getDoc(doc(firestore, 'companies', companyId, 'config', 'facturacion_fisica')),
         ])
         const companyData = snapCompany.exists() ? snapCompany.data() : {}
         if (snapFirmaConfig.exists()) {
-          setFirma({ ...DEFAULT_FIRMA, ...snapFirmaConfig.data() as PerfilFirma })
+          const firmaData = snapFirmaConfig.data() as PerfilFirma
+          setFirma({
+            ...DEFAULT_FIRMA,
+            nombre_comercial: companyData.name || '',
+            razon_social: companyData.legalName || companyData.name || '',
+            ...firmaData,
+            ruc: firmaData.ruc || companyData.ruc || '',
+          })
         } else {
           setFirma({
             ...DEFAULT_FIRMA,
@@ -127,6 +153,12 @@ export default function ConfiguracionFiscalPage() {
         }
         if (snapImpConfig.exists()) setImpuestos({ ...DEFAULT_IMPUESTOS, ...snapImpConfig.data() as Impuestos })
         if (snapOblConfig.exists()) setObligaciones({ ...DEFAULT_OBLIGACIONES, ...snapOblConfig.data() as Obligaciones })
+        if (snapFactFisicaConfig.exists()) {
+          setFacturacionFisica({
+            ...DEFAULT_FACTURACION_FISICA,
+            ...snapFactFisicaConfig.data() as FacturacionFisicaConfig,
+          })
+        }
       } finally { setLoading(false) }
     }
     cargar()
@@ -295,8 +327,36 @@ export default function ConfiguracionFiscalPage() {
     try {
       const ts = new Date().toISOString()
       if (tab === 'firma') {
+        if (firma.ruc && !/^\d{13}$/.test(firma.ruc)) {
+          throw new Error('El RUC del emisor debe tener 13 digitos numericos.')
+        }
+
         await setDoc(doc(firestore, 'companies', companyId, 'config', 'perfil_firma'),
-          { ...firma, updated_at: ts }, { merge: true })
+          { ...firma, companyId, updated_at: ts, updatedBy: user?.uid ?? null }, { merge: true })
+
+        try {
+          await setDoc(doc(firestore, 'companies', companyId), {
+            ruc: firma.ruc || '',
+            legalName: firma.razon_social || '',
+            name: firma.nombre_comercial || firma.razon_social || '',
+            direccion: firma.direccion_matriz || '',
+            sriIssuer: {
+              ruc: firma.ruc || '',
+              razon_social: firma.razon_social || '',
+              nombre_comercial: firma.nombre_comercial || '',
+              direccion_matriz: firma.direccion_matriz || '',
+              direccion_establecimiento: firma.direccion_establecimiento || '',
+              codigo_establecimiento: firma.codigo_establecimiento || '001',
+              punto_emision: firma.punto_emision || '001',
+              secuencial_actual: firma.secuencial_actual ?? 0,
+              ambiente: firma.ambiente,
+            },
+            updatedAt: ts,
+          }, { merge: true })
+        } catch (companySyncError) {
+          console.warn('No se pudo sincronizar datos SRI al documento de empresa:', companySyncError)
+        }
+
         await createAuditRecordClient({
           firestore,
           companyId,
@@ -318,6 +378,18 @@ export default function ConfiguracionFiscalPage() {
           module: 'Configuración Fiscal',
           description: `Actualizó impuestos. IVA configurado en ${impuestos.iva}%.`,
         })
+      } else if (tab === 'facturacion_fisica') {
+        await setDoc(doc(firestore, 'companies', companyId, 'config', 'facturacion_fisica'),
+          { ...facturacionFisica, updated_at: ts }, { merge: true })
+        await createAuditRecordClient({
+          firestore,
+          companyId,
+          user: user!,
+          profile: userProfile,
+          action: 'CONFIGURAR',
+          module: 'Configuración Fiscal',
+          description: `Actualizó configuración de facturación física/POS con prefijo ${facturacionFisica.prefijo}.`,
+        })
       } else {
         await setDoc(doc(firestore, 'companies', companyId, 'config', 'obligaciones'),
           { ...obligaciones, updated_at: ts }, { merge: true })
@@ -332,7 +404,10 @@ export default function ConfiguracionFiscalPage() {
         })
       }
       flash('Cambios guardados ✓')
-    } catch { flash('Error al guardar', false) }
+    } catch (error) {
+      console.error('Error guardando configuracion fiscal:', error)
+      flash(error instanceof Error ? error.message : 'Error al guardar', false)
+    }
     finally { setGuardando(false) }
   }
 
@@ -344,6 +419,7 @@ export default function ConfiguracionFiscalPage() {
     { k: 'firma',        l: 'Firma electrónica', icon: Shield },
     { k: 'impuestos',    l: 'Impuestos',         icon: Receipt },
     { k: 'obligaciones', l: 'Obligaciones',      icon: Scale },
+    { k: 'facturacion_fisica', l: 'POS / Fact. física', icon: ShoppingCart },
     { k: 'sri',          l: 'Guía SRI',          icon: FileCheck },
   ] as const
 
@@ -492,9 +568,10 @@ export default function ConfiguracionFiscalPage() {
                   </label>
                   <input
                     value={firma.ruc || ''}
-                    readOnly
-                    placeholder="Registra el RUC en Mis Empresas"
-                    className="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600 outline-none"
+                    maxLength={13}
+                    onChange={e => setFirma(p => ({ ...p, ruc: e.target.value.replace(/\D/g, '').slice(0, 13) }))}
+                    placeholder="13 digitos del RUC"
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
                   />
                 </div>
                 <div>
@@ -805,6 +882,93 @@ export default function ConfiguracionFiscalPage() {
             </div>
           )}
 
+          {tab === 'facturacion_fisica' && (
+            <div className="rounded-xl border border-gray-200 bg-white p-5">
+              <div className="flex items-start gap-3 mb-5">
+                <div className="h-10 w-10 rounded-xl bg-emerald-50 flex items-center justify-center shrink-0">
+                  <ShoppingCart className="h-5 w-5 text-emerald-600" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-gray-900">Facturación física / POS</h2>
+                  <p className="text-sm text-gray-500">
+                    Parámetros fiscales y operativos del punto de venta de productos.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="space-y-2">
+                  <span className="text-sm font-semibold text-gray-900">Prefijo de comprobante</span>
+                  <input
+                    value={facturacionFisica.prefijo}
+                    onChange={e => setFacturacionFisica(p => ({ ...p, prefijo: e.target.value }))}
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                    placeholder="POS-001-001"
+                  />
+                  <span className="block text-xs text-gray-500">Ejemplo: POS-001-001-000000001.</span>
+                </label>
+
+                <label className="space-y-2">
+                  <span className="text-sm font-semibold text-gray-900">Secuencial actual</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={facturacionFisica.secuencial_actual}
+                    onChange={e => setFacturacionFisica(p => ({ ...p, secuencial_actual: Number(e.target.value) || 0 }))}
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  />
+                  <span className="block text-xs text-gray-500">La siguiente venta usará este número + 1.</span>
+                </label>
+
+                <label className="space-y-2">
+                  <span className="text-sm font-semibold text-gray-900">IVA por defecto</span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={facturacionFisica.iva_porcentaje}
+                      onChange={e => setFacturacionFisica(p => ({ ...p, iva_porcentaje: Number(e.target.value) || 0 }))}
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                    />
+                    <span className="text-sm font-semibold text-gray-600">%</span>
+                  </div>
+                  <span className="block text-xs text-gray-500">Se usa cuando el producto no tiene tarifa propia.</span>
+                </label>
+
+                <label className="space-y-2">
+                  <span className="text-sm font-semibold text-gray-900">Nombre consumidor final</span>
+                  <input
+                    value={facturacionFisica.consumidor_final_nombre}
+                    onChange={e => setFacturacionFisica(p => ({ ...p, consumidor_final_nombre: e.target.value }))}
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                    placeholder="Consumidor Final"
+                  />
+                </label>
+              </div>
+
+              <label className="mt-4 flex items-center justify-between p-4 rounded-xl border border-gray-200 hover:bg-gray-50 transition-colors cursor-pointer">
+                <div>
+                  <p className="text-sm font-semibold text-gray-900">Descontar inventario automáticamente</p>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    Al cobrar una venta POS se reduce la cantidad disponible del producto vendido.
+                  </p>
+                </div>
+                <div className="relative shrink-0 ml-4">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={facturacionFisica.descontar_inventario}
+                    onChange={e => setFacturacionFisica(p => ({ ...p, descontar_inventario: e.target.checked }))}
+                  />
+                  <div className="w-11 h-6 bg-gray-200 peer-focus:ring-2 peer-focus:ring-blue-500 rounded-full peer peer-checked:bg-blue-600 transition-all" />
+                  <div className="absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-all peer-checked:translate-x-5 shadow-sm" />
+                </div>
+              </label>
+            </div>
+          )}
+
           {tab === 'sri' && (
             <div className="space-y-5">
               <div className="rounded-xl border border-gray-200 bg-white p-5">
@@ -940,6 +1104,7 @@ export default function ConfiguracionFiscalPage() {
                 if (tab === 'firma') setFirma(DEFAULT_FIRMA)
                 else if (tab === 'impuestos') setImpuestos(DEFAULT_IMPUESTOS)
                 else if (tab === 'obligaciones') setObligaciones(DEFAULT_OBLIGACIONES)
+                else if (tab === 'facturacion_fisica') setFacturacionFisica(DEFAULT_FACTURACION_FISICA)
               }}>
               Restablecer
             </Button>

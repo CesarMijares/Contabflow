@@ -1,24 +1,48 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import {
-  Plus,
-  Trash2,
-  Printer,
-  FileCheck2,
   Banknote,
+  Barcode,
+  CreditCard,
+  FileCheck2,
   Loader2,
+  Minus,
+  Plus,
+  Search,
+  ShoppingCart,
+  Trash2,
 } from 'lucide-react';
+import { format } from 'date-fns';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  orderBy,
+  query,
+  serverTimestamp,
+  writeBatch,
+} from 'firebase/firestore';
+import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   Card,
   CardContent,
+  CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import {
   Table,
   TableBody,
@@ -27,32 +51,15 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Label } from '@/components/ui/label';
-import { SidebarTrigger } from '@/components/ui/sidebar';
-import { Separator } from '@/components/ui/separator';
-import { DatePicker } from './date-picker';
-import { useToast } from '@/hooks/use-toast';
-import { format } from 'date-fns';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { postJournalEntry } from '@/services/accounting-service';
+import { Separator } from '@/components/ui/separator';
+import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
 import { db } from '@/lib/firebase';
 import { createAuditRecordClient } from '@/lib/audit-client';
-import {
-  addDoc,
-  collection,
-  getDocs,
-  orderBy,
-  query,
-  serverTimestamp,
-} from 'firebase/firestore';
+import { postJournalEntry } from '@/services/accounting-service';
+import { ProductImageThumbnail } from '@/components/product-image-thumbnail';
 
 type Cliente = {
   id: string;
@@ -66,7 +73,12 @@ type ProductoCatalogo = {
   id: string;
   codigo_principal: string;
   nombre: string;
+  categoria_nombre?: string;
+  unidad_medida?: string;
+  cantidad: number;
   precio_unitario: number;
+  tarifa_iva?: string;
+  image_pathname?: string | null;
 };
 
 type Cuenta = {
@@ -78,22 +90,42 @@ type Cuenta = {
   acceptsEntries?: boolean;
 };
 
-type ProductoFactura = {
-  id: string;
-  productoId: string;
-  cantidad: number;
-  descripcion: string;
-  precioUnitario: number;
-  precioTotal: number;
+type PosConfig = {
+  prefijo?: string;
+  secuencial_actual?: number;
+  iva_porcentaje?: number;
+  descontar_inventario?: boolean;
+  consumidor_final_nombre?: string;
 };
 
-const PAYMENT_METHODS = [
-  { value: 'efectivo', label: 'Efectivo' },
-  { value: 'tarjeta', label: 'Tarjeta de Crédito/Débito' },
-  { value: 'transferencia', label: 'Transferencia Bancaria' },
-] as const;
+type CartItem = {
+  id: string;
+  productId: string;
+  codigo: string;
+  nombre: string;
+  unidad: string;
+  stock: number;
+  imagePathname?: string | null;
+  cantidad: number;
+  precioUnitario: number;
+  ivaPorcentaje: number;
+};
 
 const CONSUMIDOR_FINAL_ID = '__consumidor_final__';
+
+const PAYMENT_METHODS = [
+  { value: 'efectivo', label: 'Efectivo', icon: Banknote },
+  { value: 'tarjeta', label: 'Tarjeta', icon: CreditCard },
+  { value: 'transferencia', label: 'Transferencia', icon: Banknote },
+] as const;
+
+const DEFAULT_POS_CONFIG: Required<PosConfig> = {
+  prefijo: 'POS-001-001',
+  secuencial_actual: 0,
+  iva_porcentaje: 15,
+  descontar_inventario: true,
+  consumidor_final_nombre: 'Consumidor Final',
+};
 
 const formatCurrency = (value: number) =>
   new Intl.NumberFormat('es-EC', {
@@ -103,20 +135,23 @@ const formatCurrency = (value: number) =>
     maximumFractionDigits: 2,
   }).format(value);
 
-const createEmptyLine = (): ProductoFactura => ({
-  id: crypto.randomUUID(),
-  productoId: '',
-  cantidad: 1,
-  descripcion: '',
-  precioUnitario: 0,
-  precioTotal: 0,
-});
-
 const normalize = (value: string) =>
   value
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
+
+const numberValue = (value: unknown) => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const getProductVatRate = (producto: ProductoCatalogo, defaultRate: number) => {
+  const rawRate = String(producto.tarifa_iva ?? '').toUpperCase();
+  if (rawRate === '0' || rawRate === 'NOO' || rawRate === 'EXE') return 0;
+  const parsed = Number(rawRate);
+  return Number.isFinite(parsed) ? parsed : defaultRate;
+};
 
 const pickAccount = (
   accounts: Cuenta[],
@@ -128,41 +163,45 @@ const pickAccount = (
   );
 
   const directMatch = activeAccounts.find(matcher);
-  if (directMatch) {
-    return directMatch;
-  }
+  if (directMatch) return directMatch;
 
-  if (!fallbackType) {
-    return null;
-  }
-
+  if (!fallbackType) return null;
   return activeAccounts.find((account) => account.type === fallbackType) ?? null;
 };
 
-export default function FacturacionFisicaPage() {
-  const router = useRouter();
+export default function PuntoVentaPage() {
   const { userProfile, user } = useAuth();
   const { toast } = useToast();
   const companyId = userProfile?.activeCompanyId;
 
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [date, setDate] = useState<Date | undefined>(new Date());
-  const [clienteSeleccionado, setClienteSeleccionado] = useState('');
-  const [facturaNumero, setFacturaNumero] = useState('');
   const [productosCatalogo, setProductosCatalogo] = useState<ProductoCatalogo[]>([]);
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [cuentas, setCuentas] = useState<Cuenta[]>([]);
-  const [productos, setProductos] = useState<ProductoFactura[]>([createEmptyLine()]);
+  const [posConfig, setPosConfig] = useState(DEFAULT_POS_CONFIG);
+  const [clienteSeleccionado, setClienteSeleccionado] = useState(CONSUMIDOR_FINAL_ID);
+  const [busqueda, setBusqueda] = useState('');
+  const [cart, setCart] = useState<CartItem[]>([]);
   const [paymentMethod, setPaymentMethod] =
     useState<(typeof PAYMENT_METHODS)[number]['value']>('efectivo');
   const [amountReceived, setAmountReceived] = useState(0);
+
+  const getProductImageToken = useCallback(async () => {
+    if (!user) throw new Error('No hay usuario autenticado');
+    return user.getIdToken();
+  }, [user]);
+
+  const numeroVenta = useMemo(
+    () => `${posConfig.prefijo}-${String(posConfig.secuencial_actual + 1).padStart(9, '0')}`,
+    [posConfig.prefijo, posConfig.secuencial_actual]
+  );
 
   const selectedClient = useMemo(() => {
     if (clienteSeleccionado === CONSUMIDOR_FINAL_ID) {
       return {
         id: CONSUMIDOR_FINAL_ID,
-        nombre: 'Consumidor Final',
+        nombre: posConfig.consumidor_final_nombre,
         ruc: '9999999999999',
         direccion: 'N/A',
         telefono: '',
@@ -170,7 +209,7 @@ export default function FacturacionFisicaPage() {
     }
 
     return clientes.find((cliente) => cliente.id === clienteSeleccionado) ?? null;
-  }, [clienteSeleccionado, clientes]);
+  }, [clienteSeleccionado, clientes, posConfig.consumidor_final_nombre]);
 
   const loadData = useCallback(async () => {
     if (!companyId) {
@@ -180,17 +219,22 @@ export default function FacturacionFisicaPage() {
 
     setIsLoadingData(true);
     try {
-      const [clientesSnap, productosSnap, cuentasSnap, facturasSnap] = await Promise.all([
+      const [clientesSnap, productosSnap, cuentasSnap, configSnap] = await Promise.all([
         getDocs(query(collection(db, 'companies', companyId, 'clientes'), orderBy('nombre'))),
         getDocs(query(collection(db, 'companies', companyId, 'productos'), orderBy('nombre'))),
         getDocs(query(collection(db, 'companies', companyId, 'chart_of_accounts'), orderBy('code'))),
-        getDocs(query(collection(db, 'companies', companyId, 'facturas'), orderBy('createdAt', 'desc'))),
+        getDoc(doc(db, 'companies', companyId, 'config', 'facturacion_fisica')),
       ]);
+
+      const loadedConfig = configSnap.exists()
+        ? ({ ...DEFAULT_POS_CONFIG, ...configSnap.data() } as Required<PosConfig>)
+        : DEFAULT_POS_CONFIG;
+      setPosConfig(loadedConfig);
 
       setClientes(
         clientesSnap.docs.map((docSnap) => ({
           id: docSnap.id,
-          nombre: docSnap.data().nombre ?? '',
+          nombre: docSnap.data().nombre ?? docSnap.data().razon_social ?? '',
           ruc: docSnap.data().ruc ?? '',
           telefono: docSnap.data().telefono ?? '',
           direccion: docSnap.data().direccion ?? '',
@@ -200,9 +244,14 @@ export default function FacturacionFisicaPage() {
       setProductosCatalogo(
         productosSnap.docs.map((docSnap) => ({
           id: docSnap.id,
-          codigo_principal: docSnap.data().codigo_principal ?? '',
+          codigo_principal: docSnap.data().codigo_principal ?? docSnap.data().codigo ?? docSnap.id,
           nombre: docSnap.data().nombre ?? '',
-          precio_unitario: Number(docSnap.data().precio_unitario ?? 0),
+          categoria_nombre: docSnap.data().categoria_nombre ?? docSnap.data().categoria ?? '',
+          unidad_medida: docSnap.data().unidad_medida ?? 'unidad',
+          cantidad: numberValue(docSnap.data().cantidad),
+          precio_unitario: numberValue(docSnap.data().precio_unitario),
+          tarifa_iva: docSnap.data().tarifa_iva ?? '',
+          image_pathname: docSnap.data().image_pathname ?? null,
         }))
       );
 
@@ -216,16 +265,12 @@ export default function FacturacionFisicaPage() {
           acceptsEntries: docSnap.data().acceptsEntries,
         }))
       );
-
-      const nextSequence = String(facturasSnap.size + 1).padStart(9, '0');
-      setFacturaNumero(`FIS-001-001-${nextSequence}`);
-      setClienteSeleccionado(CONSUMIDOR_FINAL_ID);
     } catch (error) {
-      console.error('Error cargando facturación física:', error);
+      console.error('Error cargando POS:', error);
       toast({
         variant: 'destructive',
         title: 'Error',
-        description: 'No se pudo cargar clientes, productos o cuentas contables.',
+        description: 'No se pudo cargar productos, clientes o cuentas contables.',
       });
     } finally {
       setIsLoadingData(false);
@@ -236,82 +281,121 @@ export default function FacturacionFisicaPage() {
     loadData();
   }, [loadData]);
 
-  const handleProductoChange = (
-    id: string,
-    field: keyof ProductoFactura,
-    value: string | number
-  ) => {
-    setProductos((current) =>
+  const productosFiltrados = useMemo(() => {
+    const term = normalize(busqueda.trim());
+    return productosCatalogo
+      .filter((producto) => {
+        if (!term) return true;
+        return (
+          normalize(producto.nombre).includes(term) ||
+          normalize(producto.codigo_principal).includes(term) ||
+          normalize(producto.categoria_nombre ?? '').includes(term)
+        );
+      })
+      .slice(0, 30);
+  }, [busqueda, productosCatalogo]);
+
+  const addToCart = (producto: ProductoCatalogo) => {
+    if (posConfig.descontar_inventario && producto.cantidad <= 0) {
+      toast({
+        variant: 'destructive',
+        title: 'Sin stock',
+        description: `${producto.nombre} no tiene cantidad disponible.`,
+      });
+      return;
+    }
+
+    setCart((current) => {
+      const existing = current.find((item) => item.productId === producto.id);
+      if (existing) {
+        return current.map((item) =>
+          item.productId === producto.id
+            ? {
+                ...item,
+                cantidad: Math.min(item.cantidad + 1, posConfig.descontar_inventario ? item.stock : item.cantidad + 1),
+              }
+            : item
+        );
+      }
+
+      return [
+        ...current,
+        {
+          id: crypto.randomUUID(),
+          productId: producto.id,
+          codigo: producto.codigo_principal,
+          nombre: producto.nombre,
+          unidad: producto.unidad_medida || 'unidad',
+          stock: producto.cantidad,
+          imagePathname: producto.image_pathname ?? null,
+          cantidad: 1,
+          precioUnitario: producto.precio_unitario,
+          ivaPorcentaje: getProductVatRate(producto, posConfig.iva_porcentaje),
+        },
+      ];
+    });
+  };
+
+  const updateQuantity = (id: string, value: number) => {
+    setCart((current) =>
       current.map((item) => {
-        if (item.id !== id) {
-          return item;
-        }
-
-        const updated = { ...item, [field]: value } as ProductoFactura;
-
-        if (field === 'productoId') {
-          const product = productosCatalogo.find((producto) => producto.id === value);
-          if (product) {
-            updated.descripcion = `${product.codigo_principal} - ${product.nombre}`;
-            updated.precioUnitario = Number(product.precio_unitario ?? 0);
-          }
-        }
-
-        updated.precioTotal = updated.cantidad * updated.precioUnitario;
-        return updated;
+        if (item.id !== id) return item;
+        const maxQuantity = posConfig.descontar_inventario ? item.stock : Number.MAX_SAFE_INTEGER;
+        return {
+          ...item,
+          cantidad: Math.max(0.01, Math.min(value, maxQuantity)),
+        };
       })
     );
   };
 
-  const agregarProducto = () => {
-    setProductos((current) => [...current, createEmptyLine()]);
-  };
-
-  const eliminarProducto = (id: string) => {
-    setProductos((current) => (current.length > 1 ? current.filter((item) => item.id !== id) : current));
+  const removeFromCart = (id: string) => {
+    setCart((current) => current.filter((item) => item.id !== id));
   };
 
   const subtotal = useMemo(
-    () => productos.reduce((acc, producto) => acc + producto.precioTotal, 0),
-    [productos]
+    () => cart.reduce((sum, item) => sum + item.cantidad * item.precioUnitario, 0),
+    [cart]
   );
-  const iva = subtotal * 0.15;
+
+  const iva = useMemo(
+    () =>
+      cart.reduce(
+        (sum, item) => sum + item.cantidad * item.precioUnitario * (item.ivaPorcentaje / 100),
+        0
+      ),
+    [cart]
+  );
+
   const total = subtotal + iva;
   const change = amountReceived - total;
-  const isButtonDisabled = paymentMethod === 'efectivo' && amountReceived < total;
+  const isCashPaymentInvalid = paymentMethod === 'efectivo' && amountReceived < total;
 
-  const handleGenerarFactura = async () => {
-    const validProducts = productos.filter(
-      (producto) =>
-        producto.descripcion.trim() &&
-        producto.cantidad > 0 &&
-        producto.precioUnitario >= 0
-    );
+  const resetSale = () => {
+    setCart([]);
+    setAmountReceived(0);
+    setPaymentMethod('efectivo');
+    setClienteSeleccionado(CONSUMIDOR_FINAL_ID);
+    setBusqueda('');
+  };
 
-    if (!date || !selectedClient || !facturaNumero || total <= 0 || !companyId) {
+  const handleFinalizarVenta = async () => {
+    if (!companyId || !user || !selectedClient) return;
+
+    if (cart.length === 0 || total <= 0) {
       toast({
         variant: 'destructive',
-        title: 'Datos incompletos',
-        description:
-          'Completa la factura, selecciona un cliente y añade al menos un producto válido.',
+        title: 'Venta vacia',
+        description: 'Agrega al menos un producto al carrito.',
       });
       return;
     }
 
-    if (validProducts.length === 0) {
-      toast({
-        variant: 'destructive',
-        title: 'Detalle vacío',
-        description: 'Debes registrar al menos una línea válida en la factura.',
-      });
-      return;
-    }
-
-    if (isButtonDisabled) {
+    if (isCashPaymentInvalid) {
       toast({
         variant: 'destructive',
         title: 'Monto insuficiente',
-        description: 'El monto recibido no puede ser menor al total de la factura.',
+        description: 'El efectivo recibido no puede ser menor al total.',
       });
       return;
     }
@@ -355,61 +439,77 @@ export default function FacturacionFisicaPage() {
       toast({
         variant: 'destructive',
         title: 'Plan de cuentas incompleto',
-        description:
-          'No se encontraron cuentas contables válidas para caja/bancos, ingresos o IVA por pagar.',
+        description: 'Faltan cuentas validas para caja/bancos, ingresos o IVA por pagar.',
       });
       return;
     }
 
     setIsSubmitting(true);
-
     try {
-      await addDoc(collection(db, 'companies', companyId, 'facturas'), {
-        numero: facturaNumero,
-        tipo: 'Fisica',
+      const batch = writeBatch(db);
+      const facturaRef = doc(collection(db, 'companies', companyId, 'facturas'));
+
+      if (posConfig.descontar_inventario) {
+        for (const item of cart) {
+          batch.update(doc(db, 'companies', companyId, 'productos', item.productId), {
+            cantidad: Math.max(0, item.stock - item.cantidad),
+            updated_at: new Date().toISOString(),
+          });
+        }
+      }
+
+      batch.set(facturaRef, {
+        numero: numeroVenta,
+        tipo: 'POS',
         clienteId: selectedClient.id === CONSUMIDOR_FINAL_ID ? null : selectedClient.id,
         clienteNombre: selectedClient.nombre,
         clienteIdentificacion: selectedClient.ruc,
         clienteDireccion: selectedClient.direccion ?? '',
-        fechaEmision: format(date, 'yyyy-MM-dd'),
+        fechaEmision: format(new Date(), 'yyyy-MM-dd'),
         subtotal,
         descuentoTotal: 0,
         ivaTotal: iva,
         total,
         estado: 'Emitida',
-        estadoPago: paymentMethod === 'efectivo' ? 'Pagada' : 'Pendiente',
+        estadoPago: 'Pagada',
         estadoSRI: 'No aplica',
         formaPago: paymentMethod,
-        montoRecibido: paymentMethod === 'efectivo' ? amountReceived : null,
-        cambio: paymentMethod === 'efectivo' ? change : null,
-        items: validProducts.map((producto) => ({
-          productoId: producto.productoId || null,
-          descripcion: producto.descripcion.trim(),
-          cantidad: producto.cantidad,
-          precioUnitario: producto.precioUnitario,
-          total: producto.precioTotal,
+        montoRecibido: paymentMethod === 'efectivo' ? amountReceived : total,
+        cambio: paymentMethod === 'efectivo' ? change : 0,
+        origen: 'pos',
+        items: cart.map((item) => ({
+          productoId: item.productId,
+          codigo: item.codigo,
+          descripcion: item.nombre,
+          unidad: item.unidad,
+          cantidad: item.cantidad,
+          precioUnitario: item.precioUnitario,
+          ivaPorcentaje: item.ivaPorcentaje,
+          total: item.cantidad * item.precioUnitario,
         })),
         companyId,
         createdAt: serverTimestamp(),
       });
 
-      await createAuditRecordClient({
-        firestore: db,
-        companyId,
-        user: user!,
-        profile: userProfile,
-        action: 'CREAR',
-        module: 'Facturación Física',
-        description: `Registró la factura física ${facturaNumero} para ${selectedClient.nombre} por ${formatCurrency(total)}.`,
-      });
+      batch.set(
+        doc(db, 'companies', companyId, 'config', 'facturacion_fisica'),
+        {
+          ...posConfig,
+          secuencial_actual: posConfig.secuencial_actual + 1,
+          updated_at: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+
+      await batch.commit();
 
       const entry = {
         companyId,
-        date: format(date, 'yyyy-MM-dd'),
-        description: `Venta según Factura Física #${facturaNumero} a ${selectedClient.nombre}`,
+        date: format(new Date(), 'yyyy-MM-dd'),
+        description: `Venta POS ${numeroVenta} a ${selectedClient.nombre}`,
         reference: {
-          module: 'billing_physical',
-          operationId: facturaNumero,
+          module: 'pos',
+          operationId: facturaRef.id,
         },
         lines: [
           {
@@ -437,16 +537,33 @@ export default function FacturacionFisicaPage() {
       };
 
       const result = await postJournalEntry(entry);
-      toast({
-        title: 'Factura generada y contabilizada',
-        description: `Se registró el asiento contable ${result.entryId} en el libro diario.`,
+
+      await createAuditRecordClient({
+        firestore: db,
+        companyId,
+        user,
+        profile: userProfile,
+        action: 'CREAR',
+        module: 'POS',
+        description: `Registro venta POS ${numeroVenta} por ${formatCurrency(total)}. Asiento ${result.entryId}.`,
       });
-      router.push('/libro-diario');
+
+      toast({
+        title: 'Venta registrada',
+        description: `Se registro la venta ${numeroVenta} y el asiento ${result.entryId}.`,
+      });
+
+      setPosConfig((current) => ({
+        ...current,
+        secuencial_actual: current.secuencial_actual + 1,
+      }));
+      await loadData();
+      resetSale();
     } catch (error: any) {
       toast({
         variant: 'destructive',
-        title: 'Error al contabilizar',
-        description: error.message || 'No se pudo generar el asiento contable.',
+        title: 'Error al registrar venta',
+        description: error.message || 'No se pudo registrar la venta POS.',
       });
     } finally {
       setIsSubmitting(false);
@@ -460,262 +577,317 @@ export default function FacturacionFisicaPage() {
           <SidebarTrigger className="md:hidden" />
           <div className="flex flex-col">
             <h1 className="font-headline text-2xl font-semibold text-foreground">
-              Factura Física
+              POS - Venta de productos
             </h1>
             <p className="text-sm text-muted-foreground">
-              Registra ventas físicas con clientes, productos y cuentas reales.
+              Punto de venta conectado con inventario, clientes, facturacion fisica y libro diario.
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" className="rounded-[3px]" disabled>
-            <Printer className="mr-2 h-4 w-4" />
-            Imprimir
-          </Button>
-          <Button
-            onClick={handleGenerarFactura}
-            className="rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90"
-            disabled={isButtonDisabled || isLoadingData || isSubmitting}
-          >
-            {isSubmitting ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <FileCheck2 className="mr-2 h-4 w-4" />
-            )}
-            Generar Factura
-          </Button>
-        </div>
+        <Button
+          onClick={handleFinalizarVenta}
+          className="rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90"
+          disabled={isLoadingData || isSubmitting || cart.length === 0 || isCashPaymentInvalid}
+        >
+          {isSubmitting ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            <FileCheck2 className="mr-2 h-4 w-4" />
+          )}
+          Cobrar venta
+        </Button>
       </header>
 
       <main className="flex-1 overflow-y-auto p-6">
-        <div className="mx-auto max-w-4xl space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>Datos de la Factura</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-6 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="factura-numero">Nro. Factura</Label>
-                <Input
-                  id="factura-numero"
-                  value={facturaNumero}
-                  onChange={(e) => setFacturaNumero(e.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Fecha de Emisión</Label>
-                <DatePicker date={date} onDateChange={setDate} />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Datos del Cliente</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-6 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label>Cliente</Label>
-                <Select value={clienteSeleccionado} onValueChange={setClienteSeleccionado}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Seleccionar cliente" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={CONSUMIDOR_FINAL_ID}>Consumidor Final</SelectItem>
-                    {clientes.map((cliente) => (
-                      <SelectItem key={cliente.id} value={cliente.id}>
-                        {cliente.nombre} ({cliente.ruc || 'Sin identificación'})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>RUC / Cédula</Label>
-                <Input value={selectedClient?.ruc ?? ''} readOnly />
-              </div>
-              <div className="space-y-2">
-                <Label>Dirección</Label>
-                <Input value={selectedClient?.direccion ?? ''} readOnly />
-              </div>
-              <div className="space-y-2">
-                <Label>Teléfono</Label>
-                <Input value={selectedClient?.telefono ?? ''} readOnly />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Detalle de Productos / Servicios</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="overflow-x-auto rounded-md border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-[220px]">Producto</TableHead>
-                      <TableHead className="w-[80px]">Cantidad</TableHead>
-                      <TableHead>Descripción</TableHead>
-                      <TableHead className="w-[150px] text-right">Precio Unit.</TableHead>
-                      <TableHead className="w-[150px] text-right">Precio Total</TableHead>
-                      <TableHead className="w-[50px]"></TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {productos.map((producto) => (
-                      <TableRow key={producto.id}>
-                        <TableCell>
-                          <Select
-                            value={producto.productoId}
-                            onValueChange={(value) =>
-                              handleProductoChange(producto.id, 'productoId', value)
-                            }
-                          >
-                            <SelectTrigger className="h-8">
-                              <SelectValue placeholder="Seleccionar producto" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {productosCatalogo.map((catalogo) => (
-                                <SelectItem key={catalogo.id} value={catalogo.id}>
-                                  {catalogo.codigo_principal} - {catalogo.nombre}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </TableCell>
-                        <TableCell>
-                          <Input
-                            type="number"
-                            min="1"
-                            value={producto.cantidad}
-                            onChange={(e) =>
-                              handleProductoChange(producto.id, 'cantidad', Number(e.target.value) || 0)
-                            }
-                            className="h-8"
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Input
-                            placeholder="Describe el producto o servicio"
-                            value={producto.descripcion}
-                            onChange={(e) =>
-                              handleProductoChange(producto.id, 'descripcion', e.target.value)
-                            }
-                            className="h-8"
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Input
-                            type="number"
-                            placeholder="0.00"
-                            value={producto.precioUnitario || ''}
-                            onChange={(e) =>
-                              handleProductoChange(
-                                producto.id,
-                                'precioUnitario',
-                                Number(e.target.value) || 0
-                              )
-                            }
-                            className="h-8 text-right"
-                          />
-                        </TableCell>
-                        <TableCell className="text-right font-medium">
-                          {formatCurrency(producto.precioTotal)}
-                        </TableCell>
-                        <TableCell>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-destructive"
-                            onClick={() => eliminarProducto(producto.id)}
-                            disabled={productos.length === 1}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-              <Button variant="link" className="mt-2 p-0" onClick={agregarProducto}>
-                <Plus className="mr-2 h-4 w-4" />
-                Añadir línea
-              </Button>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Forma de Pago</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-6 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="payment-method">Método de Pago</Label>
-                <Select value={paymentMethod} onValueChange={(value) => setPaymentMethod(value as typeof paymentMethod)}>
-                  <SelectTrigger id="payment-method">
-                    <SelectValue placeholder="Seleccionar método" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {PAYMENT_METHODS.map((method) => (
-                      <SelectItem key={method.value} value={method.value}>
-                        {method.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              {paymentMethod === 'efectivo' && (
-                <div className="space-y-2">
-                  <Label htmlFor="amount-received">Monto Recibido</Label>
+        <div className="grid gap-6 xl:grid-cols-[1fr_460px]">
+          <div className="space-y-6">
+            <Card>
+              <CardHeader>
+                <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <CardTitle>Catalogo de productos</CardTitle>
+                    <CardDescription>
+                      Busca por codigo, nombre o categoria y agrega productos al carrito.
+                    </CardDescription>
+                  </div>
+                  <Badge variant="outline" className="w-fit">
+                    <Barcode className="mr-2 h-4 w-4" />
+                    {numeroVenta}
+                  </Badge>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="relative mb-4">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
-                    id="amount-received"
-                    type="number"
-                    placeholder="0.00"
-                    value={amountReceived || ''}
-                    onChange={(e) => setAmountReceived(Number.parseFloat(e.target.value) || 0)}
+                    value={busqueda}
+                    onChange={(event) => setBusqueda(event.target.value)}
+                    placeholder="Buscar producto por codigo, nombre o categoria..."
+                    className="pl-9"
                   />
                 </div>
-              )}
-            </CardContent>
-            {paymentMethod === 'efectivo' && change > 0 && (
-              <CardFooter>
-                <Alert className="w-full border-blue-200 bg-blue-50 text-blue-800">
-                  <Banknote className="h-4 w-4 text-blue-600" />
-                  <AlertTitle className="font-semibold">Cambio a devolver</AlertTitle>
-                  <AlertDescription className="text-lg font-bold">
-                    {formatCurrency(change)}
-                  </AlertDescription>
-                </Alert>
-              </CardFooter>
-            )}
-          </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Totales</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="mx-auto max-w-xs space-y-3">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Subtotal:</span>
-                  <span className="font-medium">{formatCurrency(subtotal)}</span>
+                {isLoadingData ? (
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {[...Array(6)].map((_, index) => (
+                      <div key={index} className="h-28 rounded-md border bg-muted/40" />
+                    ))}
+                  </div>
+                ) : productosFiltrados.length === 0 ? (
+                  <Alert>
+                    <ShoppingCart className="h-4 w-4" />
+                    <AlertTitle>Sin productos</AlertTitle>
+                    <AlertDescription>
+                      No hay productos disponibles para la busqueda actual.
+                    </AlertDescription>
+                  </Alert>
+                ) : (
+                  <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+                    {productosFiltrados.map((producto) => {
+                      const sinStock = posConfig.descontar_inventario && producto.cantidad <= 0;
+                      return (
+                        <button
+                          key={producto.id}
+                          type="button"
+                          onClick={() => addToCart(producto)}
+                          disabled={sinStock}
+                          className={cnProductCard(sinStock)}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex min-w-0 items-start gap-3 text-left">
+                              <ProductImageThumbnail
+                                companyId={companyId}
+                                pathname={producto.image_pathname}
+                                alt={producto.nombre}
+                                getToken={getProductImageToken}
+                              />
+                              <div className="min-w-0">
+                                <p className="truncate font-semibold text-slate-950">{producto.nombre}</p>
+                                <p className="text-xs text-muted-foreground">{producto.codigo_principal}</p>
+                              </div>
+                            </div>
+                            <span className="text-sm font-bold text-[#1e61f0]">
+                              {formatCurrency(producto.precio_unitario)}
+                            </span>
+                          </div>
+                          <div className="mt-3 flex items-center justify-between gap-3 text-xs">
+                            <span className="truncate text-muted-foreground">
+                              {producto.categoria_nombre || 'Sin categoria'}
+                            </span>
+                            <span className={sinStock ? 'font-semibold text-red-600' : 'font-medium text-green-700'}>
+                              Stock: {producto.cantidad.toLocaleString('es-EC')} {producto.unidad_medida || 'u'}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="space-y-6">
+            <Card>
+              <CardHeader>
+                <CardTitle>Cliente y pago</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-2">
+                  <Label>Cliente</Label>
+                  <Select value={clienteSeleccionado} onValueChange={setClienteSeleccionado}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Seleccionar cliente" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={CONSUMIDOR_FINAL_ID}>{posConfig.consumidor_final_nombre}</SelectItem>
+                      {clientes.map((cliente) => (
+                        <SelectItem key={cliente.id} value={cliente.id}>
+                          {cliente.nombre} ({cliente.ruc || 'Sin identificacion'})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">IVA (15%):</span>
-                  <span className="font-medium">{formatCurrency(iva)}</span>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {PAYMENT_METHODS.map((method) => {
+                    const Icon = method.icon;
+                    const active = paymentMethod === method.value;
+                    return (
+                      <button
+                        key={method.value}
+                        type="button"
+                        onClick={() => setPaymentMethod(method.value)}
+                        className={`rounded-[5px] border p-3 text-left transition ${
+                          active
+                            ? 'border-[#1e61f0] bg-blue-50 text-[#1e61f0]'
+                            : 'hover:bg-muted'
+                        }`}
+                      >
+                        <Icon className="mb-2 h-4 w-4" />
+                        <span className="text-sm font-semibold">{method.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
-                <Separator />
-                <div className="flex justify-between text-lg font-bold">
-                  <span>Total a Pagar:</span>
-                  <span className="text-primary">{formatCurrency(total)}</span>
+
+                {paymentMethod === 'efectivo' && (
+                  <div className="space-y-2">
+                    <Label htmlFor="amount-received">Efectivo recibido</Label>
+                    <Input
+                      id="amount-received"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={amountReceived || ''}
+                      onChange={(event) => setAmountReceived(Number.parseFloat(event.target.value) || 0)}
+                    />
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Carrito</CardTitle>
+                <CardDescription>{cart.length} productos en la venta actual.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                {cart.length === 0 ? (
+                  <div className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">
+                    Agrega productos desde el catalogo para iniciar la venta.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-md border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Producto</TableHead>
+                          <TableHead className="w-[120px]">Cantidad</TableHead>
+                          <TableHead className="text-right">Total</TableHead>
+                          <TableHead className="w-[44px]" />
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {cart.map((item) => (
+                          <TableRow key={item.id}>
+                            <TableCell>
+                              <div className="flex items-center gap-3">
+                                <ProductImageThumbnail
+                                  companyId={companyId}
+                                  pathname={item.imagePathname}
+                                  alt={item.nombre}
+                                  getToken={getProductImageToken}
+                                  className="h-10 w-10"
+                                  placeholderClassName="h-10 w-10"
+                                />
+                                <div className="min-w-0">
+                                  <p className="truncate font-medium">{item.nombre}</p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {item.codigo} | {formatCurrency(item.precioUnitario)} / {item.unidad}
+                                  </p>
+                                </div>
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-1">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="icon"
+                                  className="h-7 w-7"
+                                  onClick={() => updateQuantity(item.id, item.cantidad - 1)}
+                                >
+                                  <Minus className="h-3 w-3" />
+                                </Button>
+                                <Input
+                                  type="number"
+                                  min="0.01"
+                                  step="0.01"
+                                  value={item.cantidad}
+                                  onChange={(event) => updateQuantity(item.id, Number(event.target.value) || 0.01)}
+                                  className="h-7 w-16 text-center"
+                                />
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="icon"
+                                  className="h-7 w-7"
+                                  onClick={() => updateQuantity(item.id, item.cantidad + 1)}
+                                >
+                                  <Plus className="h-3 w-3" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-right font-medium">
+                              {formatCurrency(item.cantidad * item.precioUnitario)}
+                            </TableCell>
+                            <TableCell>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-destructive"
+                                onClick={() => removeFromCart(item.id)}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </CardContent>
+              <CardFooter className="flex-col gap-3 border-t">
+                <div className="w-full space-y-2">
+                  <div className="flex justify-between text-sm">
+                    <span className="text-muted-foreground">Subtotal</span>
+                    <span className="font-medium">{formatCurrency(subtotal)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm">
+                    <span className="text-muted-foreground">IVA</span>
+                    <span className="font-medium">{formatCurrency(iva)}</span>
+                  </div>
+                  <Separator />
+                  <div className="flex justify-between text-lg font-bold">
+                    <span>Total</span>
+                    <span className="text-primary">{formatCurrency(total)}</span>
+                  </div>
+                  {paymentMethod === 'efectivo' && (
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">Cambio</span>
+                      <span className={change >= 0 ? 'font-bold text-green-600' : 'font-bold text-red-600'}>
+                        {formatCurrency(Math.max(0, change))}
+                      </span>
+                    </div>
+                  )}
                 </div>
-              </div>
-            </CardContent>
-          </Card>
+                <Button
+                  onClick={handleFinalizarVenta}
+                  className="w-full rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90"
+                  disabled={isLoadingData || isSubmitting || cart.length === 0 || isCashPaymentInvalid}
+                >
+                  {isSubmitting ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <ShoppingCart className="mr-2 h-4 w-4" />
+                  )}
+                  Cobrar {formatCurrency(total)}
+                </Button>
+              </CardFooter>
+            </Card>
+          </div>
         </div>
       </main>
     </div>
   );
+}
+
+function cnProductCard(disabled: boolean) {
+  return `rounded-[5px] border bg-white p-4 transition hover:border-[#1e61f0] hover:shadow-sm ${
+    disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'
+  }`;
 }

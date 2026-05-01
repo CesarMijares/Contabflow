@@ -22,7 +22,7 @@ import {
   CalendarDays,
   ReceiptText,
   Shield,
-  Printer,
+  BadgeDollarSign,
   Package,
   FlaskConical,
   History,
@@ -52,10 +52,11 @@ const contabilidadMenu = [
 const operacionesMenu = [
   { href: '/clientes', label: 'Clientes', icon: Users },
   { href: '/proveedores', label: 'Proveedores', icon: ShoppingCart },
+  { href: '/compras', label: 'Compras', icon: ShoppingCart },
   { href: '/inventario', label: 'Inventario', icon: Package, tourId: 'sidebar-inventario' },
   { href: '/produccion', label: 'Producción', icon: FlaskConical },
   { href: '/facturacion', label: 'Fact. Electrónica', icon: ClipboardList },
-  { href: '/facturacion-fisica', label: 'Fact. Física', icon: Printer },
+  { href: '/facturacion-fisica', label: 'POS Ventas', icon: BadgeDollarSign },
   { href: '/tesoreria', label: 'Tesorería', icon: Wallet },
   { href: '/conciliacion', label: 'Conciliación Bancaria', icon: ArrowRightLeft },
 ];

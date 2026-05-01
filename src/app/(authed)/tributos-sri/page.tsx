@@ -1,8 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
-import { collection, doc, orderBy, query } from 'firebase/firestore';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  collection,
+  doc,
+  getDocs,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+} from 'firebase/firestore';
 import {
   BookCheck,  Download,  Landmark,
   Plus,} from 'lucide-react';
@@ -80,6 +88,18 @@ type IVAFormState = {
   notasCreditoRecibidas: number;
   creditoAnterior: number;
   retIvaRecibidas: number;
+};
+
+type MonthlyIvaSummary = {
+  ventas15: number;
+  ventas0: number;
+  compras15: number;
+  compras0: number;
+  notasCreditoEmitidas: number;
+  notasCreditoRecibidas: number;
+  facturasCount: number;
+  comprasCount: number;
+  notasCreditoCount: number;
 };
 
 type AnticipoIRState = {
@@ -216,6 +236,99 @@ const formatMoney = (value: number) =>
 const parseNumber = (value: string) => {
   const next = Number(value);
   return Number.isFinite(next) ? next : 0;
+};
+
+const numberValue = (value: unknown) => {
+  const next = Number(value ?? 0);
+  return Number.isFinite(next) ? next : 0;
+};
+
+const readTimestampLike = (value: any) => {
+  if (!value) return null;
+  if (typeof value === 'string') return value.slice(0, 10);
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (typeof value.toDate === 'function') {
+    return value.toDate().toISOString().slice(0, 10);
+  }
+  return null;
+};
+
+const isDateInPeriod = (value: any, year: number, monthNumber: number) => {
+  const normalized = readTimestampLike(value);
+  if (!normalized) return false;
+  const [rawYear, rawMonth] = normalized.split('-').map(Number);
+  return rawYear === year && rawMonth === monthNumber;
+};
+
+const isCancelledDocument = (data: any) => {
+  const status = normalize(
+    [
+      data.estado,
+      data.estadoPago,
+      data.estadoSRI,
+      data.status,
+      data.accountingStatus,
+    ]
+      .filter(Boolean)
+      .join(' ')
+  );
+
+  return status.includes('anulad') || status.includes('cancel');
+};
+
+const itemTaxRate = (item: any, fallbackRate: number) => {
+  const rate =
+    item.ivaPorcentaje ??
+    item.tarifaIva ??
+    item.iva ??
+    item.taxRate ??
+    item.porcentajeIva ??
+    fallbackRate;
+
+  return numberValue(rate);
+};
+
+const itemBaseAmount = (item: any, fallbackRate: number) => {
+  const quantity = numberValue(item.cantidad ?? item.quantity);
+  const unitPrice = numberValue(item.precioUnitario ?? item.precioCompra ?? item.price);
+  const discount = numberValue(item.descuento ?? item.discount);
+
+  if (quantity > 0 && unitPrice >= 0) {
+    return Math.max(quantity * unitPrice * (1 - discount / 100), 0);
+  }
+
+  const directSubtotal = item.subtotal ?? item.baseImponible ?? item.base;
+  if (directSubtotal != null) return Math.max(numberValue(directSubtotal), 0);
+
+  const total = numberValue(item.total);
+  const rate = itemTaxRate(item, fallbackRate);
+  return rate > 0 ? total / (1 + rate / 100) : total;
+};
+
+const splitTaxableAndZeroBases = (data: any, fallbackRate: number) => {
+  const items: any[] = Array.isArray(data.items) ? data.items : [];
+
+  if (items.length === 0) {
+    const subtotal = numberValue(data.subtotal ?? data.baseImponible);
+    const iva = numberValue(data.iva ?? data.ivaTotal);
+    return iva > 0
+      ? { taxable: subtotal, zero: 0 }
+      : { taxable: 0, zero: subtotal };
+  }
+
+  return items.reduce<{ taxable: number; zero: number }>(
+    (summary, item: any) => {
+      const base = itemBaseAmount(item, fallbackRate);
+      const rate = itemTaxRate(item, fallbackRate);
+      if (rate > 0) {
+        summary.taxable += base;
+      } else {
+        summary.zero += base;
+      }
+      return summary;
+    },
+    { taxable: 0, zero: 0 }
+  );
 };
 
 const makeLine = (
@@ -417,6 +530,19 @@ export default function TributosSriPage() {
     defaultAnticipoState(25)
   );
   const [saving104, setSaving104] = useState(false);
+  const [saving104Declaration, setSaving104Declaration] = useState(false);
+  const [loading104Data, setLoading104Data] = useState(false);
+  const [monthlyIvaSummary, setMonthlyIvaSummary] = useState<MonthlyIvaSummary>({
+    ventas15: 0,
+    ventas0: 0,
+    compras15: 0,
+    compras0: 0,
+    notasCreditoEmitidas: 0,
+    notasCreditoRecibidas: 0,
+    facturasCount: 0,
+    comprasCount: 0,
+    notasCreditoCount: 0,
+  });
   const [savingAnticipo, setSavingAnticipo] = useState(false);
   const [creatingAccounts, setCreatingAccounts] = useState(false);
   const [atsRows, setAtsRows] = useState<AtsTransaction[]>([]);
@@ -440,6 +566,102 @@ export default function TributosSriPage() {
   useEffect(() => {
     setAnticipoForm((current) => ({ ...current, tasaIr: tasaIrBase }));
   }, [tasaIrBase]);
+
+  const loadMonthlyIvaData = useCallback(async () => {
+    if (!firestore || !companyId) return;
+
+    const monthNumber = monthOptions.indexOf(ivaForm.mes) + 1;
+    if (monthNumber <= 0 || !ivaForm.anio) return;
+
+    setLoading104Data(true);
+    try {
+      const [comprasSnap, facturasSnap, notasCreditoSnap] = await Promise.all([
+        getDocs(collection(firestore, 'companies', companyId, 'compras')),
+        getDocs(collection(firestore, 'companies', companyId, 'facturas')),
+        getDocs(collection(firestore, 'companies', companyId, 'notasCredito')),
+      ]);
+
+      const summary: MonthlyIvaSummary = {
+        ventas15: 0,
+        ventas0: 0,
+        compras15: 0,
+        compras0: 0,
+        notasCreditoEmitidas: 0,
+        notasCreditoRecibidas: 0,
+        facturasCount: 0,
+        comprasCount: 0,
+        notasCreditoCount: 0,
+      };
+
+      comprasSnap.docs.forEach((item) => {
+        const data = item.data();
+        if (!isDateInPeriod(data.fecha ?? data.fechaCompra ?? data.createdAt, ivaForm.anio, monthNumber)) {
+          return;
+        }
+        if (isCancelledDocument(data)) return;
+
+        const bases = splitTaxableAndZeroBases(data, ivaForm.tarifaIva);
+        summary.compras15 += bases.taxable;
+        summary.compras0 += bases.zero;
+        summary.comprasCount += 1;
+      });
+
+      facturasSnap.docs.forEach((item) => {
+        const data = item.data();
+        if (
+          !isDateInPeriod(
+            data.fechaEmision ?? data.fecha ?? data.createdAt,
+            ivaForm.anio,
+            monthNumber
+          )
+        ) {
+          return;
+        }
+        if (isCancelledDocument(data)) return;
+
+        const bases = splitTaxableAndZeroBases(data, ivaForm.tarifaIva);
+        summary.ventas15 += bases.taxable;
+        summary.ventas0 += bases.zero;
+        summary.facturasCount += 1;
+      });
+
+      notasCreditoSnap.docs.forEach((item) => {
+        const data = item.data();
+        if (!isDateInPeriod(data.fecha ?? data.createdAt, ivaForm.anio, monthNumber)) {
+          return;
+        }
+        if (isCancelledDocument(data)) return;
+
+        const bases = splitTaxableAndZeroBases(data, ivaForm.tarifaIva);
+        summary.notasCreditoEmitidas += bases.taxable;
+        summary.notasCreditoCount += 1;
+      });
+
+      setMonthlyIvaSummary(summary);
+      setIvaForm((current) => ({
+        ...current,
+        ventas15: ivaSafe(summary.ventas15),
+        ventas0: ivaSafe(summary.ventas0),
+        compras15: ivaSafe(summary.compras15),
+        compras0: ivaSafe(summary.compras0),
+        notasCreditoEmitidas: ivaSafe(summary.notasCreditoEmitidas),
+        notasCreditoRecibidas: ivaSafe(summary.notasCreditoRecibidas),
+      }));
+    } catch (error) {
+      console.error('Error cargando datos automaticos del 104:', error);
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo calcular el IVA mensual',
+        description: 'Revisa permisos de compras, facturas y notas de credito para la empresa activa.',
+      });
+    } finally {
+      setLoading104Data(false);
+    }
+  }, [companyId, firestore, ivaForm.anio, ivaForm.mes, ivaForm.tarifaIva, toast]);
+
+  useEffect(() => {
+    void loadMonthlyIvaData();
+  }, [loadMonthlyIvaData]);
 
   const taxAccountSuggestions = useMemo<TaxAccountSuggestion[]>(
       () => [
@@ -822,6 +1044,70 @@ export default function TributosSriPage() {
     });
   };
 
+  const handleSaveIvaDeclaration = async () => {
+    if (!firestore || !companyId || !user) return;
+
+    const monthNumber = String(monthOptions.indexOf(ivaForm.mes) + 1).padStart(2, '0');
+    const declarationId = `104-${ivaForm.anio}-${monthNumber}`;
+
+    setSaving104Declaration(true);
+    try {
+      await setDoc(
+        doc(firestore, 'companies', companyId, 'sri_forms', declarationId),
+        {
+          companyId,
+          formCode: '104',
+          formName: 'IVA mensual',
+          periodYear: ivaForm.anio,
+          periodMonth: Number(monthNumber),
+          periodLabel: `${ivaForm.mes} ${ivaForm.anio}`,
+          status: 'generated',
+          source: 'system',
+          values: {
+            tarifaIva: ivaForm.tarifaIva,
+            ventas15: ivaForm.ventas15,
+            ventas0: ivaForm.ventas0,
+            exportaciones: ivaForm.exportaciones,
+            notasCreditoEmitidas: ivaForm.notasCreditoEmitidas,
+            compras15: ivaForm.compras15,
+            compras0: ivaForm.compras0,
+            notasCreditoRecibidas: ivaForm.notasCreditoRecibidas,
+            creditoAnterior: ivaForm.creditoAnterior,
+            retIvaRecibidas: ivaForm.retIvaRecibidas,
+            ivaVentas: ivaResult.ivaVentas,
+            ivaCompras: ivaResult.ivaCompras,
+            creditoDisponible: ivaResult.creditoDisponible,
+            ivaPagar: ivaResult.ivaPagar,
+            creditoAcumulado: ivaResult.creditoAcumulado,
+          },
+          sourceCounters: {
+            facturas: monthlyIvaSummary.facturasCount,
+            compras: monthlyIvaSummary.comprasCount,
+            notasCredito: monthlyIvaSummary.notasCreditoCount,
+          },
+          updatedAt: serverTimestamp(),
+          updatedBy: user.uid,
+          createdAt: serverTimestamp(),
+          createdBy: user.uid,
+        },
+        { merge: true }
+      );
+
+      toast({
+        title: 'Declaracion 104 generada',
+        description: `Se guardo el IVA mensual de ${ivaForm.mes} ${ivaForm.anio} con datos reales del sistema.`,
+      });
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo guardar la declaracion 104',
+        description: error.message || 'Revisa permisos del modulo tributario y vuelve a intentar.',
+      });
+    } finally {
+      setSaving104Declaration(false);
+    }
+  };
+
   const handleSaveIvaDrafts = async () => {
     if (!accounts || !companyId) return;
     setSaving104(true);
@@ -1126,14 +1412,35 @@ export default function TributosSriPage() {
                 </div>
               </div>
 
+              <Card className="border-blue-200 bg-blue-50/50">
+                <CardContent className="flex flex-col gap-3 p-4 text-sm md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <p className="font-medium text-blue-950">Datos automaticos del sistema</p>
+                    <p className="text-blue-800">
+                      {loading104Data
+                        ? 'Calculando compras, facturas y notas de credito...'
+                        : `${monthlyIvaSummary.facturasCount} facturas, ${monthlyIvaSummary.comprasCount} compras y ${monthlyIvaSummary.notasCreditoCount} notas de credito cargadas.`}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={loadMonthlyIvaData}
+                    disabled={loading104Data || !companyId}
+                  >
+                    {loading104Data ? 'Calculando...' : 'Recalcular desde sistema'}
+                  </Button>
+                </CardContent>
+              </Card>
+
               <div className="grid gap-4 md:grid-cols-2">
                 <Card className="border-dashed">
                   <CardHeader className="pb-3">
                     <CardTitle className="text-base">Ventas del período</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3">
-                    <FieldNumber label="Ventas gravadas 15%" value={ivaForm.ventas15} onChange={(value) => setIvaForm((c) => ({ ...c, ventas15: value }))} />
-                    <FieldNumber label="Ventas tarifa 0%" value={ivaForm.ventas0} onChange={(value) => setIvaForm((c) => ({ ...c, ventas0: value }))} />
+                    <FieldNumber label="Ventas gravadas 15%" value={ivaForm.ventas15} disabled onChange={(value) => setIvaForm((c) => ({ ...c, ventas15: value }))} />
+                    <FieldNumber label="Ventas tarifa 0%" value={ivaForm.ventas0} disabled onChange={(value) => setIvaForm((c) => ({ ...c, ventas0: value }))} />
                     <FieldNumber label="Exportaciones" value={ivaForm.exportaciones} onChange={(value) => setIvaForm((c) => ({ ...c, exportaciones: value }))} />
                     <FieldNumber label="Notas de crédito emitidas" value={ivaForm.notasCreditoEmitidas} onChange={(value) => setIvaForm((c) => ({ ...c, notasCreditoEmitidas: value }))} />
                   </CardContent>
@@ -1144,8 +1451,8 @@ export default function TributosSriPage() {
                     <CardTitle className="text-base">Compras del período</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3">
-                    <FieldNumber label="Compras gravadas" value={ivaForm.compras15} onChange={(value) => setIvaForm((c) => ({ ...c, compras15: value }))} />
-                    <FieldNumber label="Compras tarifa 0%" value={ivaForm.compras0} onChange={(value) => setIvaForm((c) => ({ ...c, compras0: value }))} />
+                    <FieldNumber label="Compras gravadas" value={ivaForm.compras15} disabled onChange={(value) => setIvaForm((c) => ({ ...c, compras15: value }))} />
+                    <FieldNumber label="Compras tarifa 0%" value={ivaForm.compras0} disabled onChange={(value) => setIvaForm((c) => ({ ...c, compras0: value }))} />
                     <FieldNumber label="Notas de crédito recibidas" value={ivaForm.notasCreditoRecibidas} onChange={(value) => setIvaForm((c) => ({ ...c, notasCreditoRecibidas: value }))} />
                     <FieldNumber label="Crédito mes anterior" value={ivaForm.creditoAnterior} onChange={(value) => setIvaForm((c) => ({ ...c, creditoAnterior: value }))} />
                     <FieldNumber label="Ret. IVA recibidas" value={ivaForm.retIvaRecibidas} onChange={(value) => setIvaForm((c) => ({ ...c, retIvaRecibidas: value }))} />
@@ -1176,6 +1483,15 @@ export default function TributosSriPage() {
               </Card>
 
               <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleSaveIvaDeclaration}
+                  disabled={saving104Declaration || !companyId}
+                >
+                  <BookCheck className="mr-2 h-4 w-4" />
+                  {saving104Declaration ? 'Guardando...' : 'Generar declaracion 104'}
+                </Button>
                 <Button onClick={handleSaveIvaDrafts} disabled={saving104 || !companyId}>
                   <BookCheck className="mr-2 h-4 w-4" />
                   {saving104 ? 'Guardando...' : 'Guardar borradores 104'}
@@ -1503,15 +1819,23 @@ function FieldNumber({
   label,
   value,
   onChange,
+  disabled = false,
 }: {
   label: string;
   value: number;
   onChange: (value: number) => void;
+  disabled?: boolean;
 }) {
   return (
     <div className="space-y-2">
       <Label>{label}</Label>
-      <Input type="number" step="0.01" value={value} onChange={(event) => onChange(parseNumber(event.target.value))} />
+      <Input
+        type="number"
+        step="0.01"
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(parseNumber(event.target.value))}
+      />
     </div>
   );
 }

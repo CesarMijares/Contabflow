@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import Image from 'next/image'
 import * as XLSX from 'xlsx'
 import { useAuth } from '@/contexts/auth-context'
 import { useFirebase } from '@/firebase'
@@ -14,6 +15,7 @@ import {
   Plus, Search, Trash2, Download, Pencil,
   Package, AlertCircle, CheckCircle2, X, RefreshCw, FolderTree, Upload,
 } from 'lucide-react'
+import { ProductImageThumbnail } from '@/components/product-image-thumbnail'
 
 const TARIFAS_IVA = [
   { v: '0', l: '0%' },
@@ -115,6 +117,9 @@ type Producto = {
   proveedor_rucs?: string[]
   proveedor_principal_id?: string | null
   proveedor_principal_nombre?: string | null
+  image_url?: string | null
+  image_pathname?: string | null
+  image_name?: string | null
   unidad_medida?: string
   cantidad?: number
   precio_unitario: number
@@ -150,6 +155,9 @@ const DEFAULT_FORM = {
   nombre: '',
   categoria_id: '',
   proveedor_principal_id: '',
+  image_url: '',
+  image_pathname: '',
+  image_name: '',
   unidad_medida: 'unidad',
   cantidad: 0,
   precio_unitario: 0,
@@ -176,9 +184,12 @@ const UNIT_OPTIONS = [
 ] as const
 
 const PER_PAGE = 10
+const MAX_PRODUCT_IMAGE_SIZE_MB = 2
+const MAX_PRODUCT_IMAGE_SIZE = MAX_PRODUCT_IMAGE_SIZE_MB * 1024 * 1024
+const ALLOWED_PRODUCT_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
 
 export default function ProductosServiciosPage() {
-  const { userProfile } = useAuth()
+  const { userProfile, user } = useAuth()
   const { firestore } = useFirebase() as any
   const companyId = userProfile?.activeCompanyId
 
@@ -200,6 +211,8 @@ export default function ProductosServiciosPage() {
   const [form, setForm] = useState({ ...DEFAULT_FORM })
   const [categoryForm, setCategoryForm] = useState({ ...DEFAULT_CATEGORY_FORM })
   const [importFile, setImportFile] = useState<File | null>(null)
+  const [productImageFile, setProductImageFile] = useState<File | null>(null)
+  const [productImagePreview, setProductImagePreview] = useState<string | null>(null)
   const [busqCodigo, setBusqCodigo] = useState('')
   const [busqNombre, setBusqNombre] = useState('')
   const [busqCategoria, setBusqCategoria] = useState('todas')
@@ -208,6 +221,11 @@ export default function ProductosServiciosPage() {
   const [page, setPage] = useState(1)
   const [msg, setMsg] = useState<{ t: string; ok: boolean } | null>(null)
   const [iceSearch, setIceSearch] = useState('')
+
+  const getProductImageToken = useCallback(async () => {
+    if (!user) throw new Error('No hay usuario autenticado')
+    return user.getIdToken()
+  }, [user])
 
   const cargar = useCallback(async () => {
     if (!firestore || !companyId) return
@@ -237,6 +255,12 @@ export default function ProductosServiciosPage() {
   }, [firestore, companyId])
 
   useEffect(() => { void cargar() }, [cargar])
+
+  useEffect(() => {
+    return () => {
+      if (productImagePreview) URL.revokeObjectURL(productImagePreview)
+    }
+  }, [productImagePreview])
 
   function flash(t: string, ok = true) {
     setMsg({ t, ok })
@@ -270,6 +294,8 @@ export default function ProductosServiciosPage() {
   function abrirNuevo() {
     setEditando(null)
     setForm({ ...DEFAULT_FORM })
+    setProductImageFile(null)
+    setProductImagePreview(null)
     setIceSearch('')
     setModal(true)
   }
@@ -282,6 +308,9 @@ export default function ProductosServiciosPage() {
       nombre: p.nombre,
       categoria_id: p.categoria_id || '',
       proveedor_principal_id: p.proveedor_principal_id || '',
+      image_url: p.image_url || '',
+      image_pathname: p.image_pathname || '',
+      image_name: p.image_name || '',
       unidad_medida: p.unidad_medida || 'unidad',
       cantidad: p.cantidad ?? 0,
       precio_unitario: p.precio_unitario,
@@ -291,6 +320,8 @@ export default function ProductosServiciosPage() {
       aplica_ice: p.aplica_ice || false,
       codigo_ice: p.codigo_ice || '3000',
     })
+    setProductImageFile(null)
+    setProductImagePreview(null)
     setIceSearch('')
     setModal(true)
   }
@@ -318,6 +349,41 @@ export default function ProductosServiciosPage() {
     if (!firestore || !companyId) return
     setGuardando(true)
     try {
+      let imageData = {
+        image_url: form.image_url || null,
+        image_pathname: form.image_pathname || null,
+        image_name: form.image_name || null,
+      }
+
+      if (productImageFile) {
+        if (!user) throw new Error('No hay usuario autenticado para subir la imagen')
+        const token = await user.getIdToken()
+        const formData = new FormData()
+        formData.append('file', productImageFile)
+        formData.append('companyId', companyId)
+        formData.append('scope', 'product-image')
+
+        const uploadResponse = await fetch('/api/blob/upload', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          body: formData,
+        })
+
+        if (!uploadResponse.ok) {
+          const errorData = await uploadResponse.json().catch(() => null)
+          throw new Error(errorData?.error || 'No se pudo subir la imagen del producto')
+        }
+
+        const uploadResult = await uploadResponse.json()
+        imageData = {
+          image_url: String(uploadResult.downloadPath || ''),
+          image_pathname: String(uploadResult.pathname || ''),
+          image_name: productImageFile.name,
+        }
+      }
+
       const categoria = categorias.find(c => c.id === form.categoria_id)
       if (!categoria) { flash('La categoría seleccionada no existe', false); return }
       const proveedorPrincipal = proveedores.find(p => p.id === form.proveedor_principal_id)
@@ -333,6 +399,7 @@ export default function ProductosServiciosPage() {
         proveedor_rucs: proveedorPrincipal?.ruc ? [proveedorPrincipal.ruc] : [],
         proveedor_principal_id: proveedorPrincipal?.id || null,
         proveedor_principal_nombre: proveedorPrincipal?.nombre || null,
+        ...imageData,
         unidad_medida: form.unidad_medida,
         cantidad: Math.max(0, Number(form.cantidad) || 0),
         precio_unitario: Number(form.precio_unitario) || 0,
@@ -475,6 +542,33 @@ export default function ProductosServiciosPage() {
     : CODIGOS_ICE
 
   const f = (k: string, v: string | number | boolean) => setForm(p => ({ ...p, [k]: v }))
+
+  function seleccionarImagenProducto(file: File | null) {
+    if (productImagePreview) URL.revokeObjectURL(productImagePreview)
+
+    if (!file) {
+      setProductImageFile(null)
+      setProductImagePreview(null)
+      return
+    }
+
+    if (!ALLOWED_PRODUCT_IMAGE_TYPES.includes(file.type)) {
+      setProductImageFile(null)
+      setProductImagePreview(null)
+      flash('La imagen debe ser PNG, JPG o WebP.', false)
+      return
+    }
+
+    if (file.size > MAX_PRODUCT_IMAGE_SIZE) {
+      setProductImageFile(null)
+      setProductImagePreview(null)
+      flash(`La imagen pesa ${(file.size / 1024 / 1024).toFixed(2)} MB. El máximo permitido es ${MAX_PRODUCT_IMAGE_SIZE_MB} MB.`, false)
+      return
+    }
+
+    setProductImageFile(file)
+    setProductImagePreview(file ? URL.createObjectURL(file) : null)
+  }
 
   function abrirImportar() {
     setImportFile(null)
@@ -759,6 +853,7 @@ export default function ProductosServiciosPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-blue-600 text-white">
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide">Foto</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide">Categoría</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide">Código principal</th>
                 <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide">Código auxiliar</th>
@@ -774,13 +869,13 @@ export default function ProductosServiciosPage() {
             <tbody className="divide-y divide-gray-100">
               {loading ? (
                 [...Array(5)].map((_, i) => (
-                  <tr key={i}>{[...Array(10)].map((_, j) => (
+                  <tr key={i}>{[...Array(11)].map((_, j) => (
                     <td key={j} className="px-4 py-3"><Skeleton className="h-4 w-full" /></td>
                   ))}</tr>
                 ))
               ) : paginated.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-12 text-center">
+                  <td colSpan={11} className="px-4 py-12 text-center">
                     <Package className="mx-auto mb-3 h-10 w-10 text-gray-300" />
                     <p className="text-sm font-medium text-gray-500">
                       {busqActiva ? 'No se encontraron resultados' : 'No hay productos registrados'}
@@ -790,6 +885,14 @@ export default function ProductosServiciosPage() {
               ) : (
                 paginated.map(p => (
                   <tr key={p.id} className="transition-colors hover:bg-gray-50">
+                    <td className="px-4 py-3">
+                      <ProductImageThumbnail
+                        companyId={companyId}
+                        pathname={p.image_pathname}
+                        alt={p.nombre}
+                        getToken={getProductImageToken}
+                      />
+                    </td>
                     <td className="px-4 py-3">
                       <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
                         {p.categoria_nombre || 'Sin categoría'}
@@ -1003,6 +1106,52 @@ export default function ProductosServiciosPage() {
                 <input value={form.nombre} onChange={e => f('nombre', e.target.value)}
                   placeholder="Nombre del producto o servicio"
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
+              </div>
+
+              <div className="rounded-xl border border-gray-200 p-3">
+                <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-gray-600">
+                  Foto del producto
+                </label>
+                <div className="flex items-center gap-4">
+                  {productImagePreview ? (
+                    <Image
+                      src={productImagePreview}
+                      alt="Vista previa del producto"
+                      width={80}
+                      height={80}
+                      unoptimized
+                      className="h-20 w-20 rounded-lg border object-cover shadow-sm"
+                    />
+                  ) : (
+                    <ProductImageThumbnail
+                      companyId={companyId}
+                      pathname={form.image_pathname || null}
+                      alt={form.nombre || 'Producto'}
+                      getToken={getProductImageToken}
+                      className="h-20 w-20 rounded-lg"
+                      placeholderClassName="h-20 w-20 rounded-lg"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={e => {
+                        seleccionarImagenProducto(e.target.files?.[0] || null)
+                        e.currentTarget.value = ''
+                      }}
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-blue-600 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-white hover:file:bg-blue-700"
+                    />
+                    <p className="mt-1 text-xs text-gray-500">
+                      PNG, JPG o WebP. Máximo {MAX_PRODUCT_IMAGE_SIZE_MB} MB. Se usará como miniatura en Inventario y POS.
+                    </p>
+                    {(productImageFile || form.image_name) && (
+                      <p className="mt-1 truncate text-xs font-medium text-gray-600">
+                        {productImageFile?.name || form.image_name}
+                      </p>
+                    )}
+                  </div>
+                </div>
               </div>
 
               <div>

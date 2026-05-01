@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -60,6 +60,8 @@ type FirestoreAccount = {
   id: string;
   code: string;
   name: string;
+  type?: string;
+  nature?: 'DEBIT' | 'CREDIT' | 'deudora' | 'acreedora' | string | null;
   isActive: boolean;
   acceptsEntries?: boolean;
 };
@@ -68,6 +70,7 @@ type AvailableAccount = {
   value: string;
   label: string;
   name: string;
+  nature: 'DEBIT' | 'CREDIT';
 };
 
 type SourceLine = {
@@ -90,6 +93,23 @@ type EntrySource = {
   name?: string;
 };
 
+function normalizeAccountNature(account: FirestoreAccount): 'DEBIT' | 'CREDIT' {
+  const explicitNature = String(account.nature ?? '').trim().toLowerCase();
+  if (['debit', 'deudora', 'debito', 'débito', 'debe'].includes(explicitNature)) {
+    return 'DEBIT';
+  }
+  if (['credit', 'acreedora', 'credito', 'crédito', 'haber'].includes(explicitNature)) {
+    return 'CREDIT';
+  }
+
+  const type = String(account.type ?? '').trim().toUpperCase();
+  if (['LIABILITY', 'EQUITY', 'INCOME'].includes(type)) return 'CREDIT';
+  if (['ASSET', 'EXPENSE', 'COST'].includes(type)) return 'DEBIT';
+
+  const firstDigit = String(account.code ?? '').trim().charAt(0);
+  return ['2', '3', '4'].includes(firstDigit) ? 'CREDIT' : 'DEBIT';
+}
+
 export default function NuevoAsientoPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -97,6 +117,7 @@ export default function NuevoAsientoPage() {
   const { toast } = useToast();
   const { firestore } = useFirebase();
   const activeCompanyId = userProfile?.activeCompanyId;
+  const amountInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const [date, setDate] = useState<Date | undefined>(new Date());
   const [descripcion, setDescripcion] = useState('');
@@ -154,6 +175,7 @@ export default function NuevoAsientoPage() {
           value: account.code,
           label: `${account.code} - ${account.name}`,
           name: account.name,
+          nature: normalizeAccountNature(account),
         })),
     [rawAccounts]
   );
@@ -162,6 +184,23 @@ export default function NuevoAsientoPage() {
     () => new Map(cuentasDisponibles.map((cuenta) => [cuenta.value, cuenta])),
     [cuentasDisponibles]
   );
+
+  const getPreferredAmountField = (accountCode: string): 'debe' | 'haber' => {
+    const account = cuentasDisponiblesMap.get(accountCode);
+    return account?.nature === 'CREDIT' ? 'haber' : 'debe';
+  };
+
+  const focusAmountField = (partidaId: number, field: 'debe' | 'haber') => {
+    window.setTimeout(() => {
+      const input = amountInputRefs.current[`${partidaId}-${field}`];
+      input?.focus();
+      input?.select();
+    }, 0);
+  };
+
+  const focusPreferredAmountField = (partidaId: number, accountCode: string) => {
+    focusAmountField(partidaId, getPreferredAmountField(accountCode));
+  };
 
   useEffect(() => {
     const draftId = searchParams.get('draft');
@@ -253,7 +292,12 @@ export default function NuevoAsientoPage() {
         }
 
         if (field === 'debe' || field === 'haber') {
-          return { ...partida, [field]: parseFloat(value) || 0 };
+          const amount = parseFloat(value) || 0;
+          return {
+            ...partida,
+            [field]: amount,
+            [field === 'debe' ? 'haber' : 'debe']: amount > 0 ? 0 : partida[field === 'debe' ? 'haber' : 'debe'],
+          };
         }
 
         if (field === 'accountId') {
@@ -557,6 +601,12 @@ export default function NuevoAsientoPage() {
                           aria-expanded={openComboboxId === partida.id}
                           className="w-full justify-between font-normal"
                           disabled={isLoadingAccounts}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Tab' && partida.accountId && !event.shiftKey) {
+                              event.preventDefault();
+                              focusPreferredAmountField(partida.id, partida.accountId);
+                            }
+                          }}
                         >
                           {partida.accountId
                             ? cuentasDisponiblesMap.get(partida.accountId)?.label
@@ -583,6 +633,7 @@ export default function NuevoAsientoPage() {
                                   onSelect={(currentValue) => {
                                     handlePartidaChange(partida.id, 'accountId', currentValue);
                                     setOpenComboboxId(null);
+                                    focusPreferredAmountField(partida.id, currentValue);
                                   }}
                                 >
                                   <Check
@@ -609,9 +660,20 @@ export default function NuevoAsientoPage() {
                       type="number"
                       placeholder="0.00"
                       value={partida.debe === 0 ? '' : partida.debe}
+                      ref={(element) => {
+                        amountInputRefs.current[`${partida.id}-debe`] = element;
+                      }}
                       onChange={(e) =>
                         handlePartidaChange(partida.id, 'debe', e.target.value)
                       }
+                      onKeyDown={(event) => {
+                        if (event.key === 'Tab' && !event.shiftKey && partida.debe > 0) {
+                          event.preventDefault();
+                          const haberInput = amountInputRefs.current[`${partida.id}-haber`];
+                          haberInput?.focus();
+                          haberInput?.select();
+                        }
+                      }}
                     />
                   </div>
 
@@ -621,6 +683,9 @@ export default function NuevoAsientoPage() {
                       type="number"
                       placeholder="0.00"
                       value={partida.haber === 0 ? '' : partida.haber}
+                      ref={(element) => {
+                        amountInputRefs.current[`${partida.id}-haber`] = element;
+                      }}
                       onChange={(e) =>
                         handlePartidaChange(partida.id, 'haber', e.target.value)
                       }

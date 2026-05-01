@@ -95,10 +95,23 @@ type Producto = {
 
 type Empresa = {
   name?: string;
+  legalName?: string;
   ruc?: string;
   direccion?: string;
+  sriIssuer?: {
+    razon_social?: string;
+    nombre_comercial?: string;
+    direccion_matriz?: string;
+  };
   country?: string;
   currency?: string;
+};
+
+type PerfilFirma = {
+  razon_social?: string;
+  nombre_comercial?: string;
+  ruc?: string;
+  direccion_matriz?: string;
 };
 
 type Factura = {
@@ -313,8 +326,9 @@ export default function FacturacionPage() {
     setIsLoading(true);
     try {
       const companyRef = doc(db, 'companies', activeCompanyId);
-      const [companySnap, invoicesSnap, clientsSnap, productsSnap] = await Promise.all([
+      const [companySnap, issuerSnap, invoicesSnap, clientsSnap, productsSnap] = await Promise.all([
         getDoc(companyRef),
+        getDoc(doc(db, 'companies', activeCompanyId, 'config', 'perfil_firma')),
         getDocs(query(collection(db, 'companies', activeCompanyId, 'facturas'), orderBy('createdAt', 'desc'))),
         getDocs(query(collection(db, 'companies', activeCompanyId, 'clientes'), orderBy('nombre'))),
         getDocs(query(collection(db, 'companies', activeCompanyId, 'productos'), orderBy('nombre'))),
@@ -372,7 +386,31 @@ export default function FacturacionPage() {
       setFacturas(facturasData);
       setClientes(clientesData);
       setProductos(productosData);
-      setEmpresa(companySnap.exists() ? (companySnap.data() as Empresa) : null);
+      const companyData = companySnap.exists() ? (companySnap.data() as Empresa) : null;
+      const issuerData = issuerSnap.exists() ? (issuerSnap.data() as PerfilFirma) : null;
+      setEmpresa(
+        companyData
+          ? {
+              ...companyData,
+              name:
+                issuerData?.nombre_comercial ||
+                issuerData?.razon_social ||
+                companyData.name ||
+                companyData.legalName ||
+                '',
+              ruc: issuerData?.ruc || companyData.ruc || '',
+              direccion: issuerData?.direccion_matriz || companyData.direccion || '',
+              sriIssuer: {
+                ...companyData.sriIssuer,
+                razon_social: issuerData?.razon_social || companyData.sriIssuer?.razon_social,
+                nombre_comercial:
+                  issuerData?.nombre_comercial || companyData.sriIssuer?.nombre_comercial,
+                direccion_matriz:
+                  issuerData?.direccion_matriz || companyData.sriIssuer?.direccion_matriz,
+              },
+            }
+          : null
+      );
     } catch (error) {
       console.error('Error cargando facturación:', error);
       toast({
@@ -806,15 +844,15 @@ export default function FacturacionPage() {
       </div>
 
       <Dialog open={isCreateModalOpen} onOpenChange={setIsCreateModalOpen}>
-        <DialogContent className="max-w-6xl">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[calc(100vh-48px)] w-[calc(100vw-48px)] max-w-7xl flex-col overflow-hidden p-0">
+          <DialogHeader className="shrink-0 px-6 pb-4 pt-6">
             <DialogTitle className="font-headline text-2xl">Nueva Factura</DialogTitle>
             <DialogDescription>
               Guarda una factura real en la base de datos. La emisión al SRI queda fuera de esta pantalla hasta tener backend dedicado.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="max-h-[80vh] overflow-y-auto p-1 pr-6">
+          <div className="flex-1 overflow-y-auto px-6 pb-6">
             <div className="grid grid-cols-1 gap-8 md:grid-cols-5">
               <div className="space-y-4 md:col-span-3">
                 <Card>
@@ -826,22 +864,22 @@ export default function FacturacionPage() {
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="overflow-x-auto rounded-md border">
-                      <Table>
+                      <Table className="min-w-[1050px]">
                         <TableHeader>
                           <TableRow>
-                            <TableHead>Producto</TableHead>
+                            <TableHead className="w-[240px]">Producto</TableHead>
                             <TableHead>Descripción</TableHead>
-                            <TableHead>Cant.</TableHead>
-                            <TableHead>P. Unit.</TableHead>
-                            <TableHead>IVA %</TableHead>
-                            <TableHead>Desc. %</TableHead>
-                            <TableHead />
+                            <TableHead className="w-[130px]">Cant.</TableHead>
+                            <TableHead className="w-[150px]">P. Unit.</TableHead>
+                            <TableHead className="w-[120px]">IVA %</TableHead>
+                            <TableHead className="w-[130px]">Desc. %</TableHead>
+                            <TableHead className="w-[56px]" />
                           </TableRow>
                         </TableHeader>
                         <TableBody>
                           {items.map((item) => (
                             <TableRow key={item.id}>
-                              <TableCell className="min-w-[220px]">
+                              <TableCell className="w-[240px] min-w-[240px]">
                                 <Select
                                   value={item.productoId}
                                   onValueChange={(value) => updateItem(item.id, { productoId: value })}
@@ -859,7 +897,7 @@ export default function FacturacionPage() {
                                   </SelectContent>
                                 </Select>
                               </TableCell>
-                              <TableCell className="min-w-[220px]">
+                              <TableCell className="w-[280px] min-w-[280px]">
                                 <Input
                                   value={item.descripcion}
                                   onChange={(event) =>
@@ -868,8 +906,9 @@ export default function FacturacionPage() {
                                   placeholder="Descripción de la línea"
                                 />
                               </TableCell>
-                              <TableCell className="w-[90px]">
+                              <TableCell className="w-[130px] min-w-[130px]">
                                 <Input
+                                  className="min-w-[110px] text-right"
                                   type="number"
                                   min="1"
                                   step="1"
@@ -881,8 +920,9 @@ export default function FacturacionPage() {
                                   }
                                 />
                               </TableCell>
-                              <TableCell className="w-[120px]">
+                              <TableCell className="w-[150px] min-w-[150px]">
                                 <Input
+                                  className="min-w-[130px] text-right"
                                   type="number"
                                   min="0"
                                   step="0.01"
@@ -894,8 +934,9 @@ export default function FacturacionPage() {
                                   }
                                 />
                               </TableCell>
-                              <TableCell className="w-[100px]">
+                              <TableCell className="w-[120px] min-w-[120px]">
                                 <Input
+                                  className="min-w-[100px] text-right"
                                   type="number"
                                   min="0"
                                   step="0.01"
@@ -907,8 +948,9 @@ export default function FacturacionPage() {
                                   }
                                 />
                               </TableCell>
-                              <TableCell className="w-[100px]">
+                              <TableCell className="w-[130px] min-w-[130px]">
                                 <Input
+                                  className="min-w-[110px] text-right"
                                   type="number"
                                   min="0"
                                   max="100"
@@ -994,9 +1036,9 @@ export default function FacturacionPage() {
                     <CardTitle className="text-lg">Datos del Emisor</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3 text-sm">
-                    <p><strong>Razón Social:</strong> {empresa?.name || 'No configurada'}</p>
+                    <p><strong>Razón Social:</strong> {empresa?.sriIssuer?.razon_social || empresa?.legalName || empresa?.name || 'No configurada'}</p>
                     <p><strong>RUC:</strong> {empresa?.ruc || 'No configurado'}</p>
-                    <p><strong>Dirección:</strong> {empresa?.direccion || 'No configurada'}</p>
+                    <p><strong>Dirección:</strong> {empresa?.sriIssuer?.direccion_matriz || empresa?.direccion || 'No configurada'}</p>
                     <p><strong>Moneda:</strong> {empresa?.currency || 'USD'}</p>
                     <p><strong>País:</strong> {empresa?.country || 'EC'}</p>
                   </CardContent>
@@ -1072,7 +1114,7 @@ export default function FacturacionPage() {
             </div>
           </div>
 
-          <DialogFooter className="border-t pt-4">
+          <DialogFooter className="shrink-0 border-t bg-background px-6 py-4">
             <Button variant="outline" onClick={() => setIsCreateModalOpen(false)}>
               Cancelar
             </Button>
