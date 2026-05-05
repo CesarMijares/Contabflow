@@ -683,7 +683,42 @@ export default function TributosSriPage() {
         if (isCancelledDocument(data)) return;
 
         const bases = splitTaxableAndZeroBases(data, ivaForm.tarifaIva);
-        summary.notasCreditoEmitidas += bases.taxable;
+        const haystack = normalize(
+          [
+            data.tipo,
+            data.modulo,
+            data.origen,
+            data.proveedorId ? 'proveedor compra recibida' : '',
+            data.clienteId ? 'cliente venta emitida' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')
+        );
+        const isPurchaseCreditNote =
+          haystack.includes('compra') ||
+          haystack.includes('proveedor') ||
+          haystack.includes('recibida');
+
+        if (isPurchaseCreditNote) {
+          summary.notasCreditoRecibidas += bases.taxable;
+          if (bases.taxable > 0) {
+            source.compras.push({
+              base: 0,
+              tarifa: normalizeIvaTariff104(ivaForm.tarifaIva),
+              tipo: 'local',
+              notaCredito: bases.taxable,
+            });
+          }
+        } else {
+          summary.notasCreditoEmitidas += bases.taxable;
+          if (bases.taxable > 0) {
+            source.ventas.push({
+              base: 0,
+              tarifa: normalizeIvaTariff104(ivaForm.tarifaIva),
+              notaCredito: bases.taxable,
+            });
+          }
+        }
         summary.notasCreditoCount += 1;
       });
 

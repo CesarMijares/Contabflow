@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import {
   collection,
   doc,
@@ -16,12 +17,16 @@ import {
   CalendarDays,
   FileCheck2,
   FileImage,
+  FileUp,
   Loader2,
+  Lock,
   PackagePlus,
   Plus,
   Search,
   ShoppingBasket,
   Trash2,
+  Eye,
+  ExternalLink,
   X,
 } from 'lucide-react';
 import { format } from 'date-fns';
@@ -56,11 +61,19 @@ import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
 import { db } from '@/lib/firebase';
 import { createAuditRecordClient } from '@/lib/audit-client';
 import { postJournalEntry } from '@/services/accounting-service';
+import { evaluateAccess } from '@/lib/access-control';
 
 type Proveedor = {
   id: string;
@@ -115,11 +128,19 @@ type CompraHistorica = {
   facturaImagenUrl?: string | null;
   facturaImagenPathname?: string | null;
   facturaImagenNombre?: string | null;
+  accountingStatus?: string | null;
+  journalEntryId?: string | null;
+  formaPago?: string | null;
   items?: Array<{
     productoId?: string;
     codigo?: string;
     nombre?: string;
+    unidad?: string;
+    cantidad?: number;
     precioCompra?: number;
+    precioVenta?: number;
+    ivaPorcentaje?: number;
+    subtotal?: number;
   }>;
 };
 
@@ -186,16 +207,113 @@ const pickAccount = (
   return activeAccounts.find((account) => account.type === fallbackType) ?? null;
 };
 
+const purchaseItemSubtotal = (item: NonNullable<CompraHistorica['items']>[number]) => {
+  const directSubtotal = numberValue(item.subtotal);
+  if (directSubtotal > 0) return directSubtotal;
+  return numberValue(item.cantidad) * numberValue(item.precioCompra);
+};
+
+const purchaseItemIva = (item: NonNullable<CompraHistorica['items']>[number]) =>
+  purchaseItemSubtotal(item) * (numberValue(item.ivaPorcentaje) / 100);
+
+const getPurchaseTaxImpact = (compra: CompraHistorica) => {
+  const items = compra.items ?? [];
+  const base15 = items
+    .filter((item) => numberValue(item.ivaPorcentaje) > 0)
+    .reduce((sum, item) => sum + purchaseItemSubtotal(item), 0);
+  const base0 = items
+    .filter((item) => numberValue(item.ivaPorcentaje) <= 0)
+    .reduce((sum, item) => sum + purchaseItemSubtotal(item), 0);
+  const ivaCalculado = items.reduce((sum, item) => sum + purchaseItemIva(item), 0);
+
+  return {
+    base15,
+    base0,
+    ivaCalculado,
+  };
+};
+
+const getPurchaseAccountingRows = (
+  compra: CompraHistorica,
+  cuentas: Cuenta[],
+  formaPago: string | null | undefined
+) => {
+  const inventoryAccount = pickAccount(
+    cuentas,
+    (account) => {
+      const name = normalize(account.name);
+      return name.includes('inventario') || name.includes('mercaderia');
+    },
+    'ASSET'
+  );
+  const ivaAccount = pickAccount(
+    cuentas,
+    (account) => {
+      const name = normalize(account.name);
+      return name.includes('iva') && (name.includes('compra') || name.includes('credito'));
+    },
+    'ASSET'
+  );
+  const payableAccount = pickAccount(
+    cuentas,
+    (account) => {
+      const name = normalize(account.name);
+      return name.includes('cuentas por pagar') || name.includes('proveedores');
+    },
+    'LIABILITY'
+  );
+  const cashAccount = pickAccount(
+    cuentas,
+    (account) => {
+      const name = normalize(account.name);
+      return name.includes('caja') || name.includes('efectivo');
+    },
+    'ASSET'
+  );
+  const bankAccount = pickAccount(
+    cuentas,
+    (account) => normalize(account.name).includes('banco'),
+    'ASSET'
+  );
+  const creditAccount =
+    formaPago === 'credito' ? payableAccount : formaPago === 'efectivo' ? cashAccount : bankAccount;
+
+  return [
+    {
+      account: inventoryAccount,
+      label: 'Inventario / mercaderia',
+      debe: numberValue(compra.subtotal),
+      haber: 0,
+    },
+    {
+      account: ivaAccount,
+      label: 'IVA en compras',
+      debe: numberValue(compra.iva),
+      haber: 0,
+    },
+    {
+      account: creditAccount,
+      label: formaPago === 'credito' ? 'Cuentas por pagar proveedor' : formaPago === 'efectivo' ? 'Caja' : 'Bancos',
+      debe: 0,
+      haber: numberValue(compra.total),
+    },
+  ];
+};
+
 function InvoiceImagePreview({
   companyId,
   pathname,
   alt,
   getToken,
+  className = 'h-14 w-14',
+  placeholderClassName = 'h-14 w-14',
 }: {
   companyId?: string | null;
   pathname?: string | null;
   alt: string;
   getToken: () => Promise<string>;
+  className?: string;
+  placeholderClassName?: string;
 }) {
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -246,7 +364,7 @@ function InvoiceImagePreview({
 
   if (!src || failed) {
     return (
-      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border border-dashed bg-muted text-muted-foreground">
+      <div className={`flex shrink-0 items-center justify-center rounded-md border border-dashed bg-muted text-muted-foreground ${placeholderClassName}`}>
         <FileImage className="h-5 w-5" />
       </div>
     );
@@ -260,7 +378,7 @@ function InvoiceImagePreview({
         width={80}
         height={80}
         unoptimized
-        className="h-14 w-14 shrink-0 rounded-md border object-cover shadow-sm"
+        className={`shrink-0 rounded-md border object-cover shadow-sm ${className}`}
       />
     </a>
   );
@@ -287,11 +405,28 @@ export default function ComprasPage() {
   const [facturaImageFile, setFacturaImageFile] = useState<File | null>(null);
   const [facturaImagePreview, setFacturaImagePreview] = useState<string | null>(null);
   const [busquedaFactura, setBusquedaFactura] = useState('');
+  const [compraDetalle, setCompraDetalle] = useState<CompraHistorica | null>(null);
+  const [imageViewerCompra, setImageViewerCompra] = useState<CompraHistorica | null>(null);
+  const [updatingInvoiceImage, setUpdatingInvoiceImage] = useState(false);
 
   const getUserToken = useCallback(async () => {
     if (!user) throw new Error('No hay usuario autenticado.');
     return user.getIdToken();
   }, [user]);
+
+  const purchaseAccess = useMemo(
+    () =>
+      evaluateAccess('/compras', {
+        role: userProfile?.role,
+        plan: userProfile?.plan,
+        subscriptionStatus: userProfile?.subscriptionStatus,
+        companyStatus: userProfile?.status,
+        planExpiresAt: userProfile?.planExpiresAt,
+      }),
+    [userProfile?.plan, userProfile?.planExpiresAt, userProfile?.role, userProfile?.status, userProfile?.subscriptionStatus]
+  );
+
+  const canWritePurchases = purchaseAccess.allowed;
 
   const proveedorSeleccionado = useMemo(
     () => proveedores.find((proveedor) => proveedor.id === proveedorId) ?? null,
@@ -354,6 +489,9 @@ export default function ComprasPage() {
           iva: docSnap.data().iva,
           total: docSnap.data().total,
           estado: docSnap.data().estado,
+          formaPago: docSnap.data().formaPago,
+          accountingStatus: docSnap.data().accountingStatus,
+          journalEntryId: docSnap.data().journalEntryId,
           facturaImagenUrl: docSnap.data().facturaImagenUrl,
           facturaImagenPathname: docSnap.data().facturaImagenPathname,
           facturaImagenNombre: docSnap.data().facturaImagenNombre,
@@ -551,6 +689,15 @@ export default function ComprasPage() {
 
   const guardarCompra = async () => {
     if (!companyId || !user || !proveedorSeleccionado) return;
+
+    if (!canWritePurchases) {
+      toast({
+        variant: 'destructive',
+        title: 'Acceso restringido',
+        description: purchaseAccess.reason || 'Tu rol o plan actual no permite registrar compras.',
+      });
+      return;
+    }
 
     const validLines = lineas.filter(
       (linea) => linea.cantidad > 0 && linea.precioCompra >= 0 && linea.precioVenta >= 0
@@ -818,6 +965,150 @@ export default function ComprasPage() {
     }
   };
 
+  const updateCompraImageState = (
+    compraId: string,
+    imageData: Pick<
+      CompraHistorica,
+      'facturaImagenUrl' | 'facturaImagenPathname' | 'facturaImagenNombre'
+    >
+  ) => {
+    const updater = (compra: CompraHistorica) =>
+      compra.id === compraId ? { ...compra, ...imageData } : compra;
+
+    setComprasHistoricas((current) => current.map(updater));
+    setCompraDetalle((current) => (current?.id === compraId ? updater(current) : current));
+    setImageViewerCompra((current) => (current?.id === compraId ? updater(current) : current));
+  };
+
+  const deleteBlobFile = async (pathname?: string | null) => {
+    if (!pathname || !companyId || !user) return;
+
+    const token = await user.getIdToken();
+    const response = await fetch('/api/blob/delete', {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ companyId, pathname }),
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => null);
+      throw new Error(result?.error || 'No se pudo eliminar el archivo anterior.');
+    }
+  };
+
+  const replaceCompraImage = async (compra: CompraHistorica, file: File | null) => {
+    if (!file || !companyId || !user || !canWritePurchases) return;
+
+    if (!file.type.startsWith('image/')) {
+      toast({
+        variant: 'destructive',
+        title: 'Archivo no valido',
+        description: 'Adjunta una imagen JPG, PNG o WebP de la factura.',
+      });
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      toast({
+        variant: 'destructive',
+        title: 'Imagen demasiado pesada',
+        description: 'La imagen de la factura no debe superar 5 MB.',
+      });
+      return;
+    }
+
+    setUpdatingInvoiceImage(true);
+    try {
+      const token = await user.getIdToken();
+      const uploadForm = new FormData();
+      uploadForm.append('file', file);
+      uploadForm.append('companyId', companyId);
+      uploadForm.append('scope', 'purchase-invoice');
+
+      const uploadResponse = await fetch('/api/blob/upload', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: uploadForm,
+      });
+
+      const uploadResult = await uploadResponse.json().catch(() => null);
+      if (!uploadResponse.ok) {
+        throw new Error(uploadResult?.error || 'No se pudo subir la imagen de la factura.');
+      }
+
+      await updateDoc(doc(db, 'companies', companyId, 'compras', compra.id), {
+        facturaImagenUrl: String(uploadResult.downloadPath || ''),
+        facturaImagenPathname: String(uploadResult.pathname || ''),
+        facturaImagenNombre: file.name,
+        facturaImagenContentType: String(uploadResult.contentType || file.type || ''),
+        updatedAt: serverTimestamp(),
+      });
+
+      await deleteBlobFile(compra.facturaImagenPathname);
+
+      updateCompraImageState(compra.id, {
+        facturaImagenUrl: String(uploadResult.downloadPath || ''),
+        facturaImagenPathname: String(uploadResult.pathname || ''),
+        facturaImagenNombre: file.name,
+      });
+
+      toast({
+        title: 'Imagen actualizada',
+        description: 'La nueva imagen quedo vinculada a la factura.',
+      });
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo reemplazar la imagen',
+        description: error.message || 'Intenta nuevamente.',
+      });
+    } finally {
+      setUpdatingInvoiceImage(false);
+    }
+  };
+
+  const removeCompraImage = async (compra: CompraHistorica) => {
+    if (!companyId || !user || !canWritePurchases) return;
+    if (!compra.facturaImagenPathname) return;
+    if (!confirm('Deseas eliminar la imagen adjunta de esta factura?')) return;
+
+    setUpdatingInvoiceImage(true);
+    try {
+      const oldPathname = compra.facturaImagenPathname;
+      await updateDoc(doc(db, 'companies', companyId, 'compras', compra.id), {
+        facturaImagenUrl: null,
+        facturaImagenPathname: null,
+        facturaImagenNombre: null,
+        facturaImagenContentType: null,
+        updatedAt: serverTimestamp(),
+      });
+      await deleteBlobFile(oldPathname);
+
+      updateCompraImageState(compra.id, {
+        facturaImagenUrl: null,
+        facturaImagenPathname: null,
+        facturaImagenNombre: null,
+      });
+
+      toast({
+        title: 'Imagen eliminada',
+        description: 'La factura quedo sin imagen adjunta.',
+      });
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo eliminar la imagen',
+        description: error.message || 'Intenta nuevamente.',
+      });
+    } finally {
+      setUpdatingInvoiceImage(false);
+    }
+  };
+
   return (
     <div className="flex h-full flex-col bg-background">
       <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-6">
@@ -835,7 +1126,7 @@ export default function ComprasPage() {
         <Button
           onClick={guardarCompra}
           className="rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90"
-          disabled={loading || saving || !proveedorSeleccionado || lineas.length === 0}
+          disabled={!canWritePurchases || loading || saving || !proveedorSeleccionado || lineas.length === 0}
         >
           {saving ? (
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -847,6 +1138,15 @@ export default function ComprasPage() {
       </header>
 
       <main className="flex-1 overflow-y-auto p-6">
+        {!canWritePurchases && (
+          <Alert className="mb-6 border-amber-200 bg-amber-50 text-amber-900">
+            <Lock className="h-4 w-4 text-amber-700" />
+            <AlertTitle>Compras bloqueado para tu rol o plan</AlertTitle>
+            <AlertDescription>
+              {purchaseAccess.reason || 'Actualiza el plan o solicita un rol con permisos para registrar compras.'}
+            </AlertDescription>
+          </Alert>
+        )}
         <div className="grid gap-6 xl:grid-cols-[1fr_480px]">
           <div className="space-y-6">
             <Card>
@@ -906,6 +1206,7 @@ export default function ComprasPage() {
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
                         className="sr-only"
+                        disabled={!canWritePurchases}
                         onChange={(event) => handleFacturaImageChange(event.target.files?.[0] ?? null)}
                       />
                     </label>
@@ -1037,6 +1338,7 @@ export default function ComprasPage() {
                                   size="sm"
                                   variant="outline"
                                   className="rounded-[3px]"
+                                  disabled={!canWritePurchases}
                                   onClick={() => addLine(producto)}
                                 >
                                   <Plus className="mr-1 h-4 w-4" />
@@ -1109,6 +1411,18 @@ export default function ComprasPage() {
                               Archivo: {compra.facturaImagenNombre}
                             </p>
                           )}
+                          <div className="mt-3 flex justify-end">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="rounded-[3px]"
+                              onClick={() => setCompraDetalle(compra)}
+                            >
+                              <Eye className="mr-2 h-4 w-4" />
+                              Ver detalle
+                            </Button>
+                          </div>
                         </div>
                       </div>
                     ))}
@@ -1262,7 +1576,7 @@ export default function ComprasPage() {
                 <Button
                   onClick={guardarCompra}
                   className="w-full rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90"
-                  disabled={loading || saving || !proveedorSeleccionado || lineas.length === 0}
+                  disabled={!canWritePurchases || loading || saving || !proveedorSeleccionado || lineas.length === 0}
                 >
                   {saving ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -1276,6 +1590,319 @@ export default function ComprasPage() {
           </div>
         </div>
       </main>
+      <Dialog open={Boolean(compraDetalle)} onOpenChange={(open) => !open && setCompraDetalle(null)}>
+        <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Detalle de factura de compra</DialogTitle>
+            <DialogDescription>
+              Consulta el documento, productos, asiento contable e imagen vinculada.
+            </DialogDescription>
+          </DialogHeader>
+
+          {compraDetalle && (() => {
+            const taxImpact = getPurchaseTaxImpact(compraDetalle);
+            const accountingRows = getPurchaseAccountingRows(
+              compraDetalle,
+              cuentas,
+              compraDetalle.formaPago
+            );
+
+            return (
+            <div className="space-y-6">
+              <div className="grid gap-6 lg:grid-cols-[340px_1fr]">
+                <div className="space-y-4">
+                <div className="rounded-md border p-4">
+                  <p className="text-sm text-muted-foreground">Factura / referencia</p>
+                  <p className="mt-1 text-xl font-semibold">
+                    {compraDetalle.numeroDocumento || 'Sin numero'}
+                  </p>
+                  <div className="mt-4 space-y-2 text-sm">
+                    <div className="flex justify-between gap-4">
+                      <span className="text-muted-foreground">Proveedor</span>
+                      <span className="text-right font-medium">{compraDetalle.proveedorNombre || 'Sin proveedor'}</span>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <span className="text-muted-foreground">RUC</span>
+                      <span className="text-right">{compraDetalle.proveedorRuc || 'No registrado'}</span>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <span className="text-muted-foreground">Fecha</span>
+                      <span>{compraDetalle.fecha || 'Sin fecha'}</span>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <span className="text-muted-foreground">Forma de pago</span>
+                      <span className="capitalize">{compraDetalle.formaPago || 'No registrada'}</span>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <span className="text-muted-foreground">Estado</span>
+                      <Badge variant="outline">{compraDetalle.estado || 'Sin estado'}</Badge>
+                    </div>
+                  </div>
+                </div>
+
+                  <div className="rounded-md border p-4">
+                  <p className="mb-3 font-semibold">Imagen de la factura</p>
+                  <button
+                    type="button"
+                    className="block w-full text-left"
+                    disabled={!compraDetalle.facturaImagenPathname}
+                    onClick={() => setImageViewerCompra(compraDetalle)}
+                  >
+                    <InvoiceImagePreview
+                      companyId={companyId}
+                      pathname={compraDetalle.facturaImagenPathname}
+                      alt={`Factura ${compraDetalle.numeroDocumento ?? compraDetalle.id}`}
+                      getToken={getUserToken}
+                      className="h-72 w-full"
+                      placeholderClassName="h-72 w-full"
+                    />
+                  </button>
+                  <p className="mt-2 truncate text-xs text-muted-foreground">
+                    {compraDetalle.facturaImagenNombre || 'No hay imagen adjunta'}
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="rounded-[3px]"
+                      disabled={!compraDetalle.facturaImagenPathname}
+                      onClick={() => setImageViewerCompra(compraDetalle)}
+                    >
+                      <Eye className="mr-2 h-4 w-4" />
+                      Ver ampliada
+                    </Button>
+                    <label className={`inline-flex cursor-pointer items-center rounded-[3px] border px-3 py-2 text-sm font-medium transition-colors ${
+                      canWritePurchases && !updatingInvoiceImage
+                        ? 'hover:border-[#1e61f0] hover:bg-blue-50 hover:text-[#1e61f0]'
+                        : 'cursor-not-allowed opacity-50'
+                    }`}>
+                      <FileUp className="mr-2 h-4 w-4" />
+                      Reemplazar
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="sr-only"
+                        disabled={!canWritePurchases || updatingInvoiceImage}
+                        onChange={(event) => {
+                          void replaceCompraImage(compraDetalle, event.target.files?.[0] ?? null);
+                          event.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="rounded-[3px] text-destructive hover:text-destructive"
+                      disabled={!canWritePurchases || updatingInvoiceImage || !compraDetalle.facturaImagenPathname}
+                      onClick={() => void removeCompraImage(compraDetalle)}
+                    >
+                      <Trash2 className="mr-2 h-4 w-4" />
+                      Eliminar
+                    </Button>
+                  </div>
+                  </div>
+
+                  <div className="rounded-md border p-4">
+                  <p className="mb-3 font-semibold">Contabilidad automatica</p>
+                  <div className="space-y-2 text-sm">
+                    <div className="flex justify-between gap-4">
+                      <span className="text-muted-foreground">Estado contable</span>
+                      <Badge variant={compraDetalle.accountingStatus === 'contabilizado' ? 'default' : 'outline'}>
+                        {compraDetalle.accountingStatus || 'pendiente'}
+                      </Badge>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <span className="text-muted-foreground">Asiento</span>
+                      <span className="text-right font-mono text-xs">
+                        {compraDetalle.journalEntryId || 'No generado'}
+                      </span>
+                    </div>
+                    {compraDetalle.journalEntryId && (
+                      <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        className="mt-2 w-full rounded-[3px]"
+                      >
+                        <Link href={`/libro-diario/${compraDetalle.journalEntryId}`}>
+                          <ExternalLink className="mr-2 h-4 w-4" />
+                          Abrir asiento
+                        </Link>
+                      </Button>
+                    )}
+                  </div>
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                <div className="rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Producto</TableHead>
+                        <TableHead className="text-right">Cantidad</TableHead>
+                        <TableHead className="text-right">Costo</TableHead>
+                        <TableHead className="text-right">IVA %</TableHead>
+                        <TableHead className="text-right">Subtotal</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {(compraDetalle.items ?? []).map((item, index) => (
+                        <TableRow key={`${item.productoId ?? item.codigo ?? index}`}>
+                          <TableCell>
+                            <p className="font-medium">{item.nombre || 'Producto sin nombre'}</p>
+                            <p className="text-xs text-muted-foreground">{item.codigo || item.productoId || 'Sin codigo'}</p>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {numberValue(item.cantidad).toLocaleString('es-EC')} {item.unidad || 'u'}
+                          </TableCell>
+                          <TableCell className="text-right">{formatCurrency(numberValue(item.precioCompra))}</TableCell>
+                          <TableCell className="text-right">{numberValue(item.ivaPorcentaje).toLocaleString('es-EC')}%</TableCell>
+                          <TableCell className="text-right">{formatCurrency(purchaseItemSubtotal(item))}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                <div className="ml-auto w-full max-w-sm space-y-2 rounded-md border p-4">
+                  <div className="flex justify-between text-sm">
+                    <span className="text-muted-foreground">Subtotal</span>
+                    <span className="font-medium">{formatCurrency(numberValue(compraDetalle.subtotal))}</span>
+                  </div>
+                  <div className="flex justify-between text-sm">
+                    <span className="text-muted-foreground">IVA compras</span>
+                    <span className="font-medium">{formatCurrency(numberValue(compraDetalle.iva))}</span>
+                  </div>
+                  <Separator />
+                  <div className="flex justify-between text-lg font-bold">
+                    <span>Total</span>
+                    <span>{formatCurrency(numberValue(compraDetalle.total))}</span>
+                  </div>
+                </div>
+                </div>
+              </div>
+
+              <div className="grid gap-4 xl:grid-cols-3">
+                <div className="rounded-md border p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-semibold">Impacto en inventario</p>
+                      <p className="text-xs text-muted-foreground">Entrada de unidades y actualizacion de costos.</p>
+                    </div>
+                    <Badge variant="outline">Inventario</Badge>
+                  </div>
+                  <div className="mt-4 space-y-3">
+                    {(compraDetalle.items ?? []).map((item, index) => {
+                      const product = productos.find((producto) => producto.id === item.productoId);
+                      return (
+                        <div key={`${item.productoId ?? item.codigo ?? index}-inventory`} className="rounded-md bg-muted/50 p-3 text-sm">
+                          <div className="flex justify-between gap-3">
+                            <span className="font-medium">{item.nombre || 'Producto sin nombre'}</span>
+                            <span className="text-green-700">+{numberValue(item.cantidad).toLocaleString('es-EC')} {item.unidad || product?.unidad_medida || 'u'}</span>
+                          </div>
+                          <div className="mt-2 grid gap-1 text-xs text-muted-foreground">
+                            <span>Stock actual: {numberValue(product?.cantidad).toLocaleString('es-EC')} {product?.unidad_medida || item.unidad || 'u'}</span>
+                            <span>Costo registrado: {formatCurrency(numberValue(item.precioCompra))}</span>
+                            <span>Precio venta actualizado: {formatCurrency(numberValue(item.precioVenta))}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="rounded-md border p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-semibold">Asiento contable generado</p>
+                      <p className="text-xs text-muted-foreground">Resumen del asiento automatico de compra.</p>
+                    </div>
+                    <Badge variant={compraDetalle.accountingStatus === 'contabilizado' ? 'default' : 'outline'}>
+                      {compraDetalle.accountingStatus || 'pendiente'}
+                    </Badge>
+                  </div>
+                  <div className="mt-4 overflow-hidden rounded-md border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Cuenta</TableHead>
+                          <TableHead className="text-right">Debe</TableHead>
+                          <TableHead className="text-right">Haber</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {accountingRows.map((row) => (
+                          <TableRow key={row.label}>
+                            <TableCell>
+                              <p className="font-medium">{row.account?.name || row.label}</p>
+                              <p className="text-xs text-muted-foreground">{row.account?.code || 'Cuenta no encontrada'}</p>
+                            </TableCell>
+                            <TableCell className="text-right">{row.debe > 0 ? formatCurrency(row.debe) : '-'}</TableCell>
+                            <TableCell className="text-right">{row.haber > 0 ? formatCurrency(row.haber) : '-'}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </div>
+
+                <div className="rounded-md border p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-semibold">Impacto tributario IVA 104</p>
+                      <p className="text-xs text-muted-foreground">Casilleros alimentados por esta compra.</p>
+                    </div>
+                    <Badge variant="outline">Formulario 104</Badge>
+                  </div>
+                  <div className="mt-4 space-y-3 text-sm">
+                    <div className="flex justify-between gap-4 rounded-md bg-muted/50 p-3">
+                      <span>Casillero 500 - compras gravadas</span>
+                      <span className="font-semibold">{formatCurrency(taxImpact.base15)}</span>
+                    </div>
+                    <div className="flex justify-between gap-4 rounded-md bg-muted/50 p-3">
+                      <span>Casillero 507 - compras 0%</span>
+                      <span className="font-semibold">{formatCurrency(taxImpact.base0)}</span>
+                    </div>
+                    <div className="flex justify-between gap-4 rounded-md bg-muted/50 p-3">
+                      <span>Casillero 529 - IVA compras</span>
+                      <span className="font-semibold">{formatCurrency(taxImpact.ivaCalculado)}</span>
+                    </div>
+                    <div className="flex justify-between gap-4 rounded-md bg-blue-50 p-3 text-blue-900">
+                      <span>Credito tributario sugerido</span>
+                      <span className="font-semibold">{formatCurrency(taxImpact.ivaCalculado)}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(imageViewerCompra)} onOpenChange={(open) => !open && setImageViewerCompra(null)}>
+        <DialogContent className="max-h-[94vh] max-w-6xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Imagen de factura</DialogTitle>
+            <DialogDescription>
+              {imageViewerCompra?.numeroDocumento || 'Factura sin numero'} - {imageViewerCompra?.proveedorNombre || 'Proveedor no registrado'}
+            </DialogDescription>
+          </DialogHeader>
+
+          {imageViewerCompra && (
+            <InvoiceImagePreview
+              companyId={companyId}
+              pathname={imageViewerCompra.facturaImagenPathname}
+              alt={`Factura ${imageViewerCompra.numeroDocumento ?? imageViewerCompra.id}`}
+              getToken={getUserToken}
+              className="max-h-[72vh] min-h-[420px] w-full object-contain"
+              placeholderClassName="min-h-[420px] w-full"
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
