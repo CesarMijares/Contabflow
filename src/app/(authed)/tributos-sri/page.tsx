@@ -32,6 +32,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { useDoc, useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { saveJournalDraft } from '@/services/accounting-service';
+import { calcularFormulario104, type Form104Purchase, type Form104Sale } from '@/lib/form104';
 
 type FirestoreAccount = {
   id: string;
@@ -100,6 +101,11 @@ type MonthlyIvaSummary = {
   facturasCount: number;
   comprasCount: number;
   notasCreditoCount: number;
+};
+
+type Monthly104Source = {
+  ventas: Form104Sale[];
+  compras: Form104Purchase[];
 };
 
 type AnticipoIRState = {
@@ -286,6 +292,12 @@ const itemTaxRate = (item: any, fallbackRate: number) => {
     fallbackRate;
 
   return numberValue(rate);
+};
+
+const normalizeIvaTariff104 = (rate: number): '0' | '5' | '15' => {
+  if (rate <= 0) return '0';
+  if (Math.abs(rate - 5) < 0.01) return '5';
+  return '15';
 };
 
 const itemBaseAmount = (item: any, fallbackRate: number) => {
@@ -543,6 +555,10 @@ export default function TributosSriPage() {
     comprasCount: 0,
     notasCreditoCount: 0,
   });
+  const [monthly104Source, setMonthly104Source] = useState<Monthly104Source>({
+    ventas: [],
+    compras: [],
+  });
   const [savingAnticipo, setSavingAnticipo] = useState(false);
   const [creatingAccounts, setCreatingAccounts] = useState(false);
   const [atsRows, setAtsRows] = useState<AtsTransaction[]>([]);
@@ -592,6 +608,7 @@ export default function TributosSriPage() {
         comprasCount: 0,
         notasCreditoCount: 0,
       };
+      const source: Monthly104Source = { ventas: [], compras: [] };
 
       comprasSnap.docs.forEach((item) => {
         const data = item.data();
@@ -604,6 +621,24 @@ export default function TributosSriPage() {
         summary.compras15 += bases.taxable;
         summary.compras0 += bases.zero;
         summary.comprasCount += 1;
+
+        if (Array.isArray(data.items) && data.items.length > 0) {
+          data.items.forEach((line: any) => {
+            const rate = itemTaxRate(line, ivaForm.tarifaIva);
+            const purchaseType = ['local', 'activoFijo', 'importacion', 'sinDerecho', 'rise'].includes(String(line.tipoAdquisicion || line.tipo))
+              ? line.tipoAdquisicion || line.tipo
+              : 'local';
+            source.compras.push({
+              base: itemBaseAmount(line, ivaForm.tarifaIva),
+              tarifa: normalizeIvaTariff104(rate),
+              tipo: purchaseType,
+              sinDerecho: Boolean(line.sinDerecho),
+            });
+          });
+        } else {
+          if (bases.taxable > 0) source.compras.push({ base: bases.taxable, tarifa: '15', tipo: 'local' });
+          if (bases.zero > 0) source.compras.push({ base: bases.zero, tarifa: '0', tipo: 'local' });
+        }
       });
 
       facturasSnap.docs.forEach((item) => {
@@ -623,6 +658,21 @@ export default function TributosSriPage() {
         summary.ventas15 += bases.taxable;
         summary.ventas0 += bases.zero;
         summary.facturasCount += 1;
+
+        const isCredit = normalize(String(data.estadoPago ?? data.formaPago ?? '')).includes('pendiente');
+        if (Array.isArray(data.items) && data.items.length > 0) {
+          data.items.forEach((line: any) => {
+            const rate = itemTaxRate(line, ivaForm.tarifaIva);
+            source.ventas.push({
+              base: itemBaseAmount(line, ivaForm.tarifaIva),
+              tarifa: normalizeIvaTariff104(rate),
+              esCredito: isCredit,
+            });
+          });
+        } else {
+          if (bases.taxable > 0) source.ventas.push({ base: bases.taxable, tarifa: '15', esCredito: isCredit });
+          if (bases.zero > 0) source.ventas.push({ base: bases.zero, tarifa: '0', esCredito: isCredit });
+        }
       });
 
       notasCreditoSnap.docs.forEach((item) => {
@@ -638,6 +688,7 @@ export default function TributosSriPage() {
       });
 
       setMonthlyIvaSummary(summary);
+      setMonthly104Source(source);
       setIvaForm((current) => ({
         ...current,
         ventas15: ivaSafe(summary.ventas15),
@@ -945,24 +996,57 @@ export default function TributosSriPage() {
     }
   };
 
-  const ivaResult = useMemo(() => {
-    const baseVentas = Math.max(ivaForm.ventas15 - ivaForm.notasCreditoEmitidas, 0);
-    const baseCompras = Math.max(ivaForm.compras15 - ivaForm.notasCreditoRecibidas, 0);
-    const ivaVentas = baseVentas * (ivaForm.tarifaIva / 100);
-    const ivaCompras = baseCompras * (ivaForm.tarifaIva / 100);
-    const creditoDisponible = ivaCompras + ivaForm.creditoAnterior + ivaForm.retIvaRecibidas;
-    const saldo = ivaVentas - creditoDisponible;
+  const form104Result = useMemo(() => {
+    const ventas =
+      monthly104Source.ventas.length > 0
+        ? [...monthly104Source.ventas]
+        : [
+            { base: ivaForm.ventas15, tarifa: '15' as const },
+            { base: ivaForm.ventas0, tarifa: '0' as const },
+          ].filter((item) => item.base > 0);
+    const compras =
+      monthly104Source.compras.length > 0
+        ? [...monthly104Source.compras]
+        : [
+            { base: ivaForm.compras15, tarifa: '15' as const, tipo: 'local' as const },
+            { base: ivaForm.compras0, tarifa: '0' as const, tipo: 'local' as const },
+          ].filter((item) => item.base > 0);
 
+    if (ivaForm.notasCreditoEmitidas > 0) {
+      ventas.push({ base: 0, tarifa: '15', notaCredito: ivaForm.notasCreditoEmitidas });
+    }
+
+    if (ivaForm.notasCreditoRecibidas > 0) {
+      compras.push({
+        base: 0,
+        tarifa: '15',
+        tipo: 'local',
+        notaCredito: ivaForm.notasCreditoRecibidas,
+      });
+    }
+
+    const monthNumber = String(monthOptions.indexOf(ivaForm.mes) + 1).padStart(2, '0');
+    return calcularFormulario104({
+      facturasVentas: ventas,
+      facturasCompras: compras,
+      saldoMesAnterior: ivaForm.creditoAnterior,
+      retencionesRecibidas: ivaForm.retIvaRecibidas,
+      periodo: `${ivaForm.anio}-${monthNumber}`,
+    });
+  }, [ivaForm, monthly104Source]);
+
+  const ivaResult = useMemo(() => {
     return {
-      baseVentas,
-      baseCompras,
-      ivaVentas,
-      ivaCompras,
-      creditoDisponible,
-      ivaPagar: saldo > 0 ? saldo : 0,
-      creditoAcumulado: saldo < 0 ? Math.abs(saldo) : 0,
+      baseVentas: form104Result.ventas.cas411,
+      baseCompras: form104Result.compras.cas510,
+      ivaVentas: form104Result.ventas.cas499,
+      ivaCompras: form104Result.compras.cas564,
+      creditoDisponible:
+        form104Result.compras.cas564 + ivaForm.creditoAnterior + ivaForm.retIvaRecibidas,
+      ivaPagar: form104Result.resumen.cas902,
+      creditoAcumulado: form104Result.resumen.cas615,
     };
-  }, [ivaForm]);
+  }, [form104Result, ivaForm.creditoAnterior, ivaForm.retIvaRecibidas]);
 
   const anticipoResult = useMemo(() => {
     const componenteActivos = ivaSafe(anticipoForm.activos * 0.002);
@@ -1063,6 +1147,15 @@ export default function TributosSriPage() {
           periodLabel: `${ivaForm.mes} ${ivaForm.anio}`,
           status: 'generated',
           source: 'system',
+          esValida: form104Result.esValida,
+          validaciones: form104Result.validaciones,
+          vencimiento: form104Result.vencimiento,
+          resumenEjecutivo: form104Result.resumenEjecutivo,
+          casilleros: {
+            ventas: form104Result.ventas,
+            compras: form104Result.compras,
+            resumen: form104Result.resumen,
+          },
           values: {
             tarifaIva: ivaForm.tarifaIva,
             ventas15: ivaForm.ventas15,
@@ -1074,11 +1167,14 @@ export default function TributosSriPage() {
             notasCreditoRecibidas: ivaForm.notasCreditoRecibidas,
             creditoAnterior: ivaForm.creditoAnterior,
             retIvaRecibidas: ivaForm.retIvaRecibidas,
-            ivaVentas: ivaResult.ivaVentas,
-            ivaCompras: ivaResult.ivaCompras,
+            ivaVentas: form104Result.ventas.cas499,
+            ivaCompras: form104Result.compras.cas564,
             creditoDisponible: ivaResult.creditoDisponible,
-            ivaPagar: ivaResult.ivaPagar,
-            creditoAcumulado: ivaResult.creditoAcumulado,
+            ivaPagar: form104Result.resumen.cas902,
+            creditoAcumulado: form104Result.resumen.cas615,
+            factorProporcionalidad: form104Result.compras.cas563,
+            creditoTributarioSugerido: form104Result.compras.cas564_sugerido,
+            ivaNoCredito: form104Result.compras.cas565,
           },
           sourceCounters: {
             facturas: monthlyIvaSummary.facturasCount,
@@ -1466,7 +1562,9 @@ export default function TributosSriPage() {
                 <MetricCard label="IVA en ventas" value={formatMoney(ivaResult.ivaVentas)} />
                 <MetricCard label="IVA en compras" value={formatMoney(ivaResult.ivaCompras)} />
                 <MetricCard label="IVA a pagar" value={formatMoney(ivaResult.ivaPagar)} tone={ivaResult.ivaPagar > 0 ? 'danger' : 'neutral'} />
-                <MetricCard label="Crédito acumulado" value={formatMoney(ivaResult.creditoAcumulado)} tone={ivaResult.creditoAcumulado > 0 ? 'success' : 'neutral'} />
+                <MetricCard label="Credito acumulado" value={formatMoney(ivaResult.creditoAcumulado)} tone={ivaResult.creditoAcumulado > 0 ? 'success' : 'neutral'} />
+                <MetricCard label="Factor 563" value={`${(form104Result.compras.cas563 * 100).toFixed(2)}%`} />
+                <MetricCard label="Casillero 902" value={formatMoney(form104Result.resumen.cas902)} tone={form104Result.resumen.cas902 > 0 ? 'danger' : 'neutral'} />
               </div>
 
               <Card className="border-dashed">
@@ -1474,13 +1572,41 @@ export default function TributosSriPage() {
                   <CardTitle className="text-base">Casilleros principales</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2 text-sm">
-                  <RowValue label="Ventas gravadas" value={formatMoney(ivaForm.ventas15)} />
-                  <RowValue label="Compras gravadas" value={formatMoney(ivaForm.compras15)} />
-                  <RowValue label="IVA generado" value={formatMoney(ivaResult.ivaVentas)} />
-                  <RowValue label="Crédito tributario" value={formatMoney(ivaResult.creditoDisponible)} />
-                  <RowValue label="Resultado del 104" value={formatMoney(Math.max(ivaResult.ivaPagar, ivaResult.creditoAcumulado))} />
+                  <RowValue label="401 Ventas 15% bruto" value={formatMoney(form104Result.ventas.cas401)} />
+                  <RowValue label="411 Ventas 15% neto" value={formatMoney(form104Result.ventas.cas411)} />
+                  <RowValue label="429 IVA ventas 15%" value={formatMoney(form104Result.ventas.cas429)} />
+                  <RowValue label="499 IVA a liquidar" value={formatMoney(form104Result.ventas.cas499)} />
+                  <RowValue label="500 Compras 15% bruto" value={formatMoney(form104Result.compras.cas500)} />
+                  <RowValue label="507 Compras 0% bruto" value={formatMoney(form104Result.compras.cas507)} />
+                  <RowValue label="517 Compras 0% neto" value={formatMoney(form104Result.compras.cas517)} />
+                  <RowValue label="529 IVA compras" value={formatMoney(form104Result.compras.cas529)} />
+                  <RowValue label="564 Credito tributario" value={formatMoney(form104Result.compras.cas564)} />
+                  <RowValue label="601 Impuesto causado" value={formatMoney(form104Result.resumen.cas601)} />
+                  <RowValue label="615 Credito proximo mes" value={formatMoney(form104Result.resumen.cas615)} />
+                  <RowValue label="902 Total a pagar" value={formatMoney(form104Result.resumen.cas902)} />
                 </CardContent>
               </Card>
+
+              {(form104Result.validaciones.errores.length > 0 ||
+                form104Result.validaciones.advertencias.length > 0) && (
+                <Card className="border-amber-200 bg-amber-50/50">
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base">Validacion SRI</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2 text-sm text-amber-800">
+                    {form104Result.validaciones.errores.map((item) => (
+                      <p key={`error-${item.casillero}`}>
+                        Error {item.casillero}: {item.mensaje}
+                      </p>
+                    ))}
+                    {form104Result.validaciones.advertencias.map((item) => (
+                      <p key={`warning-${item.casillero}`}>
+                        Aviso {item.casillero}: {item.mensaje}
+                      </p>
+                    ))}
+                  </CardContent>
+                </Card>
+              )}
 
               <div className="flex flex-wrap gap-2">
                 <Button
