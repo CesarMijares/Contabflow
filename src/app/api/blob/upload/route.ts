@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { put } from '@vercel/blob';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 
-type UploadScope = 'billing-proof' | 'company-logo' | 'fiscal-certificate' | 'product-image';
+type UploadScope =
+  | 'billing-proof'
+  | 'company-logo'
+  | 'fiscal-certificate'
+  | 'product-image'
+  | 'purchase-invoice';
 
 async function requireAuth(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
@@ -46,6 +51,8 @@ function getPathname(scope: UploadScope, companyId: string, fileName: string) {
       return `company-assets/${companyId}/certificado/${timestamp}-${safeName}`;
     case 'product-image':
       return `company-assets/${companyId}/productos/${timestamp}-${safeName}`;
+    case 'purchase-invoice':
+      return `company-assets/${companyId}/facturas-compras/${timestamp}-${safeName}`;
     default:
       return `uploads/${companyId}/${timestamp}-${safeName}`;
   }
@@ -67,16 +74,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'companyId es obligatorio.' }, { status: 400 });
     }
 
-    if (!['billing-proof', 'company-logo', 'fiscal-certificate', 'product-image'].includes(scope)) {
+    if (!['billing-proof', 'company-logo', 'fiscal-certificate', 'product-image', 'purchase-invoice'].includes(scope)) {
       return NextResponse.json({ error: 'Scope inválido.' }, { status: 400 });
     }
 
-    if (scope === 'product-image' && !file.type.startsWith('image/')) {
+    if ((scope === 'product-image' || scope === 'purchase-invoice') && !file.type.startsWith('image/')) {
       return NextResponse.json({ error: 'La imagen del producto debe ser JPG, PNG o WebP.' }, { status: 400 });
     }
 
     if (scope === 'product-image' && file.size > 2 * 1024 * 1024) {
       return NextResponse.json({ error: 'La imagen del producto no debe superar 2 MB.' }, { status: 400 });
+    }
+
+    if (scope === 'purchase-invoice' && file.size > 5 * 1024 * 1024) {
+      return NextResponse.json({ error: 'La imagen de la factura no debe superar 5 MB.' }, { status: 400 });
     }
 
     const membership = await requireMembership(companyId, decoded.uid);

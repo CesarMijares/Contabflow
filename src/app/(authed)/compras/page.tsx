@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Image from 'next/image';
 import {
   collection,
   doc,
@@ -14,12 +15,14 @@ import {
 import {
   CalendarDays,
   FileCheck2,
+  FileImage,
   Loader2,
   PackagePlus,
   Plus,
   Search,
   ShoppingBasket,
   Trash2,
+  X,
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { SidebarTrigger } from '@/components/ui/sidebar';
@@ -101,9 +104,21 @@ type Cuenta = {
 type CompraHistorica = {
   id: string;
   proveedorId?: string;
+  proveedorNombre?: string;
+  proveedorRuc?: string;
   fecha?: string;
+  numeroDocumento?: string | null;
+  subtotal?: number;
+  iva?: number;
+  total?: number;
+  estado?: string;
+  facturaImagenUrl?: string | null;
+  facturaImagenPathname?: string | null;
+  facturaImagenNombre?: string | null;
   items?: Array<{
     productoId?: string;
+    codigo?: string;
+    nombre?: string;
     precioCompra?: number;
   }>;
 };
@@ -171,6 +186,86 @@ const pickAccount = (
   return activeAccounts.find((account) => account.type === fallbackType) ?? null;
 };
 
+function InvoiceImagePreview({
+  companyId,
+  pathname,
+  alt,
+  getToken,
+}: {
+  companyId?: string | null;
+  pathname?: string | null;
+  alt: string;
+  getToken: () => Promise<string>;
+}) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let objectUrl: string | null = null;
+    let cancelled = false;
+
+    async function loadImage() {
+      if (!companyId || !pathname) {
+        setSrc(null);
+        setFailed(false);
+        return;
+      }
+
+      try {
+        setFailed(false);
+        const token = await getToken();
+        const response = await fetch(
+          `/api/blob/file?companyId=${encodeURIComponent(companyId)}&pathname=${encodeURIComponent(pathname)}`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        if (!response.ok) throw new Error('No se pudo cargar la imagen');
+
+        const blob = await response.blob();
+        objectUrl = URL.createObjectURL(blob);
+        if (!cancelled) setSrc(objectUrl);
+      } catch {
+        if (!cancelled) {
+          setSrc(null);
+          setFailed(true);
+        }
+      }
+    }
+
+    void loadImage();
+
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [companyId, getToken, pathname]);
+
+  if (!src || failed) {
+    return (
+      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border border-dashed bg-muted text-muted-foreground">
+        <FileImage className="h-5 w-5" />
+      </div>
+    );
+  }
+
+  return (
+    <a href={src} target="_blank" rel="noreferrer" title="Ver imagen de la factura">
+      <Image
+        src={src}
+        alt={alt}
+        width={80}
+        height={80}
+        unoptimized
+        className="h-14 w-14 shrink-0 rounded-md border object-cover shadow-sm"
+      />
+    </a>
+  );
+}
+
 export default function ComprasPage() {
   const { userProfile, user } = useAuth();
   const { toast } = useToast();
@@ -189,6 +284,14 @@ export default function ComprasPage() {
   const [formaPago, setFormaPago] =
     useState<(typeof PAYMENT_METHODS)[number]['value']>('credito');
   const [lineas, setLineas] = useState<CompraLinea[]>([]);
+  const [facturaImageFile, setFacturaImageFile] = useState<File | null>(null);
+  const [facturaImagePreview, setFacturaImagePreview] = useState<string | null>(null);
+  const [busquedaFactura, setBusquedaFactura] = useState('');
+
+  const getUserToken = useCallback(async () => {
+    if (!user) throw new Error('No hay usuario autenticado.');
+    return user.getIdToken();
+  }, [user]);
 
   const proveedorSeleccionado = useMemo(
     () => proveedores.find((proveedor) => proveedor.id === proveedorId) ?? null,
@@ -243,7 +346,17 @@ export default function ComprasPage() {
         comprasSnap.docs.map((docSnap) => ({
           id: docSnap.id,
           proveedorId: docSnap.data().proveedorId,
+          proveedorNombre: docSnap.data().proveedorNombre,
+          proveedorRuc: docSnap.data().proveedorRuc,
           fecha: docSnap.data().fecha,
+          numeroDocumento: docSnap.data().numeroDocumento,
+          subtotal: docSnap.data().subtotal,
+          iva: docSnap.data().iva,
+          total: docSnap.data().total,
+          estado: docSnap.data().estado,
+          facturaImagenUrl: docSnap.data().facturaImagenUrl,
+          facturaImagenPathname: docSnap.data().facturaImagenPathname,
+          facturaImagenNombre: docSnap.data().facturaImagenNombre,
           items: docSnap.data().items ?? [],
         }))
       );
@@ -263,6 +376,47 @@ export default function ComprasPage() {
     void cargar();
   }, [cargar]);
 
+  useEffect(() => {
+    return () => {
+      if (facturaImagePreview) URL.revokeObjectURL(facturaImagePreview);
+    };
+  }, [facturaImagePreview]);
+
+  const handleFacturaImageChange = (file: File | null) => {
+    if (facturaImagePreview) URL.revokeObjectURL(facturaImagePreview);
+
+    if (!file) {
+      setFacturaImageFile(null);
+      setFacturaImagePreview(null);
+      return;
+    }
+
+    if (!file.type.startsWith('image/')) {
+      toast({
+        variant: 'destructive',
+        title: 'Archivo no valido',
+        description: 'Adjunta una imagen JPG, PNG o WebP de la factura.',
+      });
+      setFacturaImageFile(null);
+      setFacturaImagePreview(null);
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      toast({
+        variant: 'destructive',
+        title: 'Imagen demasiado pesada',
+        description: 'La imagen de la factura no debe superar 5 MB.',
+      });
+      setFacturaImageFile(null);
+      setFacturaImagePreview(null);
+      return;
+    }
+
+    setFacturaImageFile(file);
+    setFacturaImagePreview(URL.createObjectURL(file));
+  };
+
   const productosDelProveedor = useMemo(() => {
     const term = normalize(busqueda.trim());
     return productos
@@ -279,6 +433,24 @@ export default function ComprasPage() {
       })
       .sort((a, b) => (a.categoria_nombre ?? '').localeCompare(b.categoria_nombre ?? '') || a.nombre.localeCompare(b.nombre));
   }, [busqueda, productos, proveedorId]);
+
+  const comprasFiltradas = useMemo(() => {
+    const term = normalize(busquedaFactura.trim());
+    if (!term) return comprasHistoricas.slice(0, 8);
+
+    return comprasHistoricas.filter((compra) => {
+      const itemsText = (compra.items ?? [])
+        .map((item) => `${item.codigo ?? ''} ${item.nombre ?? ''}`)
+        .join(' ');
+
+      return (
+        normalize(compra.numeroDocumento ?? '').includes(term) ||
+        normalize(compra.proveedorNombre ?? '').includes(term) ||
+        normalize(compra.proveedorRuc ?? '').includes(term) ||
+        normalize(itemsText).includes(term)
+      );
+    });
+  }, [busquedaFactura, comprasHistoricas]);
 
   const productoStats = useMemo(() => {
     const stats = new Map<string, { precio: number; fecha: string | null }>();
@@ -457,6 +629,40 @@ export default function ComprasPage() {
       const compraRef = doc(collection(db, 'companies', companyId, 'compras'));
       const now = new Date().toISOString();
       const normalizedDocumentNumber = normalizeDocumentNumber(numeroDocumento);
+      let facturaImageData = {
+        facturaImagenUrl: null as string | null,
+        facturaImagenPathname: null as string | null,
+        facturaImagenNombre: null as string | null,
+        facturaImagenContentType: null as string | null,
+      };
+
+      if (facturaImageFile) {
+        const token = await user.getIdToken();
+        const uploadForm = new FormData();
+        uploadForm.append('file', facturaImageFile);
+        uploadForm.append('companyId', companyId);
+        uploadForm.append('scope', 'purchase-invoice');
+
+        const uploadResponse = await fetch('/api/blob/upload', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          body: uploadForm,
+        });
+
+        const uploadResult = await uploadResponse.json().catch(() => null);
+        if (!uploadResponse.ok) {
+          throw new Error(uploadResult?.error || 'No se pudo subir la imagen de la factura.');
+        }
+
+        facturaImageData = {
+          facturaImagenUrl: String(uploadResult.downloadPath || ''),
+          facturaImagenPathname: String(uploadResult.pathname || ''),
+          facturaImagenNombre: facturaImageFile.name,
+          facturaImagenContentType: String(uploadResult.contentType || facturaImageFile.type || ''),
+        };
+      }
 
       batch.set(compraRef, {
         proveedorId: proveedorSeleccionado.id,
@@ -468,6 +674,7 @@ export default function ComprasPage() {
         subtotal,
         iva,
         total,
+        ...facturaImageData,
         estado: formaPago === 'credito' ? 'Pendiente' : 'Pagada',
         accountingStatus: 'pendiente',
         journalEntryId: null,
@@ -598,6 +805,7 @@ export default function ComprasPage() {
       setLineas([]);
       setNumeroDocumento('');
       setFormaPago('credito');
+      handleFacturaImageChange(null);
       await cargar();
     } catch (error: any) {
       toast({
@@ -687,6 +895,50 @@ export default function ComprasPage() {
                   <p className="text-xs text-muted-foreground">
                     Máximo 18 caracteres. {numeroDocumento.length}/18
                   </p>
+                </div>
+                <div className="space-y-2 xl:col-span-4">
+                  <Label>Imagen de la factura de compra</Label>
+                  <div className="flex flex-col gap-3 rounded-md border border-dashed p-3 sm:flex-row sm:items-center">
+                    <label className="inline-flex w-fit cursor-pointer items-center rounded-[3px] border bg-background px-3 py-2 text-sm font-medium transition-colors hover:border-[#1e61f0] hover:bg-blue-50 hover:text-[#1e61f0]">
+                      <FileImage className="mr-2 h-4 w-4" />
+                      Adjuntar imagen
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="sr-only"
+                        onChange={(event) => handleFacturaImageChange(event.target.files?.[0] ?? null)}
+                      />
+                    </label>
+                    {facturaImagePreview ? (
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <Image
+                          src={facturaImagePreview}
+                          alt="Vista previa de factura"
+                          width={80}
+                          height={80}
+                          unoptimized
+                          className="h-14 w-14 rounded-md border object-cover"
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">{facturaImageFile?.name}</p>
+                          <p className="text-xs text-muted-foreground">Se guardara con la compra.</p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="ml-auto h-8 w-8"
+                          onClick={() => handleFacturaImageChange(null)}
+                        >
+                          <X className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        JPG, PNG o WebP hasta 5 MB. La imagen quedara vinculada a la factura.
+                      </p>
+                    )}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -796,6 +1048,70 @@ export default function ComprasPage() {
                         })}
                       </TableBody>
                     </Table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Facturas registradas</CardTitle>
+                <CardDescription>
+                  Busca una compra por factura, proveedor, RUC o producto y consulta su imagen adjunta.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={busquedaFactura}
+                    onChange={(event) => setBusquedaFactura(event.target.value)}
+                    placeholder="Buscar factura, proveedor, RUC o producto..."
+                    className="pl-9"
+                  />
+                </div>
+
+                {comprasFiltradas.length === 0 ? (
+                  <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+                    No hay facturas que coincidan con la busqueda.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {comprasFiltradas.map((compra) => (
+                      <div key={compra.id} className="flex gap-3 rounded-md border p-3">
+                        <InvoiceImagePreview
+                          companyId={companyId}
+                          pathname={compra.facturaImagenPathname}
+                          alt={`Factura ${compra.numeroDocumento ?? compra.id}`}
+                          getToken={getUserToken}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold">
+                                {compra.numeroDocumento || 'Factura sin numero'}
+                              </p>
+                              <p className="truncate text-sm text-muted-foreground">
+                                {compra.proveedorNombre || 'Proveedor no registrado'}
+                              </p>
+                            </div>
+                            <Badge variant={compra.facturaImagenPathname ? 'default' : 'outline'}>
+                              {compra.facturaImagenPathname ? 'Con imagen' : 'Sin imagen'}
+                            </Badge>
+                          </div>
+                          <div className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-3">
+                            <span>Fecha: {compra.fecha || 'sin fecha'}</span>
+                            <span>Total: {formatCurrency(numberValue(compra.total))}</span>
+                            <span>Estado: {compra.estado || 'sin estado'}</span>
+                          </div>
+                          {compra.facturaImagenNombre && (
+                            <p className="mt-2 truncate text-xs text-muted-foreground">
+                              Archivo: {compra.facturaImagenNombre}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
               </CardContent>
