@@ -54,16 +54,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
 import { db } from '@/lib/firebase';
-import { createAuditRecordClient } from '@/lib/audit-client';
 import {
-  addDoc,
   collection,
   doc,
   getDoc,
   getDocs,
   orderBy,
   query,
-  serverTimestamp,
 } from 'firebase/firestore';
 import {
   endOfDay,
@@ -178,17 +175,6 @@ const normalizeIva = (tarifa?: string) => {
   }
 
   return 0;
-};
-
-const buildInvoiceNumber = (currentCount: number) => {
-  const now = new Date();
-  const stamp = [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0'),
-  ].join('');
-
-  return `FAC-${stamp}-${String(currentCount + 1).padStart(4, '0')}`;
 };
 
 type PeriodFilter = 'ALL' | 'TODAY' | 'THIS_MONTH' | 'THIS_YEAR' | 'CUSTOM';
@@ -413,7 +399,7 @@ export default function FacturacionPage() {
             }
           : null
       );
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error cargando facturación:', error);
       toast({
         variant: 'destructive',
@@ -511,65 +497,62 @@ export default function FacturacionPage() {
 
     setIsSaving(true);
     try {
-      await addDoc(collection(db, 'companies', activeCompanyId, 'facturas'), {
-        // stored invoice draft
-        numero: buildInvoiceNumber(facturas.length),
-        clienteId: selectedClient.id,
-        clienteNombre: selectedClient.nombre,
-        clienteIdentificacion: selectedClient.ruc,
-        clienteEmail: selectedClient.email,
-        clienteDireccion: selectedClient.direccion ?? '',
-        fechaEmision,
-        formaPago,
-        observaciones: observaciones.trim(),
-        subtotal: totals.subtotal,
-        descuentoTotal: totals.totalDescuento,
-        ivaTotal: totals.iva,
-        total: totals.total,
-        estado: 'Borrador',
-        estadoPago: 'Pendiente',
-        estadoSRI: 'No enviado',
-        items: validItems.map((item) => ({
-          productoId: item.productoId === '__manual__' ? null : item.productoId,
-          codigo: item.codigo.trim(),
-          descripcion: item.descripcion.trim(),
-          cantidad: item.cantidad,
-          precioUnitario: item.precioUnitario,
-          descuento: item.descuento,
-          tarifaIva: item.tarifaIva,
-          total:
-            item.cantidad * item.precioUnitario * (1 - item.descuento / 100) * (1 + item.tarifaIva / 100),
-        })),
-        companyId: activeCompanyId,
-        createdBy: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
+      const token = await user.getIdToken();
+      const response = await fetch('/api/facturacion/create', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          companyId: activeCompanyId,
+          cliente: {
+            id: selectedClient.id,
+            nombre: selectedClient.nombre,
+            ruc: selectedClient.ruc,
+            email: selectedClient.email,
+            direccion: selectedClient.direccion ?? '',
+          },
+          fechaEmision,
+          formaPago,
+          observaciones: observaciones.trim(),
+          subtotal: totals.subtotal,
+          descuentoTotal: totals.totalDescuento,
+          ivaTotal: totals.iva,
+          total: totals.total,
+          items: validItems.map((item) => ({
+            productoId: item.productoId === '__manual__' ? null : item.productoId,
+            codigo: item.codigo.trim(),
+            descripcion: item.descripcion.trim(),
+            cantidad: item.cantidad,
+            precioUnitario: item.precioUnitario,
+            descuento: item.descuento,
+            tarifaIva: item.tarifaIva,
+            total:
+              item.cantidad * item.precioUnitario * (1 - item.descuento / 100) * (1 + item.tarifaIva / 100),
+          })),
+        }),
       });
 
-      await createAuditRecordClient({
-        firestore: db,
-        companyId: activeCompanyId,
-        user,
-        profile: userProfile,
-        action: 'CREAR',
-        module: 'Facturación',
-        description: `Creó la factura borrador para ${selectedClient.nombre} por ${formatCurrency(totals.total)}.`,
-      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo guardar la factura.');
+      }
 
       toast({
-        title: 'Factura guardada',
-        description: 'La factura se guardó como borrador en la base de datos.',
+        title: 'Factura guardada y contabilizada',
+        description: `${result.numero} generó asiento automático ${result.entryId}.`,
       });
 
       setIsCreateModalOpen(false);
       resetForm();
       await loadData();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error guardando factura:', error);
       toast({
         variant: 'destructive',
         title: 'Error',
-        description: 'No se pudo guardar la factura.',
+        description: error.message || 'No se pudo guardar la factura.',
       });
     } finally {
       setIsSaving(false);
