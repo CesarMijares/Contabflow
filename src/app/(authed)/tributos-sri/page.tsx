@@ -459,6 +459,7 @@ export default function TributosSriPage() {
   });
   const [savingAnticipo, setSavingAnticipo] = useState(false);
   const [creatingAccounts, setCreatingAccounts] = useState(false);
+  const [loadingAtsData, setLoadingAtsData] = useState(false);
   const [atsRows, setAtsRows] = useState<AtsTransaction[]>([]);
   const [atsDraft, setAtsDraft] = useState<Omit<AtsTransaction, 'id'>>({
     tipo: 'compra',
@@ -1229,6 +1230,49 @@ export default function TributosSriPage() {
     }));
   };
 
+  const loadAtsData = useCallback(async () => {
+    if (!companyId || !user) return;
+
+    const monthNumber = monthOptions.indexOf(ivaForm.mes) + 1;
+    if (monthNumber <= 0 || !ivaForm.anio) return;
+
+    setLoadingAtsData(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch('/api/tributos-sri/ats/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          companyId,
+          year: ivaForm.anio,
+          month: monthNumber,
+        }),
+      });
+
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo cargar el ATS desde el sistema.');
+      }
+
+      setAtsRows(result.rows ?? []);
+      toast({
+        title: 'ATS cargado desde el sistema',
+        description: `Se cargaron ${result.rows?.length ?? 0} transacciones de ${ivaForm.mes} ${ivaForm.anio}.`,
+      });
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo cargar el ATS',
+        description: error.message || 'Revisa permisos de compras y facturas para la empresa activa.',
+      });
+    } finally {
+      setLoadingAtsData(false);
+    }
+  }, [companyId, ivaForm.anio, ivaForm.mes, toast, user]);
+
   const exportAts = (format: 'csv' | 'txt') => {
     if (atsRows.length === 0) {
       toast({
@@ -1546,6 +1590,15 @@ export default function TributosSriPage() {
               <Button onClick={addAtsRow}>
                 <Plus className="mr-2 h-4 w-4" />
                 Agregar transacción
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={loadAtsData}
+                disabled={loadingAtsData || !companyId}
+              >
+                <BookCheck className="mr-2 h-4 w-4" />
+                {loadingAtsData ? 'Cargando...' : 'Cargar desde sistema'}
               </Button>
               <Button variant="outline" onClick={() => exportAts('csv')}>
                 <Download className="mr-2 h-4 w-4" />
