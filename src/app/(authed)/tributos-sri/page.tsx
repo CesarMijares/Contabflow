@@ -1096,105 +1096,45 @@ export default function TributosSriPage() {
   };
 
   const handleSaveAnticipoDrafts = async () => {
-    if (!accounts || !companyId) return;
+    if (!companyId || !user) return;
     setSavingAnticipo(true);
 
     try {
-      const anticipoAccount = findAccount(accounts, {
-        include: ['anticipo', 'renta'],
-        types: ['ASSET'],
+      const token = await user.getIdToken();
+      const response = await fetch('/api/tributos-sri/anticipo-ir/drafts', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          companyId,
+          year: anticipoForm.anio,
+          activos: anticipoForm.activos,
+          patrimonio: anticipoForm.patrimonio,
+          ingresos: anticipoForm.ingresos,
+          costos: anticipoForm.costos,
+          retencionesAnteriores: anticipoForm.retencionesAnteriores,
+          exoneraciones: anticipoForm.exoneraciones,
+          utilidadAntesIr: anticipoForm.utilidadAntesIr,
+          tasaIr: anticipoForm.tasaIr,
+        }),
       });
-      const bancosAccount =
-        findAccount(accounts, { include: ['banco'], types: ['ASSET'] }) ??
-        findAccount(accounts, { include: ['caja'], types: ['ASSET'] });
-      const gastoIrAccount = findAccount(accounts, {
-        include: ['impuesto', 'renta'],
-        types: ['EXPENSE'],
-      });
-      const irPagarAccount = findAccount(accounts, {
-        include: ['renta', 'pagar'],
-        types: ['LIABILITY'],
-      });
-      const retencionIrCobrarAccount = findAccount(accounts, {
-        include: ['retencion', 'ir', 'cobrar'],
-        types: ['ASSET'],
-      });
-      const creditoIrAccount =
-        findAccount(accounts, {
-          include: ['credito', 'tributario', 'renta'],
-          types: ['ASSET'],
-        }) ?? retencionIrCobrarAccount;
 
-      if (!anticipoAccount || !bancosAccount || !gastoIrAccount || !irPagarAccount) {
-        const missing = [
-          !anticipoAccount && 'Anticipo IR Pagado',
-          !bancosAccount && 'Bancos o Caja',
-          !gastoIrAccount && 'Gasto Impuesto a la Renta',
-          !irPagarAccount && 'Impuesto a la Renta por Pagar',
-        ].filter(Boolean);
-        throw new Error(`Faltan cuentas para Anticipo IR: ${missing.join(', ')}.`);
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo generar el anticipo IR.');
       }
-
-      const year = anticipoForm.anio;
-      const cuota = anticipoResult.cuota;
-      const impuestoCausado = anticipoResult.impuestoCausado;
-      const saldoFinal = anticipoResult.saldoFinal;
-
-      await createDraft(
-        `Pago primera cuota anticipo IR ${year}`,
-        `${year}-07-15`,
-        `ANTICIPO-IR-${year}-CUOTA-1`,
-        [makeLine(anticipoAccount, cuota, 0), makeLine(bancosAccount, 0, cuota)]
-      );
-
-      await createDraft(
-        `Pago segunda cuota anticipo IR ${year}`,
-        `${year}-09-15`,
-        `ANTICIPO-IR-${year}-CUOTA-2`,
-        [makeLine(anticipoAccount, cuota, 0), makeLine(bancosAccount, 0, cuota)]
-      );
-
-      await createDraft(
-        `Provisión impuesto a la renta ${year}`,
-        `${year}-12-31`,
-        `ANTICIPO-IR-${year}-PROVISION`,
-        [makeLine(gastoIrAccount, impuestoCausado, 0), makeLine(irPagarAccount, 0, impuestoCausado)]
-      );
-
-      const liquidationLines: JournalLineDraft[] = [
-        makeLine(irPagarAccount, impuestoCausado, 0),
-        makeLine(anticipoAccount, 0, anticipoResult.anticipoNeto),
-      ];
-
-      if (anticipoForm.retencionesAnteriores > 0 && retencionIrCobrarAccount) {
-        liquidationLines.push(
-          makeLine(retencionIrCobrarAccount, 0, anticipoForm.retencionesAnteriores)
-        );
-      }
-
-      if (saldoFinal > 0) {
-        liquidationLines.push(makeLine(bancosAccount, 0, saldoFinal));
-      } else if (saldoFinal < 0 && creditoIrAccount) {
-        liquidationLines.push(makeLine(creditoIrAccount, Math.abs(saldoFinal), 0));
-      }
-
-      await createDraft(
-        `Liquidación final impuesto a la renta ${year + 1}`,
-        `${year + 1}-04-15`,
-        `ANTICIPO-IR-${year}-LIQUIDACION`,
-        liquidationLines
-      );
 
       toast({
         title: 'Ciclo contable generado',
-        description:
-          'Se guardaron los 4 borradores del anticipo IR en Asientos para su revisión y publicación.',
+        description: `Se guardaron ${result.entries?.length ?? 4} borradores del anticipo IR en Asientos.`,
       });
     } catch (error: any) {
       toast({
         variant: 'destructive',
         title: 'No se pudo guardar el anticipo IR',
-        description: error.message || 'Revisa el plan de cuentas y los datos del cálculo.',
+        description: error.message || 'Revisa el plan de cuentas y los datos del calculo.',
       });
     } finally {
       setSavingAnticipo(false);
