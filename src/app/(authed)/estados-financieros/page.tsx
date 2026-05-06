@@ -1,7 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { collection, query } from 'firebase/firestore';
+import { useCallback, useEffect, useState } from 'react';
 import { format, startOfYear } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { Calendar as CalendarIcon, CheckCircle2, Download, Printer, TriangleAlert } from 'lucide-react';
@@ -20,49 +19,77 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Calendar } from '@/components/ui/calendar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { cn } from '@/lib/utils';
-import {
-  getDefaultAccountNature,
-  type ChartAccountNature,
-  type ChartAccountType,
-  type FinancialStatementGroup,
-} from '@/lib/chart-of-accounts-import';
-
-type FirestoreAccount = {
-  id: string;
-  code: string;
-  name: string;
-  type: ChartAccountType;
-  nature?: ChartAccountNature | null;
-  financialGroup?: FinancialStatementGroup | null;
-  parentId?: string | null;
-  isActive?: boolean;
-  acceptsEntries?: boolean;
-};
-
-type JournalEntry = {
-  id: string;
-  date?: string;
-  status?: string;
-  description?: string;
-};
-
-type JournalLine = {
-  id: string;
-  entryId: string;
-  accountId: string;
-  accountCode: string;
-  accountName: string;
-  debe: number;
-  haber: number;
-};
 
 type BalanceRow = {
   code: string;
   name: string;
   amount: number;
 };
+
+type FinancialData = {
+  sections: {
+    currentAssets: BalanceRow[];
+    nonCurrentAssets: BalanceRow[];
+    currentLiabilities: BalanceRow[];
+    nonCurrentLiabilities: BalanceRow[];
+    equity: BalanceRow[];
+    incomes: BalanceRow[];
+    expenses: BalanceRow[];
+  };
+  totals: {
+    currentAssets: number;
+    nonCurrentAssets: number;
+    currentLiabilities: number;
+    nonCurrentLiabilities: number;
+    equity: number;
+    incomes: number;
+    expenses: number;
+  };
+  totalAssets: number;
+  totalLiabilities: number;
+  totalLiabilitiesAndEquity: number;
+  difference: number;
+  grossProfit: number;
+  netIncome: number;
+  debtRatio: number;
+  equityRatio: number;
+  currentRatio: number | null;
+  grossMargin: number;
+  netMargin: number;
+};
+
+const emptyFinancialData = (): FinancialData => ({
+  sections: {
+    currentAssets: [],
+    nonCurrentAssets: [],
+    currentLiabilities: [],
+    nonCurrentLiabilities: [],
+    equity: [],
+    incomes: [],
+    expenses: [],
+  },
+  totals: {
+    currentAssets: 0,
+    nonCurrentAssets: 0,
+    currentLiabilities: 0,
+    nonCurrentLiabilities: 0,
+    equity: 0,
+    incomes: 0,
+    expenses: 0,
+  },
+  totalAssets: 0,
+  totalLiabilities: 0,
+  totalLiabilitiesAndEquity: 0,
+  difference: 0,
+  grossProfit: 0,
+  netIncome: 0,
+  debtRatio: 0,
+  equityRatio: 0,
+  currentRatio: null,
+  grossMargin: 0,
+  netMargin: 0,
+});
 
 const formatCurrency = (value: number) =>
   new Intl.NumberFormat('es-EC', {
@@ -77,82 +104,6 @@ const formatPercent = (value: number) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(value)}%`;
-
-const normalizeText = (value: string) =>
-  value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-
-const isCurrentAsset = (account: FirestoreAccount, hierarchyText: string) => {
-  const code = account.code || '';
-  return (
-    hierarchyText.includes('corriente') ||
-    hierarchyText.includes('caja') ||
-    hierarchyText.includes('banco') ||
-    hierarchyText.includes('cuentas por cobrar') ||
-    hierarchyText.includes('clientes') ||
-    hierarchyText.includes('inventario') ||
-    hierarchyText.includes('iva') ||
-    hierarchyText.includes('credito tributario') ||
-    code.startsWith('1')
-  );
-};
-
-const isCurrentLiability = (account: FirestoreAccount, hierarchyText: string) => {
-  const code = account.code || '';
-  return (
-    hierarchyText.includes('corriente') ||
-    hierarchyText.includes('cuentas por pagar') ||
-    hierarchyText.includes('proveedores') ||
-    hierarchyText.includes('retencion') ||
-    hierarchyText.includes('iva') ||
-    hierarchyText.includes('impuesto') ||
-    code.startsWith('2')
-  );
-};
-
-function classifyBalanceGroup(account: FirestoreAccount, hierarchyText: string) {
-  const explicitGroup = account.financialGroup ?? null;
-
-  if (explicitGroup === 'CURRENT_ASSET') return 'currentAsset';
-  if (explicitGroup === 'NON_CURRENT_ASSET') return 'nonCurrentAsset';
-  if (explicitGroup === 'CURRENT_LIABILITY') return 'currentLiability';
-  if (explicitGroup === 'NON_CURRENT_LIABILITY') return 'nonCurrentLiability';
-  if (explicitGroup === 'EQUITY') return 'equity';
-
-  switch (account.type) {
-    case 'ASSET':
-      return isCurrentAsset(account, hierarchyText) ? 'currentAsset' : 'nonCurrentAsset';
-    case 'LIABILITY':
-      return isCurrentLiability(account, hierarchyText) ? 'currentLiability' : 'nonCurrentLiability';
-    case 'EQUITY':
-      return 'equity';
-    default:
-      return null;
-  }
-}
-
-function sumByAccountNature(account: FirestoreAccount, lines: JournalLine[]) {
-  const nature = account.nature ?? getDefaultAccountNature(account.type);
-  const debe = lines.reduce((sum, line) => sum + Number(line.debe ?? 0), 0);
-  const haber = lines.reduce((sum, line) => sum + Number(line.haber ?? 0), 0);
-  return nature === 'DEBIT' ? debe - haber : haber - debe;
-}
-
-function buildHierarchyText(account: FirestoreAccount, accountMap: Map<string, FirestoreAccount>) {
-  const parts: string[] = [account.name];
-  let cursor = account.parentId ? accountMap.get(account.parentId) ?? null : null;
-  let depth = 0;
-
-  while (cursor && depth < 6) {
-    parts.push(cursor.name);
-    cursor = cursor.parentId ? accountMap.get(cursor.parentId) ?? null : null;
-    depth += 1;
-  }
-
-  return normalizeText(parts.join(' '));
-}
 
 function FinancialSection({
   title,
@@ -223,139 +174,42 @@ function SummaryMetric({
 export default function EstadosFinancierosPage() {
   const [activeTab, setActiveTab] = useState('balance');
   const [reportDate, setReportDate] = useState<Date | undefined>(new Date());
-  const { userProfile } = useAuth();
-  const { firestore } = useFirebase();
-
-  const accountsQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(collection(firestore, 'companies', userProfile.activeCompanyId, 'chart_of_accounts'));
-  }, [firestore, userProfile?.activeCompanyId]);
-
-  const journalEntriesQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(collection(firestore, 'companies', userProfile.activeCompanyId, 'journal_entries'));
-  }, [firestore, userProfile?.activeCompanyId]);
-
-  const journalLinesQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(collection(firestore, 'companies', userProfile.activeCompanyId, 'journal_lines'));
-  }, [firestore, userProfile?.activeCompanyId]);
-
-  const { data: accounts, isLoading: isLoadingAccounts } = useCollection<FirestoreAccount>(accountsQuery);
-  const { data: journalEntries, isLoading: isLoadingEntries } = useCollection<JournalEntry>(journalEntriesQuery);
-  const { data: journalLines, isLoading: isLoadingLines } = useCollection<JournalLine>(journalLinesQuery);
+  const { userProfile, user } = useAuth();
+  const [financialData, setFinancialData] = useState<FinancialData>(emptyFinancialData);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const reportDateString = reportDate ? format(reportDate, 'yyyy-MM-dd') : null;
-  const fiscalYearStart = reportDate ? format(startOfYear(reportDate), 'yyyy-MM-dd') : null;
 
-  const financialData = useMemo(() => {
-    const accountMap = new Map((accounts ?? []).map((account) => [account.id, account]));
-    const postedEntries = new Map(
-      (journalEntries ?? [])
-        .filter((entry) => (entry.status ?? 'POSTED') === 'POSTED' && entry.date)
-        .map((entry) => [entry.id, entry])
-    );
-
-    const balanceLinesByAccount = new Map<string, JournalLine[]>();
-    const resultLinesByAccount = new Map<string, JournalLine[]>();
-
-    for (const line of journalLines ?? []) {
-      const entry = postedEntries.get(line.entryId);
-      if (!entry?.date) continue;
-      if (reportDateString && entry.date > reportDateString) continue;
-
-      const accountKey = line.accountId || line.accountCode;
-      if (!accountKey) continue;
-
-      const balanceBucket = balanceLinesByAccount.get(accountKey) ?? [];
-      balanceBucket.push(line);
-      balanceLinesByAccount.set(accountKey, balanceBucket);
-
-      if (fiscalYearStart && entry.date >= fiscalYearStart) {
-        const resultBucket = resultLinesByAccount.get(accountKey) ?? [];
-        resultBucket.push(line);
-        resultLinesByAccount.set(accountKey, resultBucket);
-      }
+  const loadFinancialStatements = useCallback(async () => {
+    if (!user || !userProfile?.activeCompanyId || !reportDateString) {
+      setIsLoading(false);
+      return;
     }
 
-    const sections = {
-      currentAssets: [] as BalanceRow[],
-      nonCurrentAssets: [] as BalanceRow[],
-      currentLiabilities: [] as BalanceRow[],
-      nonCurrentLiabilities: [] as BalanceRow[],
-      equity: [] as BalanceRow[],
-      incomes: [] as BalanceRow[],
-      expenses: [] as BalanceRow[],
-    };
-
-    for (const account of accounts ?? []) {
-      if (account.isActive === false) continue;
-      if (account.acceptsEntries === false) continue;
-
-      const balanceKey = account.id || account.code;
-      const hierarchyText = buildHierarchyText(account, accountMap);
-      const balanceAmount = sumByAccountNature(account, balanceLinesByAccount.get(balanceKey) ?? []);
-
-      if (Math.abs(balanceAmount) > 0.001) {
-        const row = { code: account.code, name: account.name, amount: balanceAmount };
-        const balanceGroup = classifyBalanceGroup(account, hierarchyText);
-
-        if (balanceGroup === 'currentAsset') sections.currentAssets.push(row);
-        if (balanceGroup === 'nonCurrentAsset') sections.nonCurrentAssets.push(row);
-        if (balanceGroup === 'currentLiability') sections.currentLiabilities.push(row);
-        if (balanceGroup === 'nonCurrentLiability') sections.nonCurrentLiabilities.push(row);
-        if (balanceGroup === 'equity') sections.equity.push(row);
-      }
-
-      const resultAmount = sumByAccountNature(account, resultLinesByAccount.get(balanceKey) ?? []);
-      if (Math.abs(resultAmount) > 0.001) {
-        const row = { code: account.code, name: account.name, amount: resultAmount };
-        if (account.type === 'INCOME') sections.incomes.push(row);
-        if (account.type === 'EXPENSE') sections.expenses.push(row);
-      }
+    setIsLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/reports/financial-statements?companyId=${encodeURIComponent(userProfile.activeCompanyId)}&reportDate=${encodeURIComponent(reportDateString)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo cargar estados financieros.');
+      setFinancialData(result);
+      setLoadError(null);
+    } catch (error: any) {
+      setFinancialData(emptyFinancialData());
+      setLoadError(error.message || 'No se pudo cargar estados financieros.');
+    } finally {
+      setIsLoading(false);
     }
+  }, [reportDateString, user, userProfile?.activeCompanyId]);
 
-    const sortRows = (rows: BalanceRow[]) => rows.sort((a, b) => a.code.localeCompare(b.code));
-    Object.values(sections).forEach(sortRows);
+  useEffect(() => {
+    void loadFinancialStatements();
+  }, [loadFinancialStatements]);
 
-    const totals = {
-      currentAssets: sections.currentAssets.reduce((sum, row) => sum + row.amount, 0),
-      nonCurrentAssets: sections.nonCurrentAssets.reduce((sum, row) => sum + row.amount, 0),
-      currentLiabilities: sections.currentLiabilities.reduce((sum, row) => sum + row.amount, 0),
-      nonCurrentLiabilities: sections.nonCurrentLiabilities.reduce((sum, row) => sum + row.amount, 0),
-      equity: sections.equity.reduce((sum, row) => sum + row.amount, 0),
-      incomes: sections.incomes.reduce((sum, row) => sum + row.amount, 0),
-      expenses: sections.expenses.reduce((sum, row) => sum + row.amount, 0),
-    };
-
-    const totalAssets = totals.currentAssets + totals.nonCurrentAssets;
-    const totalLiabilities = totals.currentLiabilities + totals.nonCurrentLiabilities;
-    const totalLiabilitiesAndEquity = totalLiabilities + totals.equity;
-    const grossProfit = totals.incomes - totals.expenses;
-    const netIncome = grossProfit;
-    const debtRatio = totalAssets > 0 ? (totalLiabilities / totalAssets) * 100 : 0;
-    const equityRatio = totalAssets > 0 ? (totals.equity / totalAssets) * 100 : 0;
-    const currentRatio =
-      totals.currentLiabilities > 0 ? totals.currentAssets / totals.currentLiabilities : null;
-
-    return {
-      sections,
-      totals,
-      totalAssets,
-      totalLiabilities,
-      totalLiabilitiesAndEquity,
-      difference: totalAssets - totalLiabilitiesAndEquity,
-      grossProfit,
-      netIncome,
-      debtRatio,
-      equityRatio,
-      currentRatio,
-      grossMargin: totals.incomes > 0 ? (grossProfit / totals.incomes) * 100 : 0,
-      netMargin: totals.incomes > 0 ? (netIncome / totals.incomes) * 100 : 0,
-    };
-  }, [accounts, fiscalYearStart, journalEntries, journalLines, reportDateString]);
-
-  const isLoading = isLoadingAccounts || isLoadingEntries || isLoadingLines;
   const isBalanced = Math.abs(financialData.difference) < 0.001;
 
   return (
@@ -405,6 +259,13 @@ export default function EstadosFinancierosPage() {
               <TabsTrigger value="balance">Balance General</TabsTrigger>
               <TabsTrigger value="resultados">Estado de Resultados</TabsTrigger>
             </TabsList>
+
+            {loadError ? (
+              <Alert variant="destructive" className="mt-6">
+                <TriangleAlert className="h-4 w-4" />
+                <AlertDescription>{loadError}</AlertDescription>
+              </Alert>
+            ) : null}
 
             <TabsContent value="balance" className="mt-6 space-y-6">
               {isLoading ? (

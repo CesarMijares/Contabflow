@@ -1,8 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { collection, doc, query } from 'firebase/firestore';
-import { format, isWithinInterval, parseISO, startOfMonth } from 'date-fns';
+import { useState } from 'react';
+import { format, parseISO, startOfMonth } from 'date-fns';
 import { es } from 'date-fns/locale';
 import * as XLSX from 'xlsx';
 import { Calendar as CalendarIcon, FileSpreadsheet, FileText, Printer } from 'lucide-react';
@@ -43,13 +42,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
-import { useCollection, useDoc, useFirebase, useMemoFirebase } from '@/firebase';
 import { cn } from '@/lib/utils';
-import {
-  getDefaultAccountNature,
-  type ChartAccountNature,
-  type ChartAccountType,
-} from '@/lib/chart-of-accounts-import';
 
 type ReportType =
   | 'libro-diario'
@@ -65,74 +58,6 @@ type Company = {
   country?: string;
   currency?: string;
   plan?: string;
-};
-
-type JournalEntry = {
-  id: string;
-  date?: string;
-  status?: 'DRAFT' | 'POSTED' | 'REVERSED' | string;
-  description?: string;
-  totals?: {
-    debe?: number;
-    haber?: number;
-  };
-  ref?: {
-    module?: string;
-    operationId?: string;
-  };
-};
-
-type JournalLine = {
-  id: string;
-  entryId: string;
-  accountId?: string;
-  accountCode?: string;
-  accountName?: string;
-  debe?: number;
-  haber?: number;
-};
-
-type ChartAccount = {
-  id: string;
-  code?: string;
-  name?: string;
-  type?: ChartAccountType;
-  nature?: ChartAccountNature | null;
-  acceptsEntries?: boolean;
-  isActive?: boolean;
-};
-
-type Product = {
-  id: string;
-  codigo?: string;
-  nombre?: string;
-  categoria?: string;
-  unidad_medida?: string;
-  cantidad?: number;
-  precio_unitario?: number;
-  proveedor_ids?: string[];
-  proveedor_nombres?: string[];
-  proveedor_principal_nombre?: string | null;
-};
-
-type Supplier = {
-  id: string;
-  nombre?: string;
-  razon_social?: string;
-  ruc?: string;
-  email?: string;
-  telefono?: string;
-  activo?: boolean;
-};
-
-type Customer = {
-  id: string;
-  nombre?: string;
-  razon_social?: string;
-  ruc?: string;
-  email?: string;
-  telefono?: string;
-  activo?: boolean;
 };
 
 type TrialBalanceRow = {
@@ -153,18 +78,48 @@ type JournalReportRow = {
   status: string;
 };
 
+type InventoryRow = {
+  codigo: string;
+  nombre: string;
+  categoria: string;
+  unidad: string;
+  cantidad: number;
+  costoUnitario: number;
+  valor: number;
+  proveedores: string;
+};
+
+type SupplierRow = {
+  nombre: string;
+  ruc: string;
+  email: string;
+  telefono: string;
+  estado: string;
+  productos: number;
+};
+
+type CustomerRow = {
+  nombre: string;
+  ruc: string;
+  email: string;
+  telefono: string;
+  estado: string;
+};
+
+type ReportTotals = {
+  journalDebe: number;
+  journalHaber: number;
+  trialDebe: number;
+  trialHaber: number;
+  inventoryValue: number;
+};
+
 const REPORT_TITLES: Record<ReportType, string> = {
   'libro-diario': 'Libro Diario',
   'balance-comprobacion': 'Balance de Comprobacion',
   inventario: 'Inventario Valorizado',
   proveedores: 'Directorio de Proveedores',
   clientes: 'Directorio de Clientes',
-};
-
-const STATUS_LABELS: Record<string, string> = {
-  DRAFT: 'Borrador',
-  POSTED: 'Publicado',
-  REVERSED: 'Revertido',
 };
 
 function parseReportDate(value?: string) {
@@ -174,11 +129,6 @@ function parseReportDate(value?: string) {
   } catch {
     return null;
   }
-}
-
-function numberValue(value: unknown) {
-  const parsed = Number(value ?? 0);
-  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function formatCurrency(value: number, currency = 'USD') {
@@ -195,23 +145,6 @@ function formatDate(value?: string) {
   return parsed ? format(parsed, 'dd/MM/yyyy', { locale: es }) : '-';
 }
 
-function dateInRange(value: string | undefined, startDate: Date, endDate: Date) {
-  const parsed = parseReportDate(value);
-  if (!parsed) return false;
-  const start = new Date(startDate);
-  const end = new Date(endDate);
-
-  return isWithinInterval(parsed, {
-    start: new Date(start.setHours(0, 0, 0, 0)),
-    end: new Date(end.setHours(23, 59, 59, 999)),
-  });
-}
-
-function getAccountNature(account?: ChartAccount) {
-  if (!account?.type) return 'DEBIT';
-  return account.nature ?? getDefaultAccountNature(account.type);
-}
-
 export default function ReportsPage() {
   const [reportType, setReportType] = useState<ReportType>('libro-diario');
   const [startDate, setStartDate] = useState<Date | undefined>(startOfMonth(new Date()));
@@ -219,196 +152,26 @@ export default function ReportsPage() {
   const [showReport, setShowReport] = useState(false);
 
   const { user, userProfile } = useAuth();
-  const { firestore } = useFirebase();
   const companyId = userProfile?.activeCompanyId;
-
-  const companyRef = useMemoFirebase(() => {
-    if (!firestore || !companyId) return null;
-    return doc(firestore, 'companies', companyId);
-  }, [firestore, companyId]);
-
-  const journalEntriesQuery = useMemoFirebase(() => {
-    if (!firestore || !companyId) return null;
-    return query(collection(firestore, 'companies', companyId, 'journal_entries'));
-  }, [firestore, companyId]);
-
-  const journalLinesQuery = useMemoFirebase(() => {
-    if (!firestore || !companyId) return null;
-    return query(collection(firestore, 'companies', companyId, 'journal_lines'));
-  }, [firestore, companyId]);
-
-  const accountsQuery = useMemoFirebase(() => {
-    if (!firestore || !companyId) return null;
-    return query(collection(firestore, 'companies', companyId, 'chart_of_accounts'));
-  }, [firestore, companyId]);
-
-  const productsQuery = useMemoFirebase(() => {
-    if (!firestore || !companyId) return null;
-    return query(collection(firestore, 'companies', companyId, 'productos'));
-  }, [firestore, companyId]);
-
-  const suppliersQuery = useMemoFirebase(() => {
-    if (!firestore || !companyId) return null;
-    return query(collection(firestore, 'companies', companyId, 'proveedores'));
-  }, [firestore, companyId]);
-
-  const customersQuery = useMemoFirebase(() => {
-    if (!firestore || !companyId) return null;
-    return query(collection(firestore, 'companies', companyId, 'clientes'));
-  }, [firestore, companyId]);
-
-  const { data: company, isLoading: isLoadingCompany } = useDoc<Company>(companyRef);
-  const { data: entries, isLoading: isLoadingEntries } = useCollection<JournalEntry>(journalEntriesQuery);
-  const { data: lines, isLoading: isLoadingLines } = useCollection<JournalLine>(journalLinesQuery);
-  const { data: accounts, isLoading: isLoadingAccounts } = useCollection<ChartAccount>(accountsQuery);
-  const { data: products, isLoading: isLoadingProducts } = useCollection<Product>(productsQuery);
-  const { data: suppliers, isLoading: isLoadingSuppliers } = useCollection<Supplier>(suppliersQuery);
-  const { data: customers, isLoading: isLoadingCustomers } = useCollection<Customer>(customersQuery);
+  const [company, setCompany] = useState<Company | null>(null);
+  const [journalRows, setJournalRows] = useState<JournalReportRow[]>([]);
+  const [trialBalanceRows, setTrialBalanceRows] = useState<TrialBalanceRow[]>([]);
+  const [inventoryRows, setInventoryRows] = useState<InventoryRow[]>([]);
+  const [supplierRows, setSupplierRows] = useState<SupplierRow[]>([]);
+  const [customerRows, setCustomerRows] = useState<CustomerRow[]>([]);
+  const [totals, setTotals] = useState<ReportTotals>({
+    journalDebe: 0,
+    journalHaber: 0,
+    trialDebe: 0,
+    trialHaber: 0,
+    inventoryValue: 0,
+  });
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const companyName = company?.legalName || company?.name || 'Empresa sin nombre';
   const currency = company?.currency || 'USD';
   const generatedAt = new Date();
-
-  const isLoading =
-    isLoadingCompany ||
-    isLoadingEntries ||
-    isLoadingLines ||
-    isLoadingAccounts ||
-    isLoadingProducts ||
-    isLoadingSuppliers ||
-    isLoadingCustomers;
-
-  const filteredEntries = useMemo(() => {
-    if (!startDate || !endDate) return [];
-
-    return (entries ?? [])
-      .filter((entry) => dateInRange(entry.date, startDate, endDate))
-      .sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
-  }, [endDate, entries, startDate]);
-
-  const entryMap = useMemo(
-    () => new Map(filteredEntries.map((entry) => [entry.id, entry])),
-    [filteredEntries]
-  );
-
-  const accountMap = useMemo(
-    () => new Map((accounts ?? []).map((account) => [account.id, account])),
-    [accounts]
-  );
-
-  const journalRows = useMemo<JournalReportRow[]>(() => {
-    return (lines ?? [])
-      .map((line) => {
-        const entry = entryMap.get(line.entryId);
-        if (!entry) return null;
-
-        return {
-          entryId: entry.id,
-          date: entry.date ?? '',
-          description: entry.description || 'Sin descripcion',
-          account: `${line.accountCode || ''} ${line.accountName || 'Cuenta sin nombre'}`.trim(),
-          debe: numberValue(line.debe),
-          haber: numberValue(line.haber),
-          status: STATUS_LABELS[entry.status ?? ''] ?? entry.status ?? 'Sin estado',
-        };
-      })
-      .filter(Boolean)
-      .sort((a, b) => b!.date.localeCompare(a!.date)) as JournalReportRow[];
-  }, [entryMap, lines]);
-
-  const trialBalanceRows = useMemo<TrialBalanceRow[]>(() => {
-    const grouped = new Map<string, TrialBalanceRow>();
-
-    for (const line of lines ?? []) {
-      const entry = entryMap.get(line.entryId);
-      if (!entry || entry.status !== 'POSTED') continue;
-
-      const accountKey = line.accountId || line.accountCode || 'sin-cuenta';
-      const current = grouped.get(accountKey) ?? {
-        code: line.accountCode || accountKey,
-        account: line.accountName || 'Cuenta sin nombre',
-        debe: 0,
-        haber: 0,
-        balance: 0,
-      };
-
-      current.debe += numberValue(line.debe);
-      current.haber += numberValue(line.haber);
-
-      const account = accountMap.get(accountKey);
-      const nature = getAccountNature(account);
-      current.balance = nature === 'DEBIT' ? current.debe - current.haber : current.haber - current.debe;
-
-      grouped.set(accountKey, current);
-    }
-
-    return Array.from(grouped.values()).sort((a, b) => a.code.localeCompare(b.code));
-  }, [accountMap, entryMap, lines]);
-
-  const inventoryRows = useMemo(() => {
-    return (products ?? [])
-      .map((product) => {
-        const quantity = numberValue(product.cantidad);
-        const unitCost = numberValue(product.precio_unitario);
-        return {
-          codigo: product.codigo || product.id,
-          nombre: product.nombre || 'Producto sin nombre',
-          categoria: product.categoria || 'Sin categoria',
-          unidad: product.unidad_medida || 'unidad',
-          cantidad: quantity,
-          costoUnitario: unitCost,
-          valor: quantity * unitCost,
-          proveedores:
-            product.proveedor_nombres?.join(', ') ||
-            product.proveedor_principal_nombre ||
-            'Sin proveedor',
-        };
-      })
-      .sort((a, b) => a.categoria.localeCompare(b.categoria) || a.nombre.localeCompare(b.nombre));
-  }, [products]);
-
-  const supplierRows = useMemo(() => {
-    return (suppliers ?? [])
-      .map((supplier) => ({
-        nombre: supplier.razon_social || supplier.nombre || 'Proveedor sin nombre',
-        ruc: supplier.ruc || '-',
-        email: supplier.email || '-',
-        telefono: supplier.telefono || '-',
-        estado: supplier.activo === false ? 'Inactivo' : 'Activo',
-        productos: (products ?? []).filter((product) =>
-          (product.proveedor_ids ?? []).includes(supplier.id)
-        ).length,
-      }))
-      .sort((a, b) => a.nombre.localeCompare(b.nombre));
-  }, [products, suppliers]);
-
-  const customerRows = useMemo(() => {
-    return (customers ?? [])
-      .map((customer) => ({
-        nombre: customer.razon_social || customer.nombre || 'Cliente sin nombre',
-        ruc: customer.ruc || '-',
-        email: customer.email || '-',
-        telefono: customer.telefono || '-',
-        estado: customer.activo === false ? 'Inactivo' : 'Activo',
-      }))
-      .sort((a, b) => a.nombre.localeCompare(b.nombre));
-  }, [customers]);
-
-  const totals = useMemo(() => {
-    const journalDebe = journalRows.reduce((sum, row) => sum + row.debe, 0);
-    const journalHaber = journalRows.reduce((sum, row) => sum + row.haber, 0);
-    const trialDebe = trialBalanceRows.reduce((sum, row) => sum + row.debe, 0);
-    const trialHaber = trialBalanceRows.reduce((sum, row) => sum + row.haber, 0);
-    const inventoryValue = inventoryRows.reduce((sum, row) => sum + row.valor, 0);
-
-    return {
-      journalDebe,
-      journalHaber,
-      trialDebe,
-      trialHaber,
-      inventoryValue,
-    };
-  }, [inventoryRows, journalRows, trialBalanceRows]);
 
   const activeRowsCount =
     reportType === 'libro-diario'
@@ -421,8 +184,47 @@ export default function ReportsPage() {
             ? supplierRows.length
             : customerRows.length;
 
-  const handleGenerateReport = () => {
-    setShowReport(Boolean(reportType && startDate && endDate));
+  const handleGenerateReport = async () => {
+    if (!companyId || !user || !reportType || !startDate || !endDate) return;
+
+    setShowReport(true);
+    setIsLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/reports/generate?companyId=${encodeURIComponent(companyId)}&reportType=${encodeURIComponent(reportType)}&startDate=${encodeURIComponent(format(startDate, 'yyyy-MM-dd'))}&endDate=${encodeURIComponent(format(endDate, 'yyyy-MM-dd'))}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo generar el reporte.');
+
+      setCompany(result.company ?? null);
+      setJournalRows(result.journalRows ?? []);
+      setTrialBalanceRows(result.trialBalanceRows ?? []);
+      setInventoryRows(result.inventoryRows ?? []);
+      setSupplierRows(result.supplierRows ?? []);
+      setCustomerRows(result.customerRows ?? []);
+      setTotals(
+        result.totals ?? {
+          journalDebe: 0,
+          journalHaber: 0,
+          trialDebe: 0,
+          trialHaber: 0,
+          inventoryValue: 0,
+        }
+      );
+      setLoadError(null);
+    } catch (error: any) {
+      setCompany(null);
+      setJournalRows([]);
+      setTrialBalanceRows([]);
+      setInventoryRows([]);
+      setSupplierRows([]);
+      setCustomerRows([]);
+      setLoadError(error.message || 'No se pudo generar el reporte.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const handlePrint = () => {
@@ -619,7 +421,7 @@ export default function ReportsPage() {
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
-                  onClick={handleGenerateReport}
+                  onClick={() => void handleGenerateReport()}
                   className="rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90"
                   disabled={!reportType || !startDate || !endDate}
                 >
@@ -693,6 +495,12 @@ export default function ReportsPage() {
                     <Skeleton className="h-12 w-full" />
                     <Skeleton className="h-12 w-full" />
                   </div>
+                ) : loadError ? (
+                  <Alert variant="destructive" className="rounded-[5px]">
+                    <FileText className="h-4 w-4" />
+                    <AlertTitle>No se pudo generar el reporte</AlertTitle>
+                    <AlertDescription>{loadError}</AlertDescription>
+                  </Alert>
                 ) : activeRowsCount === 0 ? (
                   <Alert className="rounded-[5px]">
                     <FileText className="h-4 w-4" />

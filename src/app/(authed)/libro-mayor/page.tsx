@@ -1,8 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { collection, query } from 'firebase/firestore';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Search, ChevronDown, ArrowUpRight, Book, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -12,17 +11,6 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
-
-type JournalLine = {
-  id: string;
-  entryId: string;
-  accountId: string;
-  accountCode: string;
-  accountName: string;
-  debe: number;
-  haber: number;
-};
 
 type CuentaMayor = {
   codigo: string;
@@ -41,46 +29,39 @@ const formatCurrency = (value: number) =>
 
 export default function LibroMayorPage() {
   const [searchTerm, setSearchTerm] = useState('');
-  const { userProfile } = useAuth();
-  const { firestore } = useFirebase();
+  const { userProfile, user } = useAuth();
+  const [cuentas, setCuentas] = useState<CuentaMayor[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const journalLinesQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(
-        firestore,
-        'companies',
-        userProfile.activeCompanyId,
-        'journal_lines'
-      )
-    );
-  }, [firestore, userProfile?.activeCompanyId]);
-
-  const { data: journalLines, isLoading } = useCollection<JournalLine>(journalLinesQuery);
-
-  const cuentas = useMemo<CuentaMayor[]>(() => {
-    const grouped = new Map<string, CuentaMayor>();
-
-    for (const line of journalLines ?? []) {
-      const key = line.accountId || line.accountCode;
-      if (!key) continue;
-
-      const current = grouped.get(key) ?? {
-        codigo: line.accountCode || key,
-        nombre: line.accountName || 'Cuenta sin nombre',
-        saldoInicial: 0,
-        movimientos: 0,
-        saldoFinal: 0,
-        status: 'Activo',
-      };
-
-      current.movimientos += 1;
-      current.saldoFinal += Number(line.debe ?? 0) - Number(line.haber ?? 0);
-      grouped.set(key, current);
+  const loadLedger = useCallback(async () => {
+    if (!user || !userProfile?.activeCompanyId) {
+      setIsLoading(false);
+      return;
     }
 
-    return Array.from(grouped.values()).sort((a, b) => a.codigo.localeCompare(b.codigo));
-  }, [journalLines]);
+    setIsLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/reports/general-ledger?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo cargar el libro mayor.');
+      setCuentas(result.accounts ?? []);
+      setLoadError(null);
+    } catch (error: any) {
+      setCuentas([]);
+      setLoadError(error.message || 'No se pudo cargar el libro mayor.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [user, userProfile?.activeCompanyId]);
+
+  useEffect(() => {
+    void loadLedger();
+  }, [loadLedger]);
 
   const filteredCuentas = useMemo(() => {
     const normalized = searchTerm.trim().toLowerCase();
@@ -136,6 +117,14 @@ export default function LibroMayorPage() {
                 <Skeleton className="h-40 w-full" />
                 <Skeleton className="h-40 w-full" />
               </>
+            ) : loadError ? (
+              <Card className="rounded-[5px]">
+                <CardContent className="flex flex-col items-center justify-center gap-4 p-8 text-center text-destructive">
+                  <Book className="h-12 w-12" />
+                  <h3 className="text-xl font-semibold">No se pudo cargar el libro mayor</h3>
+                  <p className="text-sm">{loadError}</p>
+                </CardContent>
+              </Card>
             ) : filteredCuentas.length > 0 ? (
               filteredCuentas.map((cuenta) => (
                 <Card key={cuenta.codigo} className="overflow-hidden rounded-[5px] shadow-sm">

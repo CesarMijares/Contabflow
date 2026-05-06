@@ -1,9 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { collection, query } from 'firebase/firestore';
 import { ArrowLeft, Upload, Printer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -17,23 +16,40 @@ import {
 } from '@/components/ui/table';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 
-type JournalLine = {
-  id: string;
-  entryId: string;
-  accountId: string;
-  accountCode: string;
-  accountName: string;
-  debe: number;
-  haber: number;
-  createdAt?: unknown;
-};
-
-type JournalEntry = {
-  id: string;
-  date: string;
-  description: string;
+type LedgerDetail = {
+  cuenta: {
+    codigo: string;
+    nombre: string;
+    status: string;
+  };
+  movimientos: Array<{
+    fecha: string;
+    ref: string;
+    descripcion: string;
+    debe: number;
+    haber: number;
+    saldo: number;
+  }>;
+  totalDebe: number;
+  totalHaber: number;
+  saldoFinal: number;
+  debeItems: Array<{
+    fecha: string;
+    ref: string;
+    descripcion: string;
+    debe: number;
+    haber: number;
+    saldo: number;
+  }>;
+  haberItems: Array<{
+    fecha: string;
+    ref: string;
+    descripcion: string;
+    debe: number;
+    haber: number;
+    saldo: number;
+  }>;
 };
 
 const formatCurrency = (value: number) =>
@@ -47,85 +63,50 @@ const formatCurrency = (value: number) =>
 export default function DetalleCuentaPage() {
   const params = useParams<{ codigo: string }>();
   const codigo = typeof params?.codigo === 'string' ? params.codigo : '';
-  const { userProfile } = useAuth();
-  const { firestore } = useFirebase();
+  const { userProfile, user } = useAuth();
+  const [detail, setDetail] = useState<LedgerDetail>({
+    cuenta: {
+      codigo,
+      nombre: 'Cuenta sin nombre',
+      status: 'Activa',
+    },
+    movimientos: [],
+    totalDebe: 0,
+    totalHaber: 0,
+    saldoFinal: 0,
+    debeItems: [],
+    haberItems: [],
+  });
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const journalLinesQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(
-        firestore,
-        'companies',
-        userProfile.activeCompanyId,
-        'journal_lines'
-      )
-    );
-  }, [firestore, userProfile?.activeCompanyId]);
+  const loadDetail = useCallback(async () => {
+    if (!user || !userProfile?.activeCompanyId || !codigo) {
+      setIsLoading(false);
+      return;
+    }
 
-  const journalEntriesQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(
-        firestore,
-        'companies',
-        userProfile.activeCompanyId,
-        'journal_entries'
-      )
-    );
-  }, [firestore, userProfile?.activeCompanyId]);
+    setIsLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/reports/general-ledger?companyId=${encodeURIComponent(userProfile.activeCompanyId)}&accountCode=${encodeURIComponent(codigo)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo cargar la cuenta.');
+      setDetail(result.detail);
+      setLoadError(null);
+    } catch (error: any) {
+      setLoadError(error.message || 'No se pudo cargar la cuenta.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [codigo, user, userProfile?.activeCompanyId]);
 
-  const { data: journalLines, isLoading: isLoadingLines } =
-    useCollection<JournalLine>(journalLinesQuery);
-  const { data: journalEntries, isLoading: isLoadingEntries } =
-    useCollection<JournalEntry>(journalEntriesQuery);
-
-  const detail = useMemo(() => {
-    const entryMap = new Map((journalEntries ?? []).map((entry) => [entry.id, entry]));
-    const accountLines = (journalLines ?? [])
-      .filter((line) => line.accountId === codigo || line.accountCode === codigo)
-      .map((line) => {
-        const entry = entryMap.get(line.entryId);
-        return {
-          fecha: entry?.date || '',
-          ref: line.entryId,
-          descripcion: entry?.description || line.accountName,
-          debe: Number(line.debe ?? 0),
-          haber: Number(line.haber ?? 0),
-        };
-      })
-      .sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0));
-
-    let runningBalance = 0;
-    const movimientos = accountLines.map((line) => {
-      runningBalance += line.debe - line.haber;
-      return {
-        ...line,
-        saldo: runningBalance,
-      };
-    });
-
-    const totalDebe = movimientos.reduce((sum, item) => sum + item.debe, 0);
-    const totalHaber = movimientos.reduce((sum, item) => sum + item.haber, 0);
-    const cuentaNombre =
-      (journalLines ?? []).find((line) => line.accountId === codigo || line.accountCode === codigo)
-        ?.accountName || 'Cuenta sin nombre';
-
-    return {
-      cuenta: {
-        codigo,
-        nombre: cuentaNombre,
-        status: 'Activa',
-      },
-      movimientos,
-      totalDebe,
-      totalHaber,
-      saldoFinal: totalDebe - totalHaber,
-      debeItems: movimientos.filter((item) => item.debe > 0),
-      haberItems: movimientos.filter((item) => item.haber > 0),
-    };
-  }, [codigo, journalEntries, journalLines]);
-
-  const isLoading = isLoadingLines || isLoadingEntries;
+  useEffect(() => {
+    void loadDetail();
+  }, [loadDetail]);
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-muted/40">
@@ -161,6 +142,10 @@ export default function DetalleCuentaPage() {
             <Skeleton className="h-80 w-full" />
             <Skeleton className="h-96 w-full" />
           </>
+        ) : loadError ? (
+          <Card>
+            <CardContent className="p-8 text-center text-destructive">{loadError}</CardContent>
+          </Card>
         ) : (
           <>
             <Card>

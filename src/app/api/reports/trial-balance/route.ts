@@ -1,0 +1,72 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+
+const numberValue = (value: unknown) => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+export async function GET(request: NextRequest) {
+  try {
+    const authHeader = request.headers.get('authorization');
+    if (!authHeader?.startsWith('Bearer ')) {
+      return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
+    }
+
+    const token = authHeader.split('Bearer ')[1];
+    const decoded = await adminAuth.verifyIdToken(token);
+    const companyId = String(request.nextUrl.searchParams.get('companyId') || '').trim();
+
+    if (!companyId) {
+      return NextResponse.json({ error: 'companyId es obligatorio.' }, { status: 400 });
+    }
+
+    await requireCompanyRole(companyId, decoded.uid, ['owner', 'admin', 'accountant', 'contador'], 'Tu rol no permite consultar reportes contables.');
+    await requireCompanyPlan(companyId, 'trial', 'Balance de Comprobacion', 'consultar reportes contables');
+
+    const linesSnap = await adminDb
+      .collection('companies')
+      .doc(companyId)
+      .collection('journal_lines')
+      .get();
+
+    const grouped = new Map<string, { codigo: string; cuenta: string; debe: number; haber: number }>();
+
+    for (const lineDoc of linesSnap.docs) {
+      const line = lineDoc.data();
+      const key = line.accountId || line.accountCode;
+      if (!key) continue;
+
+      const current = grouped.get(key) ?? {
+        codigo: line.accountCode || key,
+        cuenta: line.accountName || 'Cuenta sin nombre',
+        debe: 0,
+        haber: 0,
+      };
+
+      current.debe += numberValue(line.debe);
+      current.haber += numberValue(line.haber);
+      grouped.set(key, current);
+    }
+
+    const rows = Array.from(grouped.values()).sort((a, b) =>
+      a.codigo.localeCompare(b.codigo, 'es')
+    );
+    const totalDebe = rows.reduce((sum, item) => sum + item.debe, 0);
+    const totalHaber = rows.reduce((sum, item) => sum + item.haber, 0);
+
+    return NextResponse.json({
+      rows,
+      totalDebe,
+      totalHaber,
+      diferencia: totalDebe - totalHaber,
+      isBalanced: Math.abs(totalDebe - totalHaber) < 0.001,
+    });
+  } catch (error: any) {
+    return NextResponse.json(
+      { error: error.message || 'No se pudo generar el balance de comprobacion.' },
+      { status: 500 }
+    );
+  }
+}

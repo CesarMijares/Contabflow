@@ -1,7 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { collection, query } from 'firebase/firestore';
+import { useCallback, useEffect, useState } from 'react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { SidebarTrigger } from '@/components/ui/sidebar';
@@ -23,13 +22,10 @@ import { cn } from '@/lib/utils';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 
 type JournalLine = {
-  id: string;
-  accountId: string;
-  accountCode: string;
-  accountName: string;
+  codigo: string;
+  cuenta: string;
   debe: number;
   haber: number;
 };
@@ -44,47 +40,39 @@ const formatCurrency = (value: number) =>
 
 export default function BalanceComprobacionPage() {
   const [date, setDate] = useState<Date | undefined>(new Date());
-  const { userProfile } = useAuth();
-  const { firestore } = useFirebase();
+  const { userProfile, user } = useAuth();
+  const [trialBalanceData, setTrialBalanceData] = useState<JournalLine[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const journalLinesQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(
-        firestore,
-        'companies',
-        userProfile.activeCompanyId,
-        'journal_lines'
-      )
-    );
-  }, [firestore, userProfile?.activeCompanyId]);
-
-  const { data: journalLines, isLoading } = useCollection<JournalLine>(journalLinesQuery);
-
-  const trialBalanceData = useMemo(() => {
-    const grouped = new Map<
-      string,
-      { codigo: string; cuenta: string; debe: number; haber: number }
-    >();
-
-    for (const line of journalLines ?? []) {
-      const key = line.accountId || line.accountCode;
-      if (!key) continue;
-
-      const current = grouped.get(key) ?? {
-        codigo: line.accountCode || key,
-        cuenta: line.accountName || 'Cuenta sin nombre',
-        debe: 0,
-        haber: 0,
-      };
-
-      current.debe += Number(line.debe ?? 0);
-      current.haber += Number(line.haber ?? 0);
-      grouped.set(key, current);
+  const loadTrialBalance = useCallback(async () => {
+    if (!user || !userProfile?.activeCompanyId) {
+      setIsLoading(false);
+      return;
     }
 
-    return Array.from(grouped.values()).sort((a, b) => a.codigo.localeCompare(b.codigo));
-  }, [journalLines]);
+    setIsLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/reports/trial-balance?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo cargar el balance.');
+      setTrialBalanceData(result.rows ?? []);
+      setLoadError(null);
+    } catch (error: any) {
+      setTrialBalanceData([]);
+      setLoadError(error.message || 'No se pudo cargar el balance.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [user, userProfile?.activeCompanyId]);
+
+  useEffect(() => {
+    void loadTrialBalance();
+  }, [loadTrialBalance]);
 
   const totalDebe = trialBalanceData.reduce((sum, item) => sum + item.debe, 0);
   const totalHaber = trialBalanceData.reduce((sum, item) => sum + item.haber, 0);
@@ -181,7 +169,16 @@ export default function BalanceComprobacionPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {trialBalanceData.length > 0 ? (
+                        {loadError ? (
+                          <TableRow>
+                            <TableCell
+                              colSpan={4}
+                              className="py-8 text-center text-sm text-destructive"
+                            >
+                              {loadError}
+                            </TableCell>
+                          </TableRow>
+                        ) : trialBalanceData.length > 0 ? (
                           trialBalanceData.map((item) => (
                             <TableRow key={item.codigo}>
                               <TableCell className="font-mono">{item.codigo}</TableCell>
