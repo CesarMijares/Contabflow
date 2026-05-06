@@ -13,6 +13,18 @@ const roundMoney = (value: unknown) => Math.round(numberValue(value) * 100) / 10
 const toCents = (value: unknown) => Math.round(numberValue(value) * 100);
 const fromCents = (value: number) => value / 100;
 
+const normalizePlan = (plan: unknown) => {
+  const value = String(plan || 'trial')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (['basic', 'basico'].includes(value)) return 'basic';
+  if (['pro', 'profesional'].includes(value)) return 'pro';
+  if (['enterprise', 'empresarial'].includes(value)) return 'enterprise';
+  return 'trial';
+};
+
 async function requireMember(companyId: string, uid: string) {
   const memberSnap = await adminDb
     .collection('companies')
@@ -40,7 +52,7 @@ async function requireActiveBasicPlan(companyId: string) {
   const company = companySnap.data() || {};
   const status = String(company.status || 'active').toLowerCase();
   const subscriptionStatus = String(company.subscriptionStatus || 'active').toLowerCase();
-  const plan = String(company.plan || 'trial').toLowerCase();
+  const plan = normalizePlan(company.plan);
   const planRank: Record<string, number> = { trial: 0, basic: 1, pro: 2, enterprise: 3 };
 
   if (status !== 'active') {

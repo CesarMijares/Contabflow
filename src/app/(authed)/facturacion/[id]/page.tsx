@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { collection, doc, getDoc, getDocs, orderBy, query } from 'firebase/firestore';
 import { ArrowLeft, ExternalLink, FileSearch, Loader2, ReceiptText, RotateCcw } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
@@ -19,7 +18,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useAuth } from '@/contexts/auth-context';
-import { db } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
 
 type InvoiceItem = {
@@ -136,53 +134,47 @@ export default function FacturaDetallePage() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [linkedEntries, setLinkedEntries] = useState<JournalEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [reversingPaymentId, setReversingPaymentId] = useState<string | null>(null);
 
   const loadInvoice = useCallback(async () => {
-    if (!companyId || !invoiceId) {
+    if (!companyId || !invoiceId || !user) {
       setLoading(false);
       return;
     }
 
     setLoading(true);
     try {
-      const [invoiceSnap, paymentsSnap, entriesSnap] = await Promise.all([
-        getDoc(doc(db, 'companies', companyId, 'facturas', invoiceId)),
-        getDocs(query(collection(db, 'companies', companyId, 'payments_receivable'), orderBy('createdAt', 'desc'))),
-        getDocs(query(collection(db, 'companies', companyId, 'journal_entries'), orderBy('createdAt', 'desc'))),
-      ]);
-
-      const loadedInvoice = invoiceSnap.exists()
-        ? {
-            id: invoiceSnap.id,
-            ...(invoiceSnap.data() as Omit<Invoice, 'id'>),
-          }
-        : null;
-      setInvoice(loadedInvoice);
-
-      setPayments(
-        paymentsSnap.docs
-          .map((item) => ({ id: item.id, ...(item.data() as Omit<Payment, 'id'> & { facturaId?: string }) }))
-          .filter((item) => item.facturaId === invoiceId)
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/facturacion/${invoiceId}/detail?companyId=${encodeURIComponent(companyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
       );
+      const result = await response.json();
 
-      setLinkedEntries(
-        entriesSnap.docs
-          .map((item) => ({ id: item.id, ...(item.data() as Omit<JournalEntry, 'id'>) }))
-          .filter((entry) => {
-            const referenceModule = entry.reference?.module;
-            const operationId = entry.reference?.operationId;
-            return (
-              operationId === invoiceId ||
-              operationId === loadedInvoice?.numero ||
-              (referenceModule === 'accounts_receivable_collection' && paymentsSnap.docs.some((payment) => payment.data().journalEntryId === entry.id))
-            );
-          })
-      );
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo cargar la factura.');
+      }
+
+      setLoadError(null);
+      setInvoice(result.invoice ?? null);
+      setPayments(result.payments ?? []);
+      setLinkedEntries(result.linkedEntries ?? []);
+    } catch (error: any) {
+      const message = error.message || 'Revisa permisos, plan o empresa activa.';
+      setLoadError(message);
+      setInvoice(null);
+      setPayments([]);
+      setLinkedEntries([]);
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo cargar la factura',
+        description: message,
+      });
     } finally {
       setLoading(false);
     }
-  }, [companyId, invoiceId]);
+  }, [companyId, invoiceId, toast, user]);
 
   useEffect(() => {
     void loadInvoice();
@@ -267,9 +259,11 @@ export default function FacturaDetallePage() {
             <Card>
               <CardContent className="flex flex-col items-center justify-center gap-3 p-10 text-center">
                 <FileSearch className="h-10 w-10 text-muted-foreground" />
-                <p className="text-lg font-semibold">Factura no encontrada</p>
+                <p className="text-lg font-semibold">
+                  {loadError ? 'No se pudo abrir la factura' : 'Factura no encontrada'}
+                </p>
                 <p className="text-sm text-muted-foreground">
-                  El documento solicitado no existe o no pertenece a la empresa activa.
+                  {loadError || 'El documento solicitado no existe o no pertenece a la empresa activa.'}
                 </p>
               </CardContent>
             </Card>

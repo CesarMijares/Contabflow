@@ -64,11 +64,11 @@ service cloud.firestore {
     }
 
     function hasBasicPlan(companyId) {
-      return companyPlan(companyId) in ['basic', 'pro', 'enterprise'];
+      return companyPlan(companyId) in ['basic', 'basico', 'Básico', 'Basico', 'pro', 'Profesional', 'enterprise', 'Empresarial'];
     }
 
     function hasProPlan(companyId) {
-      return companyPlan(companyId) in ['pro', 'enterprise'];
+      return companyPlan(companyId) in ['pro', 'Profesional', 'enterprise', 'Empresarial'];
     }
 
     function membershipPath(companyId, uid) {

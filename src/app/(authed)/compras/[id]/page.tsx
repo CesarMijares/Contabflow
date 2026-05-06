@@ -5,13 +5,8 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
-  collection,
   doc,
-  getDoc,
-  getDocs,
   increment,
-  orderBy,
-  query,
   serverTimestamp,
   writeBatch,
 } from 'firebase/firestore';
@@ -306,6 +301,7 @@ export default function CompraDetallePage() {
   const [cuentas, setCuentas] = useState<Cuenta[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [canceling, setCanceling] = useState(false);
   const [reversingPaymentId, setReversingPaymentId] = useState<string | null>(null);
 
@@ -330,53 +326,45 @@ export default function CompraDetallePage() {
   const isCanceled = (compra?.estado ?? '').toLowerCase() === 'anulada';
 
   const loadCompra = useCallback(async () => {
-    if (!companyId || !compraId) {
+    if (!companyId || !compraId || !user) {
       setLoading(false);
       return;
     }
 
     setLoading(true);
     try {
-      const [compraSnap, productosSnap, cuentasSnap, paymentsSnap] = await Promise.all([
-        getDoc(doc(db, 'companies', companyId, 'compras', compraId)),
-        getDocs(query(collection(db, 'companies', companyId, 'productos'), orderBy('nombre'))),
-        getDocs(query(collection(db, 'companies', companyId, 'chart_of_accounts'), orderBy('code'))),
-        getDocs(query(collection(db, 'companies', companyId, 'payments_payable'), orderBy('createdAt', 'desc'))),
-      ]);
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/compras/${compraId}/detail?companyId=${encodeURIComponent(companyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json();
 
-      setCompra(
-        compraSnap.exists()
-          ? {
-              id: compraSnap.id,
-              ...(compraSnap.data() as Omit<Compra, 'id'>),
-            }
-          : null
-      );
-      setProductos(
-        productosSnap.docs.map((item) => ({
-          id: item.id,
-          ...(item.data() as Omit<Producto, 'id'>),
-        }))
-      );
-      setCuentas(
-        cuentasSnap.docs.map((item) => ({
-          id: item.id,
-          code: item.data().code ?? item.id,
-          name: item.data().name ?? '',
-          type: item.data().type ?? '',
-          isActive: item.data().isActive !== false,
-          acceptsEntries: item.data().acceptsEntries,
-        }))
-      );
-      setPayments(
-        paymentsSnap.docs
-          .map((item) => ({ id: item.id, ...(item.data() as Omit<Payment, 'id'> & { compraId?: string }) }))
-          .filter((payment) => payment.compraId === compraId)
-      );
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo cargar la compra.');
+      }
+
+      setLoadError(null);
+      setCompra(result.compra ?? null);
+      setProductos(result.productos ?? []);
+      setCuentas(result.cuentas ?? []);
+      setPayments(result.payments ?? []);
+    } catch (error: any) {
+      const message = error.message || 'Revisa permisos, plan o empresa activa.';
+      setLoadError(message);
+      setCompra(null);
+      setProductos([]);
+      setCuentas([]);
+      setPayments([]);
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo cargar la compra',
+        description: message,
+      });
     } finally {
       setLoading(false);
     }
-  }, [companyId, compraId]);
+  }, [companyId, compraId, toast, user]);
 
   useEffect(() => {
     void loadCompra();
@@ -575,9 +563,11 @@ export default function CompraDetallePage() {
               <CardContent className="flex flex-col items-center justify-center gap-3 p-10 text-center">
                 <FileSearch className="h-10 w-10 text-muted-foreground" />
                 <div>
-                  <p className="text-lg font-semibold text-foreground">Compra no encontrada</p>
+                  <p className="text-lg font-semibold text-foreground">
+                    {loadError ? 'No se pudo abrir la compra' : 'Compra no encontrada'}
+                  </p>
                   <p className="text-sm text-muted-foreground">
-                    El documento solicitado no existe o no pertenece a la empresa activa.
+                    {loadError || 'El documento solicitado no existe o no pertenece a la empresa activa.'}
                   </p>
                 </div>
                 <Button asChild variant="outline">

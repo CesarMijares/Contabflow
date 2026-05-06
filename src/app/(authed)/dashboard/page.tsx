@@ -1,8 +1,7 @@
 'use client';
 
-import { type ReactNode, useEffect, useMemo } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { collection, query } from 'firebase/firestore';
 import { useAuth } from '@/contexts/auth-context';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { RecentTransactions } from './recent-transactions';
@@ -27,55 +26,18 @@ import {
   User,
   Wallet,
 } from 'lucide-react';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { useCompanyAccess } from '@/hooks/use-company-access';
 import { formatPlanDate, getRemainingPlanDays, isPlanExpired } from '@/lib/billing';
-
-type JournalEntry = {
-  id: string;
-  date: string;
-  totals?: {
-    debe?: number;
-    haber?: number;
-  };
-};
 
 type DashboardMetric = {
   monthlyTransactions: number;
   growthPercentage: number | null;
 };
 
-type Invoice = {
-  id: string;
-  total?: number;
-  cobrosTotal?: number;
-  saldoPendiente?: number;
-  estado?: string;
-  estadoPago?: string;
-};
-
-type Purchase = {
-  id: string;
-  total?: number;
-  pagosTotal?: number;
-  saldoPendiente?: number;
-  estado?: string;
-};
-
-type PaymentRecord = {
-  id: string;
-  amount?: number;
-  date?: string;
-  status?: string | null;
-};
-
 const numberValue = (value: unknown) => {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
 };
-
-const toCents = (value: unknown) => Math.round(numberValue(value) * 100);
-const fromCents = (value: number) => value / 100;
 
 const formatCurrency = (value: unknown) =>
   new Intl.NumberFormat('es-EC', {
@@ -85,25 +47,23 @@ const formatCurrency = (value: unknown) =>
     maximumFractionDigits: 2,
   }).format(numberValue(value));
 
-const normalizeText = (value: unknown) =>
-  String(value || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-
-const isCurrentMonth = (date: string | undefined) => {
-  if (!date) return false;
-  const parsed = new Date(`${date}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) return false;
-  const now = new Date();
-  return parsed.getMonth() === now.getMonth() && parsed.getFullYear() === now.getFullYear();
-};
-
 export default function DashboardPage() {
   const { user, userProfile, isLoading } = useAuth();
-  const { firestore } = useFirebase();
   const router = useRouter();
   const { company } = useCompanyAccess();
+  const [dashboardMetrics, setDashboardMetrics] = useState<DashboardMetric>({
+    monthlyTransactions: 0,
+    growthPercentage: null,
+  });
+  const [financialSnapshot, setFinancialSnapshot] = useState({
+    receivables: 0,
+    payables: 0,
+    netExpected: 0,
+    monthCollections: 0,
+    monthPayments: 0,
+    pendingInvoices: 0,
+    pendingPurchases: 0,
+  });
 
   useEffect(() => {
     if (isLoading) return;
@@ -118,153 +78,38 @@ export default function DashboardPage() {
     }
   }, [user, userProfile, isLoading, router]);
 
-  const journalEntriesQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(
-        firestore,
-        'companies',
-        userProfile.activeCompanyId,
-        'journal_entries'
-      )
+  const loadDashboardSummary = useCallback(async () => {
+    if (!user || !userProfile?.activeCompanyId) return;
+    const token = await user.getIdToken();
+    const response = await fetch(
+      `/api/dashboard/summary?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+      { headers: { Authorization: `Bearer ${token}` } }
     );
-  }, [firestore, userProfile?.activeCompanyId]);
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'No se pudo cargar el dashboard.');
 
-  const { data: journalEntries } = useCollection<JournalEntry>(journalEntriesQuery);
-
-  const invoicesQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(collection(firestore, 'companies', userProfile.activeCompanyId, 'facturas'));
-  }, [firestore, userProfile?.activeCompanyId]);
-
-  const purchasesQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(collection(firestore, 'companies', userProfile.activeCompanyId, 'compras'));
-  }, [firestore, userProfile?.activeCompanyId]);
-
-  const receivablePaymentsQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(collection(firestore, 'companies', userProfile.activeCompanyId, 'payments_receivable'));
-  }, [firestore, userProfile?.activeCompanyId]);
-
-  const payablePaymentsQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(collection(firestore, 'companies', userProfile.activeCompanyId, 'payments_payable'));
-  }, [firestore, userProfile?.activeCompanyId]);
-
-  const { data: invoices } = useCollection<Invoice>(invoicesQuery);
-  const { data: purchases } = useCollection<Purchase>(purchasesQuery);
-  const { data: receivablePayments } = useCollection<PaymentRecord>(receivablePaymentsQuery);
-  const { data: payablePayments } = useCollection<PaymentRecord>(payablePaymentsQuery);
-
-  const dashboardMetrics = useMemo<DashboardMetric>(() => {
-    const now = new Date();
-    const currentMonth = now.getMonth();
-    const currentYear = now.getFullYear();
-    const previousMonthDate = new Date(currentYear, currentMonth - 1, 1);
-    const previousMonth = previousMonthDate.getMonth();
-    const previousYear = previousMonthDate.getFullYear();
-
-    const entries = journalEntries ?? [];
-
-    const currentMonthEntries = entries.filter((entry) => {
-      if (!entry.date) return false;
-      const entryDate = new Date(`${entry.date}T00:00:00`);
-      return (
-        !Number.isNaN(entryDate.getTime()) &&
-        entryDate.getMonth() === currentMonth &&
-        entryDate.getFullYear() === currentYear
-      );
+    setDashboardMetrics({
+      monthlyTransactions: result.monthlyTransactions ?? 0,
+      growthPercentage: result.growthPercentage ?? null,
     });
-
-    const previousMonthEntries = entries.filter((entry) => {
-      if (!entry.date) return false;
-      const entryDate = new Date(`${entry.date}T00:00:00`);
-      return (
-        !Number.isNaN(entryDate.getTime()) &&
-        entryDate.getMonth() === previousMonth &&
-        entryDate.getFullYear() === previousYear
-      );
+    setFinancialSnapshot({
+      receivables: result.receivables ?? 0,
+      payables: result.payables ?? 0,
+      netExpected: result.netExpected ?? 0,
+      monthCollections: result.monthCollections ?? 0,
+      monthPayments: result.monthPayments ?? 0,
+      pendingInvoices: result.pendingInvoices ?? 0,
+      pendingPurchases: result.pendingPurchases ?? 0,
     });
+  }, [user, userProfile?.activeCompanyId]);
 
-    const currentMonthVolume = currentMonthEntries.reduce(
-      (sum, entry) => sum + Number(entry.totals?.haber ?? 0),
-      0
-    );
-    const previousMonthVolume = previousMonthEntries.reduce(
-      (sum, entry) => sum + Number(entry.totals?.haber ?? 0),
-      0
-    );
-
-    let growthPercentage: number | null = null;
-    if (previousMonthVolume > 0) {
-      growthPercentage =
-        ((currentMonthVolume - previousMonthVolume) / previousMonthVolume) * 100;
-    } else if (currentMonthVolume > 0) {
-      growthPercentage = 100;
-    }
-
-    return {
-      monthlyTransactions: currentMonthEntries.length,
-      growthPercentage,
-    };
-  }, [journalEntries]);
+  useEffect(() => {
+    void loadDashboardSummary().catch(() => {
+      setDashboardMetrics({ monthlyTransactions: 0, growthPercentage: null });
+    });
+  }, [loadDashboardSummary]);
 
   const notifications = useMemo(() => [], []);
-  const financialSnapshot = useMemo(() => {
-    const activeInvoices = (invoices ?? []).filter(
-      (invoice) => !normalizeText(`${invoice.estado} ${invoice.estadoPago}`).includes('anulad')
-    );
-    const activePurchases = (purchases ?? []).filter(
-      (purchase) => !normalizeText(purchase.estado).includes('anulad')
-    );
-
-    const receivablesCents = activeInvoices.reduce((sum, invoice) => {
-      const balance =
-        invoice.saldoPendiente != null
-          ? Math.max(toCents(invoice.saldoPendiente), 0)
-          : Math.max(toCents(invoice.total) - toCents(invoice.cobrosTotal), 0);
-      return sum + balance;
-    }, 0);
-
-    const payablesCents = activePurchases.reduce((sum, purchase) => {
-      const balance =
-        purchase.saldoPendiente != null
-          ? Math.max(toCents(purchase.saldoPendiente), 0)
-          : Math.max(toCents(purchase.total) - toCents(purchase.pagosTotal), 0);
-      return sum + balance;
-    }, 0);
-
-    const monthCollectionsCents = (receivablePayments ?? [])
-      .filter((payment) => payment.status !== 'reversed' && isCurrentMonth(payment.date))
-      .reduce((sum, payment) => sum + toCents(payment.amount), 0);
-
-    const monthPaymentsCents = (payablePayments ?? [])
-      .filter((payment) => payment.status !== 'reversed' && isCurrentMonth(payment.date))
-      .reduce((sum, payment) => sum + toCents(payment.amount), 0);
-
-    return {
-      receivables: fromCents(receivablesCents),
-      payables: fromCents(payablesCents),
-      netExpected: fromCents(receivablesCents - payablesCents),
-      monthCollections: fromCents(monthCollectionsCents),
-      monthPayments: fromCents(monthPaymentsCents),
-      pendingInvoices: activeInvoices.filter((invoice) => {
-        const balance =
-          invoice.saldoPendiente != null
-            ? Math.max(toCents(invoice.saldoPendiente), 0)
-            : Math.max(toCents(invoice.total) - toCents(invoice.cobrosTotal), 0);
-        return balance > 0;
-      }).length,
-      pendingPurchases: activePurchases.filter((purchase) => {
-        const balance =
-          purchase.saldoPendiente != null
-            ? Math.max(toCents(purchase.saldoPendiente), 0)
-            : Math.max(toCents(purchase.total) - toCents(purchase.pagosTotal), 0);
-        return balance > 0;
-      }).length,
-    };
-  }, [invoices, payablePayments, purchases, receivablePayments]);
   const remainingPlanDays = getRemainingPlanDays(company?.planExpiresAt);
   const planExpired = isPlanExpired(company?.planExpiresAt);
   const showPlanWarning =
