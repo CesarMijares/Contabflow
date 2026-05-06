@@ -1,63 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 
 type Params = { params: Promise<{ invoiceId: string }> };
-
-const normalizePlan = (plan: unknown) => {
-  const value = String(plan || 'trial')
-    .trim()
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-
-  if (['basic', 'basico'].includes(value)) return 'basic';
-  if (['pro', 'profesional'].includes(value)) return 'pro';
-  if (['enterprise', 'empresarial'].includes(value)) return 'enterprise';
-  return 'trial';
-};
-
-async function requireMember(companyId: string, uid: string) {
-  const memberSnap = await adminDb
-    .collection('companies')
-    .doc(companyId)
-    .collection('users')
-    .doc(uid)
-    .get();
-
-  if (!memberSnap.exists) {
-    throw new Error('No tienes acceso a esta empresa.');
-  }
-
-  const role = String(memberSnap.data()?.role || '').toLowerCase();
-  if (!['owner', 'admin', 'accountant', 'contador'].includes(role)) {
-    throw new Error('Tu rol no permite consultar facturas.');
-  }
-}
-
-async function requireActiveBasicPlan(companyId: string) {
-  const companySnap = await adminDb.collection('companies').doc(companyId).get();
-  if (!companySnap.exists) {
-    throw new Error('La empresa no existe.');
-  }
-
-  const company = companySnap.data() || {};
-  const status = String(company.status || 'active').toLowerCase();
-  const subscriptionStatus = String(company.subscriptionStatus || 'active').toLowerCase();
-  const plan = normalizePlan(company.plan);
-  const planRank: Record<string, number> = { trial: 0, basic: 1, pro: 2, enterprise: 3 };
-
-  if (status !== 'active') {
-    throw new Error('La empresa activa esta suspendida o inactiva.');
-  }
-
-  if (!['active', 'trialing'].includes(subscriptionStatus)) {
-    throw new Error('La suscripcion actual no permite consultar facturas.');
-  }
-
-  if ((planRank[plan] ?? 0) < planRank.basic) {
-    throw new Error('Facturacion requiere como minimo el plan Basico.');
-  }
-}
 
 export async function GET(request: NextRequest, { params }: Params) {
   try {
@@ -75,8 +20,8 @@ export async function GET(request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: 'companyId e invoiceId son obligatorios.' }, { status: 400 });
     }
 
-    await requireMember(companyId, decoded.uid);
-    await requireActiveBasicPlan(companyId);
+    await requireCompanyRole(companyId, decoded.uid, ['owner', 'admin', 'accountant', 'contador'], 'Tu rol no permite consultar facturas.');
+    await requireCompanyPlan(companyId, 'basic', 'Facturacion', 'consultar facturas');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
     const invoiceSnap = await companyRef.collection('facturas').doc(invoiceId).get();

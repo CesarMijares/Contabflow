@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/table';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
-import { Search, Pencil, Plus, Trash2, Loader2, History } from 'lucide-react';
+import { Search, Pencil, Plus, Trash2, Loader2, History, ReceiptText, RotateCcw } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import {
   Dialog,
@@ -68,7 +68,16 @@ import {
 } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
 
-type AuditAction = 'CREAR' | 'EDITAR' | 'ELIMINAR' | 'LEER' | 'EMITIR' | 'CONFIGURAR';
+type AuditAction =
+  | 'CREAR'
+  | 'EDITAR'
+  | 'ELIMINAR'
+  | 'LEER'
+  | 'EMITIR'
+  | 'CONFIGURAR'
+  | 'PAGAR'
+  | 'COBRAR'
+  | 'REVERSAR';
 
 type AuditRecord = {
   id: string;
@@ -90,6 +99,9 @@ const ACTION_OPTIONS: AuditAction[] = [
   'LEER',
   'EMITIR',
   'CONFIGURAR',
+  'PAGAR',
+  'COBRAR',
+  'REVERSAR',
 ];
 
 type PeriodFilter = 'ALL' | 'TODAY' | 'THIS_MONTH' | 'THIS_YEAR' | 'CUSTOM';
@@ -108,6 +120,12 @@ const getActionBadgeColor = (action: AuditAction) => {
       return 'bg-purple-100 text-purple-800 hover:bg-purple-100';
     case 'CONFIGURAR':
       return 'bg-slate-100 text-slate-800 hover:bg-slate-100';
+    case 'PAGAR':
+      return 'bg-orange-100 text-orange-800 hover:bg-orange-100';
+    case 'COBRAR':
+      return 'bg-emerald-100 text-emerald-800 hover:bg-emerald-100';
+    case 'REVERSAR':
+      return 'bg-rose-100 text-rose-800 hover:bg-rose-100';
     default:
       return 'bg-gray-100 text-gray-800 hover:bg-gray-100';
   }
@@ -235,6 +253,31 @@ export default function AuditoriaPage() {
       return matchesSearch && matchesPeriod;
     });
   }, [auditLog, searchTerm, periodFilter, customRange]);
+
+  const accountingAuditLog = useMemo(
+    () =>
+      filteredLog.filter((record) =>
+        ['Cuentas por Pagar', 'Cuentas por Cobrar', 'Compras', 'Facturacion', 'Facturación'].includes(record.module)
+      ),
+    [filteredLog]
+  );
+
+  const accountingSummary = useMemo(() => {
+    const payments = accountingAuditLog.filter((record) => record.action === 'PAGAR').length;
+    const collections = accountingAuditLog.filter((record) => record.action === 'COBRAR').length;
+    const reversals = accountingAuditLog.filter((record) => record.action === 'REVERSAR').length;
+    const lastEvent = accountingAuditLog[0];
+
+    return {
+      total: accountingAuditLog.length,
+      payments,
+      collections,
+      reversals,
+      lastEventLabel: lastEvent
+        ? `${lastEvent.action} | ${formatDateTime(lastEvent.updatedAt ?? lastEvent.createdAt)}`
+        : 'Sin eventos contables',
+    };
+  }, [accountingAuditLog]);
 
   const periodLabel = useMemo(() => {
     switch (periodFilter) {
@@ -464,7 +507,42 @@ export default function AuditoriaPage() {
       </header>
 
       <main className="flex-1 overflow-y-auto p-6">
-        <div className="mx-auto max-w-6xl space-y-6">
+        <div className="mx-auto max-w-7xl space-y-6">
+          <div className="grid gap-4 md:grid-cols-4">
+            <Card>
+              <CardContent className="flex items-center justify-between gap-3 p-4">
+                <div>
+                  <p className="text-sm text-muted-foreground">Eventos contables</p>
+                  <p className="text-2xl font-bold">{accountingSummary.total}</p>
+                </div>
+                <ReceiptText className="h-5 w-5 text-blue-600" />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-sm text-muted-foreground">Pagos / cobros</p>
+                <p className="text-2xl font-bold">
+                  {accountingSummary.payments} / {accountingSummary.collections}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="flex items-center justify-between gap-3 p-4">
+                <div>
+                  <p className="text-sm text-muted-foreground">Reversos</p>
+                  <p className="text-2xl font-bold">{accountingSummary.reversals}</p>
+                </div>
+                <RotateCcw className="h-5 w-5 text-rose-600" />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-sm text-muted-foreground">Último evento</p>
+                <p className="mt-1 text-sm font-semibold">{accountingSummary.lastEventLabel}</p>
+              </CardContent>
+            </Card>
+          </div>
+
           <Card>
             <CardHeader>
               <CardTitle>Registro de Actividad</CardTitle>

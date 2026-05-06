@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 
 type Params = { params: Promise<{ paymentId: string }> };
 
@@ -12,61 +13,6 @@ const numberValue = (value: unknown) => {
 const roundMoney = (value: unknown) => Math.round(numberValue(value) * 100) / 100;
 const toCents = (value: unknown) => Math.round(numberValue(value) * 100);
 const fromCents = (value: number) => value / 100;
-
-const normalizePlan = (plan: unknown) => {
-  const value = String(plan || 'trial')
-    .trim()
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-  if (['basic', 'basico'].includes(value)) return 'basic';
-  if (['pro', 'profesional'].includes(value)) return 'pro';
-  if (['enterprise', 'empresarial'].includes(value)) return 'enterprise';
-  return 'trial';
-};
-
-async function requireMember(companyId: string, uid: string) {
-  const memberSnap = await adminDb
-    .collection('companies')
-    .doc(companyId)
-    .collection('users')
-    .doc(uid)
-    .get();
-
-  if (!memberSnap.exists) {
-    throw new Error('No tienes acceso a esta empresa.');
-  }
-
-  const role = String(memberSnap.data()?.role || '').toLowerCase();
-  if (!['owner', 'admin', 'accountant', 'contador'].includes(role)) {
-    throw new Error('Tu rol no permite reversar cobros a clientes.');
-  }
-}
-
-async function requireActiveBasicPlan(companyId: string) {
-  const companySnap = await adminDb.collection('companies').doc(companyId).get();
-  if (!companySnap.exists) {
-    throw new Error('La empresa no existe.');
-  }
-
-  const company = companySnap.data() || {};
-  const status = String(company.status || 'active').toLowerCase();
-  const subscriptionStatus = String(company.subscriptionStatus || 'active').toLowerCase();
-  const plan = normalizePlan(company.plan);
-  const planRank: Record<string, number> = { trial: 0, basic: 1, pro: 2, enterprise: 3 };
-
-  if (status !== 'active') {
-    throw new Error('La empresa activa esta suspendida o inactiva.');
-  }
-
-  if (!['active', 'trialing'].includes(subscriptionStatus)) {
-    throw new Error('La suscripcion actual no permite reversar cobros.');
-  }
-
-  if ((planRank[plan] ?? 0) < planRank.basic) {
-    throw new Error('Cuentas por Cobrar requiere como minimo el plan Basico.');
-  }
-}
 
 function validateTotals(lines: Array<{ debe: number; haber: number }>) {
   const totals = lines.reduce(
@@ -101,8 +47,8 @@ export async function POST(request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: 'companyId y paymentId son obligatorios.' }, { status: 400 });
     }
 
-    await requireMember(cleanCompanyId, decoded.uid);
-    await requireActiveBasicPlan(cleanCompanyId);
+    await requireCompanyRole(cleanCompanyId, decoded.uid, ['owner', 'admin', 'accountant', 'contador'], 'Tu rol no permite reversar cobros a clientes.');
+    await requireCompanyPlan(cleanCompanyId, 'basic', 'Cuentas por Cobrar', 'reversar cobros');
 
     const companyRef = adminDb.collection('companies').doc(cleanCompanyId);
     const paymentRef = companyRef.collection('payments_receivable').doc(paymentId);

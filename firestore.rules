@@ -125,10 +125,6 @@ service cloud.firestore {
       ];
     }
 
-    function validJournalStatus(value) {
-      return value in ['DRAFT', 'POSTED', 'REVERSED', 'ANNULED'];
-    }
-
     function isNonEmptyString(value) {
       return value is string && value.size() > 0;
     }

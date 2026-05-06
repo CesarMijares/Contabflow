@@ -9,7 +9,8 @@
     "build": "cross-env NODE_ENV=production next build",
     "start": "next start",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:accounting": "node --test tests/accounting-flows.test.mjs"
   },
   "dependencies": {
     "@vercel/blob": "^2.3.0",

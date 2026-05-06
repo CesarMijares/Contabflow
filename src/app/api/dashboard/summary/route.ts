@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { requireCompanyRole } from '@/lib/api-access';
 
 const numberValue = (value: unknown) => {
   const parsed = Number(value ?? 0);
@@ -23,24 +24,6 @@ const isCurrentMonth = (date: string | undefined) => {
   return parsed.getMonth() === now.getMonth() && parsed.getFullYear() === now.getFullYear();
 };
 
-async function requireMember(companyId: string, uid: string) {
-  const memberSnap = await adminDb
-    .collection('companies')
-    .doc(companyId)
-    .collection('users')
-    .doc(uid)
-    .get();
-
-  if (!memberSnap.exists) {
-    throw new Error('No tienes acceso a esta empresa.');
-  }
-
-  const role = String(memberSnap.data()?.role || '').toLowerCase();
-  if (!['owner', 'admin', 'accountant', 'contador'].includes(role)) {
-    throw new Error('Tu rol no permite consultar el dashboard.');
-  }
-}
-
 export async function GET(request: NextRequest) {
   try {
     const authHeader = request.headers.get('authorization');
@@ -56,7 +39,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'companyId es obligatorio.' }, { status: 400 });
     }
 
-    await requireMember(companyId, decoded.uid);
+    await requireCompanyRole(companyId, decoded.uid, ['owner', 'admin', 'accountant', 'contador'], 'Tu rol no permite consultar el dashboard.');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
     const [entriesSnap, invoicesSnap, purchasesSnap, receivablePaymentsSnap, payablePaymentsSnap] =
