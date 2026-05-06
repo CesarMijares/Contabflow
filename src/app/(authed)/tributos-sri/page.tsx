@@ -5,11 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   collection,
   doc,
-  getDocs,
   orderBy,
   query,
-  serverTimestamp,
-  setDoc,
 } from 'firebase/firestore';
 import {
   BookCheck,  Download,  Landmark,
@@ -242,105 +239,6 @@ const formatMoney = (value: number) =>
 const parseNumber = (value: string) => {
   const next = Number(value);
   return Number.isFinite(next) ? next : 0;
-};
-
-const numberValue = (value: unknown) => {
-  const next = Number(value ?? 0);
-  return Number.isFinite(next) ? next : 0;
-};
-
-const readTimestampLike = (value: any) => {
-  if (!value) return null;
-  if (typeof value === 'string') return value.slice(0, 10);
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  if (typeof value.toDate === 'function') {
-    return value.toDate().toISOString().slice(0, 10);
-  }
-  return null;
-};
-
-const isDateInPeriod = (value: any, year: number, monthNumber: number) => {
-  const normalized = readTimestampLike(value);
-  if (!normalized) return false;
-  const [rawYear, rawMonth] = normalized.split('-').map(Number);
-  return rawYear === year && rawMonth === monthNumber;
-};
-
-const isCancelledDocument = (data: any) => {
-  const status = normalize(
-    [
-      data.estado,
-      data.estadoPago,
-      data.estadoSRI,
-      data.status,
-      data.accountingStatus,
-    ]
-      .filter(Boolean)
-      .join(' ')
-  );
-
-  return status.includes('anulad') || status.includes('cancel');
-};
-
-const itemTaxRate = (item: any, fallbackRate: number) => {
-  const rate =
-    item.ivaPorcentaje ??
-    item.tarifaIva ??
-    item.iva ??
-    item.taxRate ??
-    item.porcentajeIva ??
-    fallbackRate;
-
-  return numberValue(rate);
-};
-
-const normalizeIvaTariff104 = (rate: number): '0' | '5' | '15' => {
-  if (rate <= 0) return '0';
-  if (Math.abs(rate - 5) < 0.01) return '5';
-  return '15';
-};
-
-const itemBaseAmount = (item: any, fallbackRate: number) => {
-  const quantity = numberValue(item.cantidad ?? item.quantity);
-  const unitPrice = numberValue(item.precioUnitario ?? item.precioCompra ?? item.price);
-  const discount = numberValue(item.descuento ?? item.discount);
-
-  if (quantity > 0 && unitPrice >= 0) {
-    return Math.max(quantity * unitPrice * (1 - discount / 100), 0);
-  }
-
-  const directSubtotal = item.subtotal ?? item.baseImponible ?? item.base;
-  if (directSubtotal != null) return Math.max(numberValue(directSubtotal), 0);
-
-  const total = numberValue(item.total);
-  const rate = itemTaxRate(item, fallbackRate);
-  return rate > 0 ? total / (1 + rate / 100) : total;
-};
-
-const splitTaxableAndZeroBases = (data: any, fallbackRate: number) => {
-  const items: any[] = Array.isArray(data.items) ? data.items : [];
-
-  if (items.length === 0) {
-    const subtotal = numberValue(data.subtotal ?? data.baseImponible);
-    const iva = numberValue(data.iva ?? data.ivaTotal);
-    return iva > 0
-      ? { taxable: subtotal, zero: 0 }
-      : { taxable: 0, zero: subtotal };
-  }
-
-  return items.reduce<{ taxable: number; zero: number }>(
-    (summary, item: any) => {
-      const base = itemBaseAmount(item, fallbackRate);
-      const rate = itemTaxRate(item, fallbackRate);
-      if (rate > 0) {
-        summary.taxable += base;
-      } else {
-        summary.zero += base;
-      }
-      return summary;
-    },
-    { taxable: 0, zero: 0 }
-  );
 };
 
 const makeLine = (
@@ -584,143 +482,37 @@ export default function TributosSriPage() {
   }, [tasaIrBase]);
 
   const loadMonthlyIvaData = useCallback(async () => {
-    if (!firestore || !companyId) return;
+    if (!companyId || !user) return;
 
     const monthNumber = monthOptions.indexOf(ivaForm.mes) + 1;
     if (monthNumber <= 0 || !ivaForm.anio) return;
 
     setLoading104Data(true);
     try {
-      const [comprasSnap, facturasSnap, notasCreditoSnap] = await Promise.all([
-        getDocs(collection(firestore, 'companies', companyId, 'compras')),
-        getDocs(collection(firestore, 'companies', companyId, 'facturas')),
-        getDocs(collection(firestore, 'companies', companyId, 'notasCredito')),
-      ]);
-
-      const summary: MonthlyIvaSummary = {
-        ventas15: 0,
-        ventas0: 0,
-        compras15: 0,
-        compras0: 0,
-        notasCreditoEmitidas: 0,
-        notasCreditoRecibidas: 0,
-        facturasCount: 0,
-        comprasCount: 0,
-        notasCreditoCount: 0,
-      };
-      const source: Monthly104Source = { ventas: [], compras: [] };
-
-      comprasSnap.docs.forEach((item) => {
-        const data = item.data();
-        if (!isDateInPeriod(data.fecha ?? data.fechaCompra ?? data.createdAt, ivaForm.anio, monthNumber)) {
-          return;
-        }
-        if (isCancelledDocument(data)) return;
-
-        const bases = splitTaxableAndZeroBases(data, ivaForm.tarifaIva);
-        summary.compras15 += bases.taxable;
-        summary.compras0 += bases.zero;
-        summary.comprasCount += 1;
-
-        if (Array.isArray(data.items) && data.items.length > 0) {
-          data.items.forEach((line: any) => {
-            const rate = itemTaxRate(line, ivaForm.tarifaIva);
-            const purchaseType = ['local', 'activoFijo', 'importacion', 'sinDerecho', 'rise'].includes(String(line.tipoAdquisicion || line.tipo))
-              ? line.tipoAdquisicion || line.tipo
-              : 'local';
-            source.compras.push({
-              base: itemBaseAmount(line, ivaForm.tarifaIva),
-              tarifa: normalizeIvaTariff104(rate),
-              tipo: purchaseType,
-              sinDerecho: Boolean(line.sinDerecho),
-            });
-          });
-        } else {
-          if (bases.taxable > 0) source.compras.push({ base: bases.taxable, tarifa: '15', tipo: 'local' });
-          if (bases.zero > 0) source.compras.push({ base: bases.zero, tarifa: '0', tipo: 'local' });
-        }
+      const token = await user.getIdToken();
+      const response = await fetch('/api/tributos-sri/form104/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          companyId,
+          year: ivaForm.anio,
+          month: monthNumber,
+          tarifaIva: ivaForm.tarifaIva,
+          creditoAnterior: ivaForm.creditoAnterior,
+          retIvaRecibidas: ivaForm.retIvaRecibidas,
+        }),
       });
 
-      facturasSnap.docs.forEach((item) => {
-        const data = item.data();
-        if (
-          !isDateInPeriod(
-            data.fechaEmision ?? data.fecha ?? data.createdAt,
-            ivaForm.anio,
-            monthNumber
-          )
-        ) {
-          return;
-        }
-        if (isCancelledDocument(data)) return;
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo calcular el IVA mensual.');
+      }
 
-        const bases = splitTaxableAndZeroBases(data, ivaForm.tarifaIva);
-        summary.ventas15 += bases.taxable;
-        summary.ventas0 += bases.zero;
-        summary.facturasCount += 1;
-
-        const isCredit = normalize(String(data.estadoPago ?? data.formaPago ?? '')).includes('pendiente');
-        if (Array.isArray(data.items) && data.items.length > 0) {
-          data.items.forEach((line: any) => {
-            const rate = itemTaxRate(line, ivaForm.tarifaIva);
-            source.ventas.push({
-              base: itemBaseAmount(line, ivaForm.tarifaIva),
-              tarifa: normalizeIvaTariff104(rate),
-              esCredito: isCredit,
-            });
-          });
-        } else {
-          if (bases.taxable > 0) source.ventas.push({ base: bases.taxable, tarifa: '15', esCredito: isCredit });
-          if (bases.zero > 0) source.ventas.push({ base: bases.zero, tarifa: '0', esCredito: isCredit });
-        }
-      });
-
-      notasCreditoSnap.docs.forEach((item) => {
-        const data = item.data();
-        if (!isDateInPeriod(data.fecha ?? data.createdAt, ivaForm.anio, monthNumber)) {
-          return;
-        }
-        if (isCancelledDocument(data)) return;
-
-        const bases = splitTaxableAndZeroBases(data, ivaForm.tarifaIva);
-        const haystack = normalize(
-          [
-            data.tipo,
-            data.modulo,
-            data.origen,
-            data.proveedorId ? 'proveedor compra recibida' : '',
-            data.clienteId ? 'cliente venta emitida' : '',
-          ]
-            .filter(Boolean)
-            .join(' ')
-        );
-        const isPurchaseCreditNote =
-          haystack.includes('compra') ||
-          haystack.includes('proveedor') ||
-          haystack.includes('recibida');
-
-        if (isPurchaseCreditNote) {
-          summary.notasCreditoRecibidas += bases.taxable;
-          if (bases.taxable > 0) {
-            source.compras.push({
-              base: 0,
-              tarifa: normalizeIvaTariff104(ivaForm.tarifaIva),
-              tipo: 'local',
-              notaCredito: bases.taxable,
-            });
-          }
-        } else {
-          summary.notasCreditoEmitidas += bases.taxable;
-          if (bases.taxable > 0) {
-            source.ventas.push({
-              base: 0,
-              tarifa: normalizeIvaTariff104(ivaForm.tarifaIva),
-              notaCredito: bases.taxable,
-            });
-          }
-        }
-        summary.notasCreditoCount += 1;
-      });
+      const summary = result.summary as MonthlyIvaSummary;
+      const source = result.source as Monthly104Source;
 
       setMonthlyIvaSummary(summary);
       setMonthly104Source(source);
@@ -733,17 +525,17 @@ export default function TributosSriPage() {
         notasCreditoEmitidas: ivaSafe(summary.notasCreditoEmitidas),
         notasCreditoRecibidas: ivaSafe(summary.notasCreditoRecibidas),
       }));
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error cargando datos automaticos del 104:', error);
       toast({
         variant: 'destructive',
         title: 'No se pudo calcular el IVA mensual',
-        description: 'Revisa permisos de compras, facturas y notas de credito para la empresa activa.',
+        description: error.message || 'Revisa permisos del modulo tributario para la empresa activa.',
       });
     } finally {
       setLoading104Data(false);
     }
-  }, [companyId, firestore, ivaForm.anio, ivaForm.mes, ivaForm.tarifaIva, toast]);
+  }, [companyId, ivaForm.anio, ivaForm.creditoAnterior, ivaForm.mes, ivaForm.retIvaRecibidas, ivaForm.tarifaIva, toast, user]);
 
   useEffect(() => {
     void loadMonthlyIvaData();
@@ -1164,65 +956,37 @@ export default function TributosSriPage() {
   };
 
   const handleSaveIvaDeclaration = async () => {
-    if (!firestore || !companyId || !user) return;
+    if (!companyId || !user) return;
 
     const monthNumber = String(monthOptions.indexOf(ivaForm.mes) + 1).padStart(2, '0');
-    const declarationId = `104-${ivaForm.anio}-${monthNumber}`;
 
     setSaving104Declaration(true);
     try {
-      await setDoc(
-        doc(firestore, 'companies', companyId, 'sri_forms', declarationId),
-        {
-          companyId,
-          formCode: '104',
-          formName: 'IVA mensual',
-          periodYear: ivaForm.anio,
-          periodMonth: Number(monthNumber),
-          periodLabel: `${ivaForm.mes} ${ivaForm.anio}`,
-          status: 'generated',
-          source: 'system',
-          esValida: form104Result.esValida,
-          validaciones: form104Result.validaciones,
-          vencimiento: form104Result.vencimiento,
-          resumenEjecutivo: form104Result.resumenEjecutivo,
-          casilleros: {
-            ventas: form104Result.ventas,
-            compras: form104Result.compras,
-            resumen: form104Result.resumen,
-          },
-          values: {
-            tarifaIva: ivaForm.tarifaIva,
-            ventas15: ivaForm.ventas15,
-            ventas0: ivaForm.ventas0,
-            exportaciones: ivaForm.exportaciones,
-            notasCreditoEmitidas: ivaForm.notasCreditoEmitidas,
-            compras15: ivaForm.compras15,
-            compras0: ivaForm.compras0,
-            notasCreditoRecibidas: ivaForm.notasCreditoRecibidas,
-            creditoAnterior: ivaForm.creditoAnterior,
-            retIvaRecibidas: ivaForm.retIvaRecibidas,
-            ivaVentas: form104Result.ventas.cas499,
-            ivaCompras: form104Result.compras.cas564,
-            creditoDisponible: ivaResult.creditoDisponible,
-            ivaPagar: form104Result.resumen.cas902,
-            creditoAcumulado: form104Result.resumen.cas615,
-            factorProporcionalidad: form104Result.compras.cas563,
-            creditoTributarioSugerido: form104Result.compras.cas564_sugerido,
-            ivaNoCredito: form104Result.compras.cas565,
-          },
-          sourceCounters: {
-            facturas: monthlyIvaSummary.facturasCount,
-            compras: monthlyIvaSummary.comprasCount,
-            notasCredito: monthlyIvaSummary.notasCreditoCount,
-          },
-          updatedAt: serverTimestamp(),
-          updatedBy: user.uid,
-          createdAt: serverTimestamp(),
-          createdBy: user.uid,
+      const token = await user.getIdToken();
+      const response = await fetch('/api/tributos-sri/form104/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
         },
-        { merge: true }
-      );
+        body: JSON.stringify({
+          companyId,
+          year: ivaForm.anio,
+          month: Number(monthNumber),
+          tarifaIva: ivaForm.tarifaIva,
+          creditoAnterior: ivaForm.creditoAnterior,
+          retIvaRecibidas: ivaForm.retIvaRecibidas,
+          save: true,
+        }),
+      });
+
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo guardar la declaracion 104.');
+      }
+
+      setMonthlyIvaSummary(result.summary as MonthlyIvaSummary);
+      setMonthly104Source(result.source as Monthly104Source);
 
       toast({
         title: 'Declaracion 104 generada',
