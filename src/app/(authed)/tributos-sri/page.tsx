@@ -28,7 +28,6 @@ import { SriFormCenter } from './_components/sri-form-center';
 import { useAuth } from '@/contexts/auth-context';
 import { useDoc, useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
-import { saveJournalDraft } from '@/services/accounting-service';
 import { calcularFormulario104, type Form104Purchase, type Form104Sale } from '@/lib/form104';
 
 type FirestoreAccount = {
@@ -49,14 +48,6 @@ type TaxConfig = {
   impuesto_renta_sociedades?: number;
   isd?: number;
   ice_referencial?: number;
-};
-
-type JournalLineDraft = {
-  accountId: string;
-  accountCode: string;
-  accountName: string;
-  debe: number;
-  haber: number;
 };
 
 type AtsTransaction = {
@@ -240,18 +231,6 @@ const parseNumber = (value: string) => {
   const next = Number(value);
   return Number.isFinite(next) ? next : 0;
 };
-
-const makeLine = (
-  account: FirestoreAccount | null,
-  debe: number,
-  haber: number
-): JournalLineDraft => ({
-  accountId: account?.id ?? '',
-  accountCode: account?.code ?? '',
-  accountName: account?.name ?? '',
-  debe,
-  haber,
-});
 
 const findAccount = (
   accounts: FirestoreAccount[],
@@ -926,36 +905,6 @@ export default function TributosSriPage() {
     );
   }, [atsRows]);
 
-  const createDraft = async (
-    description: string,
-    date: string,
-    referenceOperationId: string,
-    lines: JournalLineDraft[]
-  ) => {
-    if (!companyId) {
-      throw new Error('No hay empresa activa.');
-    }
-
-    const validLines = lines.filter(
-      (line) => line.accountId && (line.debe > 0 || line.haber > 0)
-    );
-
-    if (validLines.length < 2) {
-      throw new Error('No se pudieron construir líneas contables válidas para el borrador.');
-    }
-
-    return saveJournalDraft({
-      companyId,
-      date,
-      description,
-      reference: {
-        module: 'tributos-sri',
-        operationId: referenceOperationId,
-      },
-      lines: validLines,
-    });
-  };
-
   const handleSaveIvaDeclaration = async () => {
     if (!companyId || !user) return;
 
@@ -1005,90 +954,47 @@ export default function TributosSriPage() {
   };
 
   const handleSaveIvaDrafts = async () => {
-    if (!accounts || !companyId) return;
+    if (!companyId || !user) return;
+
+    const monthNumber = String(monthOptions.indexOf(ivaForm.mes) + 1).padStart(2, '0');
+
     setSaving104(true);
-
     try {
-      const ivaVentasAccount =
-        findAccount(accounts, { include: ['iva', 'ventas'], types: ['LIABILITY'] }) ??
-        findAccount(accounts, { include: ['iva', 'cobrado'], types: ['LIABILITY'] });
-      const ivaComprasAccount =
-        findAccount(accounts, { include: ['iva', 'compras'], types: ['ASSET'] }) ??
-        findAccount(accounts, { include: ['credito', 'tributario', 'iva'], types: ['ASSET'] });
-      const ivaPagarAccount = findAccount(accounts, {
-        include: ['iva', 'pagar'],
-        types: ['LIABILITY'],
+      const token = await user.getIdToken();
+      const response = await fetch('/api/tributos-sri/form104/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          companyId,
+          year: ivaForm.anio,
+          month: Number(monthNumber),
+          tarifaIva: ivaForm.tarifaIva,
+          creditoAnterior: ivaForm.creditoAnterior,
+          retIvaRecibidas: ivaForm.retIvaRecibidas,
+          createDrafts: true,
+        }),
       });
-      const creditoIvaAccount =
-        findAccount(accounts, { include: ['credito', 'tributario', 'iva'], types: ['ASSET'] }) ??
-        ivaComprasAccount;
-      const bancosAccount =
-        findAccount(accounts, { include: ['banco'], types: ['ASSET'] }) ??
-        findAccount(accounts, { include: ['caja'], types: ['ASSET'] });
 
-      if (!ivaVentasAccount || !ivaComprasAccount) {
-        const missing = [
-          !ivaVentasAccount && 'IVA en Ventas',
-          !ivaComprasAccount && 'IVA en Compras',
-        ].filter(Boolean);
-        throw new Error(`Faltan cuentas base para el 104: ${missing.join(', ')}.`);
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo guardar el modulo 104.');
       }
 
-      const monthNumber = String(monthOptions.indexOf(ivaForm.mes) + 1).padStart(2, '0');
-      const liquidationDate = `${ivaForm.anio}-${monthNumber}-28`;
-
-      const liquidationLines: JournalLineDraft[] =
-        ivaResult.ivaPagar > 0
-          ? [
-              makeLine(ivaVentasAccount, ivaResult.ivaVentas, 0),
-              makeLine(ivaComprasAccount, 0, ivaResult.ivaCompras),
-              makeLine(ivaPagarAccount, 0, ivaResult.ivaPagar),
-            ]
-          : [
-              makeLine(ivaVentasAccount, ivaResult.ivaVentas, 0),
-              makeLine(creditoIvaAccount, ivaResult.creditoAcumulado, 0),
-              makeLine(ivaComprasAccount, 0, ivaResult.ivaCompras),
-            ];
-
-      await createDraft(
-        `Liquidación IVA ${ivaForm.mes} ${ivaForm.anio}`,
-        liquidationDate,
-        `IVA-${ivaForm.anio}-${monthNumber}-LIQ`,
-        liquidationLines
-      );
-
-      if (ivaResult.ivaPagar > 0) {
-        if (!ivaPagarAccount || !bancosAccount) {
-          const missing = [
-            !ivaPagarAccount && 'IVA por Pagar al SRI',
-            !bancosAccount && 'Bancos o Caja',
-          ].filter(Boolean);
-          throw new Error(`Faltan cuentas para el asiento de pago: ${missing.join(', ')}.`);
-        }
-
-        await createDraft(
-          `Pago IVA SRI ${ivaForm.mes} ${ivaForm.anio}`,
-          liquidationDate,
-          `IVA-${ivaForm.anio}-${monthNumber}-PAGO`,
-          [
-            makeLine(ivaPagarAccount, ivaResult.ivaPagar, 0),
-            makeLine(bancosAccount, 0, ivaResult.ivaPagar),
-          ]
-        );
-      }
+      setMonthlyIvaSummary(result.summary as MonthlyIvaSummary);
+      setMonthly104Source(result.source as Monthly104Source);
 
       toast({
         title: 'Borradores creados',
-        description:
-          ivaResult.ivaPagar > 0
-            ? 'Se guardaron los borradores de liquidación y pago del IVA en Asientos.'
-            : 'Se guardó el borrador de liquidación con crédito tributario acumulado.',
+        description: `Se guardaron ${result.draftEntries?.length ?? 1} borradores del modulo 104 en Asientos.`,
       });
     } catch (error: any) {
       toast({
         variant: 'destructive',
-        title: 'No se pudo guardar el módulo 104',
-        description: error.message || 'Revisa el plan de cuentas y la configuración tributaria.',
+        title: 'No se pudo guardar el modulo 104',
+        description: error.message || 'Revisa el plan de cuentas y la configuracion tributaria.',
       });
     } finally {
       setSaving104(false);

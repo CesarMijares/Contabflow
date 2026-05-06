@@ -7,6 +7,20 @@ import {
   type Form104Purchase,
   type Form104Sale,
 } from '@/lib/form104';
+import {
+  calculateDraftMetadata,
+  normalizeLines,
+  type AccountingLineInput,
+} from '@/lib/accounting-admin';
+
+type AccountData = {
+  id: string;
+  code?: string;
+  name?: string;
+  type?: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
+  isActive?: boolean;
+  acceptsEntries?: boolean;
+};
 
 type MonthlyIvaSummary = {
   ventas15: number;
@@ -47,6 +61,36 @@ const normalize = (value: string) =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
+
+const findAccount = (
+  accounts: AccountData[],
+  options: {
+    include: string[];
+    types?: AccountData['type'][];
+  }
+) => {
+  const include = options.include.map(normalize);
+  return (
+    accounts.find((account) => {
+      const haystack = normalize(`${account.code || ''} ${account.name || ''} ${account.type || ''}`);
+      const validType = !options.types || options.types.includes(account.type);
+      const acceptsEntries = account.acceptsEntries !== false;
+      return account.isActive !== false && acceptsEntries && validType && include.every((term) => haystack.includes(term));
+    }) ?? null
+  );
+};
+
+const makeLine = (
+  account: AccountData | null,
+  debe: number,
+  haber: number
+): AccountingLineInput => ({
+  accountId: account?.id ?? '',
+  accountCode: account?.code ?? account?.id ?? '',
+  accountName: account?.name ?? '',
+  debe: money(debe),
+  haber: money(haber),
+});
 
 const readTimestampLike = (value: any) => {
   if (!value) return null;
@@ -272,6 +316,160 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
   };
 }
 
+async function createDraft(params: {
+  companyId: string;
+  uid: string;
+  date: string;
+  description: string;
+  operationId: string;
+  lines: AccountingLineInput[];
+}) {
+  const validLines = params.lines.filter(
+    (line) => line.accountId && (numberValue(line.debe) > 0 || numberValue(line.haber) > 0)
+  );
+  const normalizedLines = normalizeLines(validLines);
+  const metadata = calculateDraftMetadata(normalizedLines);
+
+  if (!metadata.isBalanced || metadata.validationErrors.length > 0) {
+    throw new Error(
+      `No se pudo generar ${params.description}: ${metadata.validationErrors.join(' ')}`
+    );
+  }
+
+  const entryRef = adminDb
+    .collection('companies')
+    .doc(params.companyId)
+    .collection('journal_entries')
+    .doc();
+
+  await entryRef.set({
+    companyId: params.companyId,
+    date: params.date,
+    description: params.description,
+    status: 'DRAFT',
+    ref: {
+      module: 'tributos-sri',
+      operationId: params.operationId,
+    },
+    reference: {
+      module: 'tributos-sri',
+      operationId: params.operationId,
+    },
+    draftLines: metadata.lines,
+    totals: metadata.totals,
+    lineCount: metadata.lineCount,
+    isBalanced: metadata.isBalanced,
+    validationErrors: metadata.validationErrors,
+    createdBy: params.uid,
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
+  return entryRef.id;
+}
+
+async function createForm104Drafts(params: {
+  companyId: string;
+  uid: string;
+  year: number;
+  monthNumber: number;
+  monthLabel: string;
+  result: ReturnType<typeof calcularFormulario104>;
+}) {
+  const accountsSnap = await adminDb
+    .collection('companies')
+    .doc(params.companyId)
+    .collection('chart_of_accounts')
+    .get();
+  const accounts: AccountData[] = accountsSnap.docs.map((item) => ({
+    id: item.id,
+    ...(item.data() as Omit<AccountData, 'id'>),
+  }));
+
+  const ivaVentasAccount =
+    findAccount(accounts, { include: ['iva', 'ventas'], types: ['LIABILITY'] }) ??
+    findAccount(accounts, { include: ['iva', 'cobrado'], types: ['LIABILITY'] });
+  const ivaComprasAccount =
+    findAccount(accounts, { include: ['iva', 'compras'], types: ['ASSET'] }) ??
+    findAccount(accounts, { include: ['credito', 'tributario', 'iva'], types: ['ASSET'] });
+  const ivaPagarAccount = findAccount(accounts, {
+    include: ['iva', 'pagar'],
+    types: ['LIABILITY'],
+  });
+  const creditoIvaAccount =
+    findAccount(accounts, { include: ['credito', 'tributario', 'iva'], types: ['ASSET'] }) ??
+    ivaComprasAccount;
+  const bancosAccount =
+    findAccount(accounts, { include: ['banco'], types: ['ASSET'] }) ??
+    findAccount(accounts, { include: ['caja'], types: ['ASSET'] });
+
+  if (!ivaVentasAccount || !ivaComprasAccount) {
+    const missing = [
+      !ivaVentasAccount && 'IVA en Ventas',
+      !ivaComprasAccount && 'IVA en Compras',
+    ].filter(Boolean);
+    throw new Error(`Faltan cuentas base para el 104: ${missing.join(', ')}.`);
+  }
+
+  const monthCode = String(params.monthNumber).padStart(2, '0');
+  const liquidationDate = `${params.year}-${monthCode}-28`;
+  const ivaVentas = money(params.result.ventas.cas499);
+  const ivaCompras = money(params.result.compras.cas564);
+  const ivaPagar = money(params.result.resumen.cas902);
+  const creditoAcumulado = money(params.result.resumen.cas615);
+
+  const entries: string[] = [];
+  const liquidationLines =
+    ivaPagar > 0
+      ? [
+          makeLine(ivaVentasAccount, ivaVentas, 0),
+          makeLine(ivaComprasAccount, 0, ivaCompras),
+          makeLine(ivaPagarAccount, 0, ivaPagar),
+        ]
+      : [
+          makeLine(ivaVentasAccount, ivaVentas, 0),
+          makeLine(creditoIvaAccount, creditoAcumulado, 0),
+          makeLine(ivaComprasAccount, 0, ivaCompras),
+        ];
+
+  entries.push(
+    await createDraft({
+      companyId: params.companyId,
+      uid: params.uid,
+      date: liquidationDate,
+      description: `Liquidacion IVA ${params.monthLabel} ${params.year}`,
+      operationId: `IVA-${params.year}-${monthCode}-LIQ`,
+      lines: liquidationLines,
+    })
+  );
+
+  if (ivaPagar > 0) {
+    if (!ivaPagarAccount || !bancosAccount) {
+      const missing = [
+        !ivaPagarAccount && 'IVA por Pagar al SRI',
+        !bancosAccount && 'Bancos o Caja',
+      ].filter(Boolean);
+      throw new Error(`Faltan cuentas para el asiento de pago: ${missing.join(', ')}.`);
+    }
+
+    entries.push(
+      await createDraft({
+        companyId: params.companyId,
+        uid: params.uid,
+        date: liquidationDate,
+        description: `Pago IVA SRI ${params.monthLabel} ${params.year}`,
+        operationId: `IVA-${params.year}-${monthCode}-PAGO`,
+        lines: [
+          makeLine(ivaPagarAccount, ivaPagar, 0),
+          makeLine(bancosAccount, 0, ivaPagar),
+        ],
+      })
+    );
+  }
+
+  return entries;
+}
+
 export async function POST(request: NextRequest) {
   try {
     const authHeader = request.headers.get('authorization');
@@ -290,6 +488,7 @@ export async function POST(request: NextRequest) {
     const creditoAnterior = money(body.creditoAnterior);
     const retIvaRecibidas = money(body.retIvaRecibidas);
     const shouldSave = Boolean(body.save);
+    const shouldCreateDrafts = Boolean(body.createDrafts);
 
     if (!companyId || !year || !monthNumber || monthNumber < 1 || monthNumber > 12) {
       return NextResponse.json({ error: 'Empresa, año y mes son obligatorios.' }, { status: 400 });
@@ -373,12 +572,24 @@ export async function POST(request: NextRequest) {
         );
     }
 
+    const draftEntries = shouldCreateDrafts
+      ? await createForm104Drafts({
+          companyId,
+          uid: decoded.uid,
+          year,
+          monthNumber,
+          monthLabel: monthOptions[monthNumber - 1] ?? monthCode,
+          result,
+        })
+      : [];
+
     return NextResponse.json({
       success: true,
       summary,
       source,
       result,
       saved: shouldSave,
+      draftEntries,
     });
   } catch (error: any) {
     return NextResponse.json(
