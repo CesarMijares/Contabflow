@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Calendar } from '@/components/ui/calendar';
 import {
@@ -11,6 +12,7 @@ import {
   FileText,
   Loader2,
   Trash2,
+  Eye,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -769,25 +771,33 @@ export default function FacturacionPage() {
                               </Badge>
                             </TableCell>
                             <TableCell className="text-right">
-                              {factura.estado === 'Borrador' ? (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleEmit(factura.id)}
-                                  disabled={emittingId === factura.id}
-                                >
-                                  {emittingId === factura.id ? (
-                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                  ) : (
-                                    <Send className="mr-2 h-4 w-4" />
-                                  )}
-                                  Emitir SRI
+                              <div className="flex justify-end gap-2">
+                                <Button asChild variant="outline" size="sm">
+                                  <Link href={`/facturacion/${factura.id}`}>
+                                    <Eye className="mr-2 h-4 w-4" />
+                                    Ver
+                                  </Link>
                                 </Button>
-                              ) : (
-                                <Button variant="ghost" size="icon" disabled>
-                                  <MoreVertical className="h-4 w-4" />
-                                </Button>
-                              )}
+                                {factura.estado === 'Borrador' ? (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => handleEmit(factura.id)}
+                                    disabled={emittingId === factura.id}
+                                  >
+                                    {emittingId === factura.id ? (
+                                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                    ) : (
+                                      <Send className="mr-2 h-4 w-4" />
+                                    )}
+                                    Emitir SRI
+                                  </Button>
+                                ) : (
+                                  <Button variant="ghost" size="icon" disabled>
+                                    <MoreVertical className="h-4 w-4" />
+                                  </Button>
+                                )}
+                              </div>
                             </TableCell>
                           </TableRow>
                         ))}

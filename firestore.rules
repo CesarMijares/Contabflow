@@ -375,6 +375,30 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
+      match /payments_payable/{paymentId} {
+        allow read: if canUseBasicModule(companyId);
+        allow create: if canUseBasicModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']) &&
+          matchingCompanyId(request.resource.data, companyId) &&
+          isNonEmptyString(request.resource.data.compraId) &&
+          isNonEmptyString(request.resource.data.proveedorId) &&
+          isPositiveNumber(request.resource.data.amount) &&
+          request.resource.data.amount > 0;
+        allow update, delete: if false;
+      }
+
+      match /payments_receivable/{paymentId} {
+        allow read: if canUseBasicModule(companyId);
+        allow create: if canUseBasicModule(companyId) &&
+          hasRole(companyId, ['owner', 'admin', 'accountant']) &&
+          matchingCompanyId(request.resource.data, companyId) &&
+          isNonEmptyString(request.resource.data.facturaId) &&
+          isNonEmptyString(request.resource.data.clienteId) &&
+          isPositiveNumber(request.resource.data.amount) &&
+          request.resource.data.amount > 0;
+        allow update, delete: if false;
+      }
+
       match /product_categories/{categoryId} {
         allow read: if canUseBasicModule(companyId);
         allow create, update: if canUseBasicModule(companyId) &&

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { type ReactNode, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { collection, query } from 'firebase/firestore';
 import { useAuth } from '@/contexts/auth-context';
@@ -16,7 +16,17 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { AlertTriangle, Bell, Building, CreditCard, TrendingUp, User } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDownCircle,
+  ArrowUpCircle,
+  Bell,
+  Building,
+  CreditCard,
+  TrendingUp,
+  User,
+  Wallet,
+} from 'lucide-react';
 import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { useCompanyAccess } from '@/hooks/use-company-access';
 import { formatPlanDate, getRemainingPlanDays, isPlanExpired } from '@/lib/billing';
@@ -33,6 +43,60 @@ type JournalEntry = {
 type DashboardMetric = {
   monthlyTransactions: number;
   growthPercentage: number | null;
+};
+
+type Invoice = {
+  id: string;
+  total?: number;
+  cobrosTotal?: number;
+  saldoPendiente?: number;
+  estado?: string;
+  estadoPago?: string;
+};
+
+type Purchase = {
+  id: string;
+  total?: number;
+  pagosTotal?: number;
+  saldoPendiente?: number;
+  estado?: string;
+};
+
+type PaymentRecord = {
+  id: string;
+  amount?: number;
+  date?: string;
+  status?: string | null;
+};
+
+const numberValue = (value: unknown) => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const toCents = (value: unknown) => Math.round(numberValue(value) * 100);
+const fromCents = (value: number) => value / 100;
+
+const formatCurrency = (value: unknown) =>
+  new Intl.NumberFormat('es-EC', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(numberValue(value));
+
+const normalizeText = (value: unknown) =>
+  String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+const isCurrentMonth = (date: string | undefined) => {
+  if (!date) return false;
+  const parsed = new Date(`${date}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return false;
+  const now = new Date();
+  return parsed.getMonth() === now.getMonth() && parsed.getFullYear() === now.getFullYear();
 };
 
 export default function DashboardPage() {
@@ -67,6 +131,31 @@ export default function DashboardPage() {
   }, [firestore, userProfile?.activeCompanyId]);
 
   const { data: journalEntries } = useCollection<JournalEntry>(journalEntriesQuery);
+
+  const invoicesQuery = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.activeCompanyId) return null;
+    return query(collection(firestore, 'companies', userProfile.activeCompanyId, 'facturas'));
+  }, [firestore, userProfile?.activeCompanyId]);
+
+  const purchasesQuery = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.activeCompanyId) return null;
+    return query(collection(firestore, 'companies', userProfile.activeCompanyId, 'compras'));
+  }, [firestore, userProfile?.activeCompanyId]);
+
+  const receivablePaymentsQuery = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.activeCompanyId) return null;
+    return query(collection(firestore, 'companies', userProfile.activeCompanyId, 'payments_receivable'));
+  }, [firestore, userProfile?.activeCompanyId]);
+
+  const payablePaymentsQuery = useMemoFirebase(() => {
+    if (!firestore || !userProfile?.activeCompanyId) return null;
+    return query(collection(firestore, 'companies', userProfile.activeCompanyId, 'payments_payable'));
+  }, [firestore, userProfile?.activeCompanyId]);
+
+  const { data: invoices } = useCollection<Invoice>(invoicesQuery);
+  const { data: purchases } = useCollection<Purchase>(purchasesQuery);
+  const { data: receivablePayments } = useCollection<PaymentRecord>(receivablePaymentsQuery);
+  const { data: payablePayments } = useCollection<PaymentRecord>(payablePaymentsQuery);
 
   const dashboardMetrics = useMemo<DashboardMetric>(() => {
     const now = new Date();
@@ -122,6 +211,60 @@ export default function DashboardPage() {
   }, [journalEntries]);
 
   const notifications = useMemo(() => [], []);
+  const financialSnapshot = useMemo(() => {
+    const activeInvoices = (invoices ?? []).filter(
+      (invoice) => !normalizeText(`${invoice.estado} ${invoice.estadoPago}`).includes('anulad')
+    );
+    const activePurchases = (purchases ?? []).filter(
+      (purchase) => !normalizeText(purchase.estado).includes('anulad')
+    );
+
+    const receivablesCents = activeInvoices.reduce((sum, invoice) => {
+      const balance =
+        invoice.saldoPendiente != null
+          ? Math.max(toCents(invoice.saldoPendiente), 0)
+          : Math.max(toCents(invoice.total) - toCents(invoice.cobrosTotal), 0);
+      return sum + balance;
+    }, 0);
+
+    const payablesCents = activePurchases.reduce((sum, purchase) => {
+      const balance =
+        purchase.saldoPendiente != null
+          ? Math.max(toCents(purchase.saldoPendiente), 0)
+          : Math.max(toCents(purchase.total) - toCents(purchase.pagosTotal), 0);
+      return sum + balance;
+    }, 0);
+
+    const monthCollectionsCents = (receivablePayments ?? [])
+      .filter((payment) => payment.status !== 'reversed' && isCurrentMonth(payment.date))
+      .reduce((sum, payment) => sum + toCents(payment.amount), 0);
+
+    const monthPaymentsCents = (payablePayments ?? [])
+      .filter((payment) => payment.status !== 'reversed' && isCurrentMonth(payment.date))
+      .reduce((sum, payment) => sum + toCents(payment.amount), 0);
+
+    return {
+      receivables: fromCents(receivablesCents),
+      payables: fromCents(payablesCents),
+      netExpected: fromCents(receivablesCents - payablesCents),
+      monthCollections: fromCents(monthCollectionsCents),
+      monthPayments: fromCents(monthPaymentsCents),
+      pendingInvoices: activeInvoices.filter((invoice) => {
+        const balance =
+          invoice.saldoPendiente != null
+            ? Math.max(toCents(invoice.saldoPendiente), 0)
+            : Math.max(toCents(invoice.total) - toCents(invoice.cobrosTotal), 0);
+        return balance > 0;
+      }).length,
+      pendingPurchases: activePurchases.filter((purchase) => {
+        const balance =
+          purchase.saldoPendiente != null
+            ? Math.max(toCents(purchase.saldoPendiente), 0)
+            : Math.max(toCents(purchase.total) - toCents(purchase.pagosTotal), 0);
+        return balance > 0;
+      }).length,
+    };
+  }, [invoices, payablePayments, purchases, receivablePayments]);
   const remainingPlanDays = getRemainingPlanDays(company?.planExpiresAt);
   const planExpired = isPlanExpired(company?.planExpiresAt);
   const showPlanWarning =
@@ -309,6 +452,44 @@ export default function DashboardPage() {
             </Card>
           </div>
 
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-5">
+            <DashboardValueCard
+              title="Cuentas por Cobrar"
+              value={formatCurrency(financialSnapshot.receivables)}
+              detail={`${financialSnapshot.pendingInvoices} facturas pendientes`}
+              tone="blue"
+              icon={<ArrowDownCircle className="h-5 w-5" />}
+            />
+            <DashboardValueCard
+              title="Cuentas por Pagar"
+              value={formatCurrency(financialSnapshot.payables)}
+              detail={`${financialSnapshot.pendingPurchases} compras pendientes`}
+              tone="red"
+              icon={<ArrowUpCircle className="h-5 w-5" />}
+            />
+            <DashboardValueCard
+              title="Flujo Neto Esperado"
+              value={formatCurrency(financialSnapshot.netExpected)}
+              detail="Cobros pendientes menos pagos pendientes"
+              tone={financialSnapshot.netExpected >= 0 ? 'green' : 'red'}
+              icon={<Wallet className="h-5 w-5" />}
+            />
+            <DashboardValueCard
+              title="Cobrado este Mes"
+              value={formatCurrency(financialSnapshot.monthCollections)}
+              detail="Cobros registrados no reversados"
+              tone="green"
+              icon={<TrendingUp className="h-5 w-5" />}
+            />
+            <DashboardValueCard
+              title="Pagado este Mes"
+              value={formatCurrency(financialSnapshot.monthPayments)}
+              detail="Pagos registrados no reversados"
+              tone="amber"
+              icon={<CreditCard className="h-5 w-5" />}
+            />
+          </div>
+
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
             <div className="space-y-8">
               <StatsCards />
@@ -320,5 +501,41 @@ export default function DashboardPage() {
         </div>
       </main>
     </div>
+  );
+}
+
+function DashboardValueCard({
+  title,
+  value,
+  detail,
+  icon,
+  tone,
+}: {
+  title: string;
+  value: string;
+  detail: string;
+  icon: ReactNode;
+  tone: 'blue' | 'green' | 'red' | 'amber';
+}) {
+  const toneClass = {
+    blue: 'bg-blue-50 text-blue-700',
+    green: 'bg-green-50 text-green-700',
+    red: 'bg-red-50 text-red-700',
+    amber: 'bg-amber-50 text-amber-700',
+  }[tone];
+
+  return (
+    <Card className="transition-shadow hover:shadow-lg">
+      <CardContent className="p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-sm font-medium text-muted-foreground">{title}</p>
+            <p className="mt-2 text-2xl font-bold text-foreground">{value}</p>
+          </div>
+          <div className={`rounded-md p-2 ${toneClass}`}>{icon}</div>
+        </div>
+        <p className="mt-3 text-xs text-muted-foreground">{detail}</p>
+      </CardContent>
+    </Card>
   );
 }

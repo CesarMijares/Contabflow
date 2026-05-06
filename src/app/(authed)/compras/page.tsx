@@ -1422,6 +1422,17 @@ export default function ComprasPage() {
                               <Eye className="mr-2 h-4 w-4" />
                               Ver detalle
                             </Button>
+                            <Button
+                              asChild
+                              variant="outline"
+                              size="sm"
+                              className="ml-2 rounded-[3px]"
+                            >
+                              <Link href={`/compras/${compra.id}`}>
+                                <ExternalLink className="mr-2 h-4 w-4" />
+                                Ficha
+                              </Link>
+                            </Button>
                           </div>
                         </div>
                       </div>
@@ -1732,6 +1743,17 @@ export default function ComprasPage() {
                         </Link>
                       </Button>
                     )}
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      className="mt-2 w-full rounded-[3px]"
+                    >
+                      <Link href={`/compras/${compraDetalle.id}`}>
+                        <ExternalLink className="mr-2 h-4 w-4" />
+                        Abrir ficha completa
+                      </Link>
+                    </Button>
                   </div>
                   </div>
                 </div>

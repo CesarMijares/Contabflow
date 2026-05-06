@@ -27,6 +27,7 @@ import {
   FlaskConical,
   History,
   FileMinus,
+  HandCoins,
   Lock,
   Bell,
   type LucideIcon,
@@ -51,8 +52,10 @@ const contabilidadMenu = [
 ];
 const operacionesMenu = [
   { href: '/clientes', label: 'Clientes', icon: Users },
+  { href: '/cuentas-por-cobrar', label: 'Cuentas por Cobrar', icon: HandCoins },
   { href: '/proveedores', label: 'Proveedores', icon: ShoppingCart },
   { href: '/compras', label: 'Compras', icon: ShoppingCart },
+  { href: '/cuentas-por-pagar', label: 'Cuentas por Pagar', icon: HandCoins },
   { href: '/inventario', label: 'Inventario', icon: Package, tourId: 'sidebar-inventario' },
   { href: '/produccion', label: 'Producción', icon: FlaskConical },
   { href: '/facturacion', label: 'Fact. Electrónica', icon: ClipboardList },

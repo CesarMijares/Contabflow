@@ -1,0 +1,508 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { collection, doc, getDoc, getDocs, orderBy, query } from 'firebase/firestore';
+import { ArrowLeft, ExternalLink, FileSearch, Loader2, ReceiptText, RotateCcw } from 'lucide-react';
+import { SidebarTrigger } from '@/components/ui/sidebar';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { useAuth } from '@/contexts/auth-context';
+import { db } from '@/lib/firebase';
+import { useToast } from '@/hooks/use-toast';
+
+type InvoiceItem = {
+  productoId?: string | null;
+  codigo?: string;
+  descripcion?: string;
+  cantidad?: number;
+  precioUnitario?: number;
+  descuento?: number;
+  tarifaIva?: number;
+  total?: number;
+};
+
+type Invoice = {
+  id: string;
+  numero?: string;
+  clienteId?: string;
+  clienteNombre?: string;
+  clienteIdentificacion?: string;
+  clienteEmail?: string;
+  clienteDireccion?: string;
+  fechaEmision?: string;
+  formaPago?: string;
+  observaciones?: string;
+  subtotal?: number;
+  descuentoTotal?: number;
+  ivaTotal?: number;
+  total?: number;
+  estado?: string;
+  estadoPago?: string;
+  estadoSRI?: string;
+  cobrosTotal?: number;
+  saldoPendiente?: number;
+  items?: InvoiceItem[];
+};
+
+type Payment = {
+  id: string;
+  amount?: number;
+  date?: string;
+  method?: string;
+  reference?: string | null;
+  journalEntryId?: string | null;
+  reversalJournalEntryId?: string | null;
+  status?: string | null;
+};
+
+type JournalEntry = {
+  id: string;
+  date?: string;
+  description?: string;
+  reference?: {
+    module?: string;
+    operationId?: string;
+  };
+  totals?: {
+    debe?: number;
+    haber?: number;
+  };
+  status?: string;
+};
+
+const numberValue = (value: unknown) => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const roundMoney = (value: unknown) => Math.round(numberValue(value) * 100) / 100;
+const toCents = (value: unknown) => Math.round(numberValue(value) * 100);
+const fromCents = (value: number) => value / 100;
+
+const formatCurrency = (value: unknown) =>
+  new Intl.NumberFormat('es-EC', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(roundMoney(value));
+
+const invoiceBalance = (invoice: Invoice) => {
+  if (invoice.saldoPendiente != null) return Math.max(roundMoney(invoice.saldoPendiente), 0);
+  return Math.max(fromCents(toCents(invoice.total) - toCents(invoice.cobrosTotal)), 0);
+};
+
+const itemSubtotal = (item: InvoiceItem) => {
+  const quantity = numberValue(item.cantidad);
+  const unitPrice = numberValue(item.precioUnitario);
+  const discount = numberValue(item.descuento);
+  return Math.max(quantity * unitPrice * (1 - discount / 100), 0);
+};
+
+const itemIva = (item: InvoiceItem) => itemSubtotal(item) * (numberValue(item.tarifaIva) / 100);
+
+const getTaxImpact = (invoice: Invoice) => {
+  const items = invoice.items ?? [];
+  const base15 = items
+    .filter((item) => numberValue(item.tarifaIva) > 0)
+    .reduce((sum, item) => sum + itemSubtotal(item), 0);
+  const base0 = items
+    .filter((item) => numberValue(item.tarifaIva) <= 0)
+    .reduce((sum, item) => sum + itemSubtotal(item), 0);
+  const iva = items.reduce((sum, item) => sum + itemIva(item), 0);
+  return { base15, base0, iva };
+};
+
+export default function FacturaDetallePage() {
+  const params = useParams<{ id: string }>();
+  const invoiceId = typeof params?.id === 'string' ? params.id : '';
+  const { userProfile, user } = useAuth();
+  const { toast } = useToast();
+  const companyId = userProfile?.activeCompanyId;
+
+  const [invoice, setInvoice] = useState<Invoice | null>(null);
+  const [payments, setPayments] = useState<Payment[]>([]);
+  const [linkedEntries, setLinkedEntries] = useState<JournalEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [reversingPaymentId, setReversingPaymentId] = useState<string | null>(null);
+
+  const loadInvoice = useCallback(async () => {
+    if (!companyId || !invoiceId) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const [invoiceSnap, paymentsSnap, entriesSnap] = await Promise.all([
+        getDoc(doc(db, 'companies', companyId, 'facturas', invoiceId)),
+        getDocs(query(collection(db, 'companies', companyId, 'payments_receivable'), orderBy('createdAt', 'desc'))),
+        getDocs(query(collection(db, 'companies', companyId, 'journal_entries'), orderBy('createdAt', 'desc'))),
+      ]);
+
+      const loadedInvoice = invoiceSnap.exists()
+        ? {
+            id: invoiceSnap.id,
+            ...(invoiceSnap.data() as Omit<Invoice, 'id'>),
+          }
+        : null;
+      setInvoice(loadedInvoice);
+
+      setPayments(
+        paymentsSnap.docs
+          .map((item) => ({ id: item.id, ...(item.data() as Omit<Payment, 'id'> & { facturaId?: string }) }))
+          .filter((item) => item.facturaId === invoiceId)
+      );
+
+      setLinkedEntries(
+        entriesSnap.docs
+          .map((item) => ({ id: item.id, ...(item.data() as Omit<JournalEntry, 'id'>) }))
+          .filter((entry) => {
+            const referenceModule = entry.reference?.module;
+            const operationId = entry.reference?.operationId;
+            return (
+              operationId === invoiceId ||
+              operationId === loadedInvoice?.numero ||
+              (referenceModule === 'accounts_receivable_collection' && paymentsSnap.docs.some((payment) => payment.data().journalEntryId === entry.id))
+            );
+          })
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [companyId, invoiceId]);
+
+  useEffect(() => {
+    void loadInvoice();
+  }, [loadInvoice]);
+
+  const taxImpact = useMemo(() => (invoice ? getTaxImpact(invoice) : null), [invoice]);
+
+  const reverseCollection = async (payment: Payment) => {
+    if (!companyId || !user || !payment.id) return;
+
+    const confirmed = confirm(
+      `Deseas reversar este cobro por ${formatCurrency(payment.amount)}? Se generara un asiento inverso y el saldo de la factura quedara pendiente nuevamente.`
+    );
+    if (!confirmed) return;
+
+    setReversingPaymentId(payment.id);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/accounts-receivable/payments/${payment.id}/reverse`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ companyId }),
+      });
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo reversar el cobro.');
+      }
+
+      toast({
+        title: 'Cobro reversado',
+        description: `Se genero el asiento inverso ${result.reversalEntryId}.`,
+      });
+      await loadInvoice();
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo reversar el cobro',
+        description: error.message || 'Revisa permisos, plan o asiento original.',
+      });
+    } finally {
+      setReversingPaymentId(null);
+    }
+  };
+
+  return (
+    <div className="flex h-full flex-col bg-background">
+      <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-6">
+        <div className="flex items-center gap-4">
+          <SidebarTrigger className="md:hidden" />
+          <div className="flex flex-col">
+            <h1 className="font-headline text-2xl font-semibold text-foreground">
+              Detalle de factura
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Cliente, detalle, cobros, asiento e impacto IVA mensual.
+            </p>
+          </div>
+        </div>
+        <Button asChild variant="outline" className="rounded-[3px]">
+          <Link href="/facturacion">
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Volver a facturacion
+          </Link>
+        </Button>
+      </header>
+
+      <main className="flex-1 overflow-y-auto p-6">
+        <div className="mx-auto max-w-7xl">
+          {loading ? (
+            <Card>
+              <CardContent className="space-y-4 p-6">
+                <Skeleton className="h-8 w-64" />
+                <Skeleton className="h-5 w-96" />
+                <Skeleton className="h-96 w-full" />
+              </CardContent>
+            </Card>
+          ) : !invoice || !taxImpact ? (
+            <Card>
+              <CardContent className="flex flex-col items-center justify-center gap-3 p-10 text-center">
+                <FileSearch className="h-10 w-10 text-muted-foreground" />
+                <p className="text-lg font-semibold">Factura no encontrada</p>
+                <p className="text-sm text-muted-foreground">
+                  El documento solicitado no existe o no pertenece a la empresa activa.
+                </p>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="space-y-6">
+              <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <ReceiptText className="h-5 w-5" />
+                      Documento
+                    </CardTitle>
+                    <CardDescription>Datos principales de la factura.</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-3 text-sm">
+                    <InfoRow label="Numero" value={invoice.numero || invoice.id} />
+                    <InfoRow label="Cliente" value={invoice.clienteNombre || 'Sin cliente'} />
+                    <InfoRow label="Identificacion" value={invoice.clienteIdentificacion || 'No registrada'} />
+                    <InfoRow label="Fecha" value={invoice.fechaEmision || 'Sin fecha'} />
+                    <InfoRow label="Forma de pago" value={invoice.formaPago || 'No registrada'} />
+                    <div className="flex justify-between gap-4">
+                      <span className="text-muted-foreground">Estado</span>
+                      <Badge variant="outline">{invoice.estado || 'Sin estado'}</Badge>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <span className="text-muted-foreground">Pago</span>
+                      <Badge variant={invoice.estadoPago === 'Pagada' ? 'default' : 'outline'}>
+                        {invoice.estadoPago || 'Pendiente'}
+                      </Badge>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <span className="text-muted-foreground">SRI</span>
+                      <Badge variant={invoice.estadoSRI === 'Autorizado' ? 'default' : 'outline'}>
+                        {invoice.estadoSRI || 'No enviado'}
+                      </Badge>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Detalle de venta</CardTitle>
+                    <CardDescription>Productos, cantidades, descuentos e IVA.</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="overflow-hidden rounded-md border">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Descripcion</TableHead>
+                            <TableHead className="text-right">Cantidad</TableHead>
+                            <TableHead className="text-right">Precio</TableHead>
+                            <TableHead className="text-right">Desc.</TableHead>
+                            <TableHead className="text-right">IVA</TableHead>
+                            <TableHead className="text-right">Total</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {(invoice.items ?? []).map((item, index) => (
+                            <TableRow key={`${item.productoId ?? item.codigo ?? index}`}>
+                              <TableCell>
+                                <p className="font-medium">{item.descripcion || 'Linea sin descripcion'}</p>
+                                <p className="text-xs text-muted-foreground">{item.codigo || item.productoId || 'Sin codigo'}</p>
+                              </TableCell>
+                              <TableCell className="text-right">{numberValue(item.cantidad).toLocaleString('es-EC')}</TableCell>
+                              <TableCell className="text-right">{formatCurrency(item.precioUnitario)}</TableCell>
+                              <TableCell className="text-right">{numberValue(item.descuento).toLocaleString('es-EC')}%</TableCell>
+                              <TableCell className="text-right">{numberValue(item.tarifaIva).toLocaleString('es-EC')}%</TableCell>
+                              <TableCell className="text-right">{formatCurrency(item.total ?? itemSubtotal(item) + itemIva(item))}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-4">
+                <MetricCard label="Subtotal" value={formatCurrency(invoice.subtotal)} />
+                <MetricCard label="IVA" value={formatCurrency(invoice.ivaTotal)} />
+                <MetricCard label="Cobrado" value={formatCurrency(invoice.cobrosTotal)} />
+                <MetricCard label="Saldo" value={formatCurrency(invoiceBalance(invoice))} highlight />
+              </div>
+
+              <div className="grid gap-6 xl:grid-cols-3">
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Historial de cobros</CardTitle>
+                    <CardDescription>Pagos aplicados a esta factura.</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {payments.length === 0 ? (
+                      <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+                        Aun no hay cobros aplicados.
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {payments.map((payment) => (
+                          <div key={payment.id} className="rounded-md border p-3 text-sm">
+                            <div className="flex justify-between gap-3">
+                              <div className="flex items-center gap-2">
+                                <span className="font-medium">{formatCurrency(payment.amount)}</span>
+                                {payment.status === 'reversed' && (
+                                  <Badge variant="outline" className="border-amber-200 text-amber-700">
+                                    Reversado
+                                  </Badge>
+                                )}
+                              </div>
+                              <span>{payment.date || 'Sin fecha'}</span>
+                            </div>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {payment.method || 'Metodo no registrado'} | {payment.reference || 'Sin referencia'}
+                            </p>
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              {payment.journalEntryId && (
+                                <Button asChild variant="outline" size="sm" className="rounded-[3px]">
+                                  <Link href={`/libro-diario/${payment.journalEntryId}`}>
+                                    <ExternalLink className="mr-2 h-4 w-4" />
+                                    Abrir asiento
+                                  </Link>
+                                </Button>
+                              )}
+                              {payment.reversalJournalEntryId && (
+                                <Button asChild variant="outline" size="sm" className="rounded-[3px]">
+                                  <Link href={`/libro-diario/${payment.reversalJournalEntryId}`}>
+                                    <ExternalLink className="mr-2 h-4 w-4" />
+                                    Abrir reverso
+                                  </Link>
+                                </Button>
+                              )}
+                              {payment.status !== 'reversed' && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="rounded-[3px] text-destructive hover:text-destructive"
+                                  disabled={reversingPaymentId === payment.id}
+                                  onClick={() => void reverseCollection(payment)}
+                                >
+                                  {reversingPaymentId === payment.id ? (
+                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                  ) : (
+                                    <RotateCcw className="mr-2 h-4 w-4" />
+                                  )}
+                                  Reversar cobro
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Asientos vinculados</CardTitle>
+                    <CardDescription>Facturacion y cobros relacionados.</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {linkedEntries.length === 0 ? (
+                      <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+                        No hay asiento vinculado.
+                      </div>
+                    ) : (
+                      linkedEntries.map((entry) => (
+                        <div key={entry.id} className="rounded-md border p-3 text-sm">
+                          <p className="font-medium">{entry.description || entry.id}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {entry.date || 'Sin fecha'} | {formatCurrency(entry.totals?.debe)}
+                          </p>
+                          <Button asChild variant="outline" size="sm" className="mt-2 rounded-[3px]">
+                            <Link href={`/libro-diario/${entry.id}`}>
+                              <ExternalLink className="mr-2 h-4 w-4" />
+                              Abrir asiento
+                            </Link>
+                          </Button>
+                        </div>
+                      ))
+                    )}
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Impacto IVA 104</CardTitle>
+                    <CardDescription>Casilleros alimentados por esta factura.</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-3 text-sm">
+                    <TaxRow label="Casillero 401 - ventas gravadas" value={taxImpact.base15} />
+                    <TaxRow label="Casillero 403/405 - ventas 0%" value={taxImpact.base0} />
+                    <TaxRow label="Casillero 429 - IVA ventas" value={taxImpact.iva} />
+                    <div className="rounded-md bg-blue-50 p-3 text-blue-900">
+                      Estado de pago para 104: <strong>{invoice.estadoPago || 'Pendiente'}</strong>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function InfoRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-4">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="text-right font-medium">{value}</span>
+    </div>
+  );
+}
+
+function MetricCard({ label, value, highlight = false }: { label: string; value: string; highlight?: boolean }) {
+  return (
+    <Card>
+      <CardContent className="p-4">
+        <p className="text-sm text-muted-foreground">{label}</p>
+        <p className={highlight ? 'text-2xl font-bold text-primary' : 'text-2xl font-semibold'}>{value}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function TaxRow({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex justify-between gap-4 rounded-md bg-muted/50 p-3">
+      <span>{label}</span>
+      <span className="font-semibold">{formatCurrency(value)}</span>
+    </div>
+  );
+}
