@@ -11,7 +11,6 @@ import {
   query,
   serverTimestamp,
   updateDoc,
-  writeBatch,
 } from 'firebase/firestore';
 import {
   CalendarDays,
@@ -71,8 +70,6 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
 import { db } from '@/lib/firebase';
-import { createAuditRecordClient } from '@/lib/audit-client';
-import { postJournalEntry } from '@/services/accounting-service';
 import { evaluateAccess } from '@/lib/access-control';
 
 type Proveedor = {
@@ -712,79 +709,17 @@ export default function ComprasPage() {
       return;
     }
 
-    const inventoryAccount = pickAccount(
-      cuentas,
-      (account) => {
-        const name = normalize(account.name);
-        return name.includes('inventario') || name.includes('mercaderia');
-      },
-      'ASSET'
-    );
-
-    const ivaAccount = pickAccount(
-      cuentas,
-      (account) => {
-        const name = normalize(account.name);
-        return name.includes('iva') && (name.includes('compra') || name.includes('credito'));
-      },
-      'ASSET'
-    );
-
-    const accountsPayable = pickAccount(
-      cuentas,
-      (account) => {
-        const name = normalize(account.name);
-        return name.includes('cuentas por pagar') || name.includes('proveedores');
-      },
-      'LIABILITY'
-    );
-
-    const cashAccount = pickAccount(
-      cuentas,
-      (account) => {
-        const name = normalize(account.name);
-        return name.includes('caja') || name.includes('efectivo');
-      },
-      'ASSET'
-    );
-
-    const bankAccount = pickAccount(
-      cuentas,
-      (account) => normalize(account.name).includes('banco'),
-      'ASSET'
-    );
-
-    const creditAccount =
-      formaPago === 'credito'
-        ? accountsPayable
-        : formaPago === 'efectivo'
-          ? cashAccount
-          : bankAccount;
-
-    if (!inventoryAccount || !ivaAccount || !creditAccount) {
-      toast({
-        variant: 'destructive',
-        title: 'Plan de cuentas incompleto',
-        description: 'Faltan cuentas para inventario, IVA en compras o forma de pago.',
-      });
-      return;
-    }
-
     setSaving(true);
     try {
-      const batch = writeBatch(db);
-      const compraRef = doc(collection(db, 'companies', companyId, 'compras'));
-      const now = new Date().toISOString();
-      const normalizedDocumentNumber = normalizeDocumentNumber(numeroDocumento);
+      const token = await user.getIdToken();
       let facturaImageData = {
-        facturaImagenUrl: null as string | null,
-        facturaImagenPathname: null as string | null,
-        facturaImagenNombre: null as string | null,
-        facturaImagenContentType: null as string | null,
+        url: null as string | null,
+        pathname: null as string | null,
+        nombre: null as string | null,
+        contentType: null as string | null,
       };
 
       if (facturaImageFile) {
-        const token = await user.getIdToken();
         const uploadForm = new FormData();
         uploadForm.append('file', facturaImageFile);
         uploadForm.append('companyId', companyId);
@@ -804,149 +739,51 @@ export default function ComprasPage() {
         }
 
         facturaImageData = {
-          facturaImagenUrl: String(uploadResult.downloadPath || ''),
-          facturaImagenPathname: String(uploadResult.pathname || ''),
-          facturaImagenNombre: facturaImageFile.name,
-          facturaImagenContentType: String(uploadResult.contentType || facturaImageFile.type || ''),
+          url: String(uploadResult.downloadPath || ''),
+          pathname: String(uploadResult.pathname || ''),
+          nombre: facturaImageFile.name,
+          contentType: String(uploadResult.contentType || facturaImageFile.type || ''),
         };
       }
 
-      batch.set(compraRef, {
-        proveedorId: proveedorSeleccionado.id,
-        proveedorNombre: proveedorSeleccionado.nombre,
-        proveedorRuc: proveedorSeleccionado.ruc ?? '',
-        fecha: fechaCompra,
-        numeroDocumento: normalizedDocumentNumber || null,
-        formaPago,
-        subtotal,
-        iva,
-        total,
-        ...facturaImageData,
-        estado: formaPago === 'credito' ? 'Pendiente' : 'Pagada',
-        accountingStatus: 'pendiente',
-        journalEntryId: null,
-        items: validLines.map((linea) => ({
-          productoId: linea.productId,
-          codigo: linea.codigo,
-          nombre: linea.nombre,
-          unidad: linea.unidad,
-          cantidad: linea.cantidad,
-          precioCompra: linea.precioCompra,
-          precioVenta: linea.precioVenta,
-          ivaPorcentaje: linea.ivaPorcentaje,
-          subtotal: linea.cantidad * linea.precioCompra,
-        })),
-        companyId,
-        createdAt: serverTimestamp(),
-        createdBy: user.uid,
-      });
-
-      for (const linea of validLines) {
-        const product = productos.find((item) => item.id === linea.productId);
-        const proveedorIds = new Set(product?.proveedor_ids ?? []);
-        const proveedorNombres = new Set(product?.proveedor_nombres ?? []);
-        const proveedorRucs = new Set(product?.proveedor_rucs ?? []);
-        proveedorIds.add(proveedorSeleccionado.id);
-        proveedorNombres.add(proveedorSeleccionado.nombre);
-        if (proveedorSeleccionado.ruc) proveedorRucs.add(proveedorSeleccionado.ruc);
-
-        batch.update(doc(db, 'companies', companyId, 'productos', linea.productId), {
-          cantidad: numberValue(product?.cantidad) + linea.cantidad,
-          precio_compra_unitario: linea.precioCompra,
-          ultimo_precio_compra: linea.precioCompra,
-          ultima_compra_at: fechaCompra,
-          ultimo_proveedor_id: proveedorSeleccionado.id,
-          ultimo_proveedor_nombre: proveedorSeleccionado.nombre,
-          precio_unitario: linea.precioVenta,
-          proveedor_ids: Array.from(proveedorIds),
-          proveedor_nombres: Array.from(proveedorNombres),
-          proveedor_rucs: Array.from(proveedorRucs),
-          proveedor_principal_id: product?.proveedor_principal_id || proveedorSeleccionado.id,
-          proveedor_principal_nombre: product?.proveedor_principal_nombre || proveedorSeleccionado.nombre,
-          updated_at: now,
-        });
-
-        batch.set(doc(collection(db, 'companies', companyId, 'purchase_price_history')), {
-          compraId: compraRef.id,
-          proveedorId: proveedorSeleccionado.id,
-          proveedorNombre: proveedorSeleccionado.nombre,
-          productoId: linea.productId,
-          codigo: linea.codigo,
-          nombre: linea.nombre,
-          fecha: fechaCompra,
-          cantidad: linea.cantidad,
-          precioCompra: linea.precioCompra,
-          precioVenta: linea.precioVenta,
-          createdAt: serverTimestamp(),
-        });
-      }
-
-      await batch.commit();
-
-      const entry = {
-        companyId,
-        date: fechaCompra,
-        description: `Compra a ${proveedorSeleccionado.nombre}${normalizedDocumentNumber ? ` según ${normalizedDocumentNumber}` : ''}`,
-        reference: {
-          module: 'purchases',
-          operationId: compraRef.id,
+      const response = await fetch('/api/compras/create', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
         },
-        lines: [
-          {
-            accountId: inventoryAccount.id,
-            accountCode: inventoryAccount.code,
-            accountName: inventoryAccount.name,
-            debe: subtotal,
-            haber: 0,
+        body: JSON.stringify({
+          companyId,
+          proveedor: {
+            id: proveedorSeleccionado.id,
+            nombre: proveedorSeleccionado.nombre,
+            ruc: proveedorSeleccionado.ruc ?? '',
           },
-          {
-            accountId: ivaAccount.id,
-            accountCode: ivaAccount.code,
-            accountName: ivaAccount.name,
-            debe: iva,
-            haber: 0,
-          },
-          {
-            accountId: creditAccount.id,
-            accountCode: creditAccount.code,
-            accountName: creditAccount.name,
-            debe: 0,
-            haber: total,
-          },
-        ],
-      };
-
-      let result: { entryId: string };
-      try {
-        result = await postJournalEntry(entry);
-        await updateDoc(compraRef, {
-          accountingStatus: 'contabilizado',
-          journalEntryId: result.entryId,
-          journalPostedAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch (accountingError: any) {
-        await updateDoc(compraRef, {
-          accountingStatus: 'error',
-          accountingError: accountingError.message || 'No se pudo generar el asiento contable.',
-          updatedAt: serverTimestamp(),
-        });
-        throw accountingError;
-      }
-
-      await createAuditRecordClient({
-        firestore: db,
-        companyId,
-        user,
-        profile: userProfile,
-        action: 'CREAR',
-        module: 'Compras',
-        description: `Registró compra a ${proveedorSeleccionado.nombre} por ${formatCurrency(total)}. Asiento ${result.entryId}.`,
+          fecha: fechaCompra,
+          numeroDocumento,
+          formaPago,
+          facturaImagen: facturaImageData,
+          items: validLines.map((linea) => ({
+            productId: linea.productId,
+            codigo: linea.codigo,
+            nombre: linea.nombre,
+            unidad: linea.unidad,
+            cantidad: linea.cantidad,
+            precioCompra: linea.precioCompra,
+            precioVenta: linea.precioVenta,
+            ivaPorcentaje: linea.ivaPorcentaje,
+          })),
+        }),
       });
+
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo registrar la compra.');
+      }
 
       toast({
         title: 'Compra registrada',
-        description: `Se actualizó inventario, precios e historial. Asiento ${result.entryId}.`,
+        description: `Se actualizo inventario, precios e historial. Asiento ${result.entryId}.`,
       });
 
       setLineas([]);
