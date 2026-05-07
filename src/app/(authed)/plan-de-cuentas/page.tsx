@@ -457,7 +457,7 @@ export default function PlanDeCuentasPage() {
 
   return (
     <div className="flex h-full flex-col bg-background">
-      <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-6">
+      <header className="form-ribbon flex h-16 shrink-0 items-center justify-between border-b border-blue-100 px-6">
         <div className="flex items-center gap-4">
           <SidebarTrigger className="md:hidden" />
           <div className="flex flex-col">
@@ -833,7 +833,7 @@ export default function PlanDeCuentasPage() {
         <div className="mx-auto max-w-7xl space-y-6">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
             {statsCalculated.map((stat) => (
-              <Card key={stat.title} className="rounded-[5px]">
+              <Card key={stat.title} className="rounded-[5px] border-blue-100 bg-blue-50/30">
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 p-4 pb-2">
                   <CardTitle className="text-sm font-medium text-muted-foreground">
                     {stat.title}

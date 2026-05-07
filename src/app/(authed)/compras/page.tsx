@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
@@ -7,6 +7,7 @@ import {
   CalendarDays,
   FileCheck2,
   FileImage,
+  FileSearch,
   FileUp,
   Loader2,
   Lock,
@@ -146,8 +147,56 @@ type CompraLinea = {
   ultimaCompra: string | null;
 };
 
+type OcrSuggestion = {
+  extracted: {
+    supplierName?: string;
+    supplierRuc?: string;
+    documentNumber?: string;
+    issueDate?: string;
+    subtotal?: number;
+    subtotal0?: number;
+    subtotalIva?: number;
+    iva?: number;
+    total?: number;
+    confidence?: number;
+  };
+  providerMatch?: {
+    id: string;
+    nombre: string;
+    ruc?: string;
+    confidence?: number;
+  } | null;
+  items: Array<{
+    description: string;
+    code?: string;
+    quantity: number;
+    unitPrice: number;
+    subtotal: number;
+    ivaRate: number;
+    productMatch?: {
+      id: string;
+      nombre: string;
+      unidad: string;
+      precioVenta: number;
+      tarifaIva?: string;
+      confidence?: number;
+    } | null;
+  }>;
+  accountingPreview?: {
+    subtotal: number;
+    iva: number;
+    total: number;
+    form104: {
+      compras15: number;
+      compras0: number;
+      ivaCompras: number;
+    };
+  };
+  warnings?: string[];
+};
+
 const PAYMENT_METHODS = [
-  { value: 'credito', label: 'Crédito proveedor' },
+  { value: 'credito', label: 'CrÃ©dito proveedor' },
   { value: 'efectivo', label: 'Efectivo' },
   { value: 'transferencia', label: 'Transferencia bancaria' },
 ] as const;
@@ -391,6 +440,8 @@ export default function ComprasPage() {
   const [lineas, setLineas] = useState<CompraLinea[]>([]);
   const [facturaImageFile, setFacturaImageFile] = useState<File | null>(null);
   const [facturaImagePreview, setFacturaImagePreview] = useState<string | null>(null);
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrSuggestion, setOcrSuggestion] = useState<OcrSuggestion | null>(null);
   const [busquedaFactura, setBusquedaFactura] = useState('');
   const [historialProveedorId, setHistorialProveedorId] = useState('todos');
   const [historialEstado, setHistorialEstado] = useState('todos');
@@ -470,12 +521,102 @@ export default function ComprasPage() {
     };
   }, [facturaImagePreview]);
 
+  const applyOcrSuggestion = useCallback(
+    (suggestion: OcrSuggestion) => {
+      if (suggestion.providerMatch?.id) {
+        setProveedorId(suggestion.providerMatch.id);
+      }
+
+      if (suggestion.extracted?.documentNumber) {
+        setNumeroDocumento(normalizeDocumentNumber(suggestion.extracted.documentNumber));
+      }
+
+      if (suggestion.extracted?.issueDate) {
+        setFechaCompra(suggestion.extracted.issueDate);
+      }
+
+      const matchedLines = suggestion.items
+        .filter((item) => item.productMatch?.id && item.quantity > 0 && item.unitPrice >= 0)
+        .map((item) => {
+          const product = productos.find((candidate) => candidate.id === item.productMatch?.id);
+          return {
+            id: crypto.randomUUID(),
+            productId: item.productMatch!.id,
+            codigo: product?.codigo_principal ?? product?.codigo ?? item.code ?? item.productMatch!.id,
+            nombre: product?.nombre ?? item.productMatch!.nombre ?? item.description,
+            unidad: product?.unidad_medida ?? item.productMatch!.unidad ?? 'unidad',
+            stockActual: numberValue(product?.cantidad),
+            cantidad: item.quantity,
+            precioCompra: item.unitPrice,
+            precioVenta: numberValue(product?.precio_unitario) || numberValue(item.productMatch!.precioVenta),
+            ivaPorcentaje: item.ivaRate,
+            ultimoPrecioCompra: numberValue(product?.ultimo_precio_compra) || numberValue(product?.precio_compra_unitario),
+            ultimaCompra: product?.ultima_compra_at ?? null,
+          } satisfies CompraLinea;
+        });
+
+      if (matchedLines.length > 0) {
+        setLineas(matchedLines);
+      }
+    },
+    [productos]
+  );
+
+  const analyzeInvoiceImage = useCallback(
+    async (file: File) => {
+      if (!companyId || !user) return;
+
+      setOcrLoading(true);
+      setOcrSuggestion(null);
+      try {
+        const token = await user.getIdToken();
+        const formData = new FormData();
+        formData.append('companyId', companyId);
+        formData.append('file', file);
+
+        const response = await fetch('/api/compras/ocr', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          body: formData,
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || 'No se pudo analizar la factura.');
+        }
+
+        const suggestion = result as OcrSuggestion;
+        setOcrSuggestion(suggestion);
+        applyOcrSuggestion(suggestion);
+
+        const matchedCount = suggestion.items.filter((item) => item.productMatch).length;
+        toast({
+          title: 'Factura analizada con OCR',
+          description: `Se aplicaron datos de proveedor, documento y ${matchedCount} producto(s) vinculados. Revisa antes de guardar.`,
+        });
+      } catch (error: any) {
+        setOcrSuggestion(null);
+        toast({
+          variant: 'destructive',
+          title: 'OCR no disponible',
+          description: error.message || 'No se pudo leer la factura. Puedes registrar la compra manualmente.',
+        });
+      } finally {
+        setOcrLoading(false);
+      }
+    },
+    [applyOcrSuggestion, companyId, toast, user]
+  );
+
   const handleFacturaImageChange = (file: File | null) => {
     if (facturaImagePreview) URL.revokeObjectURL(facturaImagePreview);
 
     if (!file) {
       setFacturaImageFile(null);
       setFacturaImagePreview(null);
+      setOcrSuggestion(null);
+      setOcrLoading(false);
       return;
     }
 
@@ -487,6 +628,7 @@ export default function ComprasPage() {
       });
       setFacturaImageFile(null);
       setFacturaImagePreview(null);
+      setOcrSuggestion(null);
       return;
     }
 
@@ -498,11 +640,13 @@ export default function ComprasPage() {
       });
       setFacturaImageFile(null);
       setFacturaImagePreview(null);
+      setOcrSuggestion(null);
       return;
     }
 
     setFacturaImageFile(file);
     setFacturaImagePreview(URL.createObjectURL(file));
+    void analyzeInvoiceImage(file);
   };
 
   const productosDelProveedor = useMemo(() => {
@@ -938,7 +1082,7 @@ export default function ComprasPage() {
         <Button
           onClick={guardarCompra}
           className="rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90"
-          disabled={!canWritePurchases || loading || saving || !proveedorSeleccionado || lineas.length === 0}
+          disabled={!canWritePurchases || loading || saving || ocrLoading || !proveedorSeleccionado || lineas.length === 0}
         >
           {saving ? (
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -1005,7 +1149,7 @@ export default function ComprasPage() {
                     maxLength={18}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Máximo 18 caracteres. {numeroDocumento.length}/18
+                    MÃ¡ximo 18 caracteres. {numeroDocumento.length}/18
                   </p>
                 </div>
                 <div className="space-y-2 xl:col-span-4">
@@ -1052,6 +1196,77 @@ export default function ComprasPage() {
                       </p>
                     )}
                   </div>
+                  {ocrLoading && (
+                    <div className="flex items-center gap-2 rounded-md border border-blue-100 bg-blue-50 px-3 py-2 text-sm text-blue-900">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Leyendo factura con OCR y preparando datos contables...
+                    </div>
+                  )}
+                  {ocrSuggestion && (
+                    <div className="rounded-md border border-blue-100 bg-blue-50/60 p-3 text-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 font-medium text-blue-950">
+                          <FileSearch className="h-4 w-4" />
+                          Datos extraÃ­dos por OCR
+                        </div>
+                        <Badge variant="outline">
+                          Confianza {Math.round(numberValue(ocrSuggestion.extracted?.confidence) * 100)}%
+                        </Badge>
+                      </div>
+                      <div className="mt-3 grid gap-2 md:grid-cols-4">
+                        <div>
+                          <p className="text-xs text-muted-foreground">Proveedor detectado</p>
+                          <p className="font-medium">
+                            {ocrSuggestion.providerMatch?.nombre ||
+                              ocrSuggestion.extracted?.supplierName ||
+                              'Sin coincidencia'}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground">Documento</p>
+                          <p className="font-medium">{ocrSuggestion.extracted?.documentNumber || 'No leÃ­do'}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground">Fecha</p>
+                          <p className="font-medium">{ocrSuggestion.extracted?.issueDate || 'No leÃ­da'}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground">Total leÃ­do</p>
+                          <p className="font-medium">{formatCurrency(numberValue(ocrSuggestion.extracted?.total))}</p>
+                        </div>
+                      </div>
+                      <div className="mt-3 grid gap-2 md:grid-cols-3">
+                        <div className="rounded-md bg-white/70 p-2">
+                          <p className="text-xs text-muted-foreground">Base IVA 104</p>
+                          <p className="font-semibold">
+                            {formatCurrency(numberValue(ocrSuggestion.accountingPreview?.form104?.compras15))}
+                          </p>
+                        </div>
+                        <div className="rounded-md bg-white/70 p-2">
+                          <p className="text-xs text-muted-foreground">Base 0% 104</p>
+                          <p className="font-semibold">
+                            {formatCurrency(numberValue(ocrSuggestion.accountingPreview?.form104?.compras0))}
+                          </p>
+                        </div>
+                        <div className="rounded-md bg-white/70 p-2">
+                          <p className="text-xs text-muted-foreground">IVA compras 104</p>
+                          <p className="font-semibold">
+                            {formatCurrency(numberValue(ocrSuggestion.accountingPreview?.form104?.ivaCompras))}
+                          </p>
+                        </div>
+                      </div>
+                      {ocrSuggestion.warnings && ocrSuggestion.warnings.length > 0 && (
+                        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+                          {ocrSuggestion.warnings.map((warning) => (
+                            <p key={warning}>- {warning}</p>
+                          ))}
+                        </div>
+                      )}
+                      <p className="mt-3 text-xs text-muted-foreground">
+                        Al guardar, ContabFlow usarÃ¡ estos datos revisados para inventario, asiento automÃ¡tico y Formulario 104.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>
@@ -1062,7 +1277,7 @@ export default function ComprasPage() {
                   <div>
                     <CardTitle>Productos del proveedor</CardTitle>
                     <CardDescription>
-                      Muestra stock, último precio, última compra y precio de venta actual.
+                      Muestra stock, Ãºltimo precio, Ãºltima compra y precio de venta actual.
                     </CardDescription>
                   </div>
                   {proveedorSeleccionado && (
@@ -1078,7 +1293,7 @@ export default function ComprasPage() {
                   <Input
                     value={busqueda}
                     onChange={(event) => setBusqueda(event.target.value)}
-                    placeholder="Buscar por código, nombre o categoría..."
+                    placeholder="Buscar por cÃ³digo, nombre o categorÃ­a..."
                     className="pl-9"
                   />
                 </div>
@@ -1094,7 +1309,7 @@ export default function ComprasPage() {
                     <ShoppingBasket className="h-4 w-4" />
                     <AlertTitle>Selecciona un proveedor</AlertTitle>
                     <AlertDescription>
-                      Al seleccionar un proveedor verás los productos vinculados y podrás agregarlos a la compra.
+                      Al seleccionar un proveedor verÃ¡s los productos vinculados y podrÃ¡s agregarlos a la compra.
                     </AlertDescription>
                   </Alert>
                 ) : productosDelProveedor.length === 0 ? (
@@ -1111,12 +1326,12 @@ export default function ComprasPage() {
                       <TableHeader>
                         <TableRow>
                           <TableHead>Producto</TableHead>
-                          <TableHead>Categoría</TableHead>
+                          <TableHead>CategorÃ­a</TableHead>
                           <TableHead className="text-right">Stock</TableHead>
-                          <TableHead className="text-right">Último costo</TableHead>
-                          <TableHead>Última compra</TableHead>
+                          <TableHead className="text-right">Ãšltimo costo</TableHead>
+                          <TableHead>Ãšltima compra</TableHead>
                           <TableHead className="text-right">Venta actual</TableHead>
-                          <TableHead className="w-[110px] text-right">Acción</TableHead>
+                          <TableHead className="w-[110px] text-right">AcciÃ³n</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -1135,7 +1350,7 @@ export default function ComprasPage() {
                                   {producto.codigo_principal ?? producto.codigo ?? producto.id}
                                 </p>
                               </TableCell>
-                              <TableCell>{producto.categoria_nombre || 'Sin categoría'}</TableCell>
+                              <TableCell>{producto.categoria_nombre || 'Sin categorÃ­a'}</TableCell>
                               <TableCell className="text-right">
                                 {numberValue(producto.cantidad).toLocaleString('es-EC')} {producto.unidad_medida || 'u'}
                               </TableCell>
@@ -1356,7 +1571,7 @@ export default function ComprasPage() {
               <CardContent className="space-y-4">
                 <Alert className="border-blue-200 bg-blue-50 text-blue-900">
                   <FileCheck2 className="h-4 w-4 text-blue-700" />
-                  <AlertTitle>Contabilidad automática</AlertTitle>
+                  <AlertTitle>Contabilidad automÃ¡tica</AlertTitle>
                   <AlertDescription>
                     Al registrar la compra se genera el asiento en Libro Diario: inventario al debe, IVA en compras al debe y la forma de pago al haber.
                   </AlertDescription>
@@ -1393,7 +1608,7 @@ export default function ComprasPage() {
                               {linea.codigo} | stock actual {linea.stockActual.toLocaleString('es-EC')} {linea.unidad}
                             </p>
                             <p className="mt-1 text-xs text-muted-foreground">
-                              Último costo: {formatCurrency(linea.ultimoPrecioCompra)} | Última compra: {linea.ultimaCompra || 'sin registro'}
+                              Ãšltimo costo: {formatCurrency(linea.ultimoPrecioCompra)} | Ãšltima compra: {linea.ultimaCompra || 'sin registro'}
                             </p>
                           </div>
                           <Button
@@ -1460,7 +1675,7 @@ export default function ComprasPage() {
                         </div>
 
                         <div className="mt-3 flex justify-between rounded-md bg-muted px-3 py-2 text-sm">
-                          <span>Subtotal línea</span>
+                          <span>Subtotal lÃ­nea</span>
                           <span className="font-semibold">
                             {formatCurrency(linea.cantidad * linea.precioCompra)}
                           </span>
@@ -1489,7 +1704,7 @@ export default function ComprasPage() {
                 <Button
                   onClick={guardarCompra}
                   className="w-full rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90"
-                  disabled={!canWritePurchases || loading || saving || !proveedorSeleccionado || lineas.length === 0}
+                  disabled={!canWritePurchases || loading || saving || ocrLoading || !proveedorSeleccionado || lineas.length === 0}
                 >
                   {saving ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -1830,3 +2045,4 @@ export default function ComprasPage() {
     </div>
   );
 }
+

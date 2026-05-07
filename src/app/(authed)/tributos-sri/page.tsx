@@ -1163,7 +1163,7 @@ export default function TributosSriPage() {
       frequency: 'Mensual',
       category: 'Módulos operativos' as const,
       content: (
-        <Card>
+        <Card className="overflow-hidden border-blue-100">
           <CardContent className="grid gap-4 px-0 pt-0 lg:grid-cols-2">
             <div className="space-y-4">
               <div className="grid gap-4 md:grid-cols-3">
@@ -1236,8 +1236,8 @@ export default function TributosSriPage() {
               </Card>
 
               <div className="grid gap-4 md:grid-cols-2">
-                <Card className="border-dashed">
-                  <CardHeader className="pb-3">
+                <Card className="border-blue-100">
+                  <CardHeader className="border-b border-blue-100 bg-blue-50/70 pb-3">
                     <CardTitle className="text-base">Ventas del período</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3">
@@ -1248,8 +1248,8 @@ export default function TributosSriPage() {
                   </CardContent>
                 </Card>
 
-                <Card className="border-dashed">
-                  <CardHeader className="pb-3">
+                <Card className="border-blue-100">
+                  <CardHeader className="border-b border-blue-100 bg-blue-50/70 pb-3">
                     <CardTitle className="text-base">Compras del período</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3">
@@ -1273,8 +1273,8 @@ export default function TributosSriPage() {
                 <MetricCard label="Casillero 902" value={formatMoney(form104Result.resumen.cas902)} tone={form104Result.resumen.cas902 > 0 ? 'danger' : 'neutral'} />
               </div>
 
-              <Card>
-                <CardHeader>
+              <Card className="overflow-hidden border-blue-100">
+                <CardHeader className="border-b border-blue-100 bg-blue-50/70">
                   <CardTitle className="text-base">Trazabilidad documental 104</CardTitle>
                   <CardDescription>
                     Compras, facturas y notas de credito que alimentan el IVA mensual.
@@ -1328,8 +1328,8 @@ export default function TributosSriPage() {
                 </CardContent>
               </Card>
 
-              <Card className="border-dashed">
-                <CardHeader className="pb-3">
+              <Card className="border-blue-100">
+                <CardHeader className="border-b border-blue-100 bg-blue-50/70 pb-3">
                   <CardTitle className="text-base">Casilleros principales</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2 text-sm">
@@ -1401,7 +1401,7 @@ export default function TributosSriPage() {
       frequency: 'Anual',
       category: 'Módulos operativos' as const,
       content: (
-        <Card>
+        <Card className="overflow-hidden border-blue-100">
           <CardContent className="space-y-4 px-0 pt-0">
             <div className="grid gap-4 md:grid-cols-4">
               <FieldNumber label="Año fiscal" value={anticipoForm.anio} onChange={(value) => setAnticipoForm((c) => ({ ...c, anio: value }))} />
@@ -1424,8 +1424,8 @@ export default function TributosSriPage() {
             </div>
 
             <div className="grid gap-4 lg:grid-cols-2">
-              <Card className="border-dashed">
-                <CardHeader className="pb-3">
+              <Card className="border-blue-100">
+                <CardHeader className="border-b border-blue-100 bg-blue-50/70 pb-3">
                   <CardTitle className="text-base">Desglose de la fórmula</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2 text-sm">
@@ -1438,8 +1438,8 @@ export default function TributosSriPage() {
                 </CardContent>
               </Card>
 
-              <Card className="border-dashed">
-                <CardHeader className="pb-3">
+              <Card className="border-blue-100">
+                <CardHeader className="border-b border-blue-100 bg-blue-50/70 pb-3">
                   <CardTitle className="text-base">Liquidación final en abril</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2 text-sm">
@@ -1473,7 +1473,7 @@ export default function TributosSriPage() {
       frequency: 'Mensual',
       category: 'Módulos operativos' as const,
       content: (
-        <Card>
+        <Card className="overflow-hidden border-blue-100">
           <CardContent className="space-y-4 px-0 pt-0">
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
               <div className="space-y-2">
@@ -1582,7 +1582,7 @@ export default function TributosSriPage() {
 
   return (
     <div className="flex h-full flex-col bg-background">
-      <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-6">
+      <header className="form-ribbon flex h-16 shrink-0 items-center justify-between border-b border-blue-100 px-6">
         <div className="flex items-center gap-4">
           <SidebarTrigger className="md:hidden" />
           <div className="flex flex-col">
@@ -1668,7 +1668,7 @@ export default function TributosSriPage() {
           </Card>
 
           <div className="grid gap-4 md:grid-cols-3">
-            <Card>
+            <Card className="border-blue-100 bg-blue-50/30">
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-medium">Dónde quedó integrado</CardTitle>
               </CardHeader>
@@ -1678,7 +1678,7 @@ export default function TributosSriPage() {
                 <p>• ATS: registro transaccional y exportación lista para SRI.</p>
               </CardContent>
             </Card>
-            <Card>
+            <Card className="border-blue-100 bg-blue-50/30">
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-medium">Parámetros activos</CardTitle>
               </CardHeader>
@@ -1693,7 +1693,7 @@ export default function TributosSriPage() {
                 </div>
               </CardContent>
             </Card>
-            <Card>
+            <Card className="border-blue-100 bg-blue-50/30">
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm font-medium">Salida contable</CardTitle>
               </CardHeader>

@@ -275,7 +275,7 @@ export default function LibroDiarioPage() {
   return (
     <>
       <div className="flex h-full flex-col bg-background">
-        <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-6">
+        <header className="form-ribbon flex h-16 shrink-0 items-center justify-between border-b border-blue-100 px-6">
           <div className="flex items-center gap-4">
             <SidebarTrigger className="md:hidden" />
             <div className="flex flex-col">
@@ -400,7 +400,7 @@ export default function LibroDiarioPage() {
 
             {totalAsientos > 0 && (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <Card className="rounded-[5px]">
+                <Card className="rounded-[5px] border-blue-100 bg-blue-50/30">
                   <CardContent className="flex items-center justify-between p-4">
                     <div>
                       <p className="text-sm font-medium text-muted-foreground">Total Asientos</p>
@@ -409,7 +409,7 @@ export default function LibroDiarioPage() {
                     <CalendarDays className="h-8 w-8 text-muted-foreground" />
                   </CardContent>
                 </Card>
-                <Card className="rounded-[5px]">
+                <Card className="rounded-[5px] border-red-100 bg-red-50/30">
                   <CardContent className="flex items-center justify-between p-4">
                     <div>
                       <p className="text-sm font-medium text-muted-foreground">Total Débitos</p>
@@ -418,7 +418,7 @@ export default function LibroDiarioPage() {
                     <ArrowUpRight className="h-6 w-6 text-red-500" />
                   </CardContent>
                 </Card>
-                <Card className="rounded-[5px]">
+                <Card className="rounded-[5px] border-green-100 bg-green-50/30">
                   <CardContent className="flex items-center justify-between p-4">
                     <div>
                       <p className="text-sm font-medium text-muted-foreground">Total Créditos</p>
@@ -427,7 +427,7 @@ export default function LibroDiarioPage() {
                     <ArrowDownLeft className="h-6 w-6 text-green-500" />
                   </CardContent>
                 </Card>
-                <Card className="rounded-[5px]">
+                <Card className="rounded-[5px] border-blue-100 bg-blue-50/30">
                   <CardContent className="flex items-center justify-between p-4">
                     <div>
                       <p className="text-sm font-medium text-muted-foreground">Balance</p>
@@ -462,7 +462,7 @@ export default function LibroDiarioPage() {
                     </div>
 
                     {groupedAsientos[date].map((asiento) => (
-                      <Card key={asiento.id} className="overflow-hidden rounded-[5px] shadow-sm">
+                      <Card key={asiento.id} className="overflow-hidden rounded-[5px] border-blue-100 shadow-sm">
                         <CardContent className="p-4">
                           <div className="flex items-start justify-between gap-4">
                             <div className="flex-grow space-y-1.5">
