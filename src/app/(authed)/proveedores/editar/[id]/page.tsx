@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { collection, doc, getDocs, orderBy, query, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -94,6 +94,12 @@ export default function EditarProveedorPage() {
   const [estado, setEstado] = useState<'Activo' | 'Inactivo'>('Activo');
   const [isSaving, setIsSaving] = useState(false);
   const [compras, setCompras] = useState<CompraProveedor[]>([]);
+  const [purchaseTotals, setPurchaseTotals] = useState({
+    count: 0,
+    totalComprado: 0,
+    totalPagado: 0,
+    saldoPendiente: 0,
+  });
   const [loadingCompras, setLoadingCompras] = useState(false);
 
   useEffect(() => {
@@ -109,20 +115,22 @@ export default function EditarProveedorPage() {
 
   useEffect(() => {
     async function loadComprasProveedor() {
-      if (!firestore || !userProfile?.activeCompanyId || !providerId) return;
+      if (!user || !userProfile?.activeCompanyId || !providerId) return;
 
       setLoadingCompras(true);
       try {
-        const comprasSnap = await getDocs(
-          query(
-            collection(firestore, 'companies', userProfile.activeCompanyId, 'compras'),
-            orderBy('createdAt', 'desc')
-          )
+        const token = await user.getIdToken();
+        const response = await fetch(
+          `/api/proveedores/${providerId}/purchases?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+          { headers: { Authorization: `Bearer ${token}` } }
         );
-        setCompras(
-          comprasSnap.docs
-            .map((item) => ({ id: item.id, ...(item.data() as Omit<CompraProveedor, 'id'>) }))
-            .filter((compra: CompraProveedor & { proveedorId?: string }) => compra.proveedorId === providerId)
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || 'No se pudieron cargar compras del proveedor.');
+        }
+        setCompras(result.compras ?? []);
+        setPurchaseTotals(
+          result.totals ?? { count: 0, totalComprado: 0, totalPagado: 0, saldoPendiente: 0 }
         );
       } finally {
         setLoadingCompras(false);
@@ -130,7 +138,7 @@ export default function EditarProveedorPage() {
     }
 
     void loadComprasProveedor();
-  }, [firestore, providerId, userProfile?.activeCompanyId]);
+  }, [providerId, user, userProfile?.activeCompanyId]);
 
   const handleSave = async () => {
     if (!providerDocRef || !nombre.trim() || !ruc.trim() || !email.trim()) {
@@ -181,9 +189,6 @@ export default function EditarProveedorPage() {
     }
   };
 
-  const totalComprado = compras.reduce((sum, compra) => sum + numberValue(compra.total), 0);
-  const totalPagado = compras.reduce((sum, compra) => sum + numberValue(compra.pagosTotal), 0);
-  const saldoPendiente = compras.reduce((sum, compra) => sum + compraBalance(compra), 0);
   const ultimaCompra = compras[0] ?? null;
   const ultimoItem = ultimaCompra?.items?.[0] ?? null;
 
@@ -321,10 +326,10 @@ export default function EditarProveedorPage() {
           </CardHeader>
           <CardContent className="space-y-5">
             <div className="grid gap-4 md:grid-cols-4">
-              <ProviderMetric label="Compras" value={loadingCompras ? '...' : String(compras.length)} />
-              <ProviderMetric label="Total comprado" value={loadingCompras ? '...' : formatCurrency(totalComprado)} />
-              <ProviderMetric label="Pagado" value={loadingCompras ? '...' : formatCurrency(totalPagado)} />
-              <ProviderMetric label="Saldo pendiente" value={loadingCompras ? '...' : formatCurrency(saldoPendiente)} danger />
+              <ProviderMetric label="Compras" value={loadingCompras ? '...' : String(purchaseTotals.count)} />
+              <ProviderMetric label="Total comprado" value={loadingCompras ? '...' : formatCurrency(purchaseTotals.totalComprado)} />
+              <ProviderMetric label="Pagado" value={loadingCompras ? '...' : formatCurrency(purchaseTotals.totalPagado)} />
+              <ProviderMetric label="Saldo pendiente" value={loadingCompras ? '...' : formatCurrency(purchaseTotals.saldoPendiente)} danger />
             </div>
 
             {ultimaCompra && (

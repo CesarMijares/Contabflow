@@ -4,12 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
-  collection,
-  getDocs,
-  orderBy,
-  query,
-} from 'firebase/firestore';
-import {
   CalendarDays,
   FileCheck2,
   FileImage,
@@ -66,7 +60,6 @@ import {
 } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
-import { db } from '@/lib/firebase';
 import { evaluateAccess } from '@/lib/access-control';
 
 type Proveedor = {
@@ -434,70 +427,27 @@ export default function ComprasPage() {
   );
 
   const cargar = useCallback(async () => {
-    if (!companyId) {
+    if (!companyId || !user) {
       setLoading(false);
       return;
     }
 
     setLoading(true);
     try {
-      const [proveedoresSnap, productosSnap, cuentasSnap, comprasSnap] = await Promise.all([
-        getDocs(query(collection(db, 'companies', companyId, 'proveedores'), orderBy('nombre'))),
-        getDocs(query(collection(db, 'companies', companyId, 'productos'), orderBy('nombre'))),
-        getDocs(query(collection(db, 'companies', companyId, 'chart_of_accounts'), orderBy('code'))),
-        getDocs(query(collection(db, 'companies', companyId, 'compras'), orderBy('createdAt', 'desc'))),
-      ]);
-
-      setProveedores(
-        proveedoresSnap.docs.map((docSnap) => ({
-          id: docSnap.id,
-          nombre: docSnap.data().nombre ?? docSnap.data().razon_social ?? '',
-          ruc: docSnap.data().ruc ?? '',
-          email: docSnap.data().email ?? '',
-          telefono: docSnap.data().telefono ?? '',
-          estado: docSnap.data().estado ?? 'Activo',
-        }))
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/compras/list?companyId=${encodeURIComponent(companyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
       );
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo cargar compras.');
+      }
 
-      setProductos(
-        productosSnap.docs.map((docSnap) => ({
-          id: docSnap.id,
-          ...docSnap.data(),
-        })) as Producto[]
-      );
-
-      setCuentas(
-        cuentasSnap.docs.map((docSnap) => ({
-          id: docSnap.id,
-          code: docSnap.data().code ?? docSnap.id,
-          name: docSnap.data().name ?? '',
-          type: docSnap.data().type ?? '',
-          isActive: docSnap.data().isActive !== false,
-          acceptsEntries: docSnap.data().acceptsEntries,
-        }))
-      );
-
-      setComprasHistoricas(
-        comprasSnap.docs.map((docSnap) => ({
-          id: docSnap.id,
-          proveedorId: docSnap.data().proveedorId,
-          proveedorNombre: docSnap.data().proveedorNombre,
-          proveedorRuc: docSnap.data().proveedorRuc,
-          fecha: docSnap.data().fecha,
-          numeroDocumento: docSnap.data().numeroDocumento,
-          subtotal: docSnap.data().subtotal,
-          iva: docSnap.data().iva,
-          total: docSnap.data().total,
-          estado: docSnap.data().estado,
-          formaPago: docSnap.data().formaPago,
-          accountingStatus: docSnap.data().accountingStatus,
-          journalEntryId: docSnap.data().journalEntryId,
-          facturaImagenUrl: docSnap.data().facturaImagenUrl,
-          facturaImagenPathname: docSnap.data().facturaImagenPathname,
-          facturaImagenNombre: docSnap.data().facturaImagenNombre,
-          items: docSnap.data().items ?? [],
-        }))
-      );
+      setProveedores(result.proveedores ?? []);
+      setProductos((result.productos ?? []) as Producto[]);
+      setCuentas(result.cuentas ?? []);
+      setComprasHistoricas(result.compras ?? []);
     } catch (error) {
       console.error('Error cargando compras:', error);
       toast({
@@ -508,7 +458,7 @@ export default function ComprasPage() {
     } finally {
       setLoading(false);
     }
-  }, [companyId, toast]);
+  }, [companyId, toast, user]);
 
   useEffect(() => {
     void cargar();

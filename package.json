@@ -10,7 +10,7 @@
     "start": "next start",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
     "typecheck": "tsc --noEmit",
-    "test:accounting": "node --test tests/accounting-flows.test.mjs"
+    "test:accounting": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@vercel/blob": "^2.3.0",

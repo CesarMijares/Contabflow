@@ -1,0 +1,94 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+
+const readString = (value: unknown) => String(value ?? '').trim();
+
+export async function GET(request: NextRequest) {
+  try {
+    const authHeader = request.headers.get('authorization');
+    if (!authHeader?.startsWith('Bearer ')) {
+      return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
+    }
+
+    const token = authHeader.split('Bearer ')[1];
+    const decoded = await adminAuth.verifyIdToken(token);
+    const companyId = readString(request.nextUrl.searchParams.get('companyId'));
+
+    if (!companyId) {
+      return NextResponse.json({ error: 'companyId es obligatorio.' }, { status: 400 });
+    }
+
+    await requireCompanyRole(
+      companyId,
+      decoded.uid,
+      ['owner', 'admin', 'accountant', 'contador'],
+      'Tu rol no permite consultar compras.'
+    );
+    await requireCompanyPlan(companyId, 'basic', 'Compras', 'consultar compras');
+
+    const companyRef = adminDb.collection('companies').doc(companyId);
+    const [proveedoresSnap, productosSnap, cuentasSnap, comprasSnap] = await Promise.all([
+      companyRef.collection('proveedores').orderBy('nombre').get(),
+      companyRef.collection('productos').orderBy('nombre').get(),
+      companyRef.collection('chart_of_accounts').orderBy('code').get(),
+      companyRef.collection('compras').orderBy('createdAt', 'desc').get(),
+    ]);
+
+    return NextResponse.json({
+      proveedores: proveedoresSnap.docs.map((docSnap) => {
+        const data = docSnap.data();
+        return {
+          id: docSnap.id,
+          nombre: data.nombre ?? data.razon_social ?? '',
+          ruc: data.ruc ?? '',
+          email: data.email ?? '',
+          telefono: data.telefono ?? '',
+          estado: data.estado ?? 'Activo',
+        };
+      }),
+      productos: productosSnap.docs.map((docSnap) => ({
+        id: docSnap.id,
+        ...docSnap.data(),
+      })),
+      cuentas: cuentasSnap.docs.map((docSnap) => {
+        const data = docSnap.data();
+        return {
+          id: docSnap.id,
+          code: data.code ?? docSnap.id,
+          name: data.name ?? '',
+          type: data.type ?? '',
+          isActive: data.isActive !== false,
+          acceptsEntries: data.acceptsEntries,
+        };
+      }),
+      compras: comprasSnap.docs.map((docSnap) => {
+        const data = docSnap.data();
+        return {
+          id: docSnap.id,
+          proveedorId: data.proveedorId,
+          proveedorNombre: data.proveedorNombre,
+          proveedorRuc: data.proveedorRuc,
+          fecha: data.fecha,
+          numeroDocumento: data.numeroDocumento,
+          subtotal: data.subtotal,
+          iva: data.iva,
+          total: data.total,
+          estado: data.estado,
+          formaPago: data.formaPago,
+          accountingStatus: data.accountingStatus,
+          journalEntryId: data.journalEntryId,
+          facturaImagenUrl: data.facturaImagenUrl,
+          facturaImagenPathname: data.facturaImagenPathname,
+          facturaImagenNombre: data.facturaImagenNombre,
+          items: data.items ?? [],
+        };
+      }),
+    });
+  } catch (error: any) {
+    return NextResponse.json(
+      { error: error.message || 'No se pudo cargar compras.' },
+      { status: 500 }
+    );
+  }
+}
