@@ -5,12 +5,6 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
-  doc,
-  increment,
-  serverTimestamp,
-  writeBatch,
-} from 'firebase/firestore';
-import {
   ArrowLeft,
   ExternalLink,
   FileImage,
@@ -36,11 +30,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useAuth } from '@/contexts/auth-context';
-import { db } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
-import { createAuditRecordClient } from '@/lib/audit-client';
 import { evaluateAccess } from '@/lib/access-control';
-import { reverseJournalEntry } from '@/services/accounting-service';
 
 type Cuenta = {
   id: string;
@@ -73,6 +64,7 @@ type Compra = {
   facturaImagenNombre?: string | null;
   accountingStatus?: string | null;
   journalEntryId?: string | null;
+  reverseEntryId?: string | null;
   reversalJournalEntryId?: string | null;
   canceledAt?: unknown;
   canceledBy?: string | null;
@@ -395,54 +387,27 @@ export default function CompraDetallePage() {
 
     setCanceling(true);
     try {
-      let reversalJournalEntryId = compra.reversalJournalEntryId ?? null;
-
-      if (compra.journalEntryId && compra.accountingStatus === 'contabilizado') {
-        const reverseResult = await reverseJournalEntry({
+      const token = await getUserToken();
+      const response = await fetch(`/api/compras/${compra.id}/void`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
           companyId,
-          entryId: compra.journalEntryId,
-        });
-        reversalJournalEntryId = reverseResult.newEntryId || reverseResult.entryId || null;
-      }
-
-      const batch = writeBatch(db);
-      const compraRef = doc(db, 'companies', companyId, 'compras', compra.id);
-
-      batch.update(compraRef, {
-        estado: 'Anulada',
-        accountingStatus: reversalJournalEntryId ? 'reversado' : 'anulado',
-        reversalJournalEntryId,
-        canceledAt: serverTimestamp(),
-        canceledBy: user.uid,
-        updatedAt: serverTimestamp(),
+          reason: 'Anulacion manual desde ficha de compra',
+        }),
       });
-
-      for (const item of compra.items ?? []) {
-        if (!item.productoId) continue;
-        const qty = numberValue(item.cantidad);
-        if (qty <= 0) continue;
-        batch.update(doc(db, 'companies', companyId, 'productos', item.productoId), {
-          cantidad: increment(-qty),
-          updated_at: new Date().toISOString(),
-        });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo anular la compra.');
       }
-
-      await batch.commit();
-
-      await createAuditRecordClient({
-        firestore: db,
-        companyId,
-        user,
-        profile: userProfile,
-        action: 'ANULAR',
-        module: 'Compras',
-        description: `Anulo compra ${compra.numeroDocumento || compra.id} por ${formatCurrency(compra.total)}${reversalJournalEntryId ? ` y genero reverso ${reversalJournalEntryId}` : ''}.`,
-      });
 
       toast({
         title: 'Compra anulada',
-        description: reversalJournalEntryId
-          ? `Se desconto inventario y se genero reverso ${reversalJournalEntryId}.`
+        description: result.reverseEntryId
+          ? `Se desconto inventario y se genero reverso ${result.reverseEntryId}.`
           : 'Se desconto inventario y la compra quedo anulada.',
       });
 
@@ -839,9 +804,9 @@ export default function CompraDetallePage() {
                         </Link>
                       </Button>
                     )}
-                    {compra.reversalJournalEntryId && (
+                    {(compra.reversalJournalEntryId || compra.reverseEntryId) && (
                       <Button asChild variant="outline" className="w-full rounded-[3px]">
-                        <Link href={`/libro-diario/${compra.reversalJournalEntryId}`}>
+                        <Link href={`/libro-diario/${compra.reversalJournalEntryId || compra.reverseEntryId}`}>
                           <ExternalLink className="mr-2 h-4 w-4" />
                           Abrir reverso
                         </Link>

@@ -1,0 +1,218 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { FieldValue } from 'firebase-admin/firestore';
+import { createAuditRecordAdmin } from '@/lib/audit-admin';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+
+type Params = { params: Promise<{ compraId: string }> };
+
+const numberValue = (value: unknown) => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const normalize = (value: string) =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+const roundMoney = (value: unknown) => Math.round(numberValue(value) * 100) / 100;
+
+const isReversedPayment = (payment: any) =>
+  normalize(String(payment.status || payment.estado || '')).includes('revers');
+
+export async function POST(request: NextRequest, { params }: Params) {
+  try {
+    const authHeader = request.headers.get('authorization');
+    if (!authHeader?.startsWith('Bearer ')) {
+      return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
+    }
+
+    const token = authHeader.split('Bearer ')[1];
+    const decoded = await adminAuth.verifyIdToken(token);
+    const { compraId } = await params;
+    const body = await request.json().catch(() => ({}));
+    const companyId = String(body.companyId || '').trim();
+    const reason = String(body.reason || '').trim();
+
+    if (!companyId || !compraId) {
+      return NextResponse.json(
+        { error: 'companyId y compraId son obligatorios.' },
+        { status: 400 }
+      );
+    }
+
+    await requireCompanyRole(
+      companyId,
+      decoded.uid,
+      ['owner', 'admin', 'accountant', 'contador'],
+      'Tu rol no permite anular compras.'
+    );
+    await requireCompanyPlan(companyId, 'basic', 'Compras', 'anular compras');
+
+    const companyRef = adminDb.collection('companies').doc(companyId);
+    const compraRef = companyRef.collection('compras').doc(compraId);
+    const compraSnap = await compraRef.get();
+
+    if (!compraSnap.exists) {
+      return NextResponse.json({ error: 'Compra no encontrada.' }, { status: 404 });
+    }
+
+    const compra = compraSnap.data() || {};
+    if (normalize(String(compra.estado || '')).includes('anulad')) {
+      return NextResponse.json({ error: 'La compra ya esta anulada.' }, { status: 400 });
+    }
+
+    const paymentsSnap = await companyRef
+      .collection('payments_payable')
+      .where('compraId', '==', compraId)
+      .get();
+    const activePayments = paymentsSnap.docs.filter((item) => !isReversedPayment(item.data()));
+    const activePaid = activePayments.reduce((sum, item) => sum + numberValue(item.data().amount), 0);
+
+    if (roundMoney(activePaid) > 0) {
+      return NextResponse.json(
+        { error: 'No se puede anular una compra con pagos activos. Reversa los pagos primero.' },
+        { status: 400 }
+      );
+    }
+
+    const items: Array<{ productoId?: string; cantidad?: number; nombre?: string }> = Array.isArray(compra.items)
+      ? compra.items
+      : [];
+    const productRefs = items
+      .filter((item) => item.productoId && numberValue(item.cantidad) > 0)
+      .map((item) => ({
+        item,
+        ref: companyRef.collection('productos').doc(String(item.productoId)),
+      }));
+
+    const originalEntryId = String(compra.journalEntryId || '').trim();
+    const reverseEntryRef = originalEntryId ? companyRef.collection('journal_entries').doc() : null;
+    const originalLinesSnap = originalEntryId
+      ? await companyRef.collection('journal_lines').where('entryId', '==', originalEntryId).get()
+      : null;
+    const reverseLines =
+      originalLinesSnap?.docs.map((lineSnap) => {
+        const line = lineSnap.data();
+        return {
+          accountId: line.accountId || '',
+          accountCode: line.accountCode || '',
+          accountName: line.accountName || '',
+          debe: roundMoney(line.haber),
+          haber: roundMoney(line.debe),
+          detalle: `Reverso compra ${compra.numeroDocumento || compraId}`,
+        };
+      }) ?? [];
+    const totals = reverseLines.reduce(
+      (sum, line) => ({
+        debe: roundMoney(sum.debe + line.debe),
+        haber: roundMoney(sum.haber + line.haber),
+      }),
+      { debe: 0, haber: 0 }
+    );
+
+    if (reverseEntryRef && (reverseLines.length === 0 || Math.abs(totals.debe - totals.haber) > 0.01)) {
+      return NextResponse.json(
+        { error: 'No se pudo construir el asiento inverso de la compra.' },
+        { status: 400 }
+      );
+    }
+
+    await adminDb.runTransaction(async (tx) => {
+      const productSnaps = await Promise.all(productRefs.map(({ ref }) => tx.get(ref)));
+
+      productSnaps.forEach((productSnap, index) => {
+        if (!productSnap.exists) {
+          throw new Error(`El producto ${productRefs[index].item.nombre || productRefs[index].item.productoId} no existe.`);
+        }
+
+        const stock = numberValue(productSnap.data()?.cantidad);
+        const qty = numberValue(productRefs[index].item.cantidad);
+        if (stock + 0.000001 < qty) {
+          throw new Error(
+            `No hay stock suficiente para anular ${productRefs[index].item.nombre || productRefs[index].item.productoId}.`
+          );
+        }
+      });
+
+      if (reverseEntryRef) {
+        tx.set(reverseEntryRef, {
+          companyId,
+          date: new Date().toISOString().slice(0, 10),
+          description: `Reverso de compra ${compra.numeroDocumento || compraId}`,
+          status: 'POSTED',
+          reference: {
+            module: 'purchase_void',
+            operationId: compraId,
+            originalEntryId,
+          },
+          ref: {
+            module: 'purchase_void',
+            operationId: compraId,
+            originalEntryId,
+          },
+          totals,
+          lineCount: reverseLines.length,
+          isBalanced: true,
+          validationErrors: [],
+          createdBy: decoded.uid,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+
+        reverseLines.forEach((line) => {
+          tx.set(companyRef.collection('journal_lines').doc(), {
+            entryId: reverseEntryRef.id,
+            ...line,
+            createdAt: FieldValue.serverTimestamp(),
+          });
+        });
+      }
+
+      productRefs.forEach(({ ref, item }) => {
+        tx.update(ref, {
+          cantidad: numberValue(productSnaps[productRefs.findIndex((entry) => entry.ref.path === ref.path)].data()?.cantidad) - numberValue(item.cantidad),
+          updated_at: new Date().toISOString(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      });
+
+      tx.update(compraRef, {
+        estado: 'Anulada',
+        accountingStatus: reverseEntryRef ? 'reversado' : 'anulado',
+        reverseEntryId: reverseEntryRef?.id ?? null,
+        reversalJournalEntryId: reverseEntryRef?.id ?? null,
+        voidedAt: FieldValue.serverTimestamp(),
+        voidedBy: decoded.uid,
+        voidReason: reason || null,
+        canceledAt: FieldValue.serverTimestamp(),
+        canceledBy: decoded.uid,
+        pagosTotal: 0,
+        saldoPendiente: 0,
+        updatedAt: FieldValue.serverTimestamp(),
+        updatedBy: decoded.uid,
+      });
+    });
+
+    await createAuditRecordAdmin({
+      companyId,
+      uid: decoded.uid,
+      action: 'ANULAR',
+      module: 'Compras',
+      description: `Anulo compra ${compra.numeroDocumento || compraId}${reverseEntryRef ? ` con reverso ${reverseEntryRef.id}` : ''}.`,
+    });
+
+    return NextResponse.json({
+      success: true,
+      compraId,
+      reverseEntryId: reverseEntryRef?.id ?? null,
+    });
+  } catch (error: any) {
+    return NextResponse.json(
+      { error: error.message || 'No se pudo anular la compra.' },
+      { status: 500 }
+    );
+  }
+}

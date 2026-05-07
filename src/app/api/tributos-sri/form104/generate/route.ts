@@ -34,6 +34,19 @@ type MonthlyIvaSummary = {
   notasCreditoCount: number;
 };
 
+type SourceDetail = {
+  id: string;
+  type: 'compra' | 'factura' | 'notaCredito';
+  document: string;
+  thirdParty: string;
+  date: string;
+  base15: number;
+  base0: number;
+  iva: number;
+  status: string;
+  href: string;
+};
+
 const monthOptions = [
   'Enero',
   'Febrero',
@@ -201,6 +214,7 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
     ventas: [],
     compras: [],
   };
+  const sourceDetails: SourceDetail[] = [];
 
   comprasSnap.docs.forEach((item) => {
     const data = item.data();
@@ -208,9 +222,22 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
     if (isCancelledDocument(data)) return;
 
     const bases = splitTaxableAndZeroBases(data, tarifaIva);
+    const ivaDocumento = numberValue(data.iva ?? data.ivaTotal);
     summary.compras15 += bases.taxable;
     summary.compras0 += bases.zero;
     summary.comprasCount += 1;
+    sourceDetails.push({
+      id: item.id,
+      type: 'compra',
+      document: data.numeroDocumento || data.referencia || item.id,
+      thirdParty: data.proveedorNombre || data.proveedorRuc || 'Proveedor',
+      date: readTimestampLike(data.fecha ?? data.fechaCompra ?? data.createdAt) || '',
+      base15: money(bases.taxable),
+      base0: money(bases.zero),
+      iva: money(ivaDocumento),
+      status: data.estado || data.accountingStatus || '',
+      href: `/compras/${item.id}`,
+    });
 
     if (Array.isArray(data.items) && data.items.length > 0) {
       data.items.forEach((line: any) => {
@@ -239,9 +266,22 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
     if (isCancelledDocument(data)) return;
 
     const bases = splitTaxableAndZeroBases(data, tarifaIva);
+    const ivaDocumento = numberValue(data.iva ?? data.ivaTotal);
     summary.ventas15 += bases.taxable;
     summary.ventas0 += bases.zero;
     summary.facturasCount += 1;
+    sourceDetails.push({
+      id: item.id,
+      type: 'factura',
+      document: data.numeroFactura || data.numeroDocumento || data.secuencial || item.id,
+      thirdParty: data.clienteNombre || data.clienteRuc || 'Cliente',
+      date: readTimestampLike(data.fechaEmision ?? data.fecha ?? data.createdAt) || '',
+      base15: money(bases.taxable),
+      base0: money(bases.zero),
+      iva: money(ivaDocumento),
+      status: data.estado || data.estadoPago || data.accountingStatus || '',
+      href: `/facturacion/${item.id}`,
+    });
 
     const isCredit = normalize(String(data.estadoPago ?? data.formaPago ?? '')).includes('pendiente');
     if (Array.isArray(data.items) && data.items.length > 0) {
@@ -299,6 +339,18 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
         });
       }
     }
+    sourceDetails.push({
+      id: item.id,
+      type: 'notaCredito',
+      document: data.numeroDocumento || data.numeroNotaCredito || item.id,
+      thirdParty: data.proveedorNombre || data.clienteNombre || data.ruc || 'Tercero',
+      date: readTimestampLike(data.fecha ?? data.createdAt) || '',
+      base15: money(bases.taxable),
+      base0: money(bases.zero),
+      iva: money(numberValue(data.iva ?? data.ivaTotal)),
+      status: data.estado || data.accountingStatus || '',
+      href: `/notas-credito`,
+    });
     summary.notasCreditoCount += 1;
   });
 
@@ -313,6 +365,7 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
       notasCreditoRecibidas: money(summary.notasCreditoRecibidas),
     },
     source,
+    sourceDetails,
   };
 }
 
@@ -502,7 +555,12 @@ export async function POST(request: NextRequest) {
     );
     await requireCompanyPlan(companyId, 'pro', 'Tributos SRI', 'generar el formulario 104');
 
-    const { summary, source } = await buildMonthly104(companyId, year, monthNumber, tarifaIva);
+    const { summary, source, sourceDetails } = await buildMonthly104(
+      companyId,
+      year,
+      monthNumber,
+      tarifaIva
+    );
     const monthCode = String(monthNumber).padStart(2, '0');
     const result = calcularFormulario104({
       facturasVentas: source.ventas,
@@ -563,6 +621,7 @@ export async function POST(request: NextRequest) {
               compras: summary.comprasCount,
               notasCredito: summary.notasCreditoCount,
             },
+            sourceDetails,
             updatedAt: FieldValue.serverTimestamp(),
             updatedBy: decoded.uid,
             createdAt: FieldValue.serverTimestamp(),
@@ -587,6 +646,7 @@ export async function POST(request: NextRequest) {
       success: true,
       summary,
       source,
+      sourceDetails,
       result,
       saved: shouldSave,
       draftEntries,

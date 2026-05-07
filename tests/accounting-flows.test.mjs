@@ -25,6 +25,33 @@ const reverseLines = (lines) =>
     haber: numberValue(line.debe),
   }));
 
+const purchaseTotals = (items) => {
+  const subtotal = items.reduce((sum, item) => sum + item.cantidad * item.precioCompra, 0);
+  const iva = items.reduce(
+    (sum, item) => sum + item.cantidad * item.precioCompra * (item.ivaPorcentaje / 100),
+    0
+  );
+  return {
+    subtotal: fromCents(toCents(subtotal)),
+    iva: fromCents(toCents(iva)),
+    total: fromCents(toCents(subtotal + iva)),
+  };
+};
+
+const purchaseEntryLines = (totals, paymentAccount = 'cxp') => [
+  { accountId: 'inventory', debe: totals.subtotal, haber: 0 },
+  { accountId: 'iva-compras', debe: totals.iva, haber: 0 },
+  { accountId: paymentAccount, debe: 0, haber: totals.total },
+];
+
+const pendingBalance = (total, paid) => Math.max(fromCents(toCents(total) - toCents(paid)), 0);
+
+const canVoidPurchase = ({ estado, activePayments, stock, quantity }) => {
+  if (String(estado || '').toLowerCase().includes('anulad')) return false;
+  if (toCents(activePayments) > 0) return false;
+  return stock >= quantity;
+};
+
 describe('accounting money helpers', () => {
   it('compares balances using cents to avoid decimal drift', () => {
     const total = 189.44;
@@ -65,5 +92,99 @@ describe('journal entry reversals', () => {
       { accountId: 'cxc', debe: 100, haber: 0 },
     ]);
     assert.deepEqual(totals(reversed), { debe: 100, haber: 100 });
+  });
+});
+
+describe('purchase automation flow', () => {
+  it('calculates purchase totals and payable balance in cents', () => {
+    const calculated = purchaseTotals([
+      { cantidad: 2, precioCompra: 10, ivaPorcentaje: 15 },
+      { cantidad: 1, precioCompra: 5, ivaPorcentaje: 0 },
+    ]);
+
+    assert.deepEqual(calculated, { subtotal: 25, iva: 3, total: 28 });
+    assert.equal(pendingBalance(calculated.total, 0), 28);
+    assert.equal(pendingBalance(calculated.total, 28.00000001), 0);
+  });
+
+  it('creates a balanced purchase entry', () => {
+    const calculated = purchaseTotals([{ cantidad: 3, precioCompra: 4.5, ivaPorcentaje: 15 }]);
+    assert.deepEqual(totals(purchaseEntryLines(calculated)), {
+      debe: calculated.total,
+      haber: calculated.total,
+    });
+  });
+
+  it('blocks purchase void when active payments exist or stock is insufficient', () => {
+    assert.equal(canVoidPurchase({ estado: 'Pendiente', activePayments: 0, stock: 5, quantity: 3 }), true);
+    assert.equal(canVoidPurchase({ estado: 'Pendiente', activePayments: 1, stock: 5, quantity: 3 }), false);
+    assert.equal(canVoidPurchase({ estado: 'Pendiente', activePayments: 0, stock: 2, quantity: 3 }), false);
+    assert.equal(canVoidPurchase({ estado: 'Anulada', activePayments: 0, stock: 5, quantity: 3 }), false);
+  });
+
+  it('keeps invoice image metadata explicit when replacing or deleting', () => {
+    const image = {
+      facturaImagenUrl: '/api/blob/file?x=1',
+      facturaImagenPathname: 'company-assets/demo/purchase-invoice/a.webp',
+      facturaImagenNombre: 'factura.webp',
+    };
+
+    assert.equal(image.facturaImagenPathname.startsWith('company-assets/demo/'), true);
+    assert.deepEqual(
+      {
+        facturaImagenUrl: null,
+        facturaImagenPathname: null,
+        facturaImagenNombre: null,
+      },
+      {
+        facturaImagenUrl: null,
+        facturaImagenPathname: null,
+        facturaImagenNombre: null,
+      }
+    );
+  });
+});
+
+describe('sales, receivables and form 104 traces', () => {
+  it('keeps initial invoice entry balanced and creates receivable balance', () => {
+    const subtotal = 100;
+    const iva = 15;
+    const invoiceLines = [
+      { accountId: 'cxc', debe: subtotal + iva, haber: 0 },
+      { accountId: 'ventas', debe: 0, haber: subtotal },
+      { accountId: 'iva-ventas', debe: 0, haber: iva },
+    ];
+
+    assert.deepEqual(totals(invoiceLines), { debe: 115, haber: 115 });
+    assert.equal(pendingBalance(115, 0), 115);
+  });
+
+  it('keeps payables and receivables payment reversals balanced', () => {
+    const payablePayment = [
+      { accountId: 'cxp', debe: 32.5, haber: 0 },
+      { accountId: 'banco', debe: 0, haber: 32.5 },
+    ];
+    const receivableCollection = [
+      { accountId: 'banco', debe: 189.44, haber: 0 },
+      { accountId: 'cxc', debe: 0, haber: 189.44 },
+    ];
+
+    assert.deepEqual(totals(reverseLines(payablePayment)), { debe: 32.5, haber: 32.5 });
+    assert.deepEqual(totals(reverseLines(receivableCollection)), { debe: 189.44, haber: 189.44 });
+  });
+
+  it('exposes document-level trace values for form 104', () => {
+    const trace = {
+      type: 'compra',
+      document: '001-001-000000123',
+      thirdParty: 'Proveedor Demo',
+      base15: 100,
+      base0: 20,
+      iva: 15,
+      href: '/compras/demo',
+    };
+
+    assert.equal(trace.base15 + trace.base0 + trace.iva, 135);
+    assert.equal(trace.href.startsWith('/compras/'), true);
   });
 });

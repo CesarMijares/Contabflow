@@ -397,6 +397,14 @@ export default function CuentasPorPagarPage() {
                           <TableCell>
                             <p className="font-medium">{purchase.proveedorNombre || 'Proveedor sin nombre'}</p>
                             <p className="text-xs text-muted-foreground">{purchase.proveedorRuc || 'Sin RUC'}</p>
+                            {purchase.proveedorId && (
+                              <Link
+                                href={`/proveedores/editar/${purchase.proveedorId}`}
+                                className="text-xs text-primary hover:underline"
+                              >
+                                Ver proveedor
+                              </Link>
+                            )}
                           </TableCell>
                           <TableCell>{purchase.numeroDocumento || 'Sin numero'}</TableCell>
                           <TableCell>{purchase.fecha || 'Sin fecha'}</TableCell>

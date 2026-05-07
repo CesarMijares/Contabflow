@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, orderBy, query, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -22,6 +22,8 @@ import { useAuth } from '@/contexts/auth-context';
 import { useDoc, useFirebase, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { createAuditRecordClient } from '@/lib/audit-client';
+import { Badge } from '@/components/ui/badge';
+import { Separator } from '@/components/ui/separator';
 
 type Proveedor = {
   id: string;
@@ -32,6 +34,40 @@ type Proveedor = {
   estado: 'Activo' | 'Inactivo';
   tipoId: 'ruc' | 'cedula' | 'pasaporte';
   direccion?: string;
+};
+
+type CompraProveedor = {
+  id: string;
+  fecha?: string;
+  numeroDocumento?: string | null;
+  total?: number;
+  pagosTotal?: number;
+  saldoPendiente?: number;
+  estado?: string;
+  journalEntryId?: string | null;
+  items?: Array<{
+    nombre?: string;
+    precioCompra?: number;
+    cantidad?: number;
+  }>;
+};
+
+const numberValue = (value: unknown) => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const formatCurrency = (value: unknown) =>
+  new Intl.NumberFormat('es-EC', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(numberValue(value));
+
+const compraBalance = (compra: CompraProveedor) => {
+  if (compra.saldoPendiente != null) return Math.max(numberValue(compra.saldoPendiente), 0);
+  return Math.max(numberValue(compra.total) - numberValue(compra.pagosTotal), 0);
 };
 
 export default function EditarProveedorPage() {
@@ -57,6 +93,8 @@ export default function EditarProveedorPage() {
   const [direccion, setDireccion] = useState('');
   const [estado, setEstado] = useState<'Activo' | 'Inactivo'>('Activo');
   const [isSaving, setIsSaving] = useState(false);
+  const [compras, setCompras] = useState<CompraProveedor[]>([]);
+  const [loadingCompras, setLoadingCompras] = useState(false);
 
   useEffect(() => {
     if (!provider) return;
@@ -68,6 +106,31 @@ export default function EditarProveedorPage() {
     setDireccion(provider.direccion ?? '');
     setEstado(provider.estado ?? 'Activo');
   }, [provider]);
+
+  useEffect(() => {
+    async function loadComprasProveedor() {
+      if (!firestore || !userProfile?.activeCompanyId || !providerId) return;
+
+      setLoadingCompras(true);
+      try {
+        const comprasSnap = await getDocs(
+          query(
+            collection(firestore, 'companies', userProfile.activeCompanyId, 'compras'),
+            orderBy('createdAt', 'desc')
+          )
+        );
+        setCompras(
+          comprasSnap.docs
+            .map((item) => ({ id: item.id, ...(item.data() as Omit<CompraProveedor, 'id'>) }))
+            .filter((compra: CompraProveedor & { proveedorId?: string }) => compra.proveedorId === providerId)
+        );
+      } finally {
+        setLoadingCompras(false);
+      }
+    }
+
+    void loadComprasProveedor();
+  }, [firestore, providerId, userProfile?.activeCompanyId]);
 
   const handleSave = async () => {
     if (!providerDocRef || !nombre.trim() || !ruc.trim() || !email.trim()) {
@@ -117,6 +180,12 @@ export default function EditarProveedorPage() {
       setIsSaving(false);
     }
   };
+
+  const totalComprado = compras.reduce((sum, compra) => sum + numberValue(compra.total), 0);
+  const totalPagado = compras.reduce((sum, compra) => sum + numberValue(compra.pagosTotal), 0);
+  const saldoPendiente = compras.reduce((sum, compra) => sum + compraBalance(compra), 0);
+  const ultimaCompra = compras[0] ?? null;
+  const ultimoItem = ultimaCompra?.items?.[0] ?? null;
 
   if (isLoading) {
     return (
@@ -245,7 +314,98 @@ export default function EditarProveedorPage() {
             </Button>
           </CardFooter>
         </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="font-headline text-xl">Compras y cuentas por pagar</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            <div className="grid gap-4 md:grid-cols-4">
+              <ProviderMetric label="Compras" value={loadingCompras ? '...' : String(compras.length)} />
+              <ProviderMetric label="Total comprado" value={loadingCompras ? '...' : formatCurrency(totalComprado)} />
+              <ProviderMetric label="Pagado" value={loadingCompras ? '...' : formatCurrency(totalPagado)} />
+              <ProviderMetric label="Saldo pendiente" value={loadingCompras ? '...' : formatCurrency(saldoPendiente)} danger />
+            </div>
+
+            {ultimaCompra && (
+              <div className="rounded-md border p-4 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-semibold">Ultima compra</p>
+                    <p className="text-muted-foreground">
+                      {ultimaCompra.numeroDocumento || 'Sin documento'} | {ultimaCompra.fecha || 'Sin fecha'}
+                    </p>
+                  </div>
+                  <Badge variant={compraBalance(ultimaCompra) > 0 ? 'outline' : 'default'}>
+                    {ultimaCompra.estado || 'Sin estado'}
+                  </Badge>
+                </div>
+                <Separator className="my-3" />
+                <div className="grid gap-3 md:grid-cols-3">
+                  <span>Total: {formatCurrency(ultimaCompra.total)}</span>
+                  <span>Saldo: {formatCurrency(compraBalance(ultimaCompra))}</span>
+                  <span>
+                    Ultimo precio: {ultimoItem?.nombre || 'Sin producto'}{' '}
+                    {ultimoItem ? formatCurrency(ultimoItem.precioCompra) : ''}
+                  </span>
+                </div>
+                <div className="mt-3 flex justify-end">
+                  <Button asChild variant="outline" size="sm" className="rounded-[3px]">
+                    <Link href={`/compras/${ultimaCompra.id}`}>Abrir compra</Link>
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {compras.length > 0 ? (
+              <div className="grid gap-3 md:grid-cols-2">
+                {compras.slice(0, 6).map((compra) => (
+                  <div key={compra.id} className="rounded-md border p-3 text-sm">
+                    <div className="flex justify-between gap-3">
+                      <div>
+                        <p className="font-medium">{compra.numeroDocumento || 'Sin documento'}</p>
+                        <p className="text-xs text-muted-foreground">{compra.fecha || 'Sin fecha'}</p>
+                      </div>
+                      <span className={compraBalance(compra) > 0 ? 'font-semibold text-red-600' : 'font-semibold text-green-700'}>
+                        {formatCurrency(compraBalance(compra))}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex justify-between gap-3 text-xs text-muted-foreground">
+                      <span>Total {formatCurrency(compra.total)}</span>
+                      <Link className="text-primary" href={`/compras/${compra.id}`}>
+                        Ver ficha
+                      </Link>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+                Este proveedor aun no tiene compras registradas.
+              </div>
+            )}
+          </CardContent>
+        </Card>
       </div>
+    </div>
+  );
+}
+
+function ProviderMetric({
+  label,
+  value,
+  danger = false,
+}: {
+  label: string;
+  value: string;
+  danger?: boolean;
+}) {
+  return (
+    <div className="rounded-md border bg-card p-4">
+      <p className="text-sm text-muted-foreground">{label}</p>
+      <p className={danger ? 'mt-1 text-xl font-bold text-red-600' : 'mt-1 text-xl font-semibold'}>
+        {value}
+      </p>
     </div>
   );
 }

@@ -5,12 +5,9 @@ import Image from 'next/image';
 import Link from 'next/link';
 import {
   collection,
-  doc,
   getDocs,
   orderBy,
   query,
-  serverTimestamp,
-  updateDoc,
 } from 'firebase/firestore';
 import {
   CalendarDays,
@@ -402,6 +399,12 @@ export default function ComprasPage() {
   const [facturaImageFile, setFacturaImageFile] = useState<File | null>(null);
   const [facturaImagePreview, setFacturaImagePreview] = useState<string | null>(null);
   const [busquedaFactura, setBusquedaFactura] = useState('');
+  const [historialProveedorId, setHistorialProveedorId] = useState('todos');
+  const [historialEstado, setHistorialEstado] = useState('todos');
+  const [historialFechaDesde, setHistorialFechaDesde] = useState('');
+  const [historialFechaHasta, setHistorialFechaHasta] = useState('');
+  const [historialMontoMin, setHistorialMontoMin] = useState('');
+  const [historialMontoMax, setHistorialMontoMax] = useState('');
   const [compraDetalle, setCompraDetalle] = useState<CompraHistorica | null>(null);
   const [imageViewerCompra, setImageViewerCompra] = useState<CompraHistorica | null>(null);
   const [updatingInvoiceImage, setUpdatingInvoiceImage] = useState(false);
@@ -571,12 +574,28 @@ export default function ComprasPage() {
 
   const comprasFiltradas = useMemo(() => {
     const term = normalize(busquedaFactura.trim());
-    if (!term) return comprasHistoricas.slice(0, 8);
+    const montoMin = historialMontoMin === '' ? null : numberValue(historialMontoMin);
+    const montoMax = historialMontoMax === '' ? null : numberValue(historialMontoMax);
 
     return comprasHistoricas.filter((compra) => {
       const itemsText = (compra.items ?? [])
         .map((item) => `${item.codigo ?? ''} ${item.nombre ?? ''}`)
         .join(' ');
+      const fecha = compra.fecha ?? '';
+      const estado = normalize(compra.estado ?? '');
+      const totalCompra = numberValue(compra.total);
+
+      if (historialProveedorId !== 'todos' && compra.proveedorId !== historialProveedorId) {
+        return false;
+      }
+      if (historialEstado !== 'todos' && !estado.includes(normalize(historialEstado))) {
+        return false;
+      }
+      if (historialFechaDesde && fecha < historialFechaDesde) return false;
+      if (historialFechaHasta && fecha > historialFechaHasta) return false;
+      if (montoMin !== null && totalCompra < montoMin) return false;
+      if (montoMax !== null && totalCompra > montoMax) return false;
+      if (!term) return true;
 
       return (
         normalize(compra.numeroDocumento ?? '').includes(term) ||
@@ -585,7 +604,16 @@ export default function ComprasPage() {
         normalize(itemsText).includes(term)
       );
     });
-  }, [busquedaFactura, comprasHistoricas]);
+  }, [
+    busquedaFactura,
+    comprasHistoricas,
+    historialEstado,
+    historialFechaDesde,
+    historialFechaHasta,
+    historialMontoMax,
+    historialMontoMin,
+    historialProveedorId,
+  ]);
 
   const productoStats = useMemo(() => {
     const stats = new Map<string, { precio: number; fecha: string | null }>();
@@ -817,24 +845,6 @@ export default function ComprasPage() {
     setImageViewerCompra((current) => (current?.id === compraId ? updater(current) : current));
   };
 
-  const deleteBlobFile = async (pathname?: string | null) => {
-    if (!pathname || !companyId || !user) return;
-
-    const token = await user.getIdToken();
-    const response = await fetch('/api/blob/delete', {
-      method: 'DELETE',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ companyId, pathname }),
-    });
-    if (!response.ok) {
-      const result = await response.json().catch(() => null);
-      throw new Error(result?.error || 'No se pudo eliminar el archivo anterior.');
-    }
-  };
-
   const replaceCompraImage = async (compra: CompraHistorica, file: File | null) => {
     if (!file || !companyId || !user || !canWritePurchases) return;
 
@@ -877,20 +887,31 @@ export default function ComprasPage() {
         throw new Error(uploadResult?.error || 'No se pudo subir la imagen de la factura.');
       }
 
-      await updateDoc(doc(db, 'companies', companyId, 'compras', compra.id), {
-        facturaImagenUrl: String(uploadResult.downloadPath || ''),
-        facturaImagenPathname: String(uploadResult.pathname || ''),
-        facturaImagenNombre: file.name,
-        facturaImagenContentType: String(uploadResult.contentType || file.type || ''),
-        updatedAt: serverTimestamp(),
+      const response = await fetch(`/api/compras/${compra.id}/image/replace`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          companyId,
+          image: {
+            url: String(uploadResult.downloadPath || ''),
+            pathname: String(uploadResult.pathname || ''),
+            nombre: file.name,
+            contentType: String(uploadResult.contentType || file.type || ''),
+          },
+        }),
       });
-
-      await deleteBlobFile(compra.facturaImagenPathname);
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo vincular la imagen a la compra.');
+      }
 
       updateCompraImageState(compra.id, {
-        facturaImagenUrl: String(uploadResult.downloadPath || ''),
-        facturaImagenPathname: String(uploadResult.pathname || ''),
-        facturaImagenNombre: file.name,
+        facturaImagenUrl: result.image?.facturaImagenUrl ?? String(uploadResult.downloadPath || ''),
+        facturaImagenPathname: result.image?.facturaImagenPathname ?? String(uploadResult.pathname || ''),
+        facturaImagenNombre: result.image?.facturaImagenNombre ?? file.name,
       });
 
       toast({
@@ -915,15 +936,19 @@ export default function ComprasPage() {
 
     setUpdatingInvoiceImage(true);
     try {
-      const oldPathname = compra.facturaImagenPathname;
-      await updateDoc(doc(db, 'companies', companyId, 'compras', compra.id), {
-        facturaImagenUrl: null,
-        facturaImagenPathname: null,
-        facturaImagenNombre: null,
-        facturaImagenContentType: null,
-        updatedAt: serverTimestamp(),
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/compras/${compra.id}/image/delete`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ companyId }),
       });
-      await deleteBlobFile(oldPathname);
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo eliminar la imagen.');
+      }
 
       updateCompraImageState(compra.id, {
         facturaImagenUrl: null,
@@ -1209,10 +1234,100 @@ export default function ComprasPage() {
                     className="pl-9"
                   />
                 </div>
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  <div className="space-y-2">
+                    <Label>Proveedor</Label>
+                    <Select value={historialProveedorId} onValueChange={setHistorialProveedorId}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="todos">Todos los proveedores</SelectItem>
+                        {proveedores.map((proveedor) => (
+                          <SelectItem key={proveedor.id} value={proveedor.id}>
+                            {proveedor.nombre}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Estado</Label>
+                    <Select value={historialEstado} onValueChange={setHistorialEstado}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="todos">Todos los estados</SelectItem>
+                        <SelectItem value="pendiente">Pendiente</SelectItem>
+                        <SelectItem value="pagada">Pagada</SelectItem>
+                        <SelectItem value="anulada">Anulada</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-2">
+                      <Label>Desde</Label>
+                      <Input
+                        type="date"
+                        value={historialFechaDesde}
+                        onChange={(event) => setHistorialFechaDesde(event.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Hasta</Label>
+                      <Input
+                        type="date"
+                        value={historialFechaHasta}
+                        onChange={(event) => setHistorialFechaHasta(event.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-2">
+                      <Label>Monto min.</Label>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={historialMontoMin}
+                        onChange={(event) => setHistorialMontoMin(event.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Monto max.</Label>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={historialMontoMax}
+                        onChange={(event) => setHistorialMontoMax(event.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-end">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full rounded-[3px]"
+                      onClick={() => {
+                        setBusquedaFactura('');
+                        setHistorialProveedorId('todos');
+                        setHistorialEstado('todos');
+                        setHistorialFechaDesde('');
+                        setHistorialFechaHasta('');
+                        setHistorialMontoMin('');
+                        setHistorialMontoMax('');
+                      }}
+                    >
+                      Limpiar filtros
+                    </Button>
+                  </div>
+                </div>
 
                 {comprasFiltradas.length === 0 ? (
                   <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-                    No hay facturas que coincidan con la busqueda.
+                    No hay compras para los filtros aplicados.
                   </div>
                 ) : (
                   <div className="space-y-3">

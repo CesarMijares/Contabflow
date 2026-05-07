@@ -96,6 +96,19 @@ type Monthly104Source = {
   compras: Form104Purchase[];
 };
 
+type Monthly104SourceDetail = {
+  id: string;
+  type: 'compra' | 'factura' | 'notaCredito';
+  document: string;
+  thirdParty: string;
+  date: string;
+  base15: number;
+  base0: number;
+  iva: number;
+  status: string;
+  href: string;
+};
+
 type AnticipoIRState = {
   anio: number;
   activos: number;
@@ -436,6 +449,7 @@ export default function TributosSriPage() {
     ventas: [],
     compras: [],
   });
+  const [monthly104SourceDetails, setMonthly104SourceDetails] = useState<Monthly104SourceDetail[]>([]);
   const [savingAnticipo, setSavingAnticipo] = useState(false);
   const [creatingAccounts, setCreatingAccounts] = useState(false);
   const [loadingAtsData, setLoadingAtsData] = useState(false);
@@ -496,6 +510,7 @@ export default function TributosSriPage() {
 
       setMonthlyIvaSummary(summary);
       setMonthly104Source(source);
+      setMonthly104SourceDetails(result.sourceDetails ?? []);
       setIvaForm((current) => ({
         ...current,
         ventas15: ivaSafe(summary.ventas15),
@@ -937,6 +952,7 @@ export default function TributosSriPage() {
 
       setMonthlyIvaSummary(result.summary as MonthlyIvaSummary);
       setMonthly104Source(result.source as Monthly104Source);
+      setMonthly104SourceDetails(result.sourceDetails ?? []);
 
       toast({
         title: 'Declaracion 104 generada',
@@ -985,6 +1001,7 @@ export default function TributosSriPage() {
 
       setMonthlyIvaSummary(result.summary as MonthlyIvaSummary);
       setMonthly104Source(result.source as Monthly104Source);
+      setMonthly104SourceDetails(result.sourceDetails ?? []);
 
       toast({
         title: 'Borradores creados',
@@ -1255,6 +1272,61 @@ export default function TributosSriPage() {
                 <MetricCard label="Factor 563" value={`${(form104Result.compras.cas563 * 100).toFixed(2)}%`} />
                 <MetricCard label="Casillero 902" value={formatMoney(form104Result.resumen.cas902)} tone={form104Result.resumen.cas902 > 0 ? 'danger' : 'neutral'} />
               </div>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Trazabilidad documental 104</CardTitle>
+                  <CardDescription>
+                    Compras, facturas y notas de credito que alimentan el IVA mensual.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="overflow-x-auto rounded-md border">
+                    <table className="w-full text-sm">
+                      <thead className="bg-muted/50 text-left">
+                        <tr>
+                          <th className="px-3 py-2 font-semibold">Tipo</th>
+                          <th className="px-3 py-2 font-semibold">Documento</th>
+                          <th className="px-3 py-2 font-semibold">Tercero</th>
+                          <th className="px-3 py-2 font-semibold">Fecha</th>
+                          <th className="px-3 py-2 font-semibold">Base 15%</th>
+                          <th className="px-3 py-2 font-semibold">Base 0%</th>
+                          <th className="px-3 py-2 font-semibold">IVA</th>
+                          <th className="px-3 py-2 font-semibold">Estado</th>
+                          <th className="px-3 py-2 font-semibold">Ficha</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {monthly104SourceDetails.length > 0 ? (
+                          monthly104SourceDetails.map((item) => (
+                            <tr key={`${item.type}-${item.id}`} className="border-t">
+                              <td className="px-3 py-2 capitalize">{item.type}</td>
+                              <td className="px-3 py-2 font-medium">{item.document}</td>
+                              <td className="px-3 py-2">{item.thirdParty}</td>
+                              <td className="px-3 py-2">{item.date || '-'}</td>
+                              <td className="px-3 py-2">{formatMoney(item.base15)}</td>
+                              <td className="px-3 py-2">{formatMoney(item.base0)}</td>
+                              <td className="px-3 py-2">{formatMoney(item.iva)}</td>
+                              <td className="px-3 py-2">{item.status || '-'}</td>
+                              <td className="px-3 py-2">
+                                <Button asChild variant="outline" size="sm" className="rounded-[3px]">
+                                  <Link href={item.href}>Abrir</Link>
+                                </Button>
+                              </td>
+                            </tr>
+                          ))
+                        ) : (
+                          <tr>
+                            <td colSpan={9} className="px-3 py-10 text-center text-muted-foreground">
+                              Genera el IVA mensual para ver la trazabilidad por documento.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </CardContent>
+              </Card>
 
               <Card className="border-dashed">
                 <CardHeader className="pb-3">
