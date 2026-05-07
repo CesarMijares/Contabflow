@@ -20,7 +20,7 @@ import {
   ExternalLink,
   X,
 } from 'lucide-react';
-import { format } from 'date-fns';
+import { endOfMonth, format, startOfMonth } from 'date-fns';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -113,6 +113,8 @@ type CompraHistorica = {
   iva?: number;
   total?: number;
   estado?: string;
+  documentStatus?: string | null;
+  documentCorrectionType?: string | null;
   facturaImagenUrl?: string | null;
   facturaImagenPathname?: string | null;
   facturaImagenNombre?: string | null;
@@ -196,7 +198,7 @@ type OcrSuggestion = {
 };
 
 const PAYMENT_METHODS = [
-  { value: 'credito', label: 'CrÃ©dito proveedor' },
+  { value: 'credito', label: 'Crédito proveedor' },
   { value: 'efectivo', label: 'Efectivo' },
   { value: 'transferencia', label: 'Transferencia bancaria' },
 ] as const;
@@ -221,6 +223,14 @@ const numberValue = (value: unknown) => {
 };
 
 const normalizeDocumentNumber = (value: string) => value.trim().slice(0, 18);
+
+const getCurrentMonthRange = () => {
+  const now = new Date();
+  return {
+    from: format(startOfMonth(now), 'yyyy-MM-dd'),
+    to: format(endOfMonth(now), 'yyyy-MM-dd'),
+  };
+};
 
 const getVatRate = (producto: Producto) => {
   const rawRate = String(producto.tarifa_iva ?? '').toUpperCase();
@@ -445,8 +455,8 @@ export default function ComprasPage() {
   const [busquedaFactura, setBusquedaFactura] = useState('');
   const [historialProveedorId, setHistorialProveedorId] = useState('todos');
   const [historialEstado, setHistorialEstado] = useState('todos');
-  const [historialFechaDesde, setHistorialFechaDesde] = useState('');
-  const [historialFechaHasta, setHistorialFechaHasta] = useState('');
+  const [historialFechaDesde, setHistorialFechaDesde] = useState(() => getCurrentMonthRange().from);
+  const [historialFechaHasta, setHistorialFechaHasta] = useState(() => getCurrentMonthRange().to);
   const [historialMontoMin, setHistorialMontoMin] = useState('');
   const [historialMontoMax, setHistorialMontoMax] = useState('');
   const [compraDetalle, setCompraDetalle] = useState<CompraHistorica | null>(null);
@@ -1149,7 +1159,7 @@ export default function ComprasPage() {
                     maxLength={18}
                   />
                   <p className="text-xs text-muted-foreground">
-                    MÃ¡ximo 18 caracteres. {numeroDocumento.length}/18
+                    Máximo 18 caracteres. {numeroDocumento.length}/18
                   </p>
                 </div>
                 <div className="space-y-2 xl:col-span-4">
@@ -1178,7 +1188,7 @@ export default function ComprasPage() {
                         />
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium">{facturaImageFile?.name}</p>
-                          <p className="text-xs text-muted-foreground">Se guardara con la compra.</p>
+                          <p className="text-xs text-muted-foreground">Se guardará con la compra.</p>
                         </div>
                         <Button
                           type="button"
@@ -1192,7 +1202,7 @@ export default function ComprasPage() {
                       </div>
                     ) : (
                       <p className="text-sm text-muted-foreground">
-                        JPG, PNG o WebP hasta 5 MB. La imagen quedara vinculada a la factura.
+                        JPG, PNG o WebP hasta 5 MB. La imagen quedará vinculada a la factura.
                       </p>
                     )}
                   </div>
@@ -1207,7 +1217,7 @@ export default function ComprasPage() {
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-2 font-medium text-blue-950">
                           <FileSearch className="h-4 w-4" />
-                          Datos extraÃ­dos por OCR
+                          Datos extraídos por OCR
                         </div>
                         <Badge variant="outline">
                           Confianza {Math.round(numberValue(ocrSuggestion.extracted?.confidence) * 100)}%
@@ -1224,14 +1234,14 @@ export default function ComprasPage() {
                         </div>
                         <div>
                           <p className="text-xs text-muted-foreground">Documento</p>
-                          <p className="font-medium">{ocrSuggestion.extracted?.documentNumber || 'No leÃ­do'}</p>
+                          <p className="font-medium">{ocrSuggestion.extracted?.documentNumber || 'No leído'}</p>
                         </div>
                         <div>
                           <p className="text-xs text-muted-foreground">Fecha</p>
-                          <p className="font-medium">{ocrSuggestion.extracted?.issueDate || 'No leÃ­da'}</p>
+                          <p className="font-medium">{ocrSuggestion.extracted?.issueDate || 'No leída'}</p>
                         </div>
                         <div>
-                          <p className="text-xs text-muted-foreground">Total leÃ­do</p>
+                          <p className="text-xs text-muted-foreground">Total leído</p>
                           <p className="font-medium">{formatCurrency(numberValue(ocrSuggestion.extracted?.total))}</p>
                         </div>
                       </div>
@@ -1263,7 +1273,7 @@ export default function ComprasPage() {
                         </div>
                       )}
                       <p className="mt-3 text-xs text-muted-foreground">
-                        Al guardar, ContabFlow usarÃ¡ estos datos revisados para inventario, asiento automÃ¡tico y Formulario 104.
+                        Al guardar, ContabFlow usará estos datos revisados para inventario, asiento automático y Formulario 104.
                       </p>
                     </div>
                   )}
@@ -1277,7 +1287,7 @@ export default function ComprasPage() {
                   <div>
                     <CardTitle>Productos del proveedor</CardTitle>
                     <CardDescription>
-                      Muestra stock, Ãºltimo precio, Ãºltima compra y precio de venta actual.
+                      Muestra stock, último precio, última compra y precio de venta actual.
                     </CardDescription>
                   </div>
                   {proveedorSeleccionado && (
@@ -1293,7 +1303,7 @@ export default function ComprasPage() {
                   <Input
                     value={busqueda}
                     onChange={(event) => setBusqueda(event.target.value)}
-                    placeholder="Buscar por cÃ³digo, nombre o categorÃ­a..."
+                    placeholder="Buscar por código, nombre o categoría..."
                     className="pl-9"
                   />
                 </div>
@@ -1309,7 +1319,7 @@ export default function ComprasPage() {
                     <ShoppingBasket className="h-4 w-4" />
                     <AlertTitle>Selecciona un proveedor</AlertTitle>
                     <AlertDescription>
-                      Al seleccionar un proveedor verÃ¡s los productos vinculados y podrÃ¡s agregarlos a la compra.
+                      Al seleccionar un proveedor verás los productos vinculados y podrás agregarlos a la compra.
                     </AlertDescription>
                   </Alert>
                 ) : productosDelProveedor.length === 0 ? (
@@ -1326,12 +1336,12 @@ export default function ComprasPage() {
                       <TableHeader>
                         <TableRow>
                           <TableHead>Producto</TableHead>
-                          <TableHead>CategorÃ­a</TableHead>
+                          <TableHead>Categoría</TableHead>
                           <TableHead className="text-right">Stock</TableHead>
-                          <TableHead className="text-right">Ãšltimo costo</TableHead>
-                          <TableHead>Ãšltima compra</TableHead>
+                          <TableHead className="text-right">Último costo</TableHead>
+                          <TableHead>Última compra</TableHead>
                           <TableHead className="text-right">Venta actual</TableHead>
-                          <TableHead className="w-[110px] text-right">AcciÃ³n</TableHead>
+                          <TableHead className="w-[110px] text-right">Acción</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -1350,7 +1360,7 @@ export default function ComprasPage() {
                                   {producto.codigo_principal ?? producto.codigo ?? producto.id}
                                 </p>
                               </TableCell>
-                              <TableCell>{producto.categoria_nombre || 'Sin categorÃ­a'}</TableCell>
+                              <TableCell>{producto.categoria_nombre || 'Sin categoría'}</TableCell>
                               <TableCell className="text-right">
                                 {numberValue(producto.cantidad).toLocaleString('es-EC')} {producto.unidad_medida || 'u'}
                               </TableCell>
@@ -1476,11 +1486,12 @@ export default function ComprasPage() {
                       variant="outline"
                       className="w-full rounded-[3px]"
                       onClick={() => {
+                        const currentMonth = getCurrentMonthRange();
                         setBusquedaFactura('');
                         setHistorialProveedorId('todos');
                         setHistorialEstado('todos');
-                        setHistorialFechaDesde('');
-                        setHistorialFechaHasta('');
+                        setHistorialFechaDesde(currentMonth.from);
+                        setHistorialFechaHasta(currentMonth.to);
                         setHistorialMontoMin('');
                         setHistorialMontoMax('');
                       }}
@@ -1508,15 +1519,22 @@ export default function ComprasPage() {
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div className="min-w-0">
                               <p className="truncate font-semibold">
-                                {compra.numeroDocumento || 'Factura sin numero'}
+                                {compra.numeroDocumento || 'Factura sin número'}
                               </p>
                               <p className="truncate text-sm text-muted-foreground">
                                 {compra.proveedorNombre || 'Proveedor no registrado'}
                               </p>
                             </div>
-                            <Badge variant={compra.facturaImagenPathname ? 'default' : 'outline'}>
-                              {compra.facturaImagenPathname ? 'Con imagen' : 'Sin imagen'}
-                            </Badge>
+                            <div className="flex flex-wrap justify-end gap-2">
+                              {compra.documentStatus === 'Corregido' && (
+                                <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100">
+                                  Corregida
+                                </Badge>
+                              )}
+                              <Badge variant={compra.facturaImagenPathname ? 'default' : 'outline'}>
+                                {compra.facturaImagenPathname ? 'Con imagen' : 'Sin imagen'}
+                              </Badge>
+                            </div>
                           </div>
                           <div className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-3">
                             <span>Fecha: {compra.fecha || 'sin fecha'}</span>
@@ -1571,7 +1589,7 @@ export default function ComprasPage() {
               <CardContent className="space-y-4">
                 <Alert className="border-blue-200 bg-blue-50 text-blue-900">
                   <FileCheck2 className="h-4 w-4 text-blue-700" />
-                  <AlertTitle>Contabilidad automÃ¡tica</AlertTitle>
+                  <AlertTitle>Contabilidad automática</AlertTitle>
                   <AlertDescription>
                     Al registrar la compra se genera el asiento en Libro Diario: inventario al debe, IVA en compras al debe y la forma de pago al haber.
                   </AlertDescription>
@@ -1608,7 +1626,7 @@ export default function ComprasPage() {
                               {linea.codigo} | stock actual {linea.stockActual.toLocaleString('es-EC')} {linea.unidad}
                             </p>
                             <p className="mt-1 text-xs text-muted-foreground">
-                              Ãšltimo costo: {formatCurrency(linea.ultimoPrecioCompra)} | Ãšltima compra: {linea.ultimaCompra || 'sin registro'}
+                              Último costo: {formatCurrency(linea.ultimoPrecioCompra)} | Última compra: {linea.ultimaCompra || 'sin registro'}
                             </p>
                           </div>
                           <Button
@@ -1675,7 +1693,7 @@ export default function ComprasPage() {
                         </div>
 
                         <div className="mt-3 flex justify-between rounded-md bg-muted px-3 py-2 text-sm">
-                          <span>Subtotal lÃ­nea</span>
+                          <span>Subtotal línea</span>
                           <span className="font-semibold">
                             {formatCurrency(linea.cantidad * linea.precioCompra)}
                           </span>
@@ -1742,7 +1760,7 @@ export default function ComprasPage() {
                 <div className="rounded-md border p-4">
                   <p className="text-sm text-muted-foreground">Factura / referencia</p>
                   <p className="mt-1 text-xl font-semibold">
-                    {compraDetalle.numeroDocumento || 'Sin numero'}
+                    {compraDetalle.numeroDocumento || 'Sin número'}
                   </p>
                   <div className="mt-4 space-y-2 text-sm">
                     <div className="flex justify-between gap-4">
@@ -1833,7 +1851,7 @@ export default function ComprasPage() {
                   </div>
 
                   <div className="rounded-md border p-4">
-                  <p className="mb-3 font-semibold">Contabilidad automatica</p>
+                  <p className="mb-3 font-semibold">Contabilidad automática</p>
                   <div className="space-y-2 text-sm">
                     <div className="flex justify-between gap-4">
                       <span className="text-muted-foreground">Estado contable</span>
@@ -1892,7 +1910,7 @@ export default function ComprasPage() {
                         <TableRow key={`${item.productoId ?? item.codigo ?? index}`}>
                           <TableCell>
                             <p className="font-medium">{item.nombre || 'Producto sin nombre'}</p>
-                            <p className="text-xs text-muted-foreground">{item.codigo || item.productoId || 'Sin codigo'}</p>
+                            <p className="text-xs text-muted-foreground">{item.codigo || item.productoId || 'Sin código'}</p>
                           </TableCell>
                           <TableCell className="text-right">
                             {numberValue(item.cantidad).toLocaleString('es-EC')} {item.unidad || 'u'}
@@ -1929,7 +1947,7 @@ export default function ComprasPage() {
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <p className="font-semibold">Impacto en inventario</p>
-                      <p className="text-xs text-muted-foreground">Entrada de unidades y actualizacion de costos.</p>
+                      <p className="text-xs text-muted-foreground">Entrada de unidades y actualización de costos.</p>
                     </div>
                     <Badge variant="outline">Inventario</Badge>
                   </div>
@@ -1957,7 +1975,7 @@ export default function ComprasPage() {
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <p className="font-semibold">Asiento contable generado</p>
-                      <p className="text-xs text-muted-foreground">Resumen del asiento automatico de compra.</p>
+                      <p className="text-xs text-muted-foreground">Resumen del asiento automático de compra.</p>
                     </div>
                     <Badge variant={compraDetalle.accountingStatus === 'contabilizado' ? 'default' : 'outline'}>
                       {compraDetalle.accountingStatus || 'pendiente'}
@@ -2010,7 +2028,7 @@ export default function ComprasPage() {
                       <span className="font-semibold">{formatCurrency(taxImpact.ivaCalculado)}</span>
                     </div>
                     <div className="flex justify-between gap-4 rounded-md bg-blue-50 p-3 text-blue-900">
-                      <span>Credito tributario sugerido</span>
+                      <span>Crédito tributario sugerido</span>
                       <span className="font-semibold">{formatCurrency(taxImpact.ivaCalculado)}</span>
                     </div>
                   </div>
@@ -2026,7 +2044,7 @@ export default function ComprasPage() {
           <DialogHeader>
             <DialogTitle>Imagen de factura</DialogTitle>
             <DialogDescription>
-              {imageViewerCompra?.numeroDocumento || 'Factura sin numero'} - {imageViewerCompra?.proveedorNombre || 'Proveedor no registrado'}
+              {imageViewerCompra?.numeroDocumento || 'Factura sin número'} - {imageViewerCompra?.proveedorNombre || 'Proveedor no registrado'}
             </DialogDescription>
           </DialogHeader>
 

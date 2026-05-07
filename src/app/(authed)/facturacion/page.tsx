@@ -174,7 +174,7 @@ export default function FacturacionPage() {
   const [emittingId, setEmittingId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'Todos' | Factura['estado']>('Todos');
-  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('ALL');
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('THIS_MONTH');
   const [customRange, setCustomRange] = useState<DateRange | undefined>();
   const [isPeriodPopoverOpen, setIsPeriodPopoverOpen] = useState(false);
   const [facturas, setFacturas] = useState<Factura[]>([]);
@@ -606,7 +606,7 @@ export default function FacturacionPage() {
                               <p className="text-xs text-muted-foreground">Selecciona fecha inicial y final.</p>
                             </div>
                             {customRange?.from && (
-                              <Button variant="ghost" size="sm" onClick={() => { setCustomRange(undefined); setPeriodFilter('ALL'); }}>
+                              <Button variant="ghost" size="sm" onClick={() => { setCustomRange(undefined); setPeriodFilter('THIS_MONTH'); }}>
                                 Limpiar
                               </Button>
                             )}
@@ -725,7 +725,7 @@ export default function FacturacionPage() {
                         onClick={() => {
                           setSearchTerm('');
                           setStatusFilter('Todos');
-                          setPeriodFilter('ALL');
+                          setPeriodFilter('THIS_MONTH');
                           setCustomRange(undefined);
                         }}
                       >

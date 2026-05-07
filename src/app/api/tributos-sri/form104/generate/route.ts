@@ -123,6 +123,8 @@ const isDateInPeriod = (value: any, year: number, monthNumber: number) => {
 };
 
 const isCancelledDocument = (data: any) => {
+  if (data.excludeFrom104 === true || data.usedForTax === false) return true;
+
   const status = normalize(
     [data.estado, data.estadoPago, data.estadoSRI, data.status, data.accountingStatus]
       .filter(Boolean)
@@ -235,7 +237,7 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
       base15: money(bases.taxable),
       base0: money(bases.zero),
       iva: money(ivaDocumento),
-      status: data.estado || data.accountingStatus || '',
+      status: data.documentStatus || data.estado || data.accountingStatus || '',
       href: `/compras/${item.id}`,
     });
 

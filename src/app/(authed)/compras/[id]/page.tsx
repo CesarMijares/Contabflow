@@ -9,6 +9,7 @@ import {
   ExternalLink,
   FileImage,
   FileSearch,
+  FilePenLine,
   Loader2,
   PackageCheck,
   Receipt,
@@ -16,11 +17,21 @@ import {
 } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   Table,
   TableBody,
@@ -60,6 +71,15 @@ type Compra = {
   iva?: number;
   total?: number;
   estado?: string;
+  documentStatus?: string | null;
+  documentCorrectionType?: string | null;
+  documentCorrectionReason?: string | null;
+  originalDocument?: {
+    proveedorNombre?: string | null;
+    proveedorRuc?: string | null;
+    fecha?: string | null;
+    numeroDocumento?: string | null;
+  } | null;
   facturaImagenPathname?: string | null;
   facturaImagenNombre?: string | null;
   accountingStatus?: string | null;
@@ -111,6 +131,8 @@ const numberValue = (value: unknown) => {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
 };
+
+const normalizeDocumentNumber = (value: string) => value.trim().slice(0, 18);
 
 const purchaseItemSubtotal = (item: NonNullable<Compra['items']>[number]) => {
   const directSubtotal = numberValue(item.subtotal);
@@ -296,6 +318,15 @@ export default function CompraDetallePage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [canceling, setCanceling] = useState(false);
   const [reversingPaymentId, setReversingPaymentId] = useState<string | null>(null);
+  const [isCorrectionOpen, setIsCorrectionOpen] = useState(false);
+  const [savingCorrection, setSavingCorrection] = useState(false);
+  const [correctionForm, setCorrectionForm] = useState({
+    numeroDocumento: '',
+    proveedorNombre: '',
+    proveedorRuc: '',
+    fecha: '',
+    reason: '',
+  });
 
   const getUserToken = useCallback(async () => {
     if (!user) throw new Error('No hay usuario autenticado.');
@@ -473,6 +504,71 @@ export default function CompraDetallePage() {
     }
   };
 
+  const openCorrectionDialog = () => {
+    if (!compra) return;
+    setCorrectionForm({
+      numeroDocumento: compra.numeroDocumento ?? '',
+      proveedorNombre: compra.proveedorNombre ?? '',
+      proveedorRuc: compra.proveedorRuc ?? '',
+      fecha: compra.fecha ?? new Date().toISOString().slice(0, 10),
+      reason: compra.documentCorrectionReason ?? 'Factura corregida por el proveedor.',
+    });
+    setIsCorrectionOpen(true);
+  };
+
+  const saveDocumentCorrection = async () => {
+    if (!companyId || !user || !compra || isCanceled) return;
+
+    if (!canWritePurchases) {
+      toast({
+        variant: 'destructive',
+        title: 'Acceso restringido',
+        description: purchaseAccess.reason || 'Tu rol o plan actual no permite corregir documentos.',
+      });
+      return;
+    }
+
+    setSavingCorrection(true);
+    try {
+      const token = await getUserToken();
+      const response = await fetch(`/api/compras/${compra.id}/replace-document`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          companyId,
+          numeroDocumento: correctionForm.numeroDocumento,
+          proveedorNombre: correctionForm.proveedorNombre,
+          proveedorRuc: correctionForm.proveedorRuc,
+          fecha: correctionForm.fecha,
+          reason: correctionForm.reason,
+        }),
+      });
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo corregir el documento.');
+      }
+
+      toast({
+        title: 'Documento corregido',
+        description: 'La compra usará el nuevo comprobante para trazabilidad tributaria y Formulario 104.',
+      });
+      setIsCorrectionOpen(false);
+      await loadCompra();
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo corregir el documento',
+        description: error.message || 'Revisa los datos del nuevo comprobante.',
+      });
+    } finally {
+      setSavingCorrection(false);
+    }
+  };
+
   return (
     <div className="flex h-full flex-col bg-background">
       <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-6">
@@ -488,6 +584,18 @@ export default function CompraDetallePage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {compra && !isCanceled && (
+            <Button
+              type="button"
+              variant="outline"
+              className="rounded-[3px]"
+              disabled={!canWritePurchases}
+              onClick={openCorrectionDialog}
+            >
+              <FilePenLine className="mr-2 h-4 w-4" />
+              Corregir documento
+            </Button>
+          )}
           {compra && !isCanceled && (
             <Button
               type="button"
@@ -551,6 +659,15 @@ export default function CompraDetallePage() {
                   </AlertDescription>
                 </Alert>
               )}
+              {compra.documentStatus === 'Corregido' && (
+                <Alert className="border-blue-200 bg-blue-50 text-blue-900">
+                  <FilePenLine className="h-4 w-4 text-blue-700" />
+                  <AlertTitle>Documento corregido</AlertTitle>
+                  <AlertDescription>
+                    Esta compra conserva su asiento e inventario, pero usa el comprobante corregido para trazabilidad tributaria y Formulario 104.
+                  </AlertDescription>
+                </Alert>
+              )}
               {!canWritePurchases && !isCanceled && (
                 <Alert className="border-amber-200 bg-amber-50 text-amber-900">
                   <AlertTitle>Anulacion bloqueada</AlertTitle>
@@ -581,8 +698,24 @@ export default function CompraDetallePage() {
                       <InfoRow label="Forma de pago" value={compra.formaPago || 'No registrada'} />
                       <div className="flex justify-between gap-4">
                         <span className="text-muted-foreground">Estado</span>
-                        <Badge variant="outline">{compra.estado || 'Sin estado'}</Badge>
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <Badge variant="outline">{compra.estado || 'Sin estado'}</Badge>
+                          {compra.documentStatus === 'Corregido' && (
+                            <Badge className="bg-blue-100 text-blue-800 hover:bg-blue-100">
+                              Documento corregido
+                            </Badge>
+                          )}
+                        </div>
                       </div>
+                      {compra.originalDocument && (
+                        <div className="rounded-md border border-blue-100 bg-blue-50/70 p-3 text-xs text-blue-950">
+                          <p className="font-semibold">Documento original reemplazado</p>
+                          <p className="mt-1">
+                            {compra.originalDocument.numeroDocumento || 'Sin número'} - {compra.originalDocument.proveedorNombre || 'Sin proveedor'}
+                          </p>
+                          <p>RUC: {compra.originalDocument.proveedorRuc || 'No registrado'}</p>
+                        </div>
+                      )}
                     </CardContent>
                   </Card>
 
@@ -838,6 +971,105 @@ export default function CompraDetallePage() {
           )}
         </div>
       </main>
+      <Dialog open={isCorrectionOpen} onOpenChange={setIsCorrectionOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Corregir documento de compra</DialogTitle>
+            <DialogDescription>
+              Usa este flujo cuando el proveedor reemplazó una factura emitida como consumidor final o con datos incorrectos. No genera nota de débito.
+            </DialogDescription>
+          </DialogHeader>
+
+          <Alert className="border-amber-200 bg-amber-50 text-amber-900">
+            <AlertTitle>Regla tributaria</AlertTitle>
+            <AlertDescription>
+              La nota de débito solo aplica para intereses, recargos o recuperación de costos. Para cambio de cliente/RUC se reemplaza el documento soporte.
+            </AlertDescription>
+          </Alert>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <Label>Nro. factura corregida</Label>
+              <Input
+                value={correctionForm.numeroDocumento}
+                maxLength={18}
+                onChange={(event) =>
+                  setCorrectionForm((current) => ({
+                    ...current,
+                    numeroDocumento: normalizeDocumentNumber(event.target.value),
+                  }))
+                }
+                placeholder="001-001-000000123"
+              />
+              <p className="text-xs text-muted-foreground">{correctionForm.numeroDocumento.length}/18 caracteres</p>
+            </div>
+            <div className="space-y-2">
+              <Label>Fecha del comprobante</Label>
+              <Input
+                type="date"
+                value={correctionForm.fecha}
+                onChange={(event) =>
+                  setCorrectionForm((current) => ({ ...current, fecha: event.target.value }))
+                }
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Proveedor / razón social</Label>
+              <Input
+                value={correctionForm.proveedorNombre}
+                onChange={(event) =>
+                  setCorrectionForm((current) => ({ ...current, proveedorNombre: event.target.value }))
+                }
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>RUC del proveedor</Label>
+              <Input
+                value={correctionForm.proveedorRuc}
+                maxLength={13}
+                onChange={(event) =>
+                  setCorrectionForm((current) => ({
+                    ...current,
+                    proveedorRuc: event.target.value.replace(/\D/g, '').slice(0, 13),
+                  }))
+                }
+                placeholder="13 dígitos"
+              />
+            </div>
+            <div className="space-y-2 md:col-span-2">
+              <Label>Motivo interno</Label>
+              <Input
+                value={correctionForm.reason}
+                onChange={(event) =>
+                  setCorrectionForm((current) => ({ ...current, reason: event.target.value }))
+                }
+                placeholder="Ej. proveedor reemplazó factura consumidor final"
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              className="rounded-[3px]"
+              disabled={savingCorrection}
+              onClick={() => setIsCorrectionOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              className="rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90"
+              disabled={savingCorrection}
+              onClick={() => void saveDocumentCorrection()}
+            >
+              {savingCorrection && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Guardar corrección
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

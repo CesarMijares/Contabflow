@@ -49,7 +49,7 @@ export default function NotasCreditoPage() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterEstado, setFilterEstado] = useState<string>('todos');
-  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('ALL');
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('THIS_MONTH');
   const [customRange, setCustomRange] = useState<DateRange | undefined>();
   const [isPeriodPopoverOpen, setIsPeriodPopoverOpen] = useState(false);
 
@@ -311,7 +311,7 @@ export default function NotasCreditoPage() {
                         <p className="text-xs text-muted-foreground">Selecciona fecha inicial y final.</p>
                       </div>
                       {customRange?.from && (
-                        <Button variant="ghost" size="sm" onClick={() => { setCustomRange(undefined); setPeriodFilter('ALL'); }}>
+                        <Button variant="ghost" size="sm" onClick={() => { setCustomRange(undefined); setPeriodFilter('THIS_MONTH'); }}>
                           Limpiar
                         </Button>
                       )}
@@ -356,7 +356,7 @@ export default function NotasCreditoPage() {
                     onClick={() => {
                       setSearchTerm('');
                       setFilterEstado('todos');
-                      setPeriodFilter('ALL');
+                      setPeriodFilter('THIS_MONTH');
                       setCustomRange(undefined);
                     }}
                   >

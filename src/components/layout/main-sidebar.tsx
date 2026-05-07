@@ -27,6 +27,7 @@ import {
   FlaskConical,
   History,
   FileMinus,
+  FilePlus2,
   HandCoins,
   Lock,
   Bell,
@@ -48,6 +49,7 @@ const contabilidadMenu = [
   { href: '/balance-comprobacion', label: 'Balance de Comprobación', icon: Scale },
   { href: '/estados-financieros', label: 'Estados Financieros', icon: AreaChart },
   { href: '/notas-credito', label: 'Notas de Crédito', icon: FileMinus },
+  { href: '/notas-debito', label: 'Notas de Débito', icon: FilePlus2 },
   { href: '/periodos', label: 'Períodos', icon: CalendarDays },
 ];
 const operacionesMenu = [

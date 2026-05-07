@@ -75,6 +75,8 @@ export async function GET(request: NextRequest) {
           iva: data.iva,
           total: data.total,
           estado: data.estado,
+          documentStatus: data.documentStatus,
+          documentCorrectionType: data.documentCorrectionType,
           formaPago: data.formaPago,
           accountingStatus: data.accountingStatus,
           journalEntryId: data.journalEntryId,
