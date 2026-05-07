@@ -1907,7 +1907,7 @@ export default function ComprasPage() {
                     </TableHeader>
                     <TableBody>
                       {(compraDetalle.items ?? []).map((item, index) => (
-                        <TableRow key={`${item.productoId ?? item.codigo ?? index}`}>
+                        <TableRow key={`${compraDetalle.id}-${item.productoId ?? item.codigo ?? 'item'}-${index}`}>
                           <TableCell>
                             <p className="font-medium">{item.nombre || 'Producto sin nombre'}</p>
                             <p className="text-xs text-muted-foreground">{item.codigo || item.productoId || 'Sin código'}</p>
@@ -1955,7 +1955,7 @@ export default function ComprasPage() {
                     {(compraDetalle.items ?? []).map((item, index) => {
                       const product = productos.find((producto) => producto.id === item.productoId);
                       return (
-                        <div key={`${item.productoId ?? item.codigo ?? index}-inventory`} className="rounded-md bg-muted/50 p-3 text-sm">
+                        <div key={`${compraDetalle.id}-${item.productoId ?? item.codigo ?? 'item'}-${index}-inventory`} className="rounded-md bg-muted/50 p-3 text-sm">
                           <div className="flex justify-between gap-3">
                             <span className="font-medium">{item.nombre || 'Producto sin nombre'}</span>
                             <span className="text-green-700">+{numberValue(item.cantidad).toLocaleString('es-EC')} {item.unidad || product?.unidad_medida || 'u'}</span>
