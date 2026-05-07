@@ -314,7 +314,7 @@ export default function CuentasPorPagarPage() {
 
   return (
     <div className="flex h-full flex-col bg-background">
-      <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-6">
+      <header className="form-ribbon flex h-16 shrink-0 items-center justify-between border-b border-blue-100 px-6">
         <div className="flex items-center gap-4">
           <SidebarTrigger className="md:hidden" />
           <div className="flex flex-col">
@@ -346,8 +346,8 @@ export default function CuentasPorPagarPage() {
             <MetricCard label="Pagado registrado" value={loading ? null : formatCurrency(totals.paid)} />
           </div>
 
-          <Card>
-            <CardHeader>
+          <Card className="overflow-hidden border-blue-100">
+            <CardHeader className="border-b border-blue-100 bg-blue-50/70">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                 <div>
                   <CardTitle>Obligaciones con proveedores</CardTitle>
@@ -570,7 +570,7 @@ function MetricCard({
   danger?: boolean;
 }) {
   return (
-    <Card>
+    <Card className={danger ? 'border-red-100 bg-red-50/40' : 'border-blue-100 bg-blue-50/40'}>
       <CardHeader className="pb-2">
         <CardDescription>{label}</CardDescription>
         <CardTitle className={danger ? 'text-3xl text-red-600' : 'text-3xl'}>

@@ -923,7 +923,7 @@ export default function ComprasPage() {
 
   return (
     <div className="flex h-full flex-col bg-background">
-      <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-6">
+      <header className="form-ribbon flex h-16 shrink-0 items-center justify-between border-b border-blue-100 px-6">
         <div className="flex items-center gap-4">
           <SidebarTrigger className="md:hidden" />
           <div className="flex flex-col">
@@ -961,8 +961,8 @@ export default function ComprasPage() {
         )}
         <div className="grid gap-6 xl:grid-cols-[1fr_480px]">
           <div className="space-y-6">
-            <Card>
-              <CardHeader>
+            <Card className="overflow-hidden border-blue-100">
+              <CardHeader className="border-b border-blue-100 bg-blue-50/70">
                 <CardTitle>Proveedor y documento</CardTitle>
                 <CardDescription>
                   Selecciona el proveedor para ver los productos que ofrece y su historial.
@@ -1056,8 +1056,8 @@ export default function ComprasPage() {
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader>
+            <Card className="overflow-hidden border-blue-100">
+              <CardHeader className="border-b border-blue-100 bg-blue-50/70">
                 <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
                   <div>
                     <CardTitle>Productos del proveedor</CardTitle>
@@ -1167,8 +1167,8 @@ export default function ComprasPage() {
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader>
+            <Card className="overflow-hidden border-blue-100">
+              <CardHeader className="border-b border-blue-100 bg-blue-50/70">
                 <CardTitle>Facturas registradas</CardTitle>
                 <CardDescription>
                   Busca una compra por factura, proveedor, RUC o producto y consulta su imagen adjunta.
@@ -1346,8 +1346,8 @@ export default function ComprasPage() {
           </div>
 
           <div className="space-y-6">
-            <Card>
-              <CardHeader>
+            <Card className="overflow-hidden border-blue-100">
+              <CardHeader className="border-b border-blue-100 bg-blue-50/70">
                 <CardTitle>Detalle de compra</CardTitle>
                 <CardDescription>
                   Registra nuevo costo y precio de venta por producto.

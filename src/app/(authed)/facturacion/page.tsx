@@ -530,7 +530,7 @@ export default function FacturacionPage() {
   return (
     <>
       <div className="flex h-full flex-col bg-background">
-        <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-6">
+        <header className="form-ribbon flex h-16 shrink-0 items-center justify-between border-b border-blue-100 px-6">
           <div className="flex items-center gap-4">
             <SidebarTrigger className="md:hidden" />
             <div className="flex flex-col">
@@ -554,8 +554,8 @@ export default function FacturacionPage() {
 
         <main className="flex-1 overflow-y-auto p-6">
           <div className="mx-auto max-w-7xl space-y-6">
-            <Card>
-              <CardHeader>
+            <Card className="overflow-hidden border-blue-100">
+              <CardHeader className="border-b border-blue-100 bg-blue-50/70">
                 <CardTitle>Listado de Facturas</CardTitle>
                 <CardDescription>
                   Esta pantalla ya no usa datos demo. Solo muestra facturas guardadas en Firestore.
@@ -760,8 +760,8 @@ export default function FacturacionPage() {
           <div className="flex-1 overflow-y-auto px-6 pb-6">
             <div className="grid grid-cols-1 gap-8 md:grid-cols-5">
               <div className="space-y-4 md:col-span-3">
-                <Card>
-                  <CardHeader>
+                <Card className="overflow-hidden border-blue-100">
+                  <CardHeader className="border-b border-blue-100 bg-blue-50/70">
                     <CardTitle>Detalle de la Factura</CardTitle>
                     <CardDescription>
                       Puedes seleccionar productos reales o escribir una línea manual.
@@ -890,8 +890,8 @@ export default function FacturacionPage() {
                   </CardContent>
                 </Card>
 
-                <Card>
-                  <CardHeader>
+                <Card className="overflow-hidden border-blue-100">
+                  <CardHeader className="border-b border-blue-100 bg-blue-50/70">
                     <CardTitle>Información Adicional</CardTitle>
                   </CardHeader>
                   <CardContent>
@@ -936,8 +936,8 @@ export default function FacturacionPage() {
               </div>
 
               <div className="space-y-4 md:col-span-2">
-                <Card>
-                  <CardHeader>
+                <Card className="overflow-hidden border-blue-100">
+                  <CardHeader className="border-b border-blue-100 bg-blue-50/70">
                     <CardTitle className="text-lg">Datos del Emisor</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-3 text-sm">
@@ -949,8 +949,8 @@ export default function FacturacionPage() {
                   </CardContent>
                 </Card>
 
-                <Card>
-                  <CardHeader>
+                <Card className="overflow-hidden border-blue-100">
+                  <CardHeader className="border-b border-blue-100 bg-blue-50/70">
                     <CardTitle className="text-lg">Datos del Cliente</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-4">
@@ -989,8 +989,8 @@ export default function FacturacionPage() {
                   </CardContent>
                 </Card>
 
-                <Card>
-                  <CardHeader>
+                <Card className="overflow-hidden border-blue-100">
+                  <CardHeader className="border-b border-blue-100 bg-blue-50/70">
                     <CardTitle className="text-lg">Totales</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-2 text-sm">

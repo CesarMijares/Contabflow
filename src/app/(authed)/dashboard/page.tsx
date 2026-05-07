@@ -144,7 +144,7 @@ export default function DashboardPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-16 items-center justify-between border-b bg-card px-6">
+      <header className="form-ribbon flex h-16 items-center justify-between border-b border-blue-100 px-6">
         <div className="flex items-center gap-4">
           <SidebarTrigger className="md:hidden" />
           <h1 className="font-headline text-2xl font-semibold">Dashboard</h1>
@@ -246,7 +246,7 @@ export default function DashboardPage() {
           ) : null}
 
           <div className="grid grid-cols-1 gap-6 md:grid-cols-3" data-tour="dashboard-metrics">
-            <Card className="transition-shadow hover:shadow-lg">
+            <Card className="border-blue-100 bg-blue-50/30 transition-shadow hover:shadow-lg">
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
@@ -262,7 +262,7 @@ export default function DashboardPage() {
               </CardContent>
             </Card>
 
-            <Card className="transition-shadow hover:shadow-lg">
+            <Card className="border-green-100 bg-green-50/30 transition-shadow hover:shadow-lg">
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
@@ -278,7 +278,7 @@ export default function DashboardPage() {
               </CardContent>
             </Card>
 
-            <Card className="transition-shadow hover:shadow-lg">
+            <Card className="border-blue-100 bg-blue-50/30 transition-shadow hover:shadow-lg">
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
@@ -368,9 +368,15 @@ function DashboardValueCard({
     red: 'bg-red-50 text-red-700',
     amber: 'bg-amber-50 text-amber-700',
   }[tone];
+  const cardToneClass = {
+    blue: 'border-blue-100 bg-blue-50/30',
+    green: 'border-green-100 bg-green-50/30',
+    red: 'border-red-100 bg-red-50/30',
+    amber: 'border-amber-100 bg-amber-50/30',
+  }[tone];
 
   return (
-    <Card className="transition-shadow hover:shadow-lg">
+    <Card className={`${cardToneClass} transition-shadow hover:shadow-lg`}>
       <CardContent className="p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
