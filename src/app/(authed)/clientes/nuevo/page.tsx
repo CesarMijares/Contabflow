@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -19,14 +18,11 @@ import {
 } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
-import { useFirebase } from '@/firebase';
-import { createAuditRecordClient } from '@/lib/audit-client';
 
 export default function NuevoClientePage() {
   const router = useRouter();
   const { toast } = useToast();
   const { userProfile, user } = useAuth();
-  const { firestore } = useFirebase();
 
   const [nombre, setNombre] = useState('');
   const [tipoId, setTipoId] = useState<'ruc' | 'cedula' | 'pasaporte'>('ruc');
@@ -46,7 +42,7 @@ export default function NuevoClientePage() {
       return;
     }
 
-    if (!firestore || !userProfile?.activeCompanyId) {
+    if (!userProfile?.activeCompanyId || !user) {
       toast({
         variant: 'destructive',
         title: 'Empresa no disponible',
@@ -57,30 +53,25 @@ export default function NuevoClientePage() {
 
     setIsSaving(true);
     try {
-      await addDoc(
-        collection(firestore, 'companies', userProfile.activeCompanyId, 'clientes'),
-        {
+      const token = await user.getIdToken();
+      const response = await fetch('/api/clientes/create', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          companyId: userProfile.activeCompanyId,
           nombre: nombre.trim(),
           tipoId,
           ruc: ruc.trim(),
           email: email.trim(),
           telefono: telefono.trim() || '',
           direccion: direccion.trim() || '',
-          estado: 'Activo',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        }
-      );
-
-      await createAuditRecordClient({
-        firestore,
-        companyId: userProfile.activeCompanyId,
-        user: user!,
-        profile: userProfile,
-        action: 'CREAR',
-        module: 'Clientes',
-        description: `Creó el cliente ${nombre.trim()} (${ruc.trim()}).`,
+        }),
       });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo guardar el cliente.');
 
       toast({
         title: 'Cliente guardado',

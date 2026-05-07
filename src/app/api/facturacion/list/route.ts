@@ -1,0 +1,120 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+
+const toDateString = (value: any) => {
+  if (typeof value === 'string') return value.slice(0, 10);
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (typeof value?.toDate === 'function') return value.toDate().toISOString().slice(0, 10);
+  return new Date().toISOString().slice(0, 10);
+};
+
+const toNumber = (value: unknown) => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+export async function GET(request: NextRequest) {
+  try {
+    const authHeader = request.headers.get('authorization');
+    if (!authHeader?.startsWith('Bearer ')) {
+      return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
+    }
+
+    const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
+    const companyId = String(request.nextUrl.searchParams.get('companyId') || '').trim();
+
+    if (!companyId) {
+      return NextResponse.json({ error: 'companyId es obligatorio.' }, { status: 400 });
+    }
+
+    await requireCompanyRole(
+      companyId,
+      decoded.uid,
+      ['owner', 'admin', 'accountant', 'contador'],
+      'Tu rol no permite consultar facturación.'
+    );
+    await requireCompanyPlan(companyId, 'basic', 'Facturación', 'consultar facturas');
+
+    const companyRef = adminDb.collection('companies').doc(companyId);
+    const [companySnap, issuerSnap, invoicesSnap, clientsSnap, productsSnap] = await Promise.all([
+      companyRef.get(),
+      companyRef.collection('config').doc('perfil_firma').get(),
+      companyRef.collection('facturas').orderBy('createdAt', 'desc').get(),
+      companyRef.collection('clientes').orderBy('nombre').get(),
+      companyRef.collection('productos').orderBy('nombre').get(),
+    ]);
+
+    const companyData = companySnap.exists ? companySnap.data() || {} : {};
+    const issuerData = issuerSnap.exists ? issuerSnap.data() || {} : {};
+
+    const empresa = companySnap.exists
+      ? {
+          ...companyData,
+          name:
+            issuerData.nombre_comercial ||
+            issuerData.razon_social ||
+            companyData.name ||
+            companyData.legalName ||
+            '',
+          ruc: issuerData.ruc || companyData.ruc || '',
+          direccion: issuerData.direccion_matriz || companyData.direccion || '',
+          sriIssuer: {
+            ...(companyData.sriIssuer || {}),
+            razon_social:
+              issuerData.razon_social || companyData.sriIssuer?.razon_social || '',
+            nombre_comercial:
+              issuerData.nombre_comercial || companyData.sriIssuer?.nombre_comercial || '',
+            direccion_matriz:
+              issuerData.direccion_matriz || companyData.sriIssuer?.direccion_matriz || '',
+          },
+        }
+      : null;
+
+    const facturas = invoicesSnap.docs.map((docSnap) => {
+      const data = docSnap.data();
+      return {
+        id: docSnap.id,
+        numero: data.numero ?? docSnap.id,
+        clienteNombre: data.clienteNombre ?? 'Sin cliente',
+        clienteIdentificacion: data.clienteIdentificacion ?? '',
+        fechaEmision: toDateString(data.fechaEmision),
+        total: toNumber(data.total),
+        estado: data.estado ?? 'Borrador',
+        estadoPago: data.estadoPago ?? 'Pendiente',
+        estadoSRI: data.estadoSRI ?? 'No enviado',
+      };
+    });
+
+    const clientes = clientsSnap.docs.map((docSnap) => {
+      const data = docSnap.data();
+      return {
+        id: docSnap.id,
+        nombre: data.nombre ?? '',
+        ruc: data.ruc ?? '',
+        email: data.email ?? '',
+        telefono: data.telefono ?? '',
+        direccion: data.direccion ?? '',
+      };
+    });
+
+    const productos = productsSnap.docs.map((docSnap) => {
+      const data = docSnap.data();
+      return {
+        id: docSnap.id,
+        codigo_principal: data.codigo_principal ?? '',
+        nombre: data.nombre ?? '',
+        precio_unitario: toNumber(data.precio_unitario),
+        tarifa_iva: data.tarifa_iva ?? '0',
+        info_adicional: data.info_adicional ?? '',
+      };
+    });
+
+    return NextResponse.json({ empresa, facturas, clientes, productos });
+  } catch (error: any) {
+    return NextResponse.json(
+      { error: error.message || 'No se pudo cargar la información de facturación.' },
+      { status: 500 }
+    );
+  }
+}

@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -53,15 +53,6 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
-import { db } from '@/lib/firebase';
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  orderBy,
-  query,
-} from 'firebase/firestore';
 import {
   endOfDay,
   endOfMonth,
@@ -104,13 +95,6 @@ type Empresa = {
   };
   country?: string;
   currency?: string;
-};
-
-type PerfilFirma = {
-  razon_social?: string;
-  nombre_comercial?: string;
-  ruc?: string;
-  direccion_matriz?: string;
 };
 
 type Factura = {
@@ -302,7 +286,7 @@ export default function FacturacionPage() {
   }, [items]);
 
   const loadData = useCallback(async () => {
-    if (!activeCompanyId) {
+    if (!activeCompanyId || !user) {
       setFacturas([]);
       setClientes([]);
       setProductos([]);
@@ -313,92 +297,20 @@ export default function FacturacionPage() {
 
     setIsLoading(true);
     try {
-      const companyRef = doc(db, 'companies', activeCompanyId);
-      const [companySnap, issuerSnap, invoicesSnap, clientsSnap, productsSnap] = await Promise.all([
-        getDoc(companyRef),
-        getDoc(doc(db, 'companies', activeCompanyId, 'config', 'perfil_firma')),
-        getDocs(query(collection(db, 'companies', activeCompanyId, 'facturas'), orderBy('createdAt', 'desc'))),
-        getDocs(query(collection(db, 'companies', activeCompanyId, 'clientes'), orderBy('nombre'))),
-        getDocs(query(collection(db, 'companies', activeCompanyId, 'productos'), orderBy('nombre'))),
-      ]);
-
-      const facturasData = invoicesSnap.docs.map((item) => {
-        const data = item.data();
-        const rawDate = data.fechaEmision;
-        const normalizedDate =
-          rawDate instanceof Date
-            ? rawDate.toISOString().slice(0, 10)
-            : typeof rawDate?.toDate === 'function'
-              ? rawDate.toDate().toISOString().slice(0, 10)
-              : typeof rawDate === 'string'
-                ? rawDate.slice(0, 10)
-                : new Date().toISOString().slice(0, 10);
-
-        return {
-          id: item.id,
-          numero: data.numero ?? item.id,
-          clienteNombre: data.clienteNombre ?? 'Sin cliente',
-          clienteIdentificacion: data.clienteIdentificacion ?? '',
-          fechaEmision: normalizedDate,
-          total: Number(data.total ?? 0),
-          estado: data.estado ?? 'Borrador',
-          estadoPago: data.estadoPago ?? 'Pendiente',
-          estadoSRI: data.estadoSRI ?? 'No enviado',
-        } as Factura;
-      });
-
-      const clientesData = clientsSnap.docs.map((item) => {
-        const data = item.data();
-        return {
-          id: item.id,
-          nombre: data.nombre ?? '',
-          ruc: data.ruc ?? '',
-          email: data.email ?? '',
-          telefono: data.telefono ?? '',
-          direccion: data.direccion ?? '',
-        } as Cliente;
-      });
-
-      const productosData = productsSnap.docs.map((item) => {
-        const data = item.data();
-        return {
-          id: item.id,
-          codigo_principal: data.codigo_principal ?? '',
-          nombre: data.nombre ?? '',
-          precio_unitario: Number(data.precio_unitario ?? 0),
-          tarifa_iva: data.tarifa_iva ?? '0',
-          info_adicional: data.info_adicional ?? '',
-        } as Producto;
-      });
-
-      setFacturas(facturasData);
-      setClientes(clientesData);
-      setProductos(productosData);
-      const companyData = companySnap.exists() ? (companySnap.data() as Empresa) : null;
-      const issuerData = issuerSnap.exists() ? (issuerSnap.data() as PerfilFirma) : null;
-      setEmpresa(
-        companyData
-          ? {
-              ...companyData,
-              name:
-                issuerData?.nombre_comercial ||
-                issuerData?.razon_social ||
-                companyData.name ||
-                companyData.legalName ||
-                '',
-              ruc: issuerData?.ruc || companyData.ruc || '',
-              direccion: issuerData?.direccion_matriz || companyData.direccion || '',
-              sriIssuer: {
-                ...companyData.sriIssuer,
-                razon_social: issuerData?.razon_social || companyData.sriIssuer?.razon_social,
-                nombre_comercial:
-                  issuerData?.nombre_comercial || companyData.sriIssuer?.nombre_comercial,
-                direccion_matriz:
-                  issuerData?.direccion_matriz || companyData.sriIssuer?.direccion_matriz,
-              },
-            }
-          : null
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/facturacion/list?companyId=${encodeURIComponent(activeCompanyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
       );
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo cargar la información de facturación.');
+      }
+
+      setFacturas(result.facturas ?? []);
+      setClientes(result.clientes ?? []);
+      setProductos(result.productos ?? []);
+      setEmpresa(result.empresa ?? null);
     } catch (error: any) {
       console.error('Error cargando facturación:', error);
       toast({
@@ -409,7 +321,7 @@ export default function FacturacionPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [activeCompanyId, toast]);
+  }, [activeCompanyId, toast, user]);
 
   useEffect(() => {
     loadData();
@@ -1134,3 +1046,6 @@ export default function FacturacionPage() {
     </>
   );
 }
+
+
+

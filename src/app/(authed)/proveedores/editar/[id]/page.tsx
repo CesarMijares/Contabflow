@@ -1,9 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -19,9 +18,7 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
-import { useDoc, useFirebase, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
-import { createAuditRecordClient } from '@/lib/audit-client';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 
@@ -75,16 +72,10 @@ export default function EditarProveedorPage() {
   const params = useParams<{ id: string }>();
   const providerId = typeof params?.id === 'string' ? params.id : '';
   const { userProfile, user } = useAuth();
-  const { firestore } = useFirebase();
   const { toast } = useToast();
 
-  const providerDocRef = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId || !providerId) return null;
-    return doc(firestore, 'companies', userProfile.activeCompanyId, 'proveedores', providerId);
-  }, [firestore, userProfile?.activeCompanyId, providerId]);
-
-  const { data: provider, isLoading } = useDoc<Proveedor>(providerDocRef);
-
+  const [provider, setProvider] = useState<Proveedor | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
   const [nombre, setNombre] = useState('');
   const [tipoId, setTipoId] = useState<'ruc' | 'cedula' | 'pasaporte'>('ruc');
   const [ruc, setRuc] = useState('');
@@ -101,6 +92,41 @@ export default function EditarProveedorPage() {
     saldoPendiente: 0,
   });
   const [loadingCompras, setLoadingCompras] = useState(false);
+
+  const loadProvider = useCallback(async () => {
+    if (!user || !userProfile?.activeCompanyId || !providerId) {
+      setProvider(null);
+      setIsLoading(false);
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/proveedores/${providerId}?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo cargar el proveedor.');
+      }
+      setProvider(result.proveedor ?? null);
+    } catch (error: any) {
+      setProvider(null);
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: error.message || 'No se pudo cargar el proveedor.',
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }, [providerId, toast, user, userProfile?.activeCompanyId]);
+
+  useEffect(() => {
+    void loadProvider();
+  }, [loadProvider]);
 
   useEffect(() => {
     if (!provider) return;
@@ -141,7 +167,7 @@ export default function EditarProveedorPage() {
   }, [providerId, user, userProfile?.activeCompanyId]);
 
   const handleSave = async () => {
-    if (!providerDocRef || !nombre.trim() || !ruc.trim() || !email.trim()) {
+    if (!userProfile?.activeCompanyId || !user || !providerId || !nombre.trim() || !ruc.trim() || !email.trim()) {
       toast({
         variant: 'destructive',
         title: 'Campos incompletos',
@@ -152,26 +178,26 @@ export default function EditarProveedorPage() {
 
     setIsSaving(true);
     try {
-      await updateDoc(providerDocRef, {
-        nombre: nombre.trim(),
-        tipoId,
-        ruc: ruc.trim(),
-        email: email.trim(),
-        telefono: telefono.trim() || '',
-        direccion: direccion.trim() || '',
-        estado,
-        updatedAt: serverTimestamp(),
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/proveedores/${providerId}/update`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          companyId: userProfile.activeCompanyId,
+          nombre: nombre.trim(),
+          tipoId,
+          ruc: ruc.trim(),
+          email: email.trim(),
+          telefono: telefono.trim() || '',
+          direccion: direccion.trim() || '',
+          estado,
+        }),
       });
-
-      await createAuditRecordClient({
-        firestore,
-        companyId: userProfile!.activeCompanyId!,
-        user: user!,
-        profile: userProfile,
-        action: 'EDITAR',
-        module: 'Proveedores',
-        description: `Actualizó el proveedor ${nombre.trim()} (${ruc.trim()}).`,
-      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo actualizar el proveedor.');
 
       toast({
         title: 'Proveedor actualizado',
@@ -188,7 +214,6 @@ export default function EditarProveedorPage() {
       setIsSaving(false);
     }
   };
-
   const ultimaCompra = compras[0] ?? null;
   const ultimoItem = ultimaCompra?.items?.[0] ?? null;
 

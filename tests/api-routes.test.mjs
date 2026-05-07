@@ -6,6 +6,15 @@ const makeDoc = (id, data) => ({
   data: () => data,
 });
 
+const normalize = (value) =>
+  String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+const includesTerm = (term, values) => values.some((value) => normalize(value).includes(term));
+
 const sortByCreatedAtDesc = (docs) =>
   [...docs].sort((a, b) => (b.data().createdAt?.toMillis?.() ?? 0) - (a.data().createdAt?.toMillis?.() ?? 0));
 
@@ -101,6 +110,64 @@ const mapProviderPurchasesResponse = (docs, providerId) => {
   return { compras, totals };
 };
 
+const mapClientListResponse = (docs) =>
+  docs.map((docSnap) => ({
+    id: docSnap.id,
+    ...docSnap.data(),
+  }));
+
+const mapFacturacionListResponse = ({ company, issuer, facturas, clientes, productos }) => ({
+  empresa: {
+    ...company,
+    name: issuer.nombre_comercial || issuer.razon_social || company.name || company.legalName || '',
+    ruc: issuer.ruc || company.ruc || '',
+    direccion: issuer.direccion_matriz || company.direccion || '',
+    sriIssuer: {
+      ...(company.sriIssuer || {}),
+      razon_social: issuer.razon_social || company.sriIssuer?.razon_social || '',
+      nombre_comercial: issuer.nombre_comercial || company.sriIssuer?.nombre_comercial || '',
+      direccion_matriz: issuer.direccion_matriz || company.sriIssuer?.direccion_matriz || '',
+    },
+  },
+  facturas: facturas.map((docSnap) => {
+    const data = docSnap.data();
+    return {
+      id: docSnap.id,
+      numero: data.numero ?? docSnap.id,
+      clienteNombre: data.clienteNombre ?? 'Sin cliente',
+      clienteIdentificacion: data.clienteIdentificacion ?? '',
+      fechaEmision: typeof data.fechaEmision === 'string' ? data.fechaEmision.slice(0, 10) : '2026-05-06',
+      total: Number(data.total ?? 0),
+      estado: data.estado ?? 'Borrador',
+      estadoPago: data.estadoPago ?? 'Pendiente',
+      estadoSRI: data.estadoSRI ?? 'No enviado',
+    };
+  }),
+  clientes: clientes.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() })),
+  productos: productos.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() })),
+});
+
+const mapGlobalSearchResults = ({ term, clientes = [], proveedores = [], compras = [], facturas = [], asientos = [] }) => {
+  const queryText = normalize(term);
+  return [
+    ...clientes
+      .filter((item) => includesTerm(queryText, [item.nombre, item.ruc, item.email, item.telefono]))
+      .map((item) => ({ type: 'cliente', title: item.nombre, href: `/clientes/editar/${item.id}` })),
+    ...proveedores
+      .filter((item) => includesTerm(queryText, [item.nombre, item.ruc, item.email, item.telefono]))
+      .map((item) => ({ type: 'proveedor', title: item.nombre, href: `/proveedores/editar/${item.id}` })),
+    ...compras
+      .filter((item) => includesTerm(queryText, [item.numeroDocumento, item.proveedorNombre, item.proveedorRuc]))
+      .map((item) => ({ type: 'compra', title: item.numeroDocumento, href: `/compras/${item.id}` })),
+    ...facturas
+      .filter((item) => includesTerm(queryText, [item.numero, item.clienteNombre, item.clienteIdentificacion]))
+      .map((item) => ({ type: 'factura', title: item.numero, href: `/facturacion/${item.id}` })),
+    ...asientos
+      .filter((item) => includesTerm(queryText, [item.numero, item.description, item.descripcion, item.reference]))
+      .map((item) => ({ type: 'asiento', title: item.numero || item.id, href: `/libro-diario/${item.id}` })),
+  ];
+};
+
 describe('secure purchase list API contract', () => {
   it('maps all purchase screen datasets without exposing Firestore snapshots', () => {
     const result = mapPurchaseListResponse({
@@ -171,5 +238,70 @@ describe('secure provider purchases API contract', () => {
       totalPagado: 75,
       saldoPendiente: 75,
     });
+  });
+});
+
+describe('secure clients API contract', () => {
+  it('returns plain client documents for the clients screen', () => {
+    const result = mapClientListResponse([
+      makeDoc('cli1', {
+        nombre: 'DXN Trading Ecuador',
+        ruc: '1792376211001',
+        email: 'cliente@contabflow.app',
+        estado: 'Activo',
+      }),
+    ]);
+
+    assert.equal(result[0].id, 'cli1');
+    assert.equal(result[0].nombre, 'DXN Trading Ecuador');
+    assert.equal(Object.keys(result[0]).includes('data'), false);
+  });
+});
+
+describe('secure invoice list API contract', () => {
+  it('merges issuer config and invoice datasets for the billing screen', () => {
+    const result = mapFacturacionListResponse({
+      company: { name: 'Demo', legalName: 'Demo Legal', ruc: '0990000000001', currency: 'USD' },
+      issuer: {
+        razon_social: 'ContabFlow Demo S.A.',
+        nombre_comercial: 'ContabFlow',
+        ruc: '1799999999001',
+        direccion_matriz: 'Quito',
+      },
+      facturas: [
+        makeDoc('fac1', {
+          numero: '001-001-000000001',
+          clienteNombre: 'Cliente Uno',
+          clienteIdentificacion: '0912345678001',
+          fechaEmision: '2026-05-06',
+          total: 115,
+        }),
+      ],
+      clientes: [makeDoc('cli1', { nombre: 'Cliente Uno' })],
+      productos: [makeDoc('prod1', { nombre: 'Producto Uno' })],
+    });
+
+    assert.equal(result.empresa.ruc, '1799999999001');
+    assert.equal(result.facturas[0].estadoPago, 'Pendiente');
+    assert.equal(result.clientes[0].id, 'cli1');
+    assert.equal(result.productos[0].id, 'prod1');
+  });
+});
+
+describe('global search API contract', () => {
+  it('finds documents across modules and returns navigable links', () => {
+    const result = mapGlobalSearchResults({
+      term: 'pichincha',
+      clientes: [{ id: 'cli1', nombre: 'Cliente Banco Pichincha', ruc: '1' }],
+      proveedores: [{ id: 'prov1', nombre: 'Proveedor General', ruc: '2' }],
+      compras: [{ id: 'compra1', numeroDocumento: '001', proveedorNombre: 'Banco Pichincha' }],
+      facturas: [{ id: 'fac1', numero: 'F001', clienteNombre: 'Cliente Uno' }],
+      asientos: [{ id: 'entry1', numero: 'A001', description: 'Pago banco pichincha' }],
+    });
+
+    assert.deepEqual(
+      result.map((item) => item.href),
+      ['/clientes/editar/cli1', '/compras/compra1', '/libro-diario/entry1']
+    );
   });
 });

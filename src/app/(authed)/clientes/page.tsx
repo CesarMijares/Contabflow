@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Search,
@@ -31,10 +31,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
-import { collection, deleteDoc, doc, orderBy, query } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
-import { createAuditRecordClient } from '@/lib/audit-client';
 
 type Cliente = {
   id: string;
@@ -49,27 +46,52 @@ type Cliente = {
 
 export default function ClientesPage() {
   const [searchTerm, setSearchTerm] = useState('');
+  const [clientes, setClientes] = useState<Cliente[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const { userProfile, user } = useAuth();
-  const { firestore } = useFirebase();
   const { toast } = useToast();
 
-  const clientesQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(firestore, 'companies', userProfile.activeCompanyId, 'clientes'),
-      orderBy('nombre')
-    );
-  }, [firestore, userProfile?.activeCompanyId]);
+  const loadClientes = useCallback(async () => {
+    if (!userProfile?.activeCompanyId || !user) {
+      setClientes([]);
+      setIsLoading(false);
+      return;
+    }
 
-  const { data: clientes, isLoading } = useCollection<Cliente>(clientesQuery);
+    setIsLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/clientes/list?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudieron cargar los clientes.');
+      }
+      setClientes(result.clientes ?? []);
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: error.message || 'No se pudieron cargar los clientes.',
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }, [toast, user, userProfile?.activeCompanyId]);
+
+  useEffect(() => {
+    void loadClientes();
+  }, [loadClientes]);
 
   const filteredClientes = useMemo(() => {
     const normalizedTerm = searchTerm.trim().toLowerCase();
     if (!normalizedTerm) {
-      return clientes ?? [];
+      return clientes;
     }
 
-    return (clientes ?? []).filter((cliente) =>
+    return clientes.filter((cliente) =>
       [cliente.nombre, cliente.ruc, cliente.email, cliente.telefono ?? '']
         .join(' ')
         .toLowerCase()
@@ -78,23 +100,23 @@ export default function ClientesPage() {
   }, [clientes, searchTerm]);
 
   const handleDelete = async (cliente: Cliente) => {
-    if (!firestore || !userProfile?.activeCompanyId || !user) return;
+    if (!userProfile?.activeCompanyId || !user) return;
 
     try {
-      await deleteDoc(
-        doc(firestore, 'companies', userProfile.activeCompanyId, 'clientes', cliente.id)
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/clientes/${cliente.id}?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        }
       );
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo eliminar el cliente.');
+      }
 
-      await createAuditRecordClient({
-        firestore,
-        companyId: userProfile.activeCompanyId,
-        user,
-        profile: userProfile,
-        action: 'ELIMINAR',
-        module: 'Clientes',
-        description: `Eliminó el cliente ${cliente.nombre} (${cliente.ruc}).`,
-      });
-
+      setClientes((current) => current.filter((item) => item.id !== cliente.id));
       toast({
         title: 'Cliente eliminado',
         description: `${cliente.nombre} fue eliminado correctamente.`,

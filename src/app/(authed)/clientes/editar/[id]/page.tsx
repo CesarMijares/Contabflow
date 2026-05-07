@@ -1,9 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -19,9 +18,7 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
-import { useDoc, useFirebase, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
-import { createAuditRecordClient } from '@/lib/audit-client';
 
 type Cliente = {
   id: string;
@@ -39,16 +36,10 @@ export default function EditarClientePage() {
   const params = useParams<{ id: string }>();
   const clientId = typeof params?.id === 'string' ? params.id : '';
   const { userProfile, user } = useAuth();
-  const { firestore } = useFirebase();
   const { toast } = useToast();
 
-  const clientDocRef = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId || !clientId) return null;
-    return doc(firestore, 'companies', userProfile.activeCompanyId, 'clientes', clientId);
-  }, [firestore, userProfile?.activeCompanyId, clientId]);
-
-  const { data: client, isLoading } = useDoc<Cliente>(clientDocRef);
-
+  const [client, setClient] = useState<Cliente | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
   const [nombre, setNombre] = useState('');
   const [tipoId, setTipoId] = useState<'ruc' | 'cedula' | 'pasaporte'>('ruc');
   const [ruc, setRuc] = useState('');
@@ -57,6 +48,41 @@ export default function EditarClientePage() {
   const [direccion, setDireccion] = useState('');
   const [estado, setEstado] = useState<'Activo' | 'Inactivo'>('Activo');
   const [isSaving, setIsSaving] = useState(false);
+
+  const loadClient = useCallback(async () => {
+    if (!userProfile?.activeCompanyId || !user || !clientId) {
+      setClient(null);
+      setIsLoading(false);
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/clientes/${clientId}?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'No se pudo cargar el cliente.');
+      }
+      setClient(result.cliente ?? null);
+    } catch (error: any) {
+      setClient(null);
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: error.message || 'No se pudo cargar el cliente.',
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }, [clientId, toast, user, userProfile?.activeCompanyId]);
+
+  useEffect(() => {
+    void loadClient();
+  }, [loadClient]);
 
   useEffect(() => {
     if (!client) return;
@@ -70,7 +96,7 @@ export default function EditarClientePage() {
   }, [client]);
 
   const handleSave = async () => {
-    if (!clientDocRef || !nombre.trim() || !ruc.trim() || !email.trim()) {
+    if (!userProfile?.activeCompanyId || !user || !clientId || !nombre.trim() || !ruc.trim() || !email.trim()) {
       toast({
         variant: 'destructive',
         title: 'Campos incompletos',
@@ -81,26 +107,26 @@ export default function EditarClientePage() {
 
     setIsSaving(true);
     try {
-      await updateDoc(clientDocRef, {
-        nombre: nombre.trim(),
-        tipoId,
-        ruc: ruc.trim(),
-        email: email.trim(),
-        telefono: telefono.trim() || '',
-        direccion: direccion.trim() || '',
-        estado,
-        updatedAt: serverTimestamp(),
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/clientes/${clientId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          companyId: userProfile.activeCompanyId,
+          nombre: nombre.trim(),
+          tipoId,
+          ruc: ruc.trim(),
+          email: email.trim(),
+          telefono: telefono.trim() || '',
+          direccion: direccion.trim() || '',
+          estado,
+        }),
       });
-
-      await createAuditRecordClient({
-        firestore,
-        companyId: userProfile!.activeCompanyId!,
-        user: user!,
-        profile: userProfile,
-        action: 'EDITAR',
-        module: 'Clientes',
-        description: `Actualizó el cliente ${nombre.trim()} (${ruc.trim()}).`,
-      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo actualizar el cliente.');
 
       toast({
         title: 'Cliente actualizado',
