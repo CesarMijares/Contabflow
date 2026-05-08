@@ -79,13 +79,30 @@ function buildAuthorizationHeader(rawAuthorization: string | undefined, bearerTo
   return format === 'compact' ? `Bearer${bearerToken}` : `Bearer ${bearerToken}`;
 }
 
+function buildAlternateAuthorizationHeader(rawAuthorization: string | undefined, bearerToken: string, format: string) {
+  if (rawAuthorization?.trim()) {
+    const normalized = rawAuthorization.trim();
+    return /^Bearer\s+/i.test(normalized)
+      ? normalized.replace(/^Bearer\s+/i, 'Bearer')
+      : normalized.replace(/^Bearer/i, 'Bearer ');
+  }
+
+  return format === 'compact' ? `Bearer ${bearerToken}` : `Bearer${bearerToken}`;
+}
+
+function isAuthorizationFailure(response: Response, raw: Record<string, any>) {
+  const description = String(raw?.result?.description || raw?.error || '').toLowerCase();
+  return response.status === 401 || description.includes('authorization failed');
+}
+
 export function getDatafastConfig() {
   const environment = (process.env.DATAFAST_ENV || 'test').trim().toLowerCase();
   const phase = (process.env.DATAFAST_PHASE || DATAFAST_DEFAULT_PHASE).trim();
   const baseUrl = (process.env.DATAFAST_BASE_URL || DATAFAST_DEFAULT_BASE_URL).replace(/\/+$/, '');
   const entityId = process.env.DATAFAST_ENTITY_ID?.trim();
   const rawAuthorization = process.env.DATAFAST_AUTHORIZATION;
-  const authorizationFormat = (process.env.DATAFAST_AUTH_FORMAT || 'standard').trim().toLowerCase();
+  const authorizationFormat = (process.env.DATAFAST_AUTH_FORMAT || 'compact').trim().toLowerCase();
+  const currency = (process.env.DATAFAST_CURRENCY || 'USD').trim().toUpperCase();
   const bearerToken =
     normalizeBearerToken(process.env.DATAFAST_BEARER_TOKEN) ||
     normalizeBearerToken(rawAuthorization);
@@ -114,6 +131,7 @@ export function getDatafastConfig() {
     phase,
     isTest: environment !== 'production',
     baseUrl,
+    currency,
     entityId,
     bearerToken,
     mid,
@@ -124,6 +142,9 @@ export function getDatafastConfig() {
     requiresPhaseTwoFields,
     authorizationHeader: bearerToken
       ? buildAuthorizationHeader(rawAuthorization, bearerToken, authorizationFormat)
+      : '',
+    alternateAuthorizationHeader: bearerToken
+      ? buildAlternateAuthorizationHeader(rawAuthorization, bearerToken, authorizationFormat)
       : '',
     missing,
   };
@@ -161,7 +182,6 @@ export async function createDatafastCheckout(input: DatafastCheckoutInput): Prom
     throw new Error('Datafast en pruebas no debe procesar montos mayores a $50. Usa un plan menor o configura un monto de prueba.');
   }
 
-  const plan = BILLING_PLANS[input.requestedPlan];
   const taxes = computeDatafastTaxes(input.amount);
   const merchantTransactionId = `cf_${input.companyId.slice(0, 8)}_${Date.now()}`;
   const { givenName, middleName, surname } = splitName(input.customerName);
@@ -172,45 +192,48 @@ export async function createDatafastCheckout(input: DatafastCheckoutInput): Prom
   const params = new URLSearchParams({
     entityId: config.entityId!,
     amount: money(taxes.total),
-    currency: 'USD',
+    currency: config.currency,
     paymentType: 'DB',
-    merchantTransactionId,
-    'customer.givenName': cleanAlphanumeric(givenName, 48),
-    'customer.middleName': cleanAlphanumeric(middleName, 50),
-    'customer.surname': cleanAlphanumeric(surname, 48),
-    'customer.ip': cleanAlphanumeric(input.customerIp || '127.0.0.1', 255),
-    'customer.merchantCustomerId': normalizeMerchantCustomerId(input.uid),
-    'customer.email': cleanAlphanumeric(input.email || 'cliente@contabflow.app', 128),
-    'customer.identificationDocType': 'IDCARD',
-    'customer.identificationDocId': normalizeIdentification(input.customerDocument),
-    'customer.phone': cleanAlphanumeric(input.customerPhone || '0999999999', 25),
-    'billing.street1': cleanAlphanumeric(input.companyName || 'ContabFlow', 100),
-    'billing.country': 'EC',
-    'shipping.street1': cleanAlphanumeric(input.companyName || 'ContabFlow', 100),
-    'shipping.country': 'EC',
-    'cart.items[0].name': cleanAlphanumeric(`Plan ${plan.name}`, 255),
-    'cart.items[0].description': cleanAlphanumeric(`Suscripcion mensual ${plan.name}`, 255),
-    'cart.items[0].price': money(taxes.total),
-    'cart.items[0].quantity': '1',
-    'customParameters[SHOPPER_VAL_BASE0]': money(taxes.base0),
-    'customParameters[SHOPPER_VAL_BASEIMP]': money(taxes.baseImp),
-    'customParameters[SHOPPER_VAL_IVA]': money(taxes.iva),
   });
 
   if (config.requiresPhaseTwoFields) {
+    const plan = BILLING_PLANS[input.requestedPlan];
+
+    params.set('merchantTransactionId', merchantTransactionId);
+    params.set('customer.givenName', cleanAlphanumeric(givenName, 48));
+    params.set('customer.middleName', cleanAlphanumeric(middleName, 50));
+    params.set('customer.surname', cleanAlphanumeric(surname, 48));
+    params.set('customer.ip', cleanAlphanumeric(input.customerIp || '127.0.0.1', 255));
+    params.set('customer.merchantCustomerId', normalizeMerchantCustomerId(input.uid));
+    params.set('customer.email', cleanAlphanumeric(input.email || 'cliente@contabflow.app', 128));
+    params.set('customer.identificationDocType', 'IDCARD');
+    params.set('customer.identificationDocId', normalizeIdentification(input.customerDocument));
+    params.set('customer.phone', cleanAlphanumeric(input.customerPhone || '0999999999', 25));
+    params.set('billing.street1', cleanAlphanumeric(input.companyName || 'ContabFlow', 100));
+    params.set('billing.country', 'EC');
+    params.set('shipping.street1', cleanAlphanumeric(input.companyName || 'ContabFlow', 100));
+    params.set('shipping.country', 'EC');
+    params.set('cart.items[0].name', cleanAlphanumeric(`Plan ${plan.name}`, 255));
+    params.set('cart.items[0].description', cleanAlphanumeric(`Suscripcion mensual ${plan.name}`, 255));
+    params.set('cart.items[0].price', money(taxes.total));
+    params.set('cart.items[0].quantity', '1');
     params.set('customParameters[SHOPPER_MID]', config.mid!);
     params.set('customParameters[SHOPPER_TID]', config.tid!);
     params.set('customParameters[SHOPPER_ECI]', config.eci);
     params.set('customParameters[SHOPPER_PSERV]', config.pserv);
+    params.set('customParameters[SHOPPER_VAL_BASE0]', money(taxes.base0));
+    params.set('customParameters[SHOPPER_VAL_BASEIMP]', money(taxes.baseImp));
+    params.set('customParameters[SHOPPER_VAL_IVA]', money(taxes.iva));
     params.set('customParameters[SHOPPER_VERSIONDF]', '2');
     params.set('risk.parameters[USER_DATA2]', cleanAlphanumeric(config.riskUserData, 30));
   }
 
-  if (config.isTest) {
+  if (config.isTest && config.phase === '2') {
     params.set('testMode', 'EXTERNAL');
   }
 
-  const response = await fetch(`${config.baseUrl}/v1/checkouts`, {
+  const checkoutUrl = `${config.baseUrl}/v1/checkouts`;
+  let response = await fetch(checkoutUrl, {
     method: 'POST',
     headers: {
       Authorization: config.authorizationHeader,
@@ -220,7 +243,25 @@ export async function createDatafastCheckout(input: DatafastCheckoutInput): Prom
     cache: 'no-store',
   });
 
-  const raw = (await response.json().catch(() => ({}))) as Record<string, any>;
+  let raw = (await response.json().catch(() => ({}))) as Record<string, any>;
+
+  if (
+    isAuthorizationFailure(response, raw) &&
+    config.alternateAuthorizationHeader &&
+    config.alternateAuthorizationHeader !== config.authorizationHeader
+  ) {
+    response = await fetch(checkoutUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: config.alternateAuthorizationHeader,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: params,
+      cache: 'no-store',
+    });
+
+    raw = (await response.json().catch(() => ({}))) as Record<string, any>;
+  }
 
   if (!response.ok || !raw.id) {
     const description = raw?.result?.description || raw?.error || 'No se pudo generar el checkout Datafast.';
@@ -250,7 +291,8 @@ export async function getDatafastPaymentStatus(resourcePath: string) {
   const url = new URL(resourcePath, config.baseUrl);
   url.searchParams.set('entityId', config.entityId!);
 
-  const response = await fetch(url.toString(), {
+  const statusUrl = url.toString();
+  let response = await fetch(statusUrl, {
     method: 'GET',
     headers: {
       Authorization: config.authorizationHeader,
@@ -258,7 +300,23 @@ export async function getDatafastPaymentStatus(resourcePath: string) {
     cache: 'no-store',
   });
 
-  const raw = (await response.json().catch(() => ({}))) as Record<string, any>;
+  let raw = (await response.json().catch(() => ({}))) as Record<string, any>;
+
+  if (
+    isAuthorizationFailure(response, raw) &&
+    config.alternateAuthorizationHeader &&
+    config.alternateAuthorizationHeader !== config.authorizationHeader
+  ) {
+    response = await fetch(statusUrl, {
+      method: 'GET',
+      headers: {
+        Authorization: config.alternateAuthorizationHeader,
+      },
+      cache: 'no-store',
+    });
+
+    raw = (await response.json().catch(() => ({}))) as Record<string, any>;
+  }
 
   if (!response.ok) {
     const description = raw?.result?.description || raw?.error || 'No se pudo consultar la transacción Datafast.';

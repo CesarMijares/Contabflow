@@ -137,6 +137,28 @@ export function DatafastTestCheckout() {
     if (!checkout) return;
 
     window.wpwlOptions = {
+      onReady: () => {
+        const paymentForm = document.querySelector('form.wpwl-form-card');
+        const payButton = paymentForm?.querySelector('.wpwl-button');
+
+        if (!paymentForm || !payButton || paymentForm.querySelector('[data-datafast-verified]')) {
+          return;
+        }
+
+        const wrapper = document.createElement('div');
+        wrapper.dataset.datafastVerified = 'true';
+        wrapper.className = 'my-4';
+
+        const image = document.createElement('img');
+        image.src = 'https://www.datafast.com.ec/images/verified.png';
+        image.alt = 'Powered by Datafast';
+        image.style.display = 'block';
+        image.style.margin = '0 auto';
+        image.style.width = '100%';
+
+        wrapper.appendChild(image);
+        payButton.before(wrapper);
+      },
       style: 'card',
       locale: 'es',
       labels: {
