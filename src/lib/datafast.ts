@@ -104,9 +104,14 @@ export function getDatafastConfig() {
   const rawAuthorization = process.env.DATAFAST_AUTHORIZATION;
   const authorizationFormat = (process.env.DATAFAST_AUTH_FORMAT || 'compact').trim().toLowerCase();
   const currency = (process.env.DATAFAST_CURRENCY || 'USD').trim().toUpperCase();
+  const authSource = normalizeBearerToken(rawAuthorization)
+    ? 'DATAFAST_AUTHORIZATION'
+    : normalizeBearerToken(process.env.DATAFAST_BEARER_TOKEN)
+      ? 'DATAFAST_BEARER_TOKEN'
+      : null;
   const bearerToken =
-    normalizeBearerToken(process.env.DATAFAST_BEARER_TOKEN) ||
-    normalizeBearerToken(rawAuthorization);
+    normalizeBearerToken(rawAuthorization) ||
+    normalizeBearerToken(process.env.DATAFAST_BEARER_TOKEN);
   const mid = process.env.DATAFAST_MID?.trim();
   const tid = process.env.DATAFAST_TID?.trim();
   const eci = process.env.DATAFAST_ECI?.trim() || DATAFAST_DEFAULT_ECI;
@@ -135,6 +140,8 @@ export function getDatafastConfig() {
     currency,
     entityId,
     bearerToken,
+    authSource,
+    authorizationFormat,
     mid,
     tid,
     eci,
@@ -149,6 +156,40 @@ export function getDatafastConfig() {
       : '',
     missing,
   };
+}
+
+function maskTail(value?: string | null, visible = 6) {
+  const clean = String(value || '').trim();
+  if (!clean) return null;
+  return clean.length <= visible ? clean : clean.slice(-visible);
+}
+
+export function getDatafastDiagnostics() {
+  const config = getDatafastConfig();
+
+  return {
+    environment: config.environment,
+    phase: config.phase,
+    baseUrl: config.baseUrl,
+    currency: config.currency,
+    entityIdLast6: maskTail(config.entityId),
+    entityIdLength: config.entityId?.length || 0,
+    hasToken: Boolean(config.bearerToken),
+    tokenLast6: maskTail(config.bearerToken),
+    tokenLength: config.bearerToken?.length || 0,
+    authSource: config.authSource,
+    authFormat: config.authorizationFormat,
+    requiresPhaseTwoFields: config.requiresPhaseTwoFields,
+    hasMid: Boolean(config.mid),
+    hasTid: Boolean(config.tid),
+    missing: config.missing,
+  };
+}
+
+export function isDatafastCredentialError(error: unknown) {
+  return String((error as { message?: string })?.message || error)
+    .toLowerCase()
+    .includes('datafast rechazó las credenciales');
 }
 
 export function computeDatafastTaxes(amount: number) {
@@ -166,6 +207,10 @@ export function computeDatafastTaxes(amount: number) {
 
 export function isDatafastApproved(code?: string | null) {
   return ['000.000.000', '000.100.110', '000.100.112'].includes(String(code || '').trim());
+}
+
+export function isDatafastPending(code?: string | null) {
+  return ['000.200.000', '000.200.100'].includes(String(code || '').trim());
 }
 
 export async function createDatafastCheckout(input: DatafastCheckoutInput): Promise<DatafastCheckoutResult> {

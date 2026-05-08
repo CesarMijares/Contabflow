@@ -7,7 +7,12 @@ import {
   isUpgradePath,
   normalizeBillingPlan,
 } from '@/lib/billing';
-import { computeDatafastTaxes, createDatafastCheckout } from '@/lib/datafast';
+import {
+  computeDatafastTaxes,
+  createDatafastCheckout,
+  getDatafastDiagnostics,
+  isDatafastCredentialError,
+} from '@/lib/datafast';
 
 async function requireUser(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
@@ -146,9 +151,14 @@ export async function POST(request: NextRequest) {
       taxes,
     });
   } catch (error: any) {
+    const credentialError = isDatafastCredentialError(error);
     return NextResponse.json(
-      { error: error.message || 'No se pudo iniciar el pago Datafast.' },
-      { status: 500 }
+      {
+        error: error.message || 'No se pudo iniciar el pago Datafast.',
+        providerStatus: credentialError ? 'authorization_failed' : 'provider_error',
+        diagnostics: credentialError ? getDatafastDiagnostics() : undefined,
+      },
+      { status: credentialError ? 502 : 500 }
     );
   }
 }

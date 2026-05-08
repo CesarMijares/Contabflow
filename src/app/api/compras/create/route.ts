@@ -197,7 +197,22 @@ export async function POST(request: NextRequest) {
     const entryRef = companyRef.collection('journal_entries').doc();
     const now = new Date().toISOString();
 
-    const productRefs = validLines.map((line) => companyRef.collection('productos').doc(line.productId));
+    const productGroups = new Map<
+      string,
+      { ref: FirebaseFirestore.DocumentReference; lines: typeof validLines }
+    >();
+    validLines.forEach((line) => {
+      const current = productGroups.get(line.productId);
+      if (current) {
+        current.lines.push(line);
+        return;
+      }
+      productGroups.set(line.productId, {
+        ref: companyRef.collection('productos').doc(line.productId),
+        lines: [line],
+      });
+    });
+    const productRefs = Array.from(productGroups.values()).map((group) => group.ref);
     const productSnaps = await Promise.all(productRefs.map((ref) => ref.get()));
 
     for (const snap of productSnaps) {
@@ -208,6 +223,7 @@ export async function POST(request: NextRequest) {
         );
       }
     }
+    const productSnapById = new Map(productSnaps.map((snap) => [snap.id, snap]));
 
     const lines = [
       {
@@ -304,17 +320,19 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      validLines.forEach((line, index) => {
-        const productSnap = productSnaps[index];
+      productGroups.forEach((group, productId) => {
+        const productSnap = productSnapById.get(productId)!;
+        const line = group.lines[group.lines.length - 1];
         const product = productSnap.data() || {};
+        const quantityToAdd = group.lines.reduce((sum, item) => sum + item.cantidad, 0);
         const proveedorIds = Array.from(new Set([...(product.proveedor_ids ?? []), proveedor.id]));
         const proveedorNombres = Array.from(new Set([...(product.proveedor_nombres ?? []), proveedor.nombre || '']));
         const proveedorRucs = proveedor.ruc
           ? Array.from(new Set([...(product.proveedor_rucs ?? []), proveedor.ruc]))
           : product.proveedor_rucs ?? [];
 
-        tx.update(productRefs[index], {
-          cantidad: numberValue(product.cantidad) + line.cantidad,
+        tx.update(group.ref, {
+          cantidad: numberValue(product.cantidad) + quantityToAdd,
           precio_compra_unitario: line.precioCompra,
           ultimo_precio_compra: line.precioCompra,
           ultima_compra_at: fecha,
@@ -328,7 +346,9 @@ export async function POST(request: NextRequest) {
           proveedor_principal_nombre: product.proveedor_principal_nombre || proveedor.nombre || '',
           updated_at: now,
         });
+      });
 
+      validLines.forEach((line) => {
         tx.set(companyRef.collection('purchase_price_history').doc(), {
           compraId: compraRef.id,
           proveedorId: proveedor.id,

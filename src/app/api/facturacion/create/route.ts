@@ -12,6 +12,19 @@ type AccountData = {
   acceptsEntries?: boolean;
 };
 
+type InvoiceLine = {
+  productoId: string | null;
+  codigo: string;
+  descripcion: string;
+  cantidad: number;
+  precioUnitario: number;
+  descuento: number;
+  tarifaIva: number;
+  base: number;
+  iva: number;
+  total: number;
+};
+
 const numberValue = (value: unknown) => {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
@@ -90,12 +103,42 @@ export async function POST(request: NextRequest) {
     const formaPago = String(body.formaPago || '').trim();
     const observaciones = String(body.observaciones || '').trim();
     const items = Array.isArray(body.items) ? body.items : [];
-    const subtotal = roundMoney(body.subtotal);
-    const descuentoTotal = roundMoney(body.descuentoTotal);
-    const ivaTotal = roundMoney(body.ivaTotal);
-    const total = roundMoney(body.total);
 
-    if (!companyId || !cliente.id || !fechaEmision || items.length === 0 || total <= 0) {
+    const validItems: InvoiceLine[] = items
+      .map((item: any) => {
+        const cantidad = numberValue(item.cantidad);
+        const precioUnitario = numberValue(item.precioUnitario);
+        const descuento = Math.min(Math.max(numberValue(item.descuento), 0), 100);
+        const tarifaIva = Math.max(numberValue(item.tarifaIva), 0);
+        const base = roundMoney(cantidad * precioUnitario * (1 - descuento / 100));
+        const iva = roundMoney(base * (tarifaIva / 100));
+        return {
+          productoId: item.productoId ? String(item.productoId).trim() : null,
+          codigo: String(item.codigo || '').trim(),
+          descripcion: String(item.descripcion || '').trim(),
+          cantidad,
+          precioUnitario,
+          descuento,
+          tarifaIva,
+          base,
+          iva,
+          total: roundMoney(base + iva),
+        };
+      })
+      .filter((item: InvoiceLine) => item.cantidad > 0 && item.precioUnitario >= 0 && item.descripcion);
+
+    const subtotal = roundMoney(validItems.reduce((sum: number, item: InvoiceLine) => sum + item.base, 0));
+    const descuentoTotal = roundMoney(
+      validItems.reduce(
+        (sum: number, item: InvoiceLine) =>
+          sum + item.cantidad * item.precioUnitario * (item.descuento / 100),
+        0
+      )
+    );
+    const ivaTotal = roundMoney(validItems.reduce((sum: number, item: InvoiceLine) => sum + item.iva, 0));
+    const total = roundMoney(subtotal + ivaTotal);
+
+    if (!companyId || !cliente.id || !fechaEmision || validItems.length === 0 || total <= 0) {
       return NextResponse.json(
         { error: 'Empresa, cliente, fecha, detalle y total son obligatorios.' },
         { status: 400 }
@@ -143,6 +186,42 @@ export async function POST(request: NextRequest) {
     const entryRef = companyRef.collection('journal_entries').doc();
     const auditRef = companyRef.collection('auditoria').doc();
     const numero = buildInvoiceNumber(invoicesSnap.size);
+    const productGroups = new Map<
+      string,
+      { ref: FirebaseFirestore.DocumentReference; quantity: number; label: string }
+    >();
+    validItems
+      .filter((item: InvoiceLine) => item.productoId)
+      .forEach((item: InvoiceLine) => {
+        const productId = String(item.productoId);
+        const current = productGroups.get(productId);
+        if (current) {
+          current.quantity += item.cantidad;
+          return;
+        }
+        productGroups.set(productId, {
+          ref: companyRef.collection('productos').doc(productId),
+          quantity: item.cantidad,
+          label: item.descripcion || item.codigo || productId,
+        });
+      });
+    const productRefs = Array.from(productGroups.values());
+    const productSnaps = await Promise.all(productRefs.map(({ ref }) => ref.get()));
+
+    for (const [index, snap] of productSnaps.entries()) {
+      if (!snap.exists) {
+        return NextResponse.json(
+          { error: `El producto ${productRefs[index].label} no existe o no pertenece a la empresa activa.` },
+          { status: 400 }
+        );
+      }
+      if (numberValue(snap.data()?.cantidad) + 0.000001 < productRefs[index].quantity) {
+        return NextResponse.json(
+          { error: `No hay stock suficiente para facturar ${productRefs[index].label}.` },
+          { status: 400 }
+        );
+      }
+    }
 
     const lines = [
       {
@@ -195,15 +274,17 @@ export async function POST(request: NextRequest) {
         estadoSRI: 'No enviado',
         accountingStatus: 'contabilizado',
         journalEntryId: entryRef.id,
-        items: items.map((item: any) => ({
+        items: validItems.map((item: InvoiceLine) => ({
           productoId: item.productoId || null,
-          codigo: String(item.codigo || '').trim(),
-          descripcion: String(item.descripcion || '').trim(),
-          cantidad: numberValue(item.cantidad),
-          precioUnitario: numberValue(item.precioUnitario),
-          descuento: numberValue(item.descuento),
-          tarifaIva: numberValue(item.tarifaIva),
-          total: roundMoney(item.total),
+          codigo: item.codigo,
+          descripcion: item.descripcion,
+          cantidad: item.cantidad,
+          precioUnitario: item.precioUnitario,
+          descuento: item.descuento,
+          tarifaIva: item.tarifaIva,
+          base: item.base,
+          iva: item.iva,
+          total: item.total,
         })),
         companyId,
         createdBy: decoded.uid,
@@ -241,6 +322,14 @@ export async function POST(request: NextRequest) {
           createdAt: FieldValue.serverTimestamp(),
         });
       }
+
+      productRefs.forEach(({ ref, quantity }, index) => {
+        tx.update(ref, {
+          cantidad: numberValue(productSnaps[index].data()?.cantidad) - quantity,
+          updated_at: new Date().toISOString(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      });
 
       tx.set(auditRef, {
         userId: decoded.uid,

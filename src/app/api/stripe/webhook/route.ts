@@ -68,6 +68,7 @@ export async function POST(request: NextRequest) {
             stripeCustomerId: session.customer,
             stripeSubscriptionId: session.subscription,
             subscriptionStatus: 'active',
+            billingSource: 'stripe',
             planActivatedAt: admin.firestore.Timestamp.fromDate(planWindow.activatedAt),
             planExpiresAt: admin.firestore.Timestamp.fromDate(planWindow.expiresAt),
             planDurationDays: planWindow.validityDays,
@@ -77,6 +78,7 @@ export async function POST(request: NextRequest) {
           await syncOwnedCompanies(userId, {
             plan,
             subscriptionStatus: 'active',
+            billingSource: 'stripe',
             planActivatedAt: admin.firestore.Timestamp.fromDate(planWindow.activatedAt),
             planExpiresAt: admin.firestore.Timestamp.fromDate(planWindow.expiresAt),
             planDurationDays: planWindow.validityDays,
@@ -110,11 +112,13 @@ export async function POST(request: NextRequest) {
           const userDoc = userQuery.docs[0];
           await userDoc.ref.update({
             subscriptionStatus: subscription.status,
+            billingSource: 'stripe',
             updatedAt: new Date().toISOString(),
           });
 
           await syncOwnedCompanies(userDoc.id, {
             subscriptionStatus: subscription.status,
+            billingSource: 'stripe',
           });
 
           await registerStripeTransaction({
@@ -146,6 +150,7 @@ export async function POST(request: NextRequest) {
           await userDoc.ref.update({
             plan: 'trial',
             subscriptionStatus: 'canceled',
+            billingSource: 'stripe',
             planActivatedAt: admin.firestore.Timestamp.fromDate(planWindow.activatedAt),
             planExpiresAt: admin.firestore.Timestamp.fromDate(planWindow.expiresAt),
             planDurationDays: planWindow.validityDays,
@@ -155,6 +160,7 @@ export async function POST(request: NextRequest) {
           await syncOwnedCompanies(userDoc.id, {
             plan: 'trial',
             subscriptionStatus: 'canceled',
+            billingSource: 'stripe',
             planActivatedAt: admin.firestore.Timestamp.fromDate(planWindow.activatedAt),
             planExpiresAt: admin.firestore.Timestamp.fromDate(planWindow.expiresAt),
             planDurationDays: planWindow.validityDays,

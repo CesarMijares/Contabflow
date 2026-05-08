@@ -25,16 +25,22 @@ export async function GET(request: NextRequest) {
     await requireCompanyRole(companyId, decoded.uid, ['owner', 'admin', 'accountant', 'contador'], 'Tu rol no permite consultar reportes contables.');
     await requireCompanyPlan(companyId, 'trial', 'Balance de Comprobacion', 'consultar reportes contables');
 
-    const linesSnap = await adminDb
-      .collection('companies')
-      .doc(companyId)
-      .collection('journal_lines')
-      .get();
+    const companyRef = adminDb.collection('companies').doc(companyId);
+    const [entriesSnap, linesSnap] = await Promise.all([
+      companyRef.collection('journal_entries').get(),
+      companyRef.collection('journal_lines').get(),
+    ]);
+    const postedEntryIds = new Set(
+      entriesSnap.docs
+        .filter((entryDoc) => (entryDoc.data().status ?? 'POSTED') === 'POSTED')
+        .map((entryDoc) => entryDoc.id)
+    );
 
     const grouped = new Map<string, { codigo: string; cuenta: string; debe: number; haber: number }>();
 
     for (const lineDoc of linesSnap.docs) {
       const line = lineDoc.data();
+      if (!postedEntryIds.has(line.entryId)) continue;
       const key = line.accountId || line.accountCode;
       if (!key) continue;
 

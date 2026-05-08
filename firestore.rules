@@ -198,6 +198,26 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /billing_transactions/{transactionId} {
+      allow read, write: if false;
+    }
+
+    match /billing_audit_log/{auditId} {
+      allow read, write: if false;
+    }
+
+    match /billing_manual_requests/{requestId} {
+      allow read, write: if false;
+    }
+
+    match /billing_bank_accounts/{accountId} {
+      allow read, write: if false;
+    }
+
+    match /billing_bank_movements/{movementId} {
+      allow read, write: if false;
+    }
+
     match /companies/{companyId} {
       allow read: if isMember(companyId);
 

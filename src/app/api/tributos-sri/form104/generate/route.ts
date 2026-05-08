@@ -29,14 +29,17 @@ type MonthlyIvaSummary = {
   compras0: number;
   notasCreditoEmitidas: number;
   notasCreditoRecibidas: number;
+  notasDebitoEmitidas: number;
+  notasDebitoRecibidas: number;
   facturasCount: number;
   comprasCount: number;
   notasCreditoCount: number;
+  notasDebitoCount: number;
 };
 
 type SourceDetail = {
   id: string;
-  type: 'compra' | 'factura' | 'notaCredito';
+  type: 'compra' | 'factura' | 'notaCredito' | 'notaDebito';
   document: string;
   thirdParty: string;
   date: string;
@@ -173,7 +176,7 @@ const splitTaxableAndZeroBases = (data: any, fallbackRate: number) => {
   const items: any[] = Array.isArray(data.items) ? data.items : [];
 
   if (items.length === 0) {
-    const subtotal = numberValue(data.subtotal ?? data.baseImponible);
+    const subtotal = numberValue(data.subtotal ?? data.baseImponible ?? data.base);
     const iva = numberValue(data.iva ?? data.ivaTotal);
     return iva > 0 ? { taxable: subtotal, zero: 0 } : { taxable: 0, zero: subtotal };
   }
@@ -195,10 +198,11 @@ const splitTaxableAndZeroBases = (data: any, fallbackRate: number) => {
 
 async function buildMonthly104(companyId: string, year: number, monthNumber: number, tarifaIva: number) {
   const companyRef = adminDb.collection('companies').doc(companyId);
-  const [comprasSnap, facturasSnap, notasCreditoSnap] = await Promise.all([
+  const [comprasSnap, facturasSnap, notasCreditoSnap, notasDebitoSnap] = await Promise.all([
     companyRef.collection('compras').get(),
     companyRef.collection('facturas').get(),
     companyRef.collection('notasCredito').get(),
+    companyRef.collection('notasDebito').get(),
   ]);
 
   const summary: MonthlyIvaSummary = {
@@ -208,20 +212,30 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
     compras0: 0,
     notasCreditoEmitidas: 0,
     notasCreditoRecibidas: 0,
+    notasDebitoEmitidas: 0,
+    notasDebitoRecibidas: 0,
     facturasCount: 0,
     comprasCount: 0,
     notasCreditoCount: 0,
+    notasDebitoCount: 0,
   };
   const source: { ventas: Form104Sale[]; compras: Form104Purchase[] } = {
     ventas: [],
     compras: [],
   };
   const sourceDetails: SourceDetail[] = [];
+  const purchaseDocumentKeys = new Set<string>();
+  const salesDocumentKeys = new Set<string>();
 
   comprasSnap.docs.forEach((item) => {
     const data = item.data();
-    if (!isDateInPeriod(data.fecha ?? data.fechaCompra ?? data.createdAt, year, monthNumber)) return;
     if (isCancelledDocument(data)) return;
+
+    [data.numeroDocumento, data.numeroFactura, data.referencia, item.id]
+      .filter(Boolean)
+      .forEach((value) => purchaseDocumentKeys.add(normalize(String(value))));
+
+    if (!isDateInPeriod(data.fecha ?? data.fechaCompra ?? data.createdAt, year, monthNumber)) return;
 
     const bases = splitTaxableAndZeroBases(data, tarifaIva);
     const ivaDocumento = numberValue(data.iva ?? data.ivaTotal);
@@ -264,8 +278,13 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
 
   facturasSnap.docs.forEach((item) => {
     const data = item.data();
-    if (!isDateInPeriod(data.fechaEmision ?? data.fecha ?? data.createdAt, year, monthNumber)) return;
     if (isCancelledDocument(data)) return;
+
+    [data.numeroFactura, data.numeroDocumento, data.secuencial, item.id]
+      .filter(Boolean)
+      .forEach((value) => salesDocumentKeys.add(normalize(String(value))));
+
+    if (!isDateInPeriod(data.fechaEmision ?? data.fecha ?? data.createdAt, year, monthNumber)) return;
 
     const bases = splitTaxableAndZeroBases(data, tarifaIva);
     const ivaDocumento = numberValue(data.iva ?? data.ivaTotal);
@@ -356,6 +375,67 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
     summary.notasCreditoCount += 1;
   });
 
+  notasDebitoSnap.docs.forEach((item) => {
+    const data = item.data();
+    if (!isDateInPeriod(data.issueDate ?? data.fecha ?? data.createdAt, year, monthNumber)) return;
+    if (isCancelledDocument(data)) return;
+
+    const bases = splitTaxableAndZeroBases(data, tarifaIva);
+    const documentKey = normalize(String(data.relatedDocument || data.numeroDocumento || data.numero || item.id));
+    const haystack = normalize(
+      [
+        data.tipo,
+        data.modulo,
+        data.origen,
+        data.sourceType,
+        data.compraId ? 'compra proveedor recibida' : '',
+        data.proveedorId ? 'compra proveedor recibida' : '',
+        data.facturaId ? 'venta cliente emitida' : '',
+        data.clienteId ? 'venta cliente emitida' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+    );
+    const isPurchaseDebitNote =
+      haystack.includes('compra') ||
+      haystack.includes('proveedor') ||
+      haystack.includes('recibida') ||
+      purchaseDocumentKeys.has(documentKey);
+    const isSaleDebitNote =
+      haystack.includes('venta') ||
+      haystack.includes('cliente') ||
+      haystack.includes('emitida') ||
+      salesDocumentKeys.has(documentKey);
+
+    if (isPurchaseDebitNote && !isSaleDebitNote) {
+      summary.compras15 += bases.taxable;
+      summary.compras0 += bases.zero;
+      summary.notasDebitoRecibidas += bases.taxable;
+      if (bases.taxable > 0) source.compras.push({ base: bases.taxable, tarifa: normalizeIvaTariff104(tarifaIva), tipo: 'local' });
+      if (bases.zero > 0) source.compras.push({ base: bases.zero, tarifa: '0', tipo: 'local' });
+    } else {
+      summary.ventas15 += bases.taxable;
+      summary.ventas0 += bases.zero;
+      summary.notasDebitoEmitidas += bases.taxable;
+      if (bases.taxable > 0) source.ventas.push({ base: bases.taxable, tarifa: normalizeIvaTariff104(tarifaIva) });
+      if (bases.zero > 0) source.ventas.push({ base: bases.zero, tarifa: '0' });
+    }
+
+    sourceDetails.push({
+      id: item.id,
+      type: 'notaDebito',
+      document: data.numeroDocumento || data.numero || data.relatedDocument || item.id,
+      thirdParty: data.thirdPartyName || data.proveedorNombre || data.clienteNombre || data.thirdPartyRuc || 'Tercero',
+      date: readTimestampLike(data.issueDate ?? data.fecha ?? data.createdAt) || '',
+      base15: money(bases.taxable),
+      base0: money(bases.zero),
+      iva: money(numberValue(data.iva ?? data.ivaTotal)),
+      status: data.estado || data.sriStatus || data.accountingStatus || '',
+      href: '/notas-debito',
+    });
+    summary.notasDebitoCount += 1;
+  });
+
   return {
     summary: {
       ...summary,
@@ -365,6 +445,8 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
       compras0: money(summary.compras0),
       notasCreditoEmitidas: money(summary.notasCreditoEmitidas),
       notasCreditoRecibidas: money(summary.notasCreditoRecibidas),
+      notasDebitoEmitidas: money(summary.notasDebitoEmitidas),
+      notasDebitoRecibidas: money(summary.notasDebitoRecibidas),
     },
     source,
     sourceDetails,
@@ -607,6 +689,8 @@ export async function POST(request: NextRequest) {
               compras0: summary.compras0,
               notasCreditoEmitidas: summary.notasCreditoEmitidas,
               notasCreditoRecibidas: summary.notasCreditoRecibidas,
+              notasDebitoEmitidas: summary.notasDebitoEmitidas,
+              notasDebitoRecibidas: summary.notasDebitoRecibidas,
               creditoAnterior,
               retIvaRecibidas,
               ivaVentas: result.ventas.cas499,
@@ -622,6 +706,7 @@ export async function POST(request: NextRequest) {
               facturas: summary.facturasCount,
               compras: summary.comprasCount,
               notasCredito: summary.notasCreditoCount,
+              notasDebito: summary.notasDebitoCount,
             },
             sourceDetails,
             updatedAt: FieldValue.serverTimestamp(),

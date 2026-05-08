@@ -29,6 +29,19 @@ type DatafastCheckout = {
   };
 };
 
+type DatafastDiagnostics = {
+  baseUrl?: string;
+  environment?: string;
+  phase?: string;
+  entityIdLast6?: string | null;
+  tokenLast6?: string | null;
+  tokenLength?: number;
+  authSource?: string | null;
+  authFormat?: string;
+  currency?: string;
+  missing?: string[];
+};
+
 declare global {
   interface Window {
     wpwlOptions?: Record<string, unknown>;
@@ -52,6 +65,7 @@ export function DatafastTestCheckout() {
   const [checkout, setCheckout] = useState<DatafastCheckout | null>(null);
   const [loadingCheckout, setLoadingCheckout] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [diagnostics, setDiagnostics] = useState<DatafastDiagnostics | null>(null);
 
   const requestedPlan = useMemo(() => {
     const plan = String(searchParams.get('plan') || '').trim().toLowerCase();
@@ -104,6 +118,7 @@ export function DatafastTestCheckout() {
 
         const payload = await response.json();
         if (!response.ok) {
+          setDiagnostics(payload.diagnostics || null);
           throw new Error(payload.error || 'No se pudo iniciar Datafast.');
         }
 
@@ -222,7 +237,31 @@ export function DatafastTestCheckout() {
         ) : error ? (
           <Alert variant="destructive">
             <AlertTitle>No se pudo iniciar Datafast</AlertTitle>
-            <AlertDescription>{error}</AlertDescription>
+            <AlertDescription>
+              <p>{error}</p>
+              {diagnostics ? (
+                <div className="mt-4 rounded-md border border-red-200 bg-white p-3 text-xs text-red-900">
+                  <p className="mb-2 font-semibold">Diagnostico Datafast leido por ContabFlow</p>
+                  <div className="grid gap-1 sm:grid-cols-2">
+                    <p>Base URL: {diagnostics.baseUrl || 'No definida'}</p>
+                    <p>
+                      Fase / ambiente: {diagnostics.phase || 'N/D'} / {diagnostics.environment || 'N/D'}
+                    </p>
+                    <p>EntityId final: {diagnostics.entityIdLast6 || 'No definido'}</p>
+                    <p>
+                      Token final: {diagnostics.tokenLast6 || 'No definido'} ({diagnostics.tokenLength || 0} caracteres)
+                    </p>
+                    <p>Fuente token: {diagnostics.authSource || 'No definida'}</p>
+                    <p>
+                      Formato / moneda: {diagnostics.authFormat || 'N/D'} / {diagnostics.currency || 'N/D'}
+                    </p>
+                  </div>
+                  {diagnostics.missing && diagnostics.missing.length > 0 ? (
+                    <p className="mt-2 font-medium">Faltan: {diagnostics.missing.join(', ')}</p>
+                  ) : null}
+                </div>
+              ) : null}
+            </AlertDescription>
           </Alert>
         ) : checkout ? (
           <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
@@ -245,6 +284,29 @@ export function DatafastTestCheckout() {
                     className="paymentWidgets"
                     data-brands="VISA MASTER DINERS DISCOVER AMEX"
                   />
+                </div>
+                <div className="mt-4 rounded-md bg-slate-50 p-3 text-xs text-slate-600">
+                  Al continuar aceptas las condiciones comerciales de ContabFlow. Revisa{' '}
+                  <Link href="/terminos" className="font-medium text-blue-700 hover:underline">
+                    terminos
+                  </Link>
+                  ,{' '}
+                  <Link href="/privacidad" className="font-medium text-blue-700 hover:underline">
+                    privacidad
+                  </Link>
+                  ,{' '}
+                  <Link href="/politicas-envio-entrega" className="font-medium text-blue-700 hover:underline">
+                    entrega digital
+                  </Link>
+                  ,{' '}
+                  <Link href="/politicas-reembolso" className="font-medium text-blue-700 hover:underline">
+                    reembolsos
+                  </Link>{' '}
+                  y{' '}
+                  <Link href="/contacto" className="font-medium text-blue-700 hover:underline">
+                    contacto
+                  </Link>
+                  .
                 </div>
               </CardContent>
             </Card>

@@ -81,12 +81,30 @@ export async function POST(request: NextRequest, { params }: Params) {
     const items: Array<{ productoId?: string; cantidad?: number; nombre?: string }> = Array.isArray(compra.items)
       ? compra.items
       : [];
-    const productRefs = items
+    const productGroups = new Map<
+      string,
+      {
+        ref: FirebaseFirestore.DocumentReference;
+        quantity: number;
+        label: string;
+      }
+    >();
+    items
       .filter((item) => item.productoId && numberValue(item.cantidad) > 0)
-      .map((item) => ({
-        item,
-        ref: companyRef.collection('productos').doc(String(item.productoId)),
-      }));
+      .forEach((item) => {
+        const productId = String(item.productoId);
+        const current = productGroups.get(productId);
+        if (current) {
+          current.quantity += numberValue(item.cantidad);
+          return;
+        }
+        productGroups.set(productId, {
+          ref: companyRef.collection('productos').doc(productId),
+          quantity: numberValue(item.cantidad),
+          label: item.nombre || productId,
+        });
+      });
+    const productRefs = Array.from(productGroups.values());
 
     const originalEntryId = String(compra.journalEntryId || '').trim();
     const reverseEntryRef = originalEntryId ? companyRef.collection('journal_entries').doc() : null;
@@ -125,14 +143,14 @@ export async function POST(request: NextRequest, { params }: Params) {
 
       productSnaps.forEach((productSnap, index) => {
         if (!productSnap.exists) {
-          throw new Error(`El producto ${productRefs[index].item.nombre || productRefs[index].item.productoId} no existe.`);
+          throw new Error(`El producto ${productRefs[index].label} no existe.`);
         }
 
         const stock = numberValue(productSnap.data()?.cantidad);
-        const qty = numberValue(productRefs[index].item.cantidad);
+        const qty = numberValue(productRefs[index].quantity);
         if (stock + 0.000001 < qty) {
           throw new Error(
-            `No hay stock suficiente para anular ${productRefs[index].item.nombre || productRefs[index].item.productoId}.`
+            `No hay stock suficiente para anular ${productRefs[index].label}.`
           );
         }
       });
@@ -171,9 +189,9 @@ export async function POST(request: NextRequest, { params }: Params) {
         });
       }
 
-      productRefs.forEach(({ ref, item }) => {
+      productRefs.forEach(({ ref, quantity }) => {
         tx.update(ref, {
-          cantidad: numberValue(productSnaps[productRefs.findIndex((entry) => entry.ref.path === ref.path)].data()?.cantidad) - numberValue(item.cantidad),
+          cantidad: numberValue(productSnaps[productRefs.findIndex((entry) => entry.ref.path === ref.path)].data()?.cantidad) - quantity,
           updated_at: new Date().toISOString(),
           updatedAt: FieldValue.serverTimestamp(),
         });

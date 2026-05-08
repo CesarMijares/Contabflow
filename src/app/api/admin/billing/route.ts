@@ -109,7 +109,8 @@ async function applyPlanToUserAndCompanies(
   userId: string,
   requestedPlan: ReturnType<typeof normalizeBillingPlan>,
   subscriptionStatus: string,
-  billingSource: string
+  billingSource: string,
+  targetCompanyId?: string | null
 ) {
   const planWindow = computePlanWindow(requestedPlan);
   const updatePayload = {
@@ -131,10 +132,20 @@ async function applyPlanToUserAndCompanies(
 
   if (!companiesQuery.empty) {
     const batch = adminDb.batch();
+    const touchedCompanies = new Set<string>();
+
     companiesQuery.docs.forEach((companyDoc) => {
+      touchedCompanies.add(companyDoc.id);
       batch.set(companyDoc.ref, updatePayload, { merge: true });
     });
+
+    if (targetCompanyId && !touchedCompanies.has(targetCompanyId)) {
+      batch.set(adminDb.collection('companies').doc(targetCompanyId), updatePayload, { merge: true });
+    }
+
     await batch.commit();
+  } else if (targetCompanyId) {
+    await adminDb.collection('companies').doc(targetCompanyId).set(updatePayload, { merge: true });
   }
 
   return planWindow;
@@ -259,7 +270,8 @@ export async function PUT(request: NextRequest) {
         String(manualRequest.userId),
         requestedPlan,
         'active',
-        'manual'
+        'manual',
+        manualRequest.companyId ? String(manualRequest.companyId) : null
       );
 
       await manualRequestRef.set(
@@ -418,7 +430,7 @@ export async function PATCH(request: NextRequest) {
     });
     if (duplicate) {
       return NextResponse.json(
-        { error: 'Ya existe una cuenta bancaria registrada con ese banco y nÃºmero de cuenta.' },
+        { error: 'Ya existe una cuenta bancaria registrada con ese banco y número de cuenta.' },
         { status: 409 }
       );
     }

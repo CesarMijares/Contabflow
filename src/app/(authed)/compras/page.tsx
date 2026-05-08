@@ -2056,8 +2056,8 @@ export default function ComprasPage() {
               pathname={imageViewerCompra.facturaImagenPathname}
               alt={`Factura ${imageViewerCompra.numeroDocumento ?? imageViewerCompra.id}`}
               getToken={getUserToken}
-              className="max-h-[72vh] min-h-[420px] w-full object-contain"
-              placeholderClassName="min-h-[420px] w-full"
+              className="max-h-[72vh] min-h-[260px] w-full object-contain sm:min-h-[420px]"
+              placeholderClassName="min-h-[260px] w-full sm:min-h-[420px]"
             />
           )}
         </DialogContent>

@@ -44,12 +44,46 @@ const purchaseEntryLines = (totals, paymentAccount = 'cxp') => [
   { accountId: paymentAccount, debe: 0, haber: totals.total },
 ];
 
+const aggregateProductQuantities = (items) =>
+  items.reduce((groups, item) => {
+    const current = groups.get(item.productId) ?? 0;
+    groups.set(item.productId, current + numberValue(item.cantidad));
+    return groups;
+  }, new Map());
+
+const combinedPaymentEntryLines = (payments) => {
+  const amount = payments.reduce((sum, payment) => sum + numberValue(payment.amount), 0);
+  return [
+    { accountId: 'cxp', debe: amount, haber: 0 },
+    ...payments.map((payment) => ({
+      accountId: payment.method === 'efectivo' ? 'cash' : 'bank',
+      debe: 0,
+      haber: numberValue(payment.amount),
+    })),
+  ];
+};
+
 const pendingBalance = (total, paid) => Math.max(fromCents(toCents(total) - toCents(paid)), 0);
 
 const canVoidPurchase = ({ estado, activePayments, stock, quantity }) => {
   if (String(estado || '').toLowerCase().includes('anulad')) return false;
   if (toCents(activePayments) > 0) return false;
   return stock >= quantity;
+};
+
+const isCancelledDocument = (data) => {
+  const status = [data.estado, data.estadoPago, data.estadoSRI, data.status, data.accountingStatus]
+    .filter(Boolean)
+    .join(' ')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return data.excludeFrom104 === true || data.usedForTax === false || status.includes('anulad') || status.includes('cancel');
+};
+
+const postedOnly = (entries, lines) => {
+  const postedIds = new Set(entries.filter((entry) => (entry.status ?? 'POSTED') === 'POSTED').map((entry) => entry.id));
+  return lines.filter((line) => postedIds.has(line.entryId));
 };
 
 describe('accounting money helpers', () => {
@@ -122,6 +156,27 @@ describe('purchase automation flow', () => {
     assert.equal(canVoidPurchase({ estado: 'Anulada', activePayments: 0, stock: 5, quantity: 3 }), false);
   });
 
+  it('aggregates repeated products before inventory updates', () => {
+    const grouped = aggregateProductQuantities([
+      { productId: 'p1', cantidad: 2 },
+      { productId: 'p1', cantidad: 3 },
+      { productId: 'p2', cantidad: 1 },
+    ]);
+
+    assert.equal(grouped.get('p1'), 5);
+    assert.equal(grouped.get('p2'), 1);
+  });
+
+  it('keeps combined payable payments balanced', () => {
+    const paymentLines = combinedPaymentEntryLines([
+      { method: 'efectivo', amount: 20 },
+      { method: 'transferencia', amount: 30.5 },
+      { method: 'duna_pichincha', amount: 4.25 },
+    ]);
+
+    assert.deepEqual(totals(paymentLines), { debe: 54.75, haber: 54.75 });
+  });
+
   it('keeps invoice image metadata explicit when replacing or deleting', () => {
     const image = {
       facturaImagenUrl: '/api/blob/file?x=1',
@@ -186,5 +241,26 @@ describe('sales, receivables and form 104 traces', () => {
 
     assert.equal(trace.base15 + trace.base0 + trace.iva, 135);
     assert.equal(trace.href.startsWith('/compras/'), true);
+  });
+
+  it('excludes cancelled documents from form 104 sources', () => {
+    assert.equal(isCancelledDocument({ estado: 'Anulada' }), true);
+    assert.equal(isCancelledDocument({ accountingStatus: 'cancelled' }), true);
+    assert.equal(isCancelledDocument({ estado: 'Emitida' }), false);
+  });
+});
+
+describe('financial reports', () => {
+  it('ignores draft entries when building accounting reports', () => {
+    const entries = [
+      { id: 'posted', status: 'POSTED' },
+      { id: 'draft', status: 'DRAFT' },
+    ];
+    const lines = [
+      { entryId: 'posted', debe: 100, haber: 0 },
+      { entryId: 'draft', debe: 900, haber: 0 },
+    ];
+
+    assert.deepEqual(postedOnly(entries, lines), [{ entryId: 'posted', debe: 100, haber: 0 }]);
   });
 });

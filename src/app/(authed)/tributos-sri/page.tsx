@@ -86,9 +86,12 @@ type MonthlyIvaSummary = {
   compras0: number;
   notasCreditoEmitidas: number;
   notasCreditoRecibidas: number;
+  notasDebitoEmitidas: number;
+  notasDebitoRecibidas: number;
   facturasCount: number;
   comprasCount: number;
   notasCreditoCount: number;
+  notasDebitoCount: number;
 };
 
 type Monthly104Source = {
@@ -98,7 +101,7 @@ type Monthly104Source = {
 
 type Monthly104SourceDetail = {
   id: string;
-  type: 'compra' | 'factura' | 'notaCredito';
+  type: 'compra' | 'factura' | 'notaCredito' | 'notaDebito';
   document: string;
   thirdParty: string;
   date: string;
@@ -441,9 +444,12 @@ export default function TributosSriPage() {
     compras0: 0,
     notasCreditoEmitidas: 0,
     notasCreditoRecibidas: 0,
+    notasDebitoEmitidas: 0,
+    notasDebitoRecibidas: 0,
     facturasCount: 0,
     comprasCount: 0,
     notasCreditoCount: 0,
+    notasDebitoCount: 0,
   });
   const [monthly104Source, setMonthly104Source] = useState<Monthly104Source>({
     ventas: [],

@@ -21,6 +21,7 @@ type LedgerEntry = {
   id: string;
   date?: string;
   description?: string;
+  status?: string;
 };
 
 function buildLedgerAccounts(lines: LedgerLine[]) {
@@ -128,13 +129,15 @@ export async function GET(request: NextRequest) {
     const entries = entriesSnap.docs.map((item) => ({
       id: item.id,
       ...(item.data() as Omit<LedgerEntry, 'id'>),
-    }));
+    })).filter((entry) => (entry.status ?? 'POSTED') === 'POSTED');
+    const postedEntryIds = new Set(entries.map((entry) => entry.id));
+    const postedLines = lines.filter((line) => postedEntryIds.has(line.entryId));
 
     if (accountCode) {
-      return NextResponse.json({ detail: buildLedgerDetail(accountCode, lines, entries) });
+      return NextResponse.json({ detail: buildLedgerDetail(accountCode, postedLines, entries) });
     }
 
-    return NextResponse.json({ accounts: buildLedgerAccounts(lines) });
+    return NextResponse.json({ accounts: buildLedgerAccounts(postedLines) });
   } catch (error: any) {
     return NextResponse.json(
       { error: error.message || 'No se pudo generar el libro mayor.' },

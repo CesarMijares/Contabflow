@@ -83,7 +83,7 @@ export async function GET(request: NextRequest) {
       ]);
       const entries = entriesSnap.docs
         .map((item) => ({ id: item.id, ...item.data() }))
-        .filter((entry: any) => dateInRange(entry.date, startDate, endDate))
+        .filter((entry: any) => (entry.status ?? 'POSTED') === 'POSTED' && dateInRange(entry.date, startDate, endDate))
         .sort((a: any, b: any) => String(b.date ?? '').localeCompare(String(a.date ?? '')));
       const entryMap = new Map(entries.map((entry: any) => [entry.id, entry]));
       const accounts = accountsSnap.docs.map((item) => ({ id: item.id, ...(item.data() as Omit<ChartAccount, 'id'>) }));
@@ -140,7 +140,9 @@ export async function GET(request: NextRequest) {
       inventoryRows = products
         .map((product: any) => {
           const quantity = numberValue(product.cantidad);
-          const unitCost = numberValue(product.precio_unitario);
+          const unitCost = numberValue(
+            product.precio_compra_unitario ?? product.ultimo_precio_compra ?? product.precio_unitario
+          );
           return {
             codigo: product.codigo || product.id,
             nombre: product.nombre || 'Producto sin nombre',

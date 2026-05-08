@@ -2,7 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import admin from 'firebase-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { computePlanWindow, normalizeBillingPlan } from '@/lib/billing';
-import { getDatafastPaymentStatus, isDatafastApproved } from '@/lib/datafast';
+import {
+  getDatafastDiagnostics,
+  getDatafastPaymentStatus,
+  isDatafastApproved,
+  isDatafastCredentialError,
+  isDatafastPending,
+} from '@/lib/datafast';
 
 async function requireUser(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
@@ -77,7 +83,16 @@ async function applyDatafastPlan(transaction: Record<string, any>) {
   return planWindow;
 }
 
+function extractCheckoutIdFromResourcePath(resourcePath: string) {
+  const match = resourcePath.match(/\/v1\/checkouts\/([^/]+)\/payment/i);
+  return match?.[1] ? decodeURIComponent(match[1]) : null;
+}
+
 export async function POST(request: NextRequest) {
+  let diagnosticResourcePath = '';
+  let diagnosticStoredCheckoutId = '';
+  let diagnosticResourceCheckoutId: string | null = null;
+
   try {
     const { uid, profile } = await requireUser(request);
     const body = await request.json();
@@ -85,6 +100,8 @@ export async function POST(request: NextRequest) {
     const companyId = String(body.companyId || profile.activeCompanyId || '').trim();
     const transactionId = String(body.transactionId || '').trim();
     const resourcePath = String(body.resourcePath || '').trim();
+    diagnosticResourcePath = resourcePath;
+    diagnosticResourceCheckoutId = extractCheckoutIdFromResourcePath(resourcePath);
 
     if (!companyId || !transactionId || !resourcePath) {
       return NextResponse.json(
@@ -107,10 +124,49 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'La transacción no pertenece a la empresa activa.' }, { status: 403 });
     }
 
+    const storedCheckoutId = String(transaction.checkoutId || '').trim();
+    const resourceCheckoutId = extractCheckoutIdFromResourcePath(resourcePath);
+    diagnosticStoredCheckoutId = storedCheckoutId;
+    diagnosticResourceCheckoutId = resourceCheckoutId;
+
+    if (!resourceCheckoutId) {
+      return NextResponse.json(
+        {
+          error: 'El resourcePath recibido desde Datafast no tiene formato de checkout valido.',
+          providerStatus: 'invalid_resource_path',
+          diagnostics: {
+            ...getDatafastDiagnostics(),
+            resourcePath,
+            storedCheckoutId,
+            resourceCheckoutId,
+          },
+        },
+        { status: 400 }
+      );
+    }
+
+    if (storedCheckoutId && storedCheckoutId !== resourceCheckoutId) {
+      return NextResponse.json(
+        {
+          error:
+            'El retorno de Datafast pertenece a un checkout distinto al que ContabFlow guardo para esta transaccion. Genera un checkout nuevo y no reutilices enlaces anteriores.',
+          providerStatus: 'checkout_mismatch',
+          diagnostics: {
+            ...getDatafastDiagnostics(),
+            resourcePath,
+            storedCheckoutId,
+            resourceCheckoutId,
+          },
+        },
+        { status: 409 }
+      );
+    }
+
     const rawStatus = await getDatafastPaymentStatus(resourcePath);
     const resultCode = String(rawStatus?.result?.code || '');
     const resultDescription = String(rawStatus?.result?.description || '');
     const approved = isDatafastApproved(resultCode);
+    const pending = isDatafastPending(resultCode);
     const alreadyApplied = Boolean(transaction.planAppliedAt);
     let planWindow: ReturnType<typeof computePlanWindow> | null = null;
 
@@ -118,7 +174,7 @@ export async function POST(request: NextRequest) {
       planWindow = await applyDatafastPlan(transaction);
     }
 
-    const status = approved ? 'approved' : 'declined';
+    const status = approved ? 'approved' : pending ? 'pending' : 'declined';
     const updatePayload: Record<string, any> = {
       status,
       resourcePath,
@@ -147,7 +203,7 @@ export async function POST(request: NextRequest) {
 
     await adminDb.collection('billing_audit_log').add({
       category: 'DATAFAST',
-      action: approved ? 'PAYMENT_APPROVED' : 'PAYMENT_DECLINED',
+      action: approved ? 'PAYMENT_APPROVED' : pending ? 'PAYMENT_PENDING' : 'PAYMENT_DECLINED',
       provider: 'datafast',
       actorUid: uid,
       actorEmail: profile.email || '',
@@ -165,6 +221,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       status,
       approved,
+      pending,
       resultCode,
       resultDescription,
       paymentBrand: rawStatus.paymentBrand || null,
@@ -173,9 +230,21 @@ export async function POST(request: NextRequest) {
       planExpiresAt: planWindow?.expiresAt?.toISOString() || null,
     });
   } catch (error: any) {
+    const credentialError = isDatafastCredentialError(error);
     return NextResponse.json(
-      { error: error.message || 'No se pudo consultar el pago Datafast.' },
-      { status: 500 }
+      {
+        error: error.message || 'No se pudo consultar el pago Datafast.',
+        providerStatus: credentialError ? 'authorization_failed' : 'provider_error',
+        diagnostics: credentialError
+          ? {
+              ...getDatafastDiagnostics(),
+              resourcePath: diagnosticResourcePath || null,
+              storedCheckoutId: diagnosticStoredCheckoutId || null,
+              resourceCheckoutId: diagnosticResourceCheckoutId || null,
+            }
+          : undefined,
+      },
+      { status: credentialError ? 502 : 500 }
     );
   }
 }
