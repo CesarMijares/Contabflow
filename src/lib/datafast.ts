@@ -71,28 +71,29 @@ function normalizeBearerToken(value?: string | null) {
     .trim();
 }
 
-function buildAuthorizationHeader(rawAuthorization: string | undefined, bearerToken: string, format: string) {
-  if (rawAuthorization?.trim()) {
-    return rawAuthorization.trim();
-  }
-
+function buildAuthorizationHeader(bearerToken: string, format: string) {
   return format === 'compact' ? `Bearer${bearerToken}` : `Bearer ${bearerToken}`;
 }
 
-function buildAlternateAuthorizationHeader(rawAuthorization: string | undefined, bearerToken: string, format: string) {
-  if (rawAuthorization?.trim()) {
-    const normalized = rawAuthorization.trim();
-    return /^Bearer\s+/i.test(normalized)
-      ? normalized.replace(/^Bearer\s+/i, 'Bearer')
-      : normalized.replace(/^Bearer/i, 'Bearer ');
-  }
-
+function buildAlternateAuthorizationHeader(bearerToken: string, format: string) {
   return format === 'compact' ? `Bearer ${bearerToken}` : `Bearer${bearerToken}`;
 }
 
 function isAuthorizationFailure(response: Response, raw: Record<string, any>) {
   const description = String(raw?.result?.description || raw?.error || '').toLowerCase();
   return response.status === 401 || description.includes('authorization failed');
+}
+
+function buildDatafastError(response: Response, raw: Record<string, any>) {
+  const description = raw?.result?.description || raw?.error || 'No se pudo completar la operación Datafast.';
+
+  if (isAuthorizationFailure(response, raw)) {
+    return new Error(
+      'Datafast rechazó las credenciales del comercio. Verifica que DATAFAST_ENTITY_ID, DATAFAST_BEARER_TOKEN, DATAFAST_BASE_URL y el ambiente pertenezcan al mismo set de pruebas.'
+    );
+  }
+
+  return new Error(String(description));
 }
 
 export function getDatafastConfig() {
@@ -141,10 +142,10 @@ export function getDatafastConfig() {
     riskUserData,
     requiresPhaseTwoFields,
     authorizationHeader: bearerToken
-      ? buildAuthorizationHeader(rawAuthorization, bearerToken, authorizationFormat)
+      ? buildAuthorizationHeader(bearerToken, authorizationFormat)
       : '',
     alternateAuthorizationHeader: bearerToken
-      ? buildAlternateAuthorizationHeader(rawAuthorization, bearerToken, authorizationFormat)
+      ? buildAlternateAuthorizationHeader(bearerToken, authorizationFormat)
       : '',
     missing,
   };
@@ -264,8 +265,7 @@ export async function createDatafastCheckout(input: DatafastCheckoutInput): Prom
   }
 
   if (!response.ok || !raw.id) {
-    const description = raw?.result?.description || raw?.error || 'No se pudo generar el checkout Datafast.';
-    throw new Error(description);
+    throw buildDatafastError(response, raw);
   }
 
   return {
@@ -316,6 +316,10 @@ export async function getDatafastPaymentStatus(resourcePath: string) {
     });
 
     raw = (await response.json().catch(() => ({}))) as Record<string, any>;
+  }
+
+  if (isAuthorizationFailure(response, raw)) {
+    throw buildDatafastError(response, raw);
   }
 
   if (!response.ok) {
