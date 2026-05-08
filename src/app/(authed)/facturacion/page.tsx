@@ -51,6 +51,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
 import {
@@ -785,22 +786,22 @@ export default function FacturacionPage() {
                           {items.map((item) => (
                             <TableRow key={item.id}>
                               <TableCell className="w-[240px] min-w-[240px]">
-                                <Select
+                                <SearchableSelect
                                   value={item.productoId}
                                   onValueChange={(value) => updateItem(item.id, { productoId: value })}
-                                >
-                                  <SelectTrigger>
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    <SelectItem value="__manual__">Línea manual</SelectItem>
-                                    {productos.map((producto) => (
-                                      <SelectItem key={producto.id} value={producto.id}>
-                                        {producto.codigo_principal} - {producto.nombre}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
+                                  placeholder="Seleccionar producto..."
+                                  searchPlaceholder="Buscar producto..."
+                                  emptyMessage="No se encontraron productos."
+                                  items={[
+                                    { value: '__manual__', label: 'Línea manual', keywords: 'manual' },
+                                    ...productos.map((producto) => ({
+                                      value: producto.id,
+                                      label: `${producto.codigo_principal} - ${producto.nombre}`,
+                                      description: formatCurrency(producto.precio_unitario),
+                                      keywords: `${producto.codigo_principal} ${producto.nombre}`,
+                                    })),
+                                  ]}
+                                />
                               </TableCell>
                               <TableCell className="w-[280px] min-w-[280px]">
                                 <Input
@@ -956,18 +957,19 @@ export default function FacturacionPage() {
                   <CardContent className="space-y-4">
                     <div className="space-y-2">
                       <Label htmlFor="cliente-select">Cliente</Label>
-                      <Select value={clienteId} onValueChange={setClienteId}>
-                        <SelectTrigger id="cliente-select">
-                          <SelectValue placeholder="Seleccionar cliente..." />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {clientes.map((cliente) => (
-                            <SelectItem key={cliente.id} value={cliente.id}>
-                              {cliente.nombre} ({cliente.ruc || 'Sin identificación'})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <SearchableSelect
+                        value={clienteId}
+                        onValueChange={setClienteId}
+                        placeholder="Seleccionar cliente..."
+                        searchPlaceholder="Buscar cliente..."
+                        emptyMessage="No se encontraron clientes."
+                        items={clientes.map((cliente) => ({
+                          value: cliente.id,
+                          label: cliente.nombre,
+                          description: cliente.ruc || 'Sin identificación',
+                          keywords: `${cliente.nombre} ${cliente.ruc ?? ''} ${cliente.email ?? ''}`,
+                        }))}
+                      />
                       {clientes.length === 0 && (
                         <p className="text-xs text-muted-foreground">
                           No hay clientes registrados. Crea clientes antes de facturar.

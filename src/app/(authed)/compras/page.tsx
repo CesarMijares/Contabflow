@@ -59,6 +59,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
 import { evaluateAccess } from '@/lib/access-control';
@@ -1125,18 +1126,19 @@ export default function ComprasPage() {
               <CardContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                 <div className="space-y-2 xl:col-span-2">
                   <Label>Proveedor</Label>
-                  <Select value={proveedorId} onValueChange={setProveedorId}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar proveedor..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {proveedores.map((proveedor) => (
-                        <SelectItem key={proveedor.id} value={proveedor.id}>
-                          {proveedor.nombre} {proveedor.ruc ? `(${proveedor.ruc})` : ''}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <SearchableSelect
+                    value={proveedorId}
+                    onValueChange={setProveedorId}
+                    placeholder="Seleccionar proveedor..."
+                    searchPlaceholder="Buscar proveedor..."
+                    emptyMessage="No se encontraron proveedores."
+                    items={proveedores.map((proveedor) => ({
+                      value: proveedor.id,
+                      label: proveedor.nombre,
+                      description: proveedor.ruc || 'Sin RUC',
+                      keywords: `${proveedor.nombre} ${proveedor.ruc ?? ''} ${proveedor.email ?? ''}`,
+                    }))}
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label>Fecha</Label>

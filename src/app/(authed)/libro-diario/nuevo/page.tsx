@@ -20,20 +20,11 @@ import {
   AlertCircle,
   Info,
   TriangleAlert,
-  ChevronsUpDown,
-  Check,
   Loader2,
 } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '@/components/ui/command';
 import { Calendar } from '@/components/ui/calendar';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { Separator } from '@/components/ui/separator';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -588,70 +579,33 @@ export default function NuevoAsientoPage() {
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="space-y-2 md:col-span-2">
                     <Label>Cuenta Contable *</Label>
-                    <Popover
+                    <SearchableSelect
+                      items={cuentasDisponibles.map((cuenta) => ({
+                        value: cuenta.value,
+                        label: cuenta.label,
+                        keywords: `${cuenta.name} ${cuenta.nature}`,
+                      }))}
+                      value={partida.accountId}
+                      onValueChange={(currentValue) => {
+                        handlePartidaChange(partida.id, 'accountId', currentValue);
+                        setOpenComboboxId(null);
+                        focusPreferredAmountField(partida.id, currentValue);
+                      }}
                       open={openComboboxId === partida.id}
                       onOpenChange={(isOpen) =>
                         setOpenComboboxId(isOpen ? partida.id : null)
                       }
-                    >
-                      <PopoverTrigger asChild>
-                        <Button
-                          variant="outline"
-                          role="combobox"
-                          aria-expanded={openComboboxId === partida.id}
-                          className="w-full justify-between font-normal"
-                          disabled={isLoadingAccounts}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Tab' && partida.accountId && !event.shiftKey) {
-                              event.preventDefault();
-                              focusPreferredAmountField(partida.id, partida.accountId);
-                            }
-                          }}
-                        >
-                          {partida.accountId
-                            ? cuentasDisponiblesMap.get(partida.accountId)?.label
-                            : isLoadingAccounts
-                              ? 'Cargando cuentas...'
-                              : 'Seleccionar cuenta...'}
-                          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
-                        <Command>
-                          <CommandInput placeholder="Buscar cuenta..." />
-                          <CommandList>
-                            <CommandEmpty>
-                              {isLoadingAccounts
-                                ? 'Cargando cuentas...'
-                                : 'No se encontró la cuenta.'}
-                            </CommandEmpty>
-                            <CommandGroup>
-                              {cuentasDisponibles.map((cuenta) => (
-                                <CommandItem
-                                  key={cuenta.value}
-                                  value={cuenta.value}
-                                  onSelect={(currentValue) => {
-                                    handlePartidaChange(partida.id, 'accountId', currentValue);
-                                    setOpenComboboxId(null);
-                                    focusPreferredAmountField(partida.id, currentValue);
-                                  }}
-                                >
-                                  <Check
-                                    className={cn(
-                                      'mr-2 h-4 w-4',
-                                      partida.accountId === cuenta.value
-                                        ? 'opacity-100'
-                                        : 'opacity-0'
-                                    )}
-                                  />
-                                  {cuenta.label}
-                                </CommandItem>
-                              ))}
-                            </CommandGroup>
-                          </CommandList>
-                        </Command>
-                      </PopoverContent>
-                    </Popover>
+                      disabled={isLoadingAccounts}
+                      placeholder={isLoadingAccounts ? 'Cargando cuentas...' : 'Seleccionar cuenta...'}
+                      searchPlaceholder="Buscar cuenta..."
+                      emptyMessage={isLoadingAccounts ? 'Cargando cuentas...' : 'No se encontró la cuenta.'}
+                      onTriggerKeyDown={(event) => {
+                        if (event.key === 'Tab' && partida.accountId && !event.shiftKey) {
+                          event.preventDefault();
+                          focusPreferredAmountField(partida.id, partida.accountId);
+                        }
+                      }}
+                    />
                   </div>
 
                   <div className="space-y-2">
