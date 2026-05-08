@@ -71,14 +71,24 @@ function normalizeBearerToken(value?: string | null) {
     .trim();
 }
 
+function buildAuthorizationHeader(rawAuthorization: string | undefined, bearerToken: string, format: string) {
+  if (rawAuthorization?.trim()) {
+    return rawAuthorization.trim();
+  }
+
+  return format === 'compact' ? `Bearer${bearerToken}` : `Bearer ${bearerToken}`;
+}
+
 export function getDatafastConfig() {
   const environment = (process.env.DATAFAST_ENV || 'test').trim().toLowerCase();
   const phase = (process.env.DATAFAST_PHASE || DATAFAST_DEFAULT_PHASE).trim();
   const baseUrl = (process.env.DATAFAST_BASE_URL || DATAFAST_DEFAULT_BASE_URL).replace(/\/+$/, '');
   const entityId = process.env.DATAFAST_ENTITY_ID?.trim();
+  const rawAuthorization = process.env.DATAFAST_AUTHORIZATION;
+  const authorizationFormat = (process.env.DATAFAST_AUTH_FORMAT || 'standard').trim().toLowerCase();
   const bearerToken =
     normalizeBearerToken(process.env.DATAFAST_BEARER_TOKEN) ||
-    normalizeBearerToken(process.env.DATAFAST_AUTHORIZATION);
+    normalizeBearerToken(rawAuthorization);
   const mid = process.env.DATAFAST_MID?.trim();
   const tid = process.env.DATAFAST_TID?.trim();
   const eci = process.env.DATAFAST_ECI?.trim() || DATAFAST_DEFAULT_ECI;
@@ -112,6 +122,9 @@ export function getDatafastConfig() {
     pserv,
     riskUserData,
     requiresPhaseTwoFields,
+    authorizationHeader: bearerToken
+      ? buildAuthorizationHeader(rawAuthorization, bearerToken, authorizationFormat)
+      : '',
     missing,
   };
 }
@@ -200,7 +213,7 @@ export async function createDatafastCheckout(input: DatafastCheckoutInput): Prom
   const response = await fetch(`${config.baseUrl}/v1/checkouts`, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${config.bearerToken}`,
+      Authorization: config.authorizationHeader,
       'Content-Type': 'application/x-www-form-urlencoded',
     },
     body: params,
@@ -240,7 +253,7 @@ export async function getDatafastPaymentStatus(resourcePath: string) {
   const response = await fetch(url.toString(), {
     method: 'GET',
     headers: {
-      Authorization: `Bearer ${config.bearerToken}`,
+      Authorization: config.authorizationHeader,
     },
     cache: 'no-store',
   });
