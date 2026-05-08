@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowUpRight,
   Check,
+  CreditCard,
   Crown,
   Loader2,
   Shield,
@@ -328,7 +330,7 @@ export function PricingCards() {
                     </ul>
                   </CardContent>
 
-                  <CardFooter className="mt-auto pt-0">
+                  <CardFooter className="mt-auto flex-col gap-2 pt-0">
                     <Button
                       className={`h-12 w-full text-base font-semibold transition-all ${
                         isCurrentPlan
@@ -354,6 +356,20 @@ export function PricingCards() {
                         </>
                       )}
                     </Button>
+                    {!isCurrentPlan ? (
+                      plan.id === 'enterprise' ? (
+                        <Button className="h-11 w-full" variant="outline" disabled>
+                          Datafast prueba hasta $50
+                        </Button>
+                      ) : (
+                        <Button asChild className="h-11 w-full border-blue-200 text-blue-700 hover:bg-blue-50" variant="outline">
+                          <Link href={`/pricing/datafast-test?plan=${plan.id}`}>
+                            <CreditCard className="mr-2 h-4 w-4" />
+                            Pagar con Datafast prueba
+                          </Link>
+                        </Button>
+                      )
+                    ) : null}
                   </CardFooter>
                 </Card>
               </CarouselItem>
