@@ -23,6 +23,32 @@ type AccountData = {
   acceptsEntries?: boolean;
 };
 
+type PaymentMethod = 'efectivo' | 'transferencia' | 'tarjeta_debito' | 'tarjeta_credito' | 'duna_pichincha';
+
+type PaymentLineInput = {
+  method: PaymentMethod;
+  amount: number;
+  reference?: string | null;
+};
+
+const validPaymentMethods = new Set<PaymentMethod>([
+  'efectivo',
+  'transferencia',
+  'tarjeta_debito',
+  'tarjeta_credito',
+  'duna_pichincha',
+]);
+
+const paymentMethodLabel: Record<PaymentMethod, string> = {
+  efectivo: 'Efectivo / caja',
+  transferencia: 'Transferencia / banco',
+  tarjeta_debito: 'Tarjeta de débito',
+  tarjeta_credito: 'Tarjeta de crédito',
+  duna_pichincha: 'Duna Banco Pichincha',
+};
+
+const roundMoney = (value: unknown) => Math.round(numberValue(value) * 100) / 100;
+
 function validateEntry(lines: Array<{ debe: number; haber: number }>) {
   const totals = lines.reduce(
     (sum, line) => ({
@@ -33,7 +59,7 @@ function validateEntry(lines: Array<{ debe: number; haber: number }>) {
   );
 
   if (Math.abs(totals.debe - totals.haber) > 0.001) {
-    throw new Error('El asiento del pago esta descuadrado.');
+    throw new Error('El asiento del pago está descuadrado.');
   }
 
   return totals;
@@ -73,14 +99,35 @@ export async function POST(request: NextRequest) {
 
     const companyId = String(body.companyId || '').trim();
     const compraId = String(body.compraId || '').trim();
-    const amount = numberValue(body.amount);
     const date = String(body.date || '').trim();
-    const method = String(body.method || '').trim();
-    const reference = String(body.reference || '').trim();
+    const rawPayments = Array.isArray(body.payments) ? body.payments : [];
+    const legacyMethod = String(body.method || '').trim() as PaymentMethod;
+    const legacyAmount = numberValue(body.amount);
+    const legacyReference = String(body.reference || '').trim();
+    const payments: PaymentLineInput[] = (rawPayments.length > 0
+      ? rawPayments
+      : legacyAmount > 0
+        ? [{ method: legacyMethod || 'transferencia', amount: legacyAmount, reference: legacyReference }]
+        : []
+    )
+      .map((payment: any) => ({
+        method: String(payment.method || '').trim() as PaymentMethod,
+        amount: roundMoney(payment.amount),
+        reference: String(payment.reference || '').trim() || null,
+      }))
+      .filter((payment: PaymentLineInput) => payment.amount > 0);
+    const amount = roundMoney(payments.reduce((sum, payment) => sum + payment.amount, 0));
 
     if (!companyId || !compraId || !date || amount <= 0) {
       return NextResponse.json(
         { error: 'companyId, compraId, fecha y monto son obligatorios.' },
+        { status: 400 }
+      );
+    }
+
+    if (payments.length === 0 || payments.some((payment) => !validPaymentMethods.has(payment.method))) {
+      return NextResponse.json(
+        { error: 'Agrega formas de pago válidas con monto mayor a cero.' },
         { status: 400 }
       );
     }
@@ -110,7 +157,7 @@ export async function POST(request: NextRequest) {
         ? Math.max(numberValue(compra.saldoPendiente), 0)
         : Math.max(numberValue(compra.total) - numberValue(compra.pagosTotal), 0);
 
-    if (amount > saldoPendiente) {
+    if (amount - saldoPendiente > 0.01) {
       return NextResponse.json(
         { error: 'El pago no puede superar el saldo pendiente.' },
         { status: 400 }
@@ -138,9 +185,11 @@ export async function POST(request: NextRequest) {
       (account) => normalize(String(account.name || '')).includes('banco'),
       'ASSET'
     );
-    const paymentAccount = method === 'efectivo' ? cashAccount : bankAccount;
 
-    if (!accountsPayable || !paymentAccount) {
+    const needsCash = payments.some((payment) => payment.method === 'efectivo');
+    const needsBank = payments.some((payment) => payment.method !== 'efectivo');
+
+    if (!accountsPayable || (needsCash && !cashAccount) || (needsBank && !bankAccount)) {
       return NextResponse.json(
         { error: 'Faltan cuentas contables para Cuentas por Pagar o la forma de pago.' },
         { status: 400 }
@@ -155,13 +204,17 @@ export async function POST(request: NextRequest) {
         debe: amount,
         haber: 0,
       },
-      {
-        accountId: paymentAccount.id,
-        accountCode: paymentAccount.code,
-        accountName: paymentAccount.name,
-        debe: 0,
-        haber: amount,
-      },
+      ...payments.map((payment) => {
+        const paymentAccount = payment.method === 'efectivo' ? cashAccount! : bankAccount!;
+        return {
+          accountId: paymentAccount.id,
+          accountCode: paymentAccount.code,
+          accountName: paymentAccount.name,
+          debe: 0,
+          haber: payment.amount,
+          detalle: paymentMethodLabel[payment.method],
+        };
+      }),
     ];
     const totals = validateEntry(lines);
 
@@ -181,7 +234,7 @@ export async function POST(request: NextRequest) {
       .collection('auditoria')
       .doc();
 
-    const nextPaid = numberValue(compra.pagosTotal) + amount;
+    const nextPaid = roundMoney(numberValue(compra.pagosTotal) + amount);
     const nextBalance = Math.max(numberValue(compra.total) - nextPaid, 0);
 
     await adminDb.runTransaction(async (tx) => {
@@ -220,8 +273,14 @@ export async function POST(request: NextRequest) {
         numeroDocumento: compra.numeroDocumento || null,
         amount,
         date,
-        method,
-        reference: reference || null,
+        method: payments.length === 1 ? payments[0].method : 'combinado',
+        reference: payments.map((payment) => payment.reference).filter(Boolean).join(' | ') || null,
+        paymentBreakdown: payments.map((payment) => ({
+          method: payment.method,
+          methodLabel: paymentMethodLabel[payment.method],
+          amount: payment.amount,
+          reference: payment.reference || null,
+        })),
         journalEntryId: entryRef.id,
         createdBy: decoded.uid,
         createdAt: FieldValue.serverTimestamp(),

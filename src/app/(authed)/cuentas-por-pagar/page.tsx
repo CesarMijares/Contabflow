@@ -10,7 +10,9 @@ import {
   HandCoins,
   Loader2,
   Lock,
+  Plus,
   Search,
+  Trash2,
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { SidebarTrigger } from '@/components/ui/sidebar';
@@ -72,11 +74,26 @@ type Account = {
 };
 
 type PaymentForm = {
-  amount: string;
   date: string;
-  method: 'efectivo' | 'transferencia';
+  payments: PaymentLine[];
+};
+
+type PaymentMethod = 'efectivo' | 'transferencia' | 'tarjeta_debito' | 'tarjeta_credito' | 'duna_pichincha';
+
+type PaymentLine = {
+  id: string;
+  amount: string;
+  method: PaymentMethod;
   reference: string;
 };
+
+const paymentMethodOptions: Array<{ value: PaymentMethod; label: string; accountKind: 'cash' | 'bank' }> = [
+  { value: 'transferencia', label: 'Transferencia / banco', accountKind: 'bank' },
+  { value: 'efectivo', label: 'Efectivo / caja', accountKind: 'cash' },
+  { value: 'tarjeta_debito', label: 'Tarjeta de débito', accountKind: 'bank' },
+  { value: 'tarjeta_credito', label: 'Tarjeta de crédito', accountKind: 'bank' },
+  { value: 'duna_pichincha', label: 'Duna Banco Pichincha', accountKind: 'bank' },
+];
 
 const formatCurrency = (value: unknown) =>
   new Intl.NumberFormat('es-EC', {
@@ -103,9 +120,19 @@ const purchaseBalance = (purchase: Purchase) => {
   return Math.max(numberValue(purchase.total) - numberValue(purchase.pagosTotal), 0);
 };
 
-const projectedPurchaseBalance = (purchase: Purchase | null, amountValue: string) => {
+const createPaymentLine = (amount = ''): PaymentLine => ({
+  id: crypto.randomUUID(),
+  amount,
+  method: 'transferencia',
+  reference: '',
+});
+
+const paymentLinesTotal = (payments: Array<{ amount: string | number }>) =>
+  payments.reduce((sum, payment) => sum + numberValue(payment.amount), 0);
+
+const projectedPurchaseBalance = (purchase: Purchase | null, amountValue: number) => {
   if (!purchase) return 0;
-  return Math.max(purchaseBalance(purchase) - numberValue(amountValue), 0);
+  return Math.max(purchaseBalance(purchase) - amountValue, 0);
 };
 
 const pickAccount = (
@@ -133,10 +160,8 @@ export default function CuentasPorPagarPage() {
   const [search, setSearch] = useState('');
   const [selectedPurchase, setSelectedPurchase] = useState<Purchase | null>(null);
   const [paymentForm, setPaymentForm] = useState<PaymentForm>({
-    amount: '',
     date: format(new Date(), 'yyyy-MM-dd'),
-    method: 'transferencia',
-    reference: '',
+    payments: [createPaymentLine()],
   });
 
   const access = useMemo(
@@ -226,11 +251,37 @@ export default function CuentasPorPagarPage() {
     const balance = purchaseBalance(purchase);
     setSelectedPurchase(purchase);
     setPaymentForm({
-      amount: balance.toFixed(2),
       date: format(new Date(), 'yyyy-MM-dd'),
-      method: 'transferencia',
-      reference: '',
+      payments: [createPaymentLine(balance.toFixed(2))],
     });
+  };
+
+  const paymentTotal = useMemo(() => paymentLinesTotal(paymentForm.payments), [paymentForm.payments]);
+
+  const addPaymentLine = () => {
+    setPaymentForm((current) => ({
+      ...current,
+      payments: [...current.payments, createPaymentLine()],
+    }));
+  };
+
+  const updatePaymentLine = (id: string, patch: Partial<Omit<PaymentLine, 'id'>>) => {
+    setPaymentForm((current) => ({
+      ...current,
+      payments: current.payments.map((payment) =>
+        payment.id === id ? { ...payment, ...patch } : payment
+      ),
+    }));
+  };
+
+  const removePaymentLine = (id: string) => {
+    setPaymentForm((current) => ({
+      ...current,
+      payments:
+        current.payments.length > 1
+          ? current.payments.filter((payment) => payment.id !== id)
+          : current.payments,
+    }));
   };
 
   const registerPayment = async () => {
@@ -241,11 +292,23 @@ export default function CuentasPorPagarPage() {
       return;
     }
 
-    const amount = numberValue(paymentForm.amount);
+    const payments = paymentForm.payments
+      .map((payment) => ({
+        method: payment.method,
+        amount: numberValue(payment.amount),
+        reference: payment.reference.trim(),
+      }))
+      .filter((payment) => payment.amount > 0);
+    const amount = paymentLinesTotal(payments);
     const balance = purchaseBalance(selectedPurchase);
 
     if (amount <= 0 || amount > balance) {
       alert('El pago debe ser mayor a cero y no puede superar el saldo pendiente.');
+      return;
+    }
+
+    if (payments.length === 0) {
+      alert('Agrega al menos una forma de pago con monto mayor a cero.');
       return;
     }
 
@@ -263,8 +326,7 @@ export default function CuentasPorPagarPage() {
           compraId: selectedPurchase.id,
           amount,
           date: paymentForm.date,
-          method: paymentForm.method,
-          reference: paymentForm.reference,
+          payments,
         }),
       });
 
@@ -309,8 +371,10 @@ export default function CuentasPorPagarPage() {
       (account) => normalize(account.name).includes('banco'),
       'ASSET'
     );
-    return Boolean(accountsPayable && (paymentForm.method === 'efectivo' ? cashAccount : bankAccount));
-  }, [accounts, paymentForm.method]);
+    const needsCash = paymentForm.payments.some((payment) => payment.method === 'efectivo');
+    const needsBank = paymentForm.payments.some((payment) => payment.method !== 'efectivo');
+    return Boolean(accountsPayable && (!needsCash || cashAccount) && (!needsBank || bankAccount));
+  }, [accounts, paymentForm.payments]);
 
   return (
     <div className="flex h-full flex-col bg-background">
@@ -333,7 +397,7 @@ export default function CuentasPorPagarPage() {
           {!access.allowed && (
             <Alert className="border-amber-200 bg-amber-50 text-amber-900">
               <Lock className="h-4 w-4 text-amber-700" />
-              <AlertTitle>Modulo bloqueado</AlertTitle>
+              <AlertTitle>Módulo bloqueado</AlertTitle>
               <AlertDescription>
                 {access.reason || 'Tu rol o plan actual no permite operar cuentas por pagar.'}
               </AlertDescription>
@@ -352,7 +416,7 @@ export default function CuentasPorPagarPage() {
                 <div>
                   <CardTitle>Obligaciones con proveedores</CardTitle>
                   <CardDescription>
-                    Solo se muestran compras a credito con saldo pendiente.
+                    Solo se muestran compras a crédito con saldo pendiente.
                   </CardDescription>
                 </div>
                 <div className="relative w-full max-w-md">
@@ -406,7 +470,7 @@ export default function CuentasPorPagarPage() {
                               </Link>
                             )}
                           </TableCell>
-                          <TableCell>{purchase.numeroDocumento || 'Sin numero'}</TableCell>
+                          <TableCell>{purchase.numeroDocumento || 'Sin número'}</TableCell>
                           <TableCell>{purchase.fecha || 'Sin fecha'}</TableCell>
                           <TableCell className="text-right">{formatCurrency(purchase.total)}</TableCell>
                           <TableCell className="text-right">{formatCurrency(purchase.pagosTotal)}</TableCell>
@@ -449,7 +513,7 @@ export default function CuentasPorPagarPage() {
           <DialogHeader>
             <DialogTitle>Registrar pago a proveedor</DialogTitle>
             <DialogDescription>
-              El pago genera asiento automatico contra caja o bancos.
+              El pago genera asiento automático contra caja o bancos.
             </DialogDescription>
           </DialogHeader>
 
@@ -457,40 +521,30 @@ export default function CuentasPorPagarPage() {
             <div className="space-y-4">
               <Alert
                 className={
-                  projectedPurchaseBalance(selectedPurchase, paymentForm.amount) <= 0.01
+                  projectedPurchaseBalance(selectedPurchase, paymentTotal) <= 0.01
                     ? 'border-green-200 bg-green-50 text-green-900'
                     : 'border-red-200 bg-red-50 text-red-900'
                 }
               >
                 <AlertTriangle
                   className={`h-4 w-4 ${
-                    projectedPurchaseBalance(selectedPurchase, paymentForm.amount) <= 0.01
+                    projectedPurchaseBalance(selectedPurchase, paymentTotal) <= 0.01
                       ? 'text-green-700'
                       : 'text-red-700'
                   }`}
                 />
                 <AlertTitle>
-                  {projectedPurchaseBalance(selectedPurchase, paymentForm.amount) <= 0.01
-                    ? 'Saldo quedara pagado'
+                  {projectedPurchaseBalance(selectedPurchase, paymentTotal) <= 0.01
+                    ? 'Saldo quedará pagado'
                     : 'Saldo pendiente'}
                 </AlertTitle>
                 <AlertDescription>
                   {selectedPurchase.proveedorNombre || 'Proveedor'} debe recibir hasta {formatCurrency(purchaseBalance(selectedPurchase))}.
-                  {' '}Saldo luego del pago: {formatCurrency(projectedPurchaseBalance(selectedPurchase, paymentForm.amount))}.
+                  {' '}Total ingresado: {formatCurrency(paymentTotal)}. Saldo luego del pago: {formatCurrency(projectedPurchaseBalance(selectedPurchase, paymentTotal))}.
                 </AlertDescription>
               </Alert>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label>Monto a pagar</Label>
-                  <Input
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    value={paymentForm.amount}
-                    onChange={(event) => setPaymentForm((current) => ({ ...current, amount: event.target.value }))}
-                  />
-                </div>
+              <div className="grid gap-4 sm:grid-cols-[1fr_180px]">
                 <div className="space-y-2">
                   <Label>Fecha de pago</Label>
                   <div className="relative">
@@ -503,33 +557,81 @@ export default function CuentasPorPagarPage() {
                     />
                   </div>
                 </div>
-                <div className="space-y-2">
-                  <Label>Forma de pago</Label>
-                  <Select
-                    value={paymentForm.method}
-                    onValueChange={(value) =>
-                      setPaymentForm((current) => ({
-                        ...current,
-                        method: value as PaymentForm['method'],
-                      }))
-                    }
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="transferencia">Transferencia / banco</SelectItem>
-                      <SelectItem value="efectivo">Efectivo / caja</SelectItem>
-                    </SelectContent>
-                  </Select>
+                <div className="space-y-2 rounded-md border bg-muted/40 px-3 py-2">
+                  <p className="text-xs text-muted-foreground">Total a registrar</p>
+                  <p className="text-lg font-semibold">{formatCurrency(paymentTotal)}</p>
                 </div>
-                <div className="space-y-2">
-                  <Label>Referencia</Label>
-                  <Input
-                    value={paymentForm.reference}
-                    onChange={(event) => setPaymentForm((current) => ({ ...current, reference: event.target.value }))}
-                    placeholder="Comprobante, transferencia, memo..."
-                  />
+              </div>
+
+              <div className="space-y-3 rounded-md border p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="font-medium">Formas de pago</p>
+                    <p className="text-xs text-muted-foreground">
+                      Puedes registrar pago parcial o combinar efectivo, banco, tarjetas y Duna.
+                    </p>
+                  </div>
+                  <Button type="button" variant="outline" size="sm" className="rounded-[3px]" onClick={addPaymentLine}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Agregar
+                  </Button>
+                </div>
+
+                <div className="space-y-3">
+                  {paymentForm.payments.map((payment, index) => (
+                    <div key={payment.id} className="grid gap-3 rounded-md bg-background p-3 sm:grid-cols-[120px_1fr_1fr_36px]">
+                      <div className="space-y-1">
+                        <Label>Monto</Label>
+                        <Input
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          value={payment.amount}
+                          onChange={(event) => updatePaymentLine(payment.id, { amount: event.target.value })}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label>Forma</Label>
+                        <Select
+                          value={payment.method}
+                          onValueChange={(value) =>
+                            updatePaymentLine(payment.id, { method: value as PaymentMethod })
+                          }
+                        >
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {paymentMethodOptions.map((option) => (
+                              <SelectItem key={option.value} value={option.value}>
+                                {option.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-1">
+                        <Label>Referencia</Label>
+                        <Input
+                          value={payment.reference}
+                          onChange={(event) => updatePaymentLine(payment.id, { reference: event.target.value })}
+                          placeholder={index === 0 ? 'Comprobante, voucher, memo...' : 'Referencia opcional'}
+                        />
+                      </div>
+                      <div className="flex items-end">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-9 w-9 text-destructive"
+                          disabled={paymentForm.payments.length === 1}
+                          onClick={() => removePaymentLine(payment.id)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
 
