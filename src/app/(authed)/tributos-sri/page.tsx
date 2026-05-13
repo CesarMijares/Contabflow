@@ -29,6 +29,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { useDoc, useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { calcularFormulario104, type Form104Purchase, type Form104Sale } from '@/lib/form104';
+import type { Form102Result } from '@/lib/form102';
 
 type FirestoreAccount = {
   id: string;
@@ -124,6 +125,32 @@ type AnticipoIRState = {
   tasaIr: number;
 };
 
+type Form102State = {
+  anio: number;
+  gastosPersonales: number;
+  rebajaGastosPersonalesManual: number;
+  ingresosRelacionDependencia: number;
+  ingresosNoRegistrados: number;
+  ingresosExentos: number;
+  deduccionesAdicionales: number;
+  anticipoPagado: number;
+  retencionesFuente: number;
+  retencionesRelacionDependencia: number;
+  creditoTributarioAniosAnteriores: number;
+  creditoISD: number;
+  rimpe: number;
+  impuestoUnico: number;
+};
+
+type Form102SourceDetail = {
+  code: string;
+  name: string;
+  type: FirestoreAccount['type'];
+  financialGroup: string;
+  amount: number;
+  target: string;
+};
+
 type TaxGroupKey = 'activo-corriente' | 'pasivo-corriente' | 'gastos-tributarios';
 
 type TaxAccountSuggestion = {
@@ -177,6 +204,23 @@ const defaultAnticipoState = (tasaIr: number): AnticipoIRState => ({
   exoneraciones: 0,
   utilidadAntesIr: 0,
   tasaIr,
+});
+
+const defaultForm102State = (): Form102State => ({
+  anio: new Date().getFullYear() - 1,
+  gastosPersonales: 0,
+  rebajaGastosPersonalesManual: 0,
+  ingresosRelacionDependencia: 0,
+  ingresosNoRegistrados: 0,
+  ingresosExentos: 0,
+  deduccionesAdicionales: 0,
+  anticipoPagado: 0,
+  retencionesFuente: 0,
+  retencionesRelacionDependencia: 0,
+  creditoTributarioAniosAnteriores: 0,
+  creditoISD: 0,
+  rimpe: 0,
+  impuestoUnico: 0,
 });
 
 const hierarchySuggestionMap: Record<
@@ -434,6 +478,11 @@ export default function TributosSriPage() {
   const [anticipoForm, setAnticipoForm] = useState<AnticipoIRState>(() =>
     defaultAnticipoState(25)
   );
+  const [form102, setForm102] = useState<Form102State>(() => defaultForm102State());
+  const [form102Result, setForm102Result] = useState<Form102Result | null>(null);
+  const [form102SourceDetails, setForm102SourceDetails] = useState<Form102SourceDetail[]>([]);
+  const [loading102, setLoading102] = useState(false);
+  const [saving102, setSaving102] = useState(false);
   const [saving104, setSaving104] = useState(false);
   const [saving104Declaration, setSaving104Declaration] = useState(false);
   const [loading104Data, setLoading104Data] = useState(false);
@@ -1024,6 +1073,72 @@ export default function TributosSriPage() {
     }
   };
 
+  const handleGenerateForm102 = async (save = false) => {
+    if (!companyId || !user) return;
+    if (save) {
+      setSaving102(true);
+    } else {
+      setLoading102(true);
+    }
+
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch('/api/tributos-sri/form102/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          companyId,
+          year: form102.anio,
+          save,
+          overrides: {
+            gastosPersonales: form102.gastosPersonales,
+            rebajaGastosPersonalesManual:
+              form102.rebajaGastosPersonalesManual > 0
+                ? form102.rebajaGastosPersonalesManual
+                : undefined,
+            ingresosRelacionDependencia: form102.ingresosRelacionDependencia,
+            ingresosNoRegistrados: form102.ingresosNoRegistrados,
+            ingresosExentos: form102.ingresosExentos,
+            deduccionesAdicionales: form102.deduccionesAdicionales,
+            anticipoPagado: form102.anticipoPagado,
+            retencionesFuente: form102.retencionesFuente,
+            retencionesRelacionDependencia: form102.retencionesRelacionDependencia,
+            creditoTributarioAniosAnteriores: form102.creditoTributarioAniosAnteriores,
+            creditoISD: form102.creditoISD,
+            rimpe: form102.rimpe,
+            impuestoUnico: form102.impuestoUnico,
+          },
+        }),
+      });
+
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.error || 'No se pudo generar el formulario 102.');
+      }
+
+      setForm102Result(payload.result as Form102Result);
+      setForm102SourceDetails(payload.sourceDetails ?? []);
+      toast({
+        title: save ? 'Formulario 102 guardado' : 'Formulario 102 calculado',
+        description: save
+          ? `Se guardó la declaración anual ${form102.anio} con datos contables.`
+          : `Se calculó el Impuesto a la Renta personas naturales ${form102.anio}.`,
+      });
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo generar el formulario 102',
+        description: error.message || 'Revisa permisos, plan y asientos publicados.',
+      });
+    } finally {
+      setLoading102(false);
+      setSaving102(false);
+    }
+  };
+
   const handleSaveAnticipoDrafts = async () => {
     if (!companyId || !user) return;
     setSavingAnticipo(true);
@@ -1394,6 +1509,158 @@ export default function TributosSriPage() {
                 </Button>
               </div>
             </div>
+          </CardContent>
+        </Card>
+      ),
+    },
+    {
+      key: 'f102-operativo',
+      code: '102',
+      title: 'IR Persona Natural Obligada',
+      subtitle:
+        'Genera el Formulario 102 desde asientos publicados, balance, resultados y ajustes tributarios manuales.',
+      frequency: 'Anual',
+      category: 'Módulos operativos' as const,
+      content: (
+        <Card className="overflow-hidden border-blue-100">
+          <CardContent className="space-y-4 px-0 pt-0">
+            <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-4">
+              <FieldNumber label="Año fiscal" value={form102.anio} onChange={(value) => setForm102((c) => ({ ...c, anio: value }))} />
+              <FieldNumber label="Gastos personales" value={form102.gastosPersonales} onChange={(value) => setForm102((c) => ({ ...c, gastosPersonales: value }))} />
+              <FieldNumber label="Rebaja manual GP" value={form102.rebajaGastosPersonalesManual} onChange={(value) => setForm102((c) => ({ ...c, rebajaGastosPersonalesManual: value }))} />
+              <FieldNumber label="Ingresos relación dependencia" value={form102.ingresosRelacionDependencia} onChange={(value) => setForm102((c) => ({ ...c, ingresosRelacionDependencia: value }))} />
+              <FieldNumber label="Otros ingresos no registrados" value={form102.ingresosNoRegistrados} onChange={(value) => setForm102((c) => ({ ...c, ingresosNoRegistrados: value }))} />
+              <FieldNumber label="Ingresos exentos" value={form102.ingresosExentos} onChange={(value) => setForm102((c) => ({ ...c, ingresosExentos: value }))} />
+              <FieldNumber label="Deducciones adicionales" value={form102.deduccionesAdicionales} onChange={(value) => setForm102((c) => ({ ...c, deduccionesAdicionales: value }))} />
+              <FieldNumber label="Anticipo pagado" value={form102.anticipoPagado} onChange={(value) => setForm102((c) => ({ ...c, anticipoPagado: value }))} />
+              <FieldNumber label="Retenciones en la fuente" value={form102.retencionesFuente} onChange={(value) => setForm102((c) => ({ ...c, retencionesFuente: value }))} />
+              <FieldNumber label="Retenciones relación dependencia" value={form102.retencionesRelacionDependencia} onChange={(value) => setForm102((c) => ({ ...c, retencionesRelacionDependencia: value }))} />
+              <FieldNumber label="Crédito años anteriores" value={form102.creditoTributarioAniosAnteriores} onChange={(value) => setForm102((c) => ({ ...c, creditoTributarioAniosAnteriores: value }))} />
+              <FieldNumber label="Crédito ISD" value={form102.creditoISD} onChange={(value) => setForm102((c) => ({ ...c, creditoISD: value }))} />
+              <FieldNumber label="RIMPE" value={form102.rimpe} onChange={(value) => setForm102((c) => ({ ...c, rimpe: value }))} />
+              <FieldNumber label="Impuesto único" value={form102.impuestoUnico} onChange={(value) => setForm102((c) => ({ ...c, impuestoUnico: value }))} />
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" onClick={() => handleGenerateForm102(false)} disabled={loading102 || saving102 || !companyId}>
+                <BookCheck className="mr-2 h-4 w-4" />
+                {loading102 ? 'Calculando...' : 'Generar desde contabilidad'}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => handleGenerateForm102(true)} disabled={loading102 || saving102 || !companyId}>
+                <BookCheck className="mr-2 h-4 w-4" />
+                {saving102 ? 'Guardando...' : 'Guardar declaración 102'}
+              </Button>
+            </div>
+
+            {form102Result ? (
+              <>
+                <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-5">
+                  <MetricCard label="Base imponible 832" value={formatMoney(form102Result.resumen.baseImponible)} />
+                  <MetricCard label="IR causado 839" value={formatMoney(form102Result.resumen.impuestoCausado)} />
+                  <MetricCard label="Rebaja GP 828" value={formatMoney(form102Result.resumen.rebajaGastosPersonales)} />
+                  <MetricCard label="IR a pagar 868" value={formatMoney(form102Result.resumen.impuestoRentaPagar)} tone={form102Result.resumen.impuestoRentaPagar > 0 ? 'danger' : 'neutral'} />
+                  <MetricCard label="Saldo a favor 869" value={formatMoney(form102Result.resumen.saldoFavorContribuyente)} tone={form102Result.resumen.saldoFavorContribuyente > 0 ? 'success' : 'neutral'} />
+                </div>
+
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <Card className="border-blue-100">
+                    <CardHeader className="border-b border-blue-100 bg-blue-50/70 pb-3">
+                      <CardTitle className="text-base">Casilleros principales 102</CardTitle>
+                      <CardDescription>Balance, resultados y liquidación anual.</CardDescription>
+                    </CardHeader>
+                    <CardContent className="grid gap-2 text-sm md:grid-cols-2">
+                      {[
+                        ['349 Activo corriente', '349'],
+                        ['439 Activo no corriente', '439'],
+                        ['499 Total activos', '499'],
+                        ['539 Pasivo corriente', '539'],
+                        ['599 Total pasivos', '599'],
+                        ['698 Patrimonio', '698'],
+                        ['699 Pasivo + patrimonio', '699'],
+                        ['6999 Total ingresos', '6999'],
+                        ['751 Costos y gastos', '751'],
+                        ['832 Base imponible', '832'],
+                        ['839 IR causado', '839'],
+                        ['845 Retenciones fuente', '845'],
+                        ['850 Crédito años anteriores', '850'],
+                        ['902 Total a pagar', '902'],
+                      ].map(([label, code]) => (
+                        <RowValue key={code} label={label} value={formatMoney(form102Result.casilleros[code] ?? 0)} />
+                      ))}
+                    </CardContent>
+                  </Card>
+
+                  <Card className="border-blue-100">
+                    <CardHeader className="border-b border-blue-100 bg-blue-50/70 pb-3">
+                      <CardTitle className="text-base">Validación tributaria</CardTitle>
+                      <CardDescription>Tabla usada: {form102Result.taxTableYear}</CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-2 text-sm">
+                      {form102Result.validaciones.errores.length === 0 &&
+                      form102Result.validaciones.advertencias.length === 0 ? (
+                        <p className="text-green-700">Sin observaciones críticas para el cálculo automático.</p>
+                      ) : (
+                        <>
+                          {form102Result.validaciones.errores.map((item) => (
+                            <p key={`102-error-${item}`} className="text-red-700">{item}</p>
+                          ))}
+                          {form102Result.validaciones.advertencias.map((item) => (
+                            <p key={`102-warning-${item}`} className="text-amber-700">{item}</p>
+                          ))}
+                        </>
+                      )}
+                    </CardContent>
+                  </Card>
+                </div>
+
+                <Card className="overflow-hidden border-blue-100">
+                  <CardHeader className="border-b border-blue-100 bg-blue-50/70">
+                    <CardTitle className="text-base">Trazabilidad contable 102</CardTitle>
+                    <CardDescription>Cuentas que alimentan balance, resultados y créditos tributarios.</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="overflow-x-auto rounded-md border">
+                      <table className="w-full text-sm">
+                        <thead className="bg-muted/50 text-left">
+                          <tr>
+                            <th className="px-3 py-2 font-semibold">Cuenta</th>
+                            <th className="px-3 py-2 font-semibold">Nombre</th>
+                            <th className="px-3 py-2 font-semibold">Grupo</th>
+                            <th className="px-3 py-2 font-semibold">Destino</th>
+                            <th className="px-3 py-2 font-semibold">Valor</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {form102SourceDetails.length > 0 ? (
+                            form102SourceDetails.map((item, index) => (
+                              <tr key={`${item.target}-${item.code}-${index}`} className="border-t">
+                                <td className="px-3 py-2 font-mono">{item.code}</td>
+                                <td className="px-3 py-2">{item.name}</td>
+                                <td className="px-3 py-2">{item.financialGroup}</td>
+                                <td className="px-3 py-2">{item.target}</td>
+                                <td className="px-3 py-2">{formatMoney(item.amount)}</td>
+                              </tr>
+                            ))
+                          ) : (
+                            <tr>
+                              <td colSpan={5} className="px-3 py-10 text-center text-muted-foreground">
+                                Genera el formulario para ver la trazabilidad por cuenta.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </CardContent>
+                </Card>
+              </>
+            ) : (
+              <Card className="border-dashed">
+                <CardContent className="p-6 text-sm text-muted-foreground">
+                  El cálculo tomará los asientos publicados del año fiscal, clasificará cuentas por grupo financiero y aplicará la tabla progresiva SRI configurada para el año.
+                </CardContent>
+              </Card>
+            )}
           </CardContent>
         </Card>
       ),

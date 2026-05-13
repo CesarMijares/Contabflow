@@ -555,6 +555,11 @@ export function SriFormCenter({
   );
   const [saving, setSaving] = useState(false);
 
+  const officialDefinitions = useMemo(() => {
+    const operationalCodes = new Set(operationalForms.map((form) => form.code));
+    return formDefinitions.filter((definition) => !operationalCodes.has(definition.code));
+  }, [operationalForms]);
+
   const groupedForms = useMemo(() => {
     const groups = new Map<string, Array<SriFormDefinition | OperationalFormDefinition>>();
 
@@ -562,18 +567,18 @@ export function SriFormCenter({
       groups.set('Módulos operativos', operationalForms);
     }
 
-    for (const definition of formDefinitions) {
+    for (const definition of officialDefinitions) {
       const current = groups.get(definition.category) ?? [];
       current.push(definition);
       groups.set(definition.category, current);
     }
 
     return Array.from(groups.entries());
-  }, [operationalForms]);
+  }, [officialDefinitions, operationalForms]);
 
   const selectedOfficialForm = useMemo(
-    () => formDefinitions.find((form) => form.key === selectedFormKey) ?? null,
-    [selectedFormKey]
+    () => officialDefinitions.find((form) => form.key === selectedFormKey) ?? null,
+    [officialDefinitions, selectedFormKey]
   );
 
   const selectedOperationalForm = useMemo(

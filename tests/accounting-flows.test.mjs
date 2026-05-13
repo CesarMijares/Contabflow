@@ -86,6 +86,24 @@ const postedOnly = (entries, lines) => {
   return lines.filter((line) => postedIds.has(line.entryId));
 };
 
+const form102Tax2026 = [
+  { basicFraction: 0, excessTo: 12208, basicTax: 0, excessRate: 0 },
+  { basicFraction: 12208, excessTo: 15549, basicTax: 0, excessRate: 0.05 },
+  { basicFraction: 15549, excessTo: 20188, basicTax: 167, excessRate: 0.1 },
+  { basicFraction: 20188, excessTo: 26700, basicTax: 631, excessRate: 0.12 },
+  { basicFraction: 26700, excessTo: 35136, basicTax: 1412, excessRate: 0.15 },
+  { basicFraction: 35136, excessTo: 46575, basicTax: 2678, excessRate: 0.2 },
+  { basicFraction: 46575, excessTo: 62005, basicTax: 4965, excessRate: 0.25 },
+  { basicFraction: 62005, excessTo: 82679, basicTax: 8823, excessRate: 0.3 },
+  { basicFraction: 82679, excessTo: 109956, basicTax: 15025, excessRate: 0.35 },
+  { basicFraction: 109956, excessTo: null, basicTax: 24572, excessRate: 0.37 },
+];
+
+const calculateForm102Tax = (base, table) => {
+  const row = table.find((item) => base >= item.basicFraction && (item.excessTo === null || base < item.excessTo));
+  return fromCents(toCents(row.basicTax + Math.max(base - row.basicFraction, 0) * row.excessRate));
+};
+
 describe('accounting money helpers', () => {
   it('compares balances using cents to avoid decimal drift', () => {
     const total = 189.44;
@@ -262,5 +280,13 @@ describe('financial reports', () => {
     ];
 
     assert.deepEqual(postedOnly(entries, lines), [{ entryId: 'posted', debe: 100, haber: 0 }]);
+  });
+});
+
+describe('form 102 income tax', () => {
+  it('applies the official progressive table by taxable base', () => {
+    assert.equal(calculateForm102Tax(12208, form102Tax2026), 0);
+    assert.equal(calculateForm102Tax(20000, form102Tax2026), 612.1);
+    assert.equal(calculateForm102Tax(120000, form102Tax2026), 28288.28);
   });
 });
