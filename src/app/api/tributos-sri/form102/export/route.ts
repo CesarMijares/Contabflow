@@ -11,6 +11,19 @@ type SriForm102Document = {
   casilleros?: Record<string, number>;
   resumenEjecutivo?: Record<string, number>;
   sourceDetails?: Array<Record<string, unknown>>;
+  updatedAt?: unknown;
+};
+
+type CompanyExportInfo = {
+  name?: string;
+  razonSocial?: string;
+  legalName?: string;
+  ruc?: string;
+};
+
+type FillResult = {
+  filledCodes: string[];
+  missingCodes: string[];
 };
 
 const TEMPLATE_PATH = path.join(
@@ -25,10 +38,32 @@ const numberValue = (value: unknown) => {
   return Number.isFinite(parsed) ? Math.round(parsed * 100) / 100 : 0;
 };
 
-function fillCasilleros(workbook: XLSX.WorkBook, casilleros: Record<string, number>) {
+const textValue = (value: unknown) => String(value ?? '').trim();
+
+const money = (value: unknown) => numberValue(value);
+
+const safeSheetName = (name: string) => name.slice(0, 31);
+
+const sanitizeFilenamePart = (value: string) =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase()
+    .slice(0, 60) || 'empresa';
+
+const formatExportDate = () =>
+  new Intl.DateTimeFormat('es-EC', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'America/Guayaquil',
+  }).format(new Date());
+
+function fillCasilleros(workbook: XLSX.WorkBook, casilleros: Record<string, number>): FillResult {
   const sheetName = workbook.SheetNames[0];
   const sheet = workbook.Sheets[sheetName];
-  const filled: string[] = [];
+  const found = new Set<string>();
 
   for (const address of Object.keys(sheet)) {
     if (address.startsWith('!')) continue;
@@ -46,25 +81,100 @@ function fillCasilleros(workbook: XLSX.WorkBook, casilleros: Record<string, numb
       z: '#,##0.00',
       s: currentStyle,
     };
-    filled.push(code);
+    found.add(code);
   }
 
-  return filled;
+  const allCodes = Object.keys(casilleros).sort((a, b) => Number(a) - Number(b));
+  return {
+    filledCodes: allCodes.filter((code) => found.has(code)),
+    missingCodes: allCodes.filter((code) => !found.has(code)),
+  };
 }
 
-function addAuditSheet(workbook: XLSX.WorkBook, form: SriForm102Document, filledCodes: string[]) {
+function setCell(sheet: XLSX.WorkSheet, address: string, value: string | number, type: 's' | 'n' = 's') {
+  sheet[address] = {
+    ...(sheet[address] ?? {}),
+    t: type,
+    v: value,
+  };
+}
+
+function addSummarySheet(
+  workbook: XLSX.WorkBook,
+  form: SriForm102Document,
+  company: CompanyExportInfo,
+  fillResult: FillResult
+) {
+  const companyName = textValue(company.razonSocial || company.legalName || company.name) || 'Empresa ContabFlow';
+  const companyRuc = textValue(company.ruc) || 'No configurado';
+  const summary = form.resumenEjecutivo ?? {};
+  const casilleros = form.casilleros ?? {};
+  const missingCodes = fillResult.missingCodes.join(', ') || 'Ninguno';
+
+  const rows = [
+    ['Formulario 102 - Impuesto a la Renta Personas Naturales'],
+    ['Exportación profesional generada desde ContabFlow'],
+    [],
+    ['Empresa', companyName],
+    ['RUC', companyRuc],
+    ['Año fiscal', form.periodYear ?? ''],
+    ['Fecha de exportación', formatExportDate()],
+    ['Documento fuente', `companies/{empresaId}/sri_forms/102-${form.periodYear ?? ''}`],
+    ['Casilleros alimentados', fillResult.filledCodes.length],
+    ['Casilleros calculados no ubicados en plantilla', fillResult.missingCodes.length],
+    ['Detalle de no ubicados', missingCodes],
+    [],
+    ['Indicadores principales', 'Valor'],
+    ['Total ingresos', money(summary.totalIngresos)],
+    ['Base imponible 832', money(summary.baseImponible)],
+    ['Impuesto causado 839', money(summary.impuestoCausado)],
+    ['Rebaja gastos personales 828', money(summary.rebajaGastosPersonales)],
+    ['Créditos y retenciones', money(summary.creditosRetenciones)],
+    ['IR a pagar 868', money(summary.impuestoRentaPagar)],
+    ['Saldo a favor 869', money(summary.saldoFavorContribuyente)],
+    [],
+    ['Casilleros clave', 'Valor'],
+    ['767 Obligado a llevar contabilidad', money(casilleros['767'])],
+    ['773 Vivienda', money(casilleros['773'])],
+    ['774 Salud', money(casilleros['774'])],
+    ['775 Educación, arte y cultura', money(casilleros['775'])],
+    ['776 Alimentación', money(casilleros['776'])],
+    ['777 Vestimenta', money(casilleros['777'])],
+    ['796 Turismo', money(casilleros['796'])],
+    ['797 Total gastos personales', money(casilleros['797'])],
+    ['828 Rebaja gastos personales', money(casilleros['828'])],
+    ['832 Base imponible', money(casilleros['832'])],
+    ['839 Impuesto causado', money(casilleros['839'])],
+    ['868 IR a pagar', money(casilleros['868'])],
+    ['869 Saldo a favor', money(casilleros['869'])],
+    ['902 Total a pagar', money(casilleros['902'])],
+  ];
+
+  const sheet = XLSX.utils.aoa_to_sheet(rows);
+  sheet['!cols'] = [{ wch: 44 }, { wch: 34 }];
+  sheet['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 1 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 1 } },
+  ];
+
+  setCell(sheet, 'A1', 'Formulario 102 - Impuesto a la Renta Personas Naturales');
+  setCell(sheet, 'A2', 'Exportación profesional generada desde ContabFlow');
+
+  XLSX.utils.book_append_sheet(workbook, sheet, safeSheetName('Resumen ContabFlow'));
+  workbook.SheetNames = [
+    safeSheetName('Resumen ContabFlow'),
+    ...workbook.SheetNames.filter((name) => name !== safeSheetName('Resumen ContabFlow')),
+  ];
+}
+
+function addAuditSheet(workbook: XLSX.WorkBook, form: SriForm102Document, fillResult: FillResult) {
   const rows = [
     ['Formulario', '102 - IR Persona Natural Obligada'],
     ['Año fiscal', form.periodYear ?? ''],
-    ['Casilleros llenados', filledCodes.length],
+    ['Casilleros llenados en plantilla', fillResult.filledCodes.length],
+    ['Casilleros calculados no ubicados', fillResult.missingCodes.length],
+    ['No ubicados', fillResult.missingCodes.join(', ') || 'Ninguno'],
     ['Generado por', 'ContabFlow'],
-    [],
-    ['Resumen'],
-    ['Total ingresos', numberValue(form.resumenEjecutivo?.totalIngresos)],
-    ['Base imponible', numberValue(form.resumenEjecutivo?.baseImponible)],
-    ['Impuesto causado', numberValue(form.resumenEjecutivo?.impuestoCausado)],
-    ['IR a pagar', numberValue(form.resumenEjecutivo?.impuestoRentaPagar)],
-    ['Saldo a favor', numberValue(form.resumenEjecutivo?.saldoFavorContribuyente)],
     [],
     ['Trazabilidad contable'],
     ['Cuenta', 'Nombre', 'Grupo', 'Destino', 'Valor'],
@@ -79,7 +189,7 @@ function addAuditSheet(workbook: XLSX.WorkBook, form: SriForm102Document, filled
 
   const sheet = XLSX.utils.aoa_to_sheet(rows);
   sheet['!cols'] = [{ wch: 24 }, { wch: 42 }, { wch: 22 }, { wch: 24 }, { wch: 14 }];
-  XLSX.utils.book_append_sheet(workbook, sheet, 'Trazabilidad ContabFlow');
+  XLSX.utils.book_append_sheet(workbook, sheet, safeSheetName('Trazabilidad ContabFlow'));
 }
 
 export async function GET(request: NextRequest) {
@@ -106,12 +216,11 @@ export async function GET(request: NextRequest) {
     );
     await requireCompanyPlan(companyId, 'pro', 'Formulario 102', 'exportar el formulario 102');
 
-    const formSnap = await adminDb
-      .collection('companies')
-      .doc(companyId)
-      .collection('sri_forms')
-      .doc(`102-${year}`)
-      .get();
+    const companyRef = adminDb.collection('companies').doc(companyId);
+    const [companySnap, formSnap] = await Promise.all([
+      companyRef.get(),
+      companyRef.collection('sri_forms').doc(`102-${year}`).get(),
+    ]);
 
     if (!formSnap.exists) {
       return NextResponse.json(
@@ -137,13 +246,18 @@ export async function GET(request: NextRequest) {
 
     const templateBuffer = fs.readFileSync(TEMPLATE_PATH);
     const workbook = XLSX.read(templateBuffer, { type: 'buffer', cellStyles: true });
-    const filledCodes = fillCasilleros(workbook, form.casilleros);
-    addAuditSheet(workbook, form, filledCodes);
+    const fillResult = fillCasilleros(workbook, form.casilleros);
+    const company = (companySnap.data() ?? {}) as CompanyExportInfo;
+
+    addSummarySheet(workbook, form, company, fillResult);
+    addAuditSheet(workbook, form, fillResult);
+
     workbook.Props = {
       ...(workbook.Props ?? {}),
       Title: `Formulario 102 ${year}`,
       Subject: 'Impuesto a la Renta Personas Naturales',
       Author: 'ContabFlow',
+      Company: textValue(company.razonSocial || company.legalName || company.name) || 'ContabFlow',
     };
 
     const buffer = XLSX.write(workbook, {
@@ -152,11 +266,16 @@ export async function GET(request: NextRequest) {
       cellStyles: true,
     });
 
+    const companyName = textValue(company.razonSocial || company.legalName || company.name);
+    const filename = `contabflow-formulario-102-${sanitizeFilenamePart(companyName)}-${year}.xlsx`;
+
     return new NextResponse(buffer, {
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'Content-Disposition': `attachment; filename="formulario-102-${year}.xlsx"`,
+        'Content-Disposition': `attachment; filename="${filename}"`,
         'Cache-Control': 'no-store',
+        'X-Form102-Filled-Codes': String(fillResult.filledCodes.length),
+        'X-Form102-Missing-Codes': fillResult.missingCodes.join(','),
       },
     });
   } catch (error: any) {

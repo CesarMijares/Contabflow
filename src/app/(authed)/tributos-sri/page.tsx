@@ -162,6 +162,12 @@ type Form102SourceDetail = {
   target: string;
 };
 
+type StoredForm102Declaration = {
+  formCode?: string;
+  periodYear?: number;
+  updatedAt?: unknown;
+};
+
 type TaxGroupKey = 'activo-corriente' | 'pasivo-corriente' | 'gastos-tributarios';
 
 type TaxAccountSuggestion = {
@@ -476,6 +482,16 @@ function downloadTextFile(filename: string, content: string, mimeType: string) {
   URL.revokeObjectURL(url);
 }
 
+function filenameFromDisposition(disposition: string | null, fallback: string) {
+  if (!disposition) return fallback;
+  const utfMatch = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utfMatch?.[1]) return decodeURIComponent(utfMatch[1].replace(/"/g, ''));
+  const quotedMatch = disposition.match(/filename="([^"]+)"/i);
+  if (quotedMatch?.[1]) return quotedMatch[1];
+  const plainMatch = disposition.match(/filename=([^;]+)/i);
+  return plainMatch?.[1]?.trim() || fallback;
+}
+
 export default function TributosSriPage() {
   const { userProfile, user } = useAuth();
   const { firestore } = useFirebase();
@@ -556,6 +572,16 @@ export default function TributosSriPage() {
   useEffect(() => {
     setAnticipoForm((current) => ({ ...current, tasaIr: tasaIrBase }));
   }, [tasaIrBase]);
+
+  const form102DocRef = useMemoFirebase(() => {
+    if (!firestore || !companyId || !form102.anio) return null;
+    return doc(firestore, 'companies', companyId, 'sri_forms', `102-${form102.anio}`);
+  }, [firestore, companyId, form102.anio]);
+
+  const { data: storedForm102 } = useDoc<StoredForm102Declaration>(form102DocRef);
+  const hasSavedForm102 =
+    storedForm102?.formCode === '102' && Number(storedForm102.periodYear) === Number(form102.anio);
+  const canExportForm102 = Boolean(hasSavedForm102 && !loading102 && !saving102 && companyId);
 
   const loadMonthlyIvaData = useCallback(async () => {
     if (!companyId || !user) return;
@@ -1180,6 +1206,13 @@ export default function TributosSriPage() {
 
   const handleExportForm102 = async () => {
     if (!companyId || !user) return;
+    if (!hasSavedForm102) {
+      toast({
+        title: 'Declaración 102 pendiente',
+        description: 'Guarda la declaración 102 antes de exportar el Excel oficial.',
+      });
+      return;
+    }
 
     try {
       const token = await user.getIdToken();
@@ -1201,7 +1234,10 @@ export default function TributosSriPage() {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = `formulario-102-${form102.anio}.xlsx`;
+      anchor.download = filenameFromDisposition(
+        response.headers.get('Content-Disposition'),
+        `contabflow-formulario-102-${form102.anio}.xlsx`
+      );
       anchor.click();
       URL.revokeObjectURL(url);
     } catch (error: any) {
@@ -1646,10 +1682,32 @@ export default function TributosSriPage() {
                 <BookCheck className="mr-2 h-4 w-4" />
                 {saving102 ? 'Guardando...' : 'Guardar declaración 102'}
               </Button>
-              <Button type="button" variant="outline" onClick={handleExportForm102} disabled={loading102 || saving102 || !companyId}>
+              <Button
+                type="button"
+                variant={canExportForm102 ? 'default' : 'outline'}
+                onClick={handleExportForm102}
+                disabled={!canExportForm102}
+                className={
+                  canExportForm102
+                    ? 'bg-[#107c41] text-white hover:bg-[#0b6a35]'
+                    : ''
+                }
+              >
                 <Download className="mr-2 h-4 w-4" />
                 Exportar Excel 102
               </Button>
+            </div>
+
+            <div
+              className={
+                hasSavedForm102
+                  ? 'rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800'
+                  : 'rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800'
+              }
+            >
+              {hasSavedForm102
+                ? `Declaración 102 ${form102.anio} guardada. El Excel se exportará con hoja resumen, trazabilidad y validación de casilleros.`
+                : `No existe una declaración 102 guardada para ${form102.anio}. Guarda la declaración para habilitar la exportación Excel.`}
             </div>
 
             {form102Result ? (
