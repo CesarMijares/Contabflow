@@ -11,6 +11,17 @@ export type Form102Overrides = {
   ingresosExentos?: number;
   deduccionesAdicionales?: number;
   gastosPersonales?: number;
+  gastosPersonalesVivienda?: number;
+  gastosPersonalesSalud?: number;
+  gastosPersonalesEducacion?: number;
+  gastosPersonalesAlimentacion?: number;
+  gastosPersonalesVestimenta?: number;
+  gastosPersonalesTurismo?: number;
+  cargasFamiliares?: number;
+  aplicaDiscapacidadEnfermedad?: boolean;
+  aplicaTituloPersonalDiscapacidadEnfermedad?: boolean;
+  aplicaGalapagos?: boolean;
+  canastaBasicaFamiliar?: number;
   rebajaGastosPersonalesManual?: number;
   rimpe?: number;
   impuestoUnico?: number;
@@ -58,6 +69,9 @@ export type Form102Result = {
     baseImponible: number;
     impuestoCausado: number;
     rebajaGastosPersonales: number;
+    gastosPersonalesAplicados: number;
+    limiteGastosPersonales: number;
+    canastasAplicadas: number;
     creditosAplicados: number;
     impuestoRentaPagar: number;
     saldoFavorContribuyente: number;
@@ -103,6 +117,20 @@ export const FORM102_TAX_TABLES: Record<number, Form102TaxTableRow[]> = {
   ],
 };
 
+export const FORM102_BASIC_FAMILY_BASKET: Record<number, number> = {
+  2025: 798.31,
+  2026: 821.8,
+};
+
+const FORM102_FAMILY_LOAD_BASKETS: Record<number, number> = {
+  0: 7,
+  1: 9,
+  2: 11,
+  3: 14,
+  4: 17,
+  5: 20,
+};
+
 export function getForm102TaxTable(year: number) {
   if (FORM102_TAX_TABLES[year]) {
     return { year, table: FORM102_TAX_TABLES[year] };
@@ -134,14 +162,46 @@ export function calculateForm102IncomeTax(baseImponible: number, year: number) {
 export function calculateForm102PersonalExpenseRebate(input: {
   impuestoCausado: number;
   gastosPersonales?: number;
+  year: number;
+  cargasFamiliares?: number;
+  aplicaDiscapacidadEnfermedad?: boolean;
+  canastaBasicaFamiliar?: number;
   rebajaManual?: number;
 }) {
   if (input.rebajaManual !== undefined) {
-    return Math.min(positive(input.rebajaManual), positive(input.impuestoCausado));
+    const value = Math.min(positive(input.rebajaManual), positive(input.impuestoCausado));
+    return {
+      value,
+      gastosPersonalesAplicados: positive(input.gastosPersonales),
+      limiteGastosPersonales: positive(input.gastosPersonales),
+      canastasAplicadas: 0,
+      canastaBasicaFamiliar: positive(input.canastaBasicaFamiliar),
+      source: 'manual' as const,
+    };
   }
 
-  const calculated = positive(input.gastosPersonales) * 0.18;
-  return Math.min(calculated, positive(input.impuestoCausado));
+  const cargas = Math.max(Math.floor(positive(input.cargasFamiliares)), 0);
+  const canastas = input.aplicaDiscapacidadEnfermedad
+    ? 100
+    : FORM102_FAMILY_LOAD_BASKETS[Math.min(cargas, 5)] ?? 20;
+  const canastaBasicaFamiliar = positive(
+    input.canastaBasicaFamiliar || FORM102_BASIC_FAMILY_BASKET[input.year]
+  );
+  const limiteGastosPersonales = money(canastaBasicaFamiliar * canastas);
+  const gastosPersonalesAplicados = Math.min(
+    positive(input.gastosPersonales),
+    limiteGastosPersonales
+  );
+  const calculated = money(gastosPersonalesAplicados * 0.18);
+
+  return {
+    value: Math.min(calculated, positive(input.impuestoCausado)),
+    gastosPersonalesAplicados,
+    limiteGastosPersonales,
+    canastasAplicadas: canastas,
+    canastaBasicaFamiliar,
+    source: 'auto' as const,
+  };
 }
 
 export function calcularFormulario102(input: Form102Input): Form102Result {
@@ -167,12 +227,29 @@ export function calcularFormulario102(input: Form102Input): Form102Result {
     0
   );
 
+  const gastosPersonalesDetallados =
+    positive(overrides.gastosPersonalesVivienda) +
+    positive(overrides.gastosPersonalesSalud) +
+    positive(overrides.gastosPersonalesEducacion) +
+    positive(overrides.gastosPersonalesAlimentacion) +
+    positive(overrides.gastosPersonalesVestimenta) +
+    positive(overrides.gastosPersonalesTurismo);
+  const gastosPersonales =
+    gastosPersonalesDetallados > 0 ? gastosPersonalesDetallados : positive(overrides.gastosPersonales);
+
   const tax = calculateForm102IncomeTax(baseImponible, input.year);
-  const rebajaGastosPersonales = calculateForm102PersonalExpenseRebate({
+  const rebaja = calculateForm102PersonalExpenseRebate({
     impuestoCausado: tax.value,
-    gastosPersonales: overrides.gastosPersonales,
+    gastosPersonales,
+    year: input.year,
+    cargasFamiliares: overrides.cargasFamiliares,
+    aplicaDiscapacidadEnfermedad:
+      overrides.aplicaDiscapacidadEnfermedad ||
+      overrides.aplicaTituloPersonalDiscapacidadEnfermedad,
+    canastaBasicaFamiliar: overrides.canastaBasicaFamiliar,
     rebajaManual: overrides.rebajaGastosPersonalesManual,
   });
+  const rebajaGastosPersonales = rebaja.value;
   const impuestoLuegoRebaja = Math.max(tax.value - rebajaGastosPersonales, 0);
   const creditosAplicados =
     positive(overrides.anticipoPagado) +
@@ -207,6 +284,17 @@ export function calcularFormulario102(input: Form102Input): Form102Result {
     '751': costosGastos,
     '803': positive(input.results.employeeProfitShare),
     '806': positive(input.results.nonDeductibleExpenses),
+    '767': positive(overrides.cargasFamiliares),
+    '768': overrides.aplicaDiscapacidadEnfermedad ? 1 : 0,
+    '771': overrides.aplicaTituloPersonalDiscapacidadEnfermedad ? 1 : 0,
+    '773': positive(overrides.gastosPersonalesVivienda),
+    '774': positive(overrides.gastosPersonalesSalud),
+    '775': positive(overrides.gastosPersonalesEducacion),
+    '776': positive(overrides.gastosPersonalesAlimentacion),
+    '777': positive(overrides.gastosPersonalesVestimenta),
+    '796': positive(overrides.gastosPersonalesTurismo),
+    '797': money(gastosPersonales),
+    '798': overrides.aplicaGalapagos ? 1 : 0,
     '832': baseImponible,
     '839': tax.value,
     '827': positive(overrides.rimpe),
@@ -245,6 +333,12 @@ export function calcularFormulario102(input: Form102Input): Form102Result {
     advertencias.push('La base imponible quedó en cero por costos, gastos o deducciones.');
   }
 
+  if (gastosPersonales > 0 && rebaja.canastaBasicaFamiliar === 0 && rebaja.source === 'auto') {
+    advertencias.push(
+      'No hay canasta básica familiar configurada para calcular automáticamente la rebaja de gastos personales.'
+    );
+  }
+
   return {
     year: input.year,
     taxTableYear: tax.taxTableYear,
@@ -255,6 +349,9 @@ export function calcularFormulario102(input: Form102Input): Form102Result {
       baseImponible: money(baseImponible),
       impuestoCausado: money(tax.value),
       rebajaGastosPersonales: money(rebajaGastosPersonales),
+      gastosPersonalesAplicados: money(rebaja.gastosPersonalesAplicados),
+      limiteGastosPersonales: money(rebaja.limiteGastosPersonales),
+      canastasAplicadas: money(rebaja.canastasAplicadas),
       creditosAplicados: money(creditosAplicados),
       impuestoRentaPagar: money(impuestoRentaPagar),
       saldoFavorContribuyente: money(saldoFavorContribuyente),

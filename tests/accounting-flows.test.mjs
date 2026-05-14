@@ -104,6 +104,13 @@ const calculateForm102Tax = (base, table) => {
   return fromCents(toCents(row.basicTax + Math.max(base - row.basicFraction, 0) * row.excessRate));
 };
 
+const form102PersonalExpenseRebate = ({ tax, expenses, basket, familyLoads = 0, specialCondition = false }) => {
+  const basketsByLoads = { 0: 7, 1: 9, 2: 11, 3: 14, 4: 17, 5: 20 };
+  const baskets = specialCondition ? 100 : basketsByLoads[Math.min(familyLoads, 5)];
+  const appliedExpenses = Math.min(expenses, basket * baskets);
+  return fromCents(toCents(Math.min(tax, appliedExpenses * 0.18)));
+};
+
 describe('accounting money helpers', () => {
   it('compares balances using cents to avoid decimal drift', () => {
     const total = 189.44;
@@ -288,5 +295,20 @@ describe('form 102 income tax', () => {
     assert.equal(calculateForm102Tax(12208, form102Tax2026), 0);
     assert.equal(calculateForm102Tax(20000, form102Tax2026), 612.1);
     assert.equal(calculateForm102Tax(120000, form102Tax2026), 28288.28);
+  });
+
+  it('limits personal expense rebate by family loads and special condition', () => {
+    assert.equal(
+      form102PersonalExpenseRebate({ tax: 5000, expenses: 10000, basket: 800, familyLoads: 0 }),
+      1008
+    );
+    assert.equal(
+      form102PersonalExpenseRebate({ tax: 5000, expenses: 10000, basket: 800, familyLoads: 2 }),
+      1584
+    );
+    assert.equal(
+      form102PersonalExpenseRebate({ tax: 5000, expenses: 10000, basket: 800, specialCondition: true }),
+      1800
+    );
   });
 });

@@ -128,6 +128,17 @@ type AnticipoIRState = {
 type Form102State = {
   anio: number;
   gastosPersonales: number;
+  gastosPersonalesVivienda: number;
+  gastosPersonalesSalud: number;
+  gastosPersonalesEducacion: number;
+  gastosPersonalesAlimentacion: number;
+  gastosPersonalesVestimenta: number;
+  gastosPersonalesTurismo: number;
+  cargasFamiliares: number;
+  aplicaDiscapacidadEnfermedad: boolean;
+  aplicaTituloPersonalDiscapacidadEnfermedad: boolean;
+  aplicaGalapagos: boolean;
+  canastaBasicaFamiliar: number;
   rebajaGastosPersonalesManual: number;
   ingresosRelacionDependencia: number;
   ingresosNoRegistrados: number;
@@ -179,6 +190,11 @@ const monthOptions = [
   'Diciembre',
 ];
 
+const form102CanastaByYear: Record<number, number> = {
+  2025: 798.31,
+  2026: 821.8,
+};
+
 const defaultIvaState = (ivaRate: number): IVAFormState => ({
   mes: monthOptions[new Date().getMonth()] ?? 'Enero',
   anio: new Date().getFullYear(),
@@ -209,6 +225,17 @@ const defaultAnticipoState = (tasaIr: number): AnticipoIRState => ({
 const defaultForm102State = (): Form102State => ({
   anio: new Date().getFullYear() - 1,
   gastosPersonales: 0,
+  gastosPersonalesVivienda: 0,
+  gastosPersonalesSalud: 0,
+  gastosPersonalesEducacion: 0,
+  gastosPersonalesAlimentacion: 0,
+  gastosPersonalesVestimenta: 0,
+  gastosPersonalesTurismo: 0,
+  cargasFamiliares: 0,
+  aplicaDiscapacidadEnfermedad: false,
+  aplicaTituloPersonalDiscapacidadEnfermedad: false,
+  aplicaGalapagos: false,
+  canastaBasicaFamiliar: form102CanastaByYear[new Date().getFullYear() - 1] ?? 798.31,
   rebajaGastosPersonalesManual: 0,
   ingresosRelacionDependencia: 0,
   ingresosNoRegistrados: 0,
@@ -1095,6 +1122,18 @@ export default function TributosSriPage() {
           save,
           overrides: {
             gastosPersonales: form102.gastosPersonales,
+            gastosPersonalesVivienda: form102.gastosPersonalesVivienda,
+            gastosPersonalesSalud: form102.gastosPersonalesSalud,
+            gastosPersonalesEducacion: form102.gastosPersonalesEducacion,
+            gastosPersonalesAlimentacion: form102.gastosPersonalesAlimentacion,
+            gastosPersonalesVestimenta: form102.gastosPersonalesVestimenta,
+            gastosPersonalesTurismo: form102.gastosPersonalesTurismo,
+            cargasFamiliares: form102.cargasFamiliares,
+            aplicaDiscapacidadEnfermedad: form102.aplicaDiscapacidadEnfermedad,
+            aplicaTituloPersonalDiscapacidadEnfermedad:
+              form102.aplicaTituloPersonalDiscapacidadEnfermedad,
+            aplicaGalapagos: form102.aplicaGalapagos,
+            canastaBasicaFamiliar: form102.canastaBasicaFamiliar,
             rebajaGastosPersonalesManual:
               form102.rebajaGastosPersonalesManual > 0
                 ? form102.rebajaGastosPersonalesManual
@@ -1576,6 +1615,28 @@ export default function TributosSriPage() {
               <FieldNumber label="Impuesto único" value={form102.impuestoUnico} onChange={(value) => setForm102((c) => ({ ...c, impuestoUnico: value }))} />
             </div>
 
+            <Card className="border-blue-100">
+              <CardHeader className="border-b border-blue-100 bg-blue-50/70 pb-3">
+                <CardTitle className="text-base">Rebaja de gastos personales 828</CardTitle>
+                <CardDescription>
+                  Calcula 18% del menor valor entre gastos personales y el límite por cargas familiares.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-4 md:grid-cols-3 xl:grid-cols-4">
+                <FieldNumber label="Canasta básica familiar" value={form102.canastaBasicaFamiliar} onChange={(value) => setForm102((c) => ({ ...c, canastaBasicaFamiliar: value }))} />
+                <FieldNumber label="Cargas familiares" value={form102.cargasFamiliares} onChange={(value) => setForm102((c) => ({ ...c, cargasFamiliares: value }))} />
+                <FieldNumber label="Vivienda" value={form102.gastosPersonalesVivienda} onChange={(value) => setForm102((c) => ({ ...c, gastosPersonalesVivienda: value }))} />
+                <FieldNumber label="Salud" value={form102.gastosPersonalesSalud} onChange={(value) => setForm102((c) => ({ ...c, gastosPersonalesSalud: value }))} />
+                <FieldNumber label="Educación, arte y cultura" value={form102.gastosPersonalesEducacion} onChange={(value) => setForm102((c) => ({ ...c, gastosPersonalesEducacion: value }))} />
+                <FieldNumber label="Alimentación" value={form102.gastosPersonalesAlimentacion} onChange={(value) => setForm102((c) => ({ ...c, gastosPersonalesAlimentacion: value }))} />
+                <FieldNumber label="Vestimenta" value={form102.gastosPersonalesVestimenta} onChange={(value) => setForm102((c) => ({ ...c, gastosPersonalesVestimenta: value }))} />
+                <FieldNumber label="Turismo" value={form102.gastosPersonalesTurismo} onChange={(value) => setForm102((c) => ({ ...c, gastosPersonalesTurismo: value }))} />
+                <FieldBoolean label="Carga con discapacidad/enfermedad" checked={form102.aplicaDiscapacidadEnfermedad} onChange={(value) => setForm102((c) => ({ ...c, aplicaDiscapacidadEnfermedad: value }))} />
+                <FieldBoolean label="Aplica a título personal" checked={form102.aplicaTituloPersonalDiscapacidadEnfermedad} onChange={(value) => setForm102((c) => ({ ...c, aplicaTituloPersonalDiscapacidadEnfermedad: value }))} />
+                <FieldBoolean label="Régimen Galápagos" checked={form102.aplicaGalapagos} onChange={(value) => setForm102((c) => ({ ...c, aplicaGalapagos: value }))} />
+              </CardContent>
+            </Card>
+
             <div className="flex flex-wrap gap-2">
               <Button type="button" onClick={() => handleGenerateForm102(false)} disabled={loading102 || saving102 || !companyId}>
                 <BookCheck className="mr-2 h-4 w-4" />
@@ -1597,6 +1658,8 @@ export default function TributosSriPage() {
                   <MetricCard label="Base imponible 832" value={formatMoney(form102Result.resumen.baseImponible)} />
                   <MetricCard label="IR causado 839" value={formatMoney(form102Result.resumen.impuestoCausado)} />
                   <MetricCard label="Rebaja GP 828" value={formatMoney(form102Result.resumen.rebajaGastosPersonales)} />
+                  <MetricCard label="Límite GP" value={formatMoney(form102Result.resumen.limiteGastosPersonales)} />
+                  <MetricCard label="GP aplicado" value={formatMoney(form102Result.resumen.gastosPersonalesAplicados)} />
                   <MetricCard label="IR a pagar 868" value={formatMoney(form102Result.resumen.impuestoRentaPagar)} tone={form102Result.resumen.impuestoRentaPagar > 0 ? 'danger' : 'neutral'} />
                   <MetricCard label="Saldo a favor 869" value={formatMoney(form102Result.resumen.saldoFavorContribuyente)} tone={form102Result.resumen.saldoFavorContribuyente > 0 ? 'success' : 'neutral'} />
                 </div>
@@ -1618,6 +1681,14 @@ export default function TributosSriPage() {
                         ['699 Pasivo + patrimonio', '699'],
                         ['6999 Total ingresos', '6999'],
                         ['751 Costos y gastos', '751'],
+                        ['767 Cargas familiares', '767'],
+                        ['773 Vivienda', '773'],
+                        ['774 Salud', '774'],
+                        ['775 Educación', '775'],
+                        ['776 Alimentación', '776'],
+                        ['777 Vestimenta', '777'],
+                        ['796 Turismo', '796'],
+                        ['797 Total gastos personales', '797'],
                         ['832 Base imponible', '832'],
                         ['839 IR causado', '839'],
                         ['845 Retenciones fuente', '845'],
@@ -2062,6 +2133,28 @@ function FieldText({
       <Label>{label}</Label>
       <Input value={value} onChange={(event) => onChange(event.target.value)} />
     </div>
+  );
+}
+
+function FieldBoolean({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <label className="flex min-h-[76px] items-center gap-3 rounded-md border bg-background px-3 py-2 text-sm">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="h-4 w-4 rounded border-border"
+      />
+      <span className="leading-5 text-foreground">{label}</span>
+    </label>
   );
 }
 
