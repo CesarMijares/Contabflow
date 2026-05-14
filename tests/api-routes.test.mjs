@@ -351,12 +351,7 @@ const buildForm102TraceDetail = ({ account, amount, target, entryIds = [], manua
   amount: roundMoney(amount),
 });
 
-const isApiManagedSriFormId = (formId) => /^(102|104)-.*$/.test(formId);
-const isSystemGeneratedSriForm = (data) => data?.source === 'system';
-const canClientWriteSriForm = ({ formId, requestData, existingData = null }) =>
-  !isApiManagedSriFormId(formId) &&
-  !isSystemGeneratedSriForm(requestData) &&
-  !(existingData && isSystemGeneratedSriForm(existingData));
+const canClientWriteSriForm = () => false;
 
 const mapForm102StatusResponse = ({ id = '102-2025', data = null, year = 2025 }) => {
   if (!data) {
@@ -685,7 +680,7 @@ describe('critical accounting API contracts', () => {
     assert.deepEqual(manualTrace.casilleros, ['845']);
   });
 
-  it('keeps API-managed SRI forms read-only from the client rules contract', () => {
+  it('keeps SRI forms read-only from the client rules contract', () => {
     assert.equal(
       canClientWriteSriForm({
         formId: '102-2025',
@@ -720,7 +715,7 @@ describe('critical accounting API contracts', () => {
         formId: 'manual-iva-ajuste',
         requestData: { source: 'manual', formCode: 'AJUSTE' },
       }),
-      true
+      false
     );
   });
 
