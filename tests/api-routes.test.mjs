@@ -384,6 +384,34 @@ const mapForm102StatusResponse = ({ id = '102-2025', data = null, year = 2025 })
   };
 };
 
+const officialSriWorkbenchMetadata = {
+  f104a: { code: '104A', title: 'IVA Semestral', category: 'Declaraciones IVA', frequency: 'Semestral' },
+  f103: { code: '103', title: 'Retenciones en la Fuente IR', category: 'Retenciones', frequency: 'Mensual' },
+  f102: { code: '102', title: 'IR Persona Natural Obligada', category: 'Impuesto a la Renta', frequency: 'Anual' },
+};
+
+const sanitizeWorkbenchValues = (values) =>
+  Object.fromEntries(
+    Object.entries(values ?? {}).filter(([, value]) => {
+      const type = typeof value;
+      return value == null || type === 'string' || type === 'number' || type === 'boolean';
+    })
+  );
+
+const buildSriWorkbenchSaveContract = ({ formKey, values }) => {
+  const metadata = officialSriWorkbenchMetadata[formKey];
+  if (!metadata) return { status: 400, error: 'Empresa y formulario oficial son obligatorios.' };
+  return {
+    status: 200,
+    docId: formKey,
+    payload: {
+      ...metadata,
+      source: 'manual_workbench',
+      values: sanitizeWorkbenchValues(values),
+    },
+  };
+};
+
 describe('secure purchase list API contract', () => {
   it('maps all purchase screen datasets without exposing Firestore snapshots', () => {
     const result = mapPurchaseListResponse({
@@ -717,5 +745,27 @@ describe('critical accounting API contracts', () => {
     assert.equal(saved.declaration.formCode, '102');
     assert.equal(saved.declaration.periodYear, 2025);
     assert.equal(Object.hasOwn(saved.declaration, 'casilleros'), false);
+  });
+
+  it('saves official SRI workbench forms through a controlled API contract', () => {
+    const result = buildSriWorkbenchSaveContract({
+      formKey: 'f103',
+      values: {
+        ruc: '1790012345001',
+        baseServicios: 100,
+        nested: { unsafe: true },
+      },
+    });
+
+    assert.equal(result.status, 200);
+    assert.equal(result.docId, 'f103');
+    assert.equal(result.payload.code, '103');
+    assert.equal(result.payload.source, 'manual_workbench');
+    assert.deepEqual(result.payload.values, {
+      ruc: '1790012345001',
+      baseServicios: 100,
+    });
+
+    assert.equal(buildSriWorkbenchSaveContract({ formKey: '102-2025', values: {} }).status, 400);
   });
 });

@@ -1,8 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { useEffect, useMemo, useState } from 'react';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -15,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { useDoc, useFirebase, useMemoFirebase } from '@/firebase';
+import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 
 type SriFormKey =
@@ -71,6 +70,11 @@ type SriFormDefinition = {
 
 type SriStoredForm = {
   values?: Record<string, number | string>;
+};
+
+type SriWorkbenchResponse = {
+  exists?: boolean;
+  form?: SriStoredForm | null;
 };
 
 type OperationalFormDefinition = {
@@ -545,7 +549,7 @@ export function SriFormCenter({
   companyId: string | null | undefined;
   operationalForms?: OperationalFormDefinition[];
 }) {
-  const { firestore } = useFirebase();
+  const { user } = useAuth();
   const { toast } = useToast();
   const [selectedFormKey, setSelectedFormKey] = useState<string>(
     operationalForms[0]?.key ?? 'f104a'
@@ -554,6 +558,7 @@ export function SriFormCenter({
     initialValuesFor(formDefinitions[0])
   );
   const [saving, setSaving] = useState(false);
+  const [loadingStoredForm, setLoadingStoredForm] = useState(false);
 
   const officialDefinitions = useMemo(() => {
     const operationalCodes = new Set(operationalForms.map((form) => form.code));
@@ -586,26 +591,49 @@ export function SriFormCenter({
     [operationalForms, selectedFormKey]
   );
 
-  const selectedDocRef = useMemoFirebase(() => {
-    if (!firestore || !companyId || !selectedOfficialForm) return null;
-    return doc(firestore, 'companies', companyId, 'sri_forms', selectedFormKey);
-  }, [firestore, companyId, selectedFormKey, selectedOfficialForm]);
-
-  const { data: storedForm } = useDoc<SriStoredForm>(selectedDocRef);
-
   useEffect(() => {
     if (!selectedOfficialForm) return;
     setFormValues(initialValuesFor(selectedOfficialForm));
   }, [selectedOfficialForm]);
 
+  const loadStoredForm = useCallback(async () => {
+    if (!selectedOfficialForm || !companyId || !user) return;
+
+    setLoadingStoredForm(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/tributos-sri/forms/workbench?companyId=${encodeURIComponent(companyId)}&formKey=${encodeURIComponent(selectedOfficialForm.key)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+      const payload = (await response.json()) as SriWorkbenchResponse & { error?: string };
+      if (!response.ok) {
+        throw new Error(payload.error || 'No se pudo cargar el formulario guardado.');
+      }
+      if (!payload.exists || !payload.form?.values) return;
+
+      setFormValues((current) => ({
+        ...current,
+        ...payload.form?.values,
+      }));
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo cargar el formulario',
+        description: error.message || 'Revisa tus permisos y vuelve a intentar.',
+      });
+    } finally {
+      setLoadingStoredForm(false);
+    }
+  }, [companyId, selectedOfficialForm, toast, user]);
+
   useEffect(() => {
-    if (!selectedOfficialForm) return;
-    if (!storedForm?.values) return;
-    setFormValues((current) => ({
-      ...current,
-      ...storedForm.values,
-    }));
-  }, [selectedOfficialForm, storedForm]);
+    void loadStoredForm();
+  }, [loadStoredForm]);
 
   const metrics = useMemo(
     () => (selectedOfficialForm ? selectedOfficialForm.summary(formValues) : []),
@@ -624,7 +652,7 @@ export function SriFormCenter({
       return;
     }
 
-    if (!selectedDocRef) {
+    if (!companyId || !user) {
       toast({
         variant: 'destructive',
         title: 'Empresa no disponible',
@@ -635,18 +663,22 @@ export function SriFormCenter({
 
     setSaving(true);
     try {
-      await setDoc(
-        selectedDocRef,
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/tributos-sri/forms/workbench?companyId=${encodeURIComponent(companyId)}&formKey=${encodeURIComponent(selectedOfficialForm.key)}`,
         {
-          code: selectedOfficialForm.code,
-          title: selectedOfficialForm.title,
-          category: selectedOfficialForm.category,
-          frequency: selectedOfficialForm.frequency,
-          values: formValues,
-          updatedAt: serverTimestamp(),
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ values: formValues }),
         },
-        { merge: true }
       );
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.error || 'No se pudo guardar el formulario.');
+      }
 
       toast({
         title: 'Formulario guardado',
@@ -732,8 +764,8 @@ export function SriFormCenter({
               </p>
             </div>
             {selectedOfficialForm ? (
-              <Button onClick={handleSave} disabled={saving} className="shrink-0">
-                {saving ? 'Guardando...' : 'Guardar formulario'}
+              <Button onClick={handleSave} disabled={saving || loadingStoredForm} className="shrink-0">
+                {saving ? 'Guardando...' : loadingStoredForm ? 'Cargando...' : 'Guardar formulario'}
               </Button>
             ) : null}
           </div>
