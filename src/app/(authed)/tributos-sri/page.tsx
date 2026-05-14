@@ -160,6 +160,11 @@ type Form102SourceDetail = {
   financialGroup: string;
   amount: number;
   target: string;
+  targetLabel?: string;
+  casilleros?: string[];
+  entryIds?: string[];
+  lineCount?: number;
+  sourceKind?: 'contable' | 'manual';
 };
 
 type StoredForm102Declaration = {
@@ -1784,7 +1789,7 @@ export default function TributosSriPage() {
                 <Card className="overflow-hidden border-blue-100">
                   <CardHeader className="border-b border-blue-100 bg-blue-50/70">
                     <CardTitle className="text-base">Trazabilidad contable 102</CardTitle>
-                    <CardDescription>Cuentas que alimentan balance, resultados y créditos tributarios.</CardDescription>
+                    <CardDescription>Cuentas, ajustes y casilleros alimentados por el Formulario 102.</CardDescription>
                   </CardHeader>
                   <CardContent>
                     <div className="overflow-x-auto rounded-md border">
@@ -1793,8 +1798,9 @@ export default function TributosSriPage() {
                           <tr>
                             <th className="px-3 py-2 font-semibold">Cuenta</th>
                             <th className="px-3 py-2 font-semibold">Nombre</th>
-                            <th className="px-3 py-2 font-semibold">Grupo</th>
                             <th className="px-3 py-2 font-semibold">Destino</th>
+                            <th className="px-3 py-2 font-semibold">Casilleros</th>
+                            <th className="px-3 py-2 font-semibold">Asientos</th>
                             <th className="px-3 py-2 font-semibold">Valor</th>
                           </tr>
                         </thead>
@@ -1804,14 +1810,36 @@ export default function TributosSriPage() {
                               <tr key={`${item.target}-${item.code}-${index}`} className="border-t">
                                 <td className="px-3 py-2 font-mono">{item.code}</td>
                                 <td className="px-3 py-2">{item.name}</td>
-                                <td className="px-3 py-2">{item.financialGroup}</td>
-                                <td className="px-3 py-2">{item.target}</td>
-                                <td className="px-3 py-2">{formatMoney(item.amount)}</td>
+                                <td className="px-3 py-2">
+                                  <div className="font-medium">{item.targetLabel || item.target}</div>
+                                  <div className="text-xs text-muted-foreground">
+                                    {item.sourceKind === 'manual' ? 'Ajuste manual' : item.financialGroup}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2">
+                                  {(item.casilleros ?? []).length > 0 ? (
+                                    <div className="flex flex-wrap gap-1">
+                                      {(item.casilleros ?? []).map((casillero) => (
+                                        <Badge key={`${item.target}-${item.code}-${casillero}`} variant="outline">
+                                          {casillero}
+                                        </Badge>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <span className="text-muted-foreground">-</span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2 text-xs text-muted-foreground">
+                                  {(item.entryIds ?? []).length > 0
+                                    ? `${item.entryIds?.length ?? 0} asiento(s), ${item.lineCount ?? 0} linea(s)`
+                                    : 'Manual'}
+                                </td>
+                                <td className="px-3 py-2 text-right font-medium">{formatMoney(item.amount)}</td>
                               </tr>
                             ))
                           ) : (
                             <tr>
-                              <td colSpan={5} className="px-3 py-10 text-center text-muted-foreground">
+                              <td colSpan={6} className="px-3 py-10 text-center text-muted-foreground">
                                 Genera el formulario para ver la trazabilidad por cuenta.
                               </td>
                             </tr>

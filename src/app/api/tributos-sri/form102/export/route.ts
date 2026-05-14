@@ -177,18 +177,32 @@ function addAuditSheet(workbook: XLSX.WorkBook, form: SriForm102Document, fillRe
     ['Generado por', 'ContabFlow'],
     [],
     ['Trazabilidad contable'],
-    ['Cuenta', 'Nombre', 'Grupo', 'Destino', 'Valor'],
+    ['Cuenta', 'Nombre', 'Grupo', 'Destino', 'Casilleros', 'Asientos', 'Lineas', 'Fuente', 'Valor'],
     ...(form.sourceDetails ?? []).map((item) => [
       item.code ?? '',
       item.name ?? '',
       item.financialGroup ?? '',
-      item.target ?? '',
+      item.targetLabel ?? item.target ?? '',
+      Array.isArray(item.casilleros) ? item.casilleros.join(', ') : '',
+      Array.isArray(item.entryIds) ? item.entryIds.length : 0,
+      item.lineCount ?? 0,
+      item.sourceKind ?? 'contable',
       numberValue(item.amount),
     ]),
   ];
 
   const sheet = XLSX.utils.aoa_to_sheet(rows);
-  sheet['!cols'] = [{ wch: 24 }, { wch: 42 }, { wch: 22 }, { wch: 24 }, { wch: 14 }];
+  sheet['!cols'] = [
+    { wch: 24 },
+    { wch: 42 },
+    { wch: 22 },
+    { wch: 30 },
+    { wch: 24 },
+    { wch: 10 },
+    { wch: 10 },
+    { wch: 12 },
+    { wch: 14 },
+  ];
   XLSX.utils.book_append_sheet(workbook, sheet, safeSheetName('Trazabilidad ContabFlow'));
 }
 

@@ -15,6 +15,14 @@ const normalize = (value) =>
 
 const includesTerm = (term, values) => values.some((value) => normalize(value).includes(term));
 
+const isCancelledDocument = (data) => {
+  const status = [data.estado, data.estadoPago, data.estadoSRI, data.status, data.accountingStatus]
+    .filter(Boolean)
+    .join(' ');
+  const normalized = normalize(status);
+  return data.excludeFrom104 === true || data.usedForTax === false || normalized.includes('anulad') || normalized.includes('cancel');
+};
+
 const sortByCreatedAtDesc = (docs) =>
   [...docs].sort((a, b) => (b.data().createdAt?.toMillis?.() ?? 0) - (a.data().createdAt?.toMillis?.() ?? 0));
 
@@ -168,6 +176,181 @@ const mapGlobalSearchResults = ({ term, clientes = [], proveedores = [], compras
   ];
 };
 
+const paymentMethods = new Set([
+  'efectivo',
+  'transferencia',
+  'tarjeta_debito',
+  'tarjeta_credito',
+  'duna_pichincha',
+]);
+
+const roundMoney = (value) => Math.round(numberValue(value) * 100) / 100;
+const toCents = (value) => Math.round(numberValue(value) * 100);
+const fromCents = (value) => value / 100;
+
+const entryTotals = (lines) =>
+  lines.reduce(
+    (sum, line) => ({
+      debe: roundMoney(sum.debe + numberValue(line.debe)),
+      haber: roundMoney(sum.haber + numberValue(line.haber)),
+    }),
+    { debe: 0, haber: 0 }
+  );
+
+const buildPayablePaymentContract = ({ purchase, payments }) => {
+  const normalizedPayments = payments
+    .map((payment) => ({
+      method: String(payment.method || '').trim(),
+      amount: roundMoney(payment.amount),
+      reference: String(payment.reference || '').trim() || null,
+    }))
+    .filter((payment) => payment.amount > 0);
+  const amount = roundMoney(normalizedPayments.reduce((sum, payment) => sum + payment.amount, 0));
+
+  if (normalizedPayments.length === 0 || normalizedPayments.some((payment) => !paymentMethods.has(payment.method))) {
+    return { status: 400, error: 'Agrega formas de pago validas con monto mayor a cero.' };
+  }
+
+  const balance =
+    purchase.saldoPendiente != null
+      ? Math.max(roundMoney(purchase.saldoPendiente), 0)
+      : Math.max(roundMoney(numberValue(purchase.total) - numberValue(purchase.pagosTotal)), 0);
+
+  if (amount - balance > 0.01) {
+    return { status: 400, error: 'El pago no puede superar el saldo pendiente.' };
+  }
+
+  const lines = [
+    { accountId: 'cxp', debe: amount, haber: 0 },
+    ...normalizedPayments.map((payment) => ({
+      accountId: payment.method === 'efectivo' ? 'cash' : 'bank',
+      debe: 0,
+      haber: payment.amount,
+    })),
+  ];
+  const totals = entryTotals(lines);
+  const nextPaid = roundMoney(numberValue(purchase.pagosTotal) + amount);
+  const nextBalance = Math.max(roundMoney(numberValue(purchase.total) - nextPaid), 0);
+
+  return {
+    status: 200,
+    amount,
+    method: normalizedPayments.length === 1 ? normalizedPayments[0].method : 'combinado',
+    totals,
+    nextPaid,
+    nextBalance,
+    nextEstado: nextBalance <= 0.01 ? 'Pagada' : 'Pendiente',
+  };
+};
+
+const buildReceivableCollectionContract = ({ invoice, amount, method = 'transferencia' }) => {
+  const roundedAmount = roundMoney(amount);
+  const balance =
+    invoice.saldoPendiente != null
+      ? Math.max(roundMoney(invoice.saldoPendiente), 0)
+      : Math.max(fromCents(toCents(invoice.total) - toCents(invoice.cobrosTotal)), 0);
+
+  if (toCents(roundedAmount) <= 0) {
+    return { status: 400, error: 'companyId, facturaId, fecha y monto son obligatorios.' };
+  }
+
+  if (toCents(roundedAmount) > toCents(balance)) {
+    return { status: 400, error: 'El cobro no puede superar el saldo pendiente.' };
+  }
+
+  const lines = [
+    { accountId: method === 'efectivo' ? 'cash' : 'bank', debe: roundedAmount, haber: 0 },
+    { accountId: 'cxc', debe: 0, haber: roundedAmount },
+  ];
+  const totals = entryTotals(lines);
+  const nextCollected = fromCents(toCents(invoice.cobrosTotal) + toCents(roundedAmount));
+  const nextBalance = Math.max(fromCents(toCents(invoice.total) - toCents(nextCollected)), 0);
+
+  return {
+    status: 200,
+    totals,
+    nextCollected,
+    nextBalance,
+    nextEstadoPago: nextBalance <= 0.01 ? 'Pagada' : 'Pendiente',
+  };
+};
+
+const planRank = { trial: 0, basic: 1, pro: 2, enterprise: 3 };
+const isUpgradePath = (currentPlan, requestedPlan) =>
+  planRank[requestedPlan] > planRank[currentPlan];
+
+const extractCheckoutIdFromResourcePath = (resourcePath) => {
+  const match = String(resourcePath || '').match(/\/v1\/checkouts\/([^/]+)\/payment/i);
+  return match?.[1] ? decodeURIComponent(match[1]) : null;
+};
+
+const validateDatafastStatusContract = ({ transaction, resourcePath }) => {
+  const resourceCheckoutId = extractCheckoutIdFromResourcePath(resourcePath);
+  const storedCheckoutId = String(transaction.checkoutId || '').trim();
+
+  if (!resourceCheckoutId) {
+    return { status: 400, providerStatus: 'invalid_resource_path' };
+  }
+
+  if (storedCheckoutId && storedCheckoutId !== resourceCheckoutId) {
+    return { status: 409, providerStatus: 'checkout_mismatch' };
+  }
+
+  return { status: 200, resourceCheckoutId };
+};
+
+const buildForm104SourceContract = ({ compras = [], facturas = [], notasDebito = [] }) => {
+  const purchaseKeys = new Set();
+  const salesKeys = new Set();
+  const sourceDetails = [];
+
+  compras.forEach((doc) => {
+    if (isCancelledDocument(doc)) return;
+    [doc.numeroDocumento, doc.id].filter(Boolean).forEach((value) => purchaseKeys.add(normalize(String(value))));
+    sourceDetails.push({ type: 'compra', href: `/compras/${doc.id}`, base15: numberValue(doc.base15), iva: numberValue(doc.iva) });
+  });
+
+  facturas.forEach((doc) => {
+    if (isCancelledDocument(doc)) return;
+    [doc.numeroFactura, doc.id].filter(Boolean).forEach((value) => salesKeys.add(normalize(String(value))));
+    sourceDetails.push({ type: 'factura', href: `/facturacion/${doc.id}`, base15: numberValue(doc.base15), iva: numberValue(doc.iva) });
+  });
+
+  notasDebito.forEach((doc) => {
+    if (isCancelledDocument(doc)) return;
+    const documentKey = normalize(String(doc.relatedDocument || doc.numeroDocumento || doc.id));
+    const isPurchaseDebitNote = Boolean(doc.compraId || doc.proveedorId || purchaseKeys.has(documentKey));
+    sourceDetails.push({
+      type: 'notaDebito',
+      bucket: isPurchaseDebitNote ? 'compras' : 'ventas',
+      href: '/notas-debito',
+      base15: numberValue(doc.base15),
+      iva: numberValue(doc.iva),
+    });
+  });
+
+  return sourceDetails;
+};
+
+const form102TraceMap = {
+  currentAssets: ['349', '499'],
+  operatingIncome: ['6012', '6999', '741', '832'],
+  costsAndExpenses: ['751', '759', '832'],
+  gastosPersonales: ['773', '774', '775', '776', '777', '796', '797', '828'],
+  retencionesFuente: ['845'],
+};
+
+const buildForm102TraceDetail = ({ account, amount, target, entryIds = [], manual = false }) => ({
+  code: manual ? 'MANUAL' : account.code,
+  name: manual ? target : account.name,
+  target,
+  casilleros: form102TraceMap[target] ?? [],
+  entryIds,
+  lineCount: entryIds.length,
+  sourceKind: manual ? 'manual' : 'contable',
+  amount: roundMoney(amount),
+});
+
 describe('secure purchase list API contract', () => {
   it('maps all purchase screen datasets without exposing Firestore snapshots', () => {
     const result = mapPurchaseListResponse({
@@ -303,5 +486,141 @@ describe('global search API contract', () => {
       result.map((item) => item.href),
       ['/clientes/editar/cli1', '/compras/compra1', '/libro-diario/entry1']
     );
+  });
+});
+
+describe('critical accounting API contracts', () => {
+  it('accepts combined payable payments only when their sum does not exceed pending balance', () => {
+    const result = buildPayablePaymentContract({
+      purchase: { total: 84.51, pagosTotal: 0, saldoPendiente: 84.51 },
+      payments: [
+        { method: 'efectivo', amount: 20 },
+        { method: 'tarjeta_credito', amount: 50.25 },
+        { method: 'duna_pichincha', amount: 14.26 },
+      ],
+    });
+
+    assert.equal(result.status, 200);
+    assert.equal(result.method, 'combinado');
+    assert.deepEqual(result.totals, { debe: 84.51, haber: 84.51 });
+    assert.equal(result.nextBalance, 0);
+    assert.equal(result.nextEstado, 'Pagada');
+
+    const overpaid = buildPayablePaymentContract({
+      purchase: { total: 84.51, pagosTotal: 0, saldoPendiente: 84.51 },
+      payments: [{ method: 'transferencia', amount: 84.53 }],
+    });
+    assert.equal(overpaid.status, 400);
+
+    const invalidMethod = buildPayablePaymentContract({
+      purchase: { total: 10, pagosTotal: 0, saldoPendiente: 10 },
+      payments: [{ method: 'cheque_desconocido', amount: 10 }],
+    });
+    assert.equal(invalidMethod.status, 400);
+  });
+
+  it('keeps receivable collection validation cent-based and balanced', () => {
+    const result = buildReceivableCollectionContract({
+      invoice: { total: 189.44, cobrosTotal: 0, saldoPendiente: 189.44 },
+      amount: 189.439999,
+      method: 'transferencia',
+    });
+
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.totals, { debe: 189.44, haber: 189.44 });
+    assert.equal(result.nextBalance, 0);
+    assert.equal(result.nextEstadoPago, 'Pagada');
+
+    const overCollected = buildReceivableCollectionContract({
+      invoice: { total: 189.44, cobrosTotal: 0, saldoPendiente: 189.44 },
+      amount: 189.45,
+    });
+    assert.equal(overCollected.status, 400);
+  });
+
+  it('enforces Datafast upgrade-only checkout and checkout status matching', () => {
+    assert.equal(isUpgradePath('basic', 'pro'), true);
+    assert.equal(isUpgradePath('pro', 'enterprise'), true);
+    assert.equal(isUpgradePath('enterprise', 'pro'), false);
+    assert.equal(isUpgradePath('pro', 'basic'), false);
+
+    assert.deepEqual(
+      validateDatafastStatusContract({
+        transaction: { checkoutId: 'ABC123.uat01-vm-tx04' },
+        resourcePath: '/v1/checkouts/ABC123.uat01-vm-tx04/payment',
+      }),
+      { status: 200, resourceCheckoutId: 'ABC123.uat01-vm-tx04' }
+    );
+
+    assert.equal(
+      validateDatafastStatusContract({
+        transaction: { checkoutId: 'ABC123.uat01-vm-tx04' },
+        resourcePath: '/v1/checkouts/OTHER.uat01-vm-tx04/payment',
+      }).status,
+      409
+    );
+
+    assert.equal(
+      validateDatafastStatusContract({
+        transaction: { checkoutId: 'ABC123.uat01-vm-tx04' },
+        resourcePath: '/bad/path',
+      }).providerStatus,
+      'invalid_resource_path'
+    );
+  });
+
+  it('builds Form 104 trace details excluding cancelled documents and classifying debit notes', () => {
+    const details = buildForm104SourceContract({
+      compras: [
+        { id: 'compra1', numeroDocumento: '001-001-000000123', base15: 100, iva: 15, estado: 'Pendiente' },
+        { id: 'compra2', numeroDocumento: '001-001-000000124', base15: 999, iva: 149.85, estado: 'Anulada' },
+      ],
+      facturas: [
+        { id: 'factura1', numeroFactura: '001-002-000000001', base15: 200, iva: 30, estado: 'Emitida' },
+        { id: 'factura2', numeroFactura: '001-002-000000002', base15: 500, iva: 75, estadoSRI: 'Anulado' },
+      ],
+      notasDebito: [
+        { id: 'nd1', relatedDocument: '001-001-000000123', base15: 10, iva: 1.5 },
+        { id: 'nd2', facturaId: 'factura1', relatedDocument: '001-002-000000001', base15: 20, iva: 3 },
+      ],
+    });
+
+    assert.deepEqual(
+      details.map((item) => [item.type, item.href, item.bucket ?? null, item.base15]),
+      [
+        ['compra', '/compras/compra1', null, 100],
+        ['factura', '/facturacion/factura1', null, 200],
+        ['notaDebito', '/notas-debito', 'compras', 10],
+        ['notaDebito', '/notas-debito', 'ventas', 20],
+      ]
+    );
+  });
+
+  it('exposes Form 102 traceability by account, entry and target casilleros', () => {
+    const incomeTrace = buildForm102TraceDetail({
+      account: { code: '4101', name: 'Ventas locales' },
+      amount: 1250,
+      target: 'operatingIncome',
+      entryIds: ['entry-sale-1', 'entry-sale-2'],
+    });
+    const expenseTrace = buildForm102TraceDetail({
+      account: { code: '5101', name: 'Gasto arriendo' },
+      amount: 300,
+      target: 'costsAndExpenses',
+      entryIds: ['entry-expense-1'],
+    });
+    const manualTrace = buildForm102TraceDetail({
+      account: {},
+      amount: 120,
+      target: 'retencionesFuente',
+      manual: true,
+    });
+
+    assert.deepEqual(incomeTrace.casilleros, ['6012', '6999', '741', '832']);
+    assert.equal(incomeTrace.entryIds.length, 2);
+    assert.equal(expenseTrace.casilleros.includes('832'), true);
+    assert.equal(manualTrace.code, 'MANUAL');
+    assert.equal(manualTrace.sourceKind, 'manual');
+    assert.deepEqual(manualTrace.casilleros, ['845']);
   });
 });

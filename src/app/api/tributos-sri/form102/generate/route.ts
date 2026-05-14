@@ -48,6 +48,11 @@ type SourceDetail = {
   financialGroup: FinancialStatementGroup;
   amount: number;
   target: string;
+  targetLabel: string;
+  casilleros: string[];
+  entryIds: string[];
+  lineCount: number;
+  sourceKind: 'contable' | 'manual';
 };
 
 const numberValue = (value: unknown) => {
@@ -91,6 +96,35 @@ const matchAny = (account: FirestoreAccount, groups: string[][]) => {
 const sumTargets = (details: SourceDetail[], target: string) =>
   money(details.filter((item) => item.target === target).reduce((sum, item) => sum + item.amount, 0));
 
+const form102TraceMap: Record<string, { label: string; casilleros: string[] }> = {
+  currentAssets: { label: 'Activo corriente', casilleros: ['349', '499'] },
+  nonCurrentAssets: { label: 'Activo no corriente', casilleros: ['439', '499'] },
+  currentLiabilities: { label: 'Pasivo corriente', casilleros: ['539', '599'] },
+  nonCurrentLiabilities: { label: 'Pasivo no corriente', casilleros: ['569', '599'] },
+  equity: { label: 'Patrimonio', casilleros: ['698', '699'] },
+  cashAndBanks: { label: 'Efectivo y bancos', casilleros: ['311'] },
+  inventory: { label: 'Inventarios', casilleros: ['333'] },
+  ivaCredit: { label: 'Credito tributario IVA', casilleros: ['327'] },
+  incomeTaxCredit: { label: 'Credito tributario IR', casilleros: ['328', '850'] },
+  propertyPlantEquipment: { label: 'Propiedad, planta y equipo', casilleros: ['350', '379'] },
+  accumulatedDepreciation: { label: 'Depreciacion acumulada', casilleros: ['361', '379'] },
+  incomeTaxPayable: { label: 'IR por pagar', casilleros: ['526'] },
+  operatingIncome: { label: 'Ingresos operacionales', casilleros: ['6012', '6999', '741', '832'] },
+  costsAndExpenses: { label: 'Costos y gastos', casilleros: ['751', '759', '832'] },
+  nonDeductibleExpenses: { label: 'Gastos no deducibles', casilleros: ['706', '832'] },
+  employeeProfitShare: { label: 'Participacion trabajadores', casilleros: ['704', '832'] },
+  deduccionesAdicionales: { label: 'Deducciones adicionales', casilleros: ['711', '781', '832'] },
+  gastosPersonales: { label: 'Gastos personales', casilleros: ['773', '774', '775', '776', '777', '796', '797', '828'] },
+  cargasFamiliares: { label: 'Cargas familiares', casilleros: ['767', '828'] },
+  anticipoPagado: { label: 'Anticipo IR pagado', casilleros: ['840', '843'] },
+  retencionesFuente: { label: 'Retenciones en la fuente', casilleros: ['845'] },
+  retencionesRelacionDependencia: { label: 'Retenciones relacion dependencia', casilleros: ['846'] },
+  creditoTributarioAniosAnteriores: { label: 'Credito anos anteriores', casilleros: ['850'] },
+  creditoISD: { label: 'Credito ISD', casilleros: ['851'] },
+  rimpe: { label: 'RIMPE', casilleros: ['827', '902'] },
+  impuestoUnico: { label: 'Impuesto unico', casilleros: ['902'] },
+};
+
 function buildForm102Input({
   year,
   accounts,
@@ -105,8 +139,9 @@ function buildForm102Input({
   overrides: Form102Overrides;
 }) {
   const sourceDetails: SourceDetail[] = [];
-  const pushDetail = (account: FirestoreAccount, amount: number, target: string) => {
+  const pushDetail = (account: FirestoreAccount, amount: number, target: string, lines: JournalLine[]) => {
     if (Math.abs(amount) < 0.005) return;
+    const trace = form102TraceMap[target] ?? { label: target, casilleros: [] };
     sourceDetails.push({
       code: account.code,
       name: account.name,
@@ -114,6 +149,28 @@ function buildForm102Input({
       financialGroup: account.financialGroup ?? getDefaultFinancialGroup(account.type),
       amount: money(amount),
       target,
+      targetLabel: trace.label,
+      casilleros: trace.casilleros,
+      entryIds: [...new Set(lines.map((line) => line.entryId).filter(Boolean))],
+      lineCount: lines.length,
+      sourceKind: 'contable',
+    });
+  };
+  const pushManualDetail = (target: string, amount: number) => {
+    if (Math.abs(amount) < 0.005) return;
+    const trace = form102TraceMap[target] ?? { label: target, casilleros: [] };
+    sourceDetails.push({
+      code: 'MANUAL',
+      name: trace.label,
+      type: 'EXPENSE',
+      financialGroup: 'EXPENSE',
+      amount: money(amount),
+      target,
+      targetLabel: trace.label,
+      casilleros: trace.casilleros,
+      entryIds: [],
+      lineCount: 0,
+      sourceKind: 'manual',
     });
   };
 
@@ -121,39 +178,60 @@ function buildForm102Input({
     if (account.isActive === false || account.acceptsEntries === false) continue;
     const key = account.id || account.code;
     const group = account.financialGroup ?? getDefaultFinancialGroup(account.type);
-    const balance = accountBalance(account, balanceLinesByAccount.get(key) ?? []);
-    const result = accountBalance(account, resultLinesByAccount.get(key) ?? []);
+    const balanceLines = balanceLinesByAccount.get(key) ?? [];
+    const resultLines = resultLinesByAccount.get(key) ?? [];
+    const balance = accountBalance(account, balanceLines);
+    const result = accountBalance(account, resultLines);
 
-    if (account.type === 'ASSET' && group === 'CURRENT_ASSET') pushDetail(account, balance, 'currentAssets');
-    if (account.type === 'ASSET' && group === 'NON_CURRENT_ASSET') pushDetail(account, balance, 'nonCurrentAssets');
-    if (account.type === 'LIABILITY' && group === 'CURRENT_LIABILITY') pushDetail(account, balance, 'currentLiabilities');
-    if (account.type === 'LIABILITY' && group === 'NON_CURRENT_LIABILITY') pushDetail(account, balance, 'nonCurrentLiabilities');
-    if (account.type === 'EQUITY') pushDetail(account, balance, 'equity');
-    if (account.type === 'INCOME') pushDetail(account, result, 'operatingIncome');
-    if (account.type === 'EXPENSE') pushDetail(account, result, 'costsAndExpenses');
+    if (account.type === 'ASSET' && group === 'CURRENT_ASSET') pushDetail(account, balance, 'currentAssets', balanceLines);
+    if (account.type === 'ASSET' && group === 'NON_CURRENT_ASSET') pushDetail(account, balance, 'nonCurrentAssets', balanceLines);
+    if (account.type === 'LIABILITY' && group === 'CURRENT_LIABILITY') pushDetail(account, balance, 'currentLiabilities', balanceLines);
+    if (account.type === 'LIABILITY' && group === 'NON_CURRENT_LIABILITY') pushDetail(account, balance, 'nonCurrentLiabilities', balanceLines);
+    if (account.type === 'EQUITY') pushDetail(account, balance, 'equity', balanceLines);
+    if (account.type === 'INCOME') pushDetail(account, result, 'operatingIncome', resultLines);
+    if (account.type === 'EXPENSE') pushDetail(account, result, 'costsAndExpenses', resultLines);
 
     if (account.type === 'ASSET' && matchAny(account, [['caja'], ['banco']])) {
-      pushDetail(account, balance, 'cashAndBanks');
+      pushDetail(account, balance, 'cashAndBanks', balanceLines);
     }
     if (account.type === 'ASSET' && matchAny(account, [['inventario'], ['mercaderia']])) {
-      pushDetail(account, balance, 'inventory');
+      pushDetail(account, balance, 'inventory', balanceLines);
     }
     if (account.type === 'ASSET' && matchAny(account, [['iva', 'compras'], ['credito', 'iva']])) {
-      pushDetail(account, balance, 'ivaCredit');
+      pushDetail(account, balance, 'ivaCredit', balanceLines);
     }
     if (account.type === 'ASSET' && matchAny(account, [['renta', 'cobrar'], ['retencion', 'ir', 'cobrar']])) {
-      pushDetail(account, balance, 'incomeTaxCredit');
+      pushDetail(account, balance, 'incomeTaxCredit', balanceLines);
     }
     if (account.type === 'ASSET' && matchAny(account, [['propiedad'], ['planta'], ['equipo'], ['activo', 'fijo']])) {
-      pushDetail(account, balance, 'propertyPlantEquipment');
+      pushDetail(account, balance, 'propertyPlantEquipment', balanceLines);
     }
     if (account.type === 'ASSET' && matchAny(account, [['depreciacion', 'acumulada']])) {
-      pushDetail(account, Math.abs(balance), 'accumulatedDepreciation');
+      pushDetail(account, Math.abs(balance), 'accumulatedDepreciation', balanceLines);
     }
     if (account.type === 'LIABILITY' && matchAny(account, [['renta', 'pagar'], ['ir', 'pagar']])) {
-      pushDetail(account, balance, 'incomeTaxPayable');
+      pushDetail(account, balance, 'incomeTaxPayable', balanceLines);
     }
   }
+
+  pushManualDetail('gastosPersonales', money(
+    numberValue(overrides.gastosPersonalesVivienda) +
+      numberValue(overrides.gastosPersonalesSalud) +
+      numberValue(overrides.gastosPersonalesEducacion) +
+      numberValue(overrides.gastosPersonalesAlimentacion) +
+      numberValue(overrides.gastosPersonalesVestimenta) +
+      numberValue(overrides.gastosPersonalesTurismo) +
+      numberValue(overrides.gastosPersonales)
+  ));
+  pushManualDetail('cargasFamiliares', numberValue(overrides.cargasFamiliares));
+  pushManualDetail('deduccionesAdicionales', numberValue(overrides.deduccionesAdicionales));
+  pushManualDetail('anticipoPagado', numberValue(overrides.anticipoPagado));
+  pushManualDetail('retencionesFuente', numberValue(overrides.retencionesFuente));
+  pushManualDetail('retencionesRelacionDependencia', numberValue(overrides.retencionesRelacionDependencia));
+  pushManualDetail('creditoTributarioAniosAnteriores', numberValue(overrides.creditoTributarioAniosAnteriores));
+  pushManualDetail('creditoISD', numberValue(overrides.creditoISD));
+  pushManualDetail('rimpe', numberValue(overrides.rimpe));
+  pushManualDetail('impuestoUnico', numberValue(overrides.impuestoUnico));
 
   const input = {
     year,
