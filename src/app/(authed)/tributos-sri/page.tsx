@@ -1139,6 +1139,41 @@ export default function TributosSriPage() {
     }
   };
 
+  const handleExportForm102 = async () => {
+    if (!companyId || !user) return;
+
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/tributos-sri/form102/export?companyId=${encodeURIComponent(companyId)}&year=${encodeURIComponent(form102.anio)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || 'No se pudo exportar el formulario 102.');
+      }
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `formulario-102-${form102.anio}.xlsx`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo exportar el 102',
+        description: error.message || 'Guarda primero la declaración 102 y vuelve a intentar.',
+      });
+    }
+  };
+
   const handleSaveAnticipoDrafts = async () => {
     if (!companyId || !user) return;
     setSavingAnticipo(true);
@@ -1549,6 +1584,10 @@ export default function TributosSriPage() {
               <Button type="button" variant="outline" onClick={() => handleGenerateForm102(true)} disabled={loading102 || saving102 || !companyId}>
                 <BookCheck className="mr-2 h-4 w-4" />
                 {saving102 ? 'Guardando...' : 'Guardar declaración 102'}
+              </Button>
+              <Button type="button" variant="outline" onClick={handleExportForm102} disabled={loading102 || saving102 || !companyId}>
+                <Download className="mr-2 h-4 w-4" />
+                Exportar Excel 102
               </Button>
             </div>
 
@@ -1997,7 +2036,7 @@ function FieldNumber({
 }) {
   return (
     <div className="space-y-2">
-      <Label>{label}</Label>
+      <Label className="flex min-h-10 items-end leading-5">{label}</Label>
       <Input
         type="number"
         step="0.01"
