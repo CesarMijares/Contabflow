@@ -168,8 +168,14 @@ type Form102SourceDetail = {
 };
 
 type StoredForm102Declaration = {
+  id?: string;
   formCode?: string;
+  formName?: string;
   periodYear?: number;
+  periodLabel?: string;
+  status?: string;
+  source?: string;
+  esValida?: boolean | null;
   updatedAt?: unknown;
 };
 
@@ -529,7 +535,9 @@ export default function TributosSriPage() {
   const [form102, setForm102] = useState<Form102State>(() => defaultForm102State());
   const [form102Result, setForm102Result] = useState<Form102Result | null>(null);
   const [form102SourceDetails, setForm102SourceDetails] = useState<Form102SourceDetail[]>([]);
+  const [storedForm102, setStoredForm102] = useState<StoredForm102Declaration | null>(null);
   const [loading102, setLoading102] = useState(false);
+  const [loadingSaved102, setLoadingSaved102] = useState(false);
   const [saving102, setSaving102] = useState(false);
   const [saving104, setSaving104] = useState(false);
   const [saving104Declaration, setSaving104Declaration] = useState(false);
@@ -578,15 +586,44 @@ export default function TributosSriPage() {
     setAnticipoForm((current) => ({ ...current, tasaIr: tasaIrBase }));
   }, [tasaIrBase]);
 
-  const form102DocRef = useMemoFirebase(() => {
-    if (!firestore || !companyId || !form102.anio) return null;
-    return doc(firestore, 'companies', companyId, 'sri_forms', `102-${form102.anio}`);
-  }, [firestore, companyId, form102.anio]);
-
-  const { data: storedForm102 } = useDoc<StoredForm102Declaration>(form102DocRef);
   const hasSavedForm102 =
     storedForm102?.formCode === '102' && Number(storedForm102.periodYear) === Number(form102.anio);
-  const canExportForm102 = Boolean(hasSavedForm102 && !loading102 && !saving102 && companyId);
+  const canExportForm102 = Boolean(hasSavedForm102 && !loading102 && !saving102 && !loadingSaved102 && companyId);
+
+  const loadSavedForm102Status = useCallback(async () => {
+    if (!companyId || !user || !form102.anio) {
+      setStoredForm102(null);
+      return;
+    }
+
+    setLoadingSaved102(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/tributos-sri/form102/status?companyId=${encodeURIComponent(companyId)}&year=${encodeURIComponent(form102.anio)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.error || 'No se pudo consultar la declaracion 102 guardada.');
+      }
+
+      setStoredForm102(payload.exists ? (payload.declaration as StoredForm102Declaration) : null);
+    } catch (error) {
+      console.error('Error consultando declaracion 102 guardada:', error);
+      setStoredForm102(null);
+    } finally {
+      setLoadingSaved102(false);
+    }
+  }, [companyId, form102.anio, user]);
+
+  useEffect(() => {
+    void loadSavedForm102Status();
+  }, [loadSavedForm102Status]);
 
   const loadMonthlyIvaData = useCallback(async () => {
     if (!companyId || !user) return;
@@ -1191,6 +1228,18 @@ export default function TributosSriPage() {
 
       setForm102Result(payload.result as Form102Result);
       setForm102SourceDetails(payload.sourceDetails ?? []);
+      if (save) {
+        setStoredForm102({
+          formCode: '102',
+          formName: 'IR Persona Natural Obligada',
+          periodYear: form102.anio,
+          periodLabel: String(form102.anio),
+          status: 'generated',
+          source: 'system',
+          esValida: payload.result?.validaciones?.errores?.length === 0,
+        });
+        void loadSavedForm102Status();
+      }
       toast({
         title: save ? 'Formulario 102 guardado' : 'Formulario 102 calculado',
         description: save

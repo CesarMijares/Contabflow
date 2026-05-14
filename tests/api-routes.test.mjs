@@ -358,6 +358,32 @@ const canClientWriteSriForm = ({ formId, requestData, existingData = null }) =>
   !isSystemGeneratedSriForm(requestData) &&
   !(existingData && isSystemGeneratedSriForm(existingData));
 
+const mapForm102StatusResponse = ({ id = '102-2025', data = null, year = 2025 }) => {
+  if (!data) {
+    return { success: true, exists: false, declaration: null };
+  }
+
+  const isForm102 = String(data.formCode || '') === '102' && Number(data.periodYear) === year;
+  return {
+    success: true,
+    exists: isForm102,
+    declaration: isForm102
+      ? {
+          id,
+          formCode: data.formCode,
+          formName: data.formName ?? 'IR Persona Natural Obligada',
+          periodYear: data.periodYear,
+          periodLabel: data.periodLabel ?? String(year),
+          status: data.status ?? 'generated',
+          source: data.source ?? 'system',
+          updatedAt: data.updatedAt ?? null,
+          updatedBy: data.updatedBy ?? null,
+          esValida: data.esValida ?? null,
+        }
+      : null,
+  };
+};
+
 describe('secure purchase list API contract', () => {
   it('maps all purchase screen datasets without exposing Firestore snapshots', () => {
     const result = mapPurchaseListResponse({
@@ -668,5 +694,28 @@ describe('critical accounting API contracts', () => {
       }),
       true
     );
+  });
+
+  it('returns safe Form 102 status metadata without exposing full declaration values', () => {
+    const missing = mapForm102StatusResponse({ data: null, year: 2025 });
+    assert.deepEqual(missing, { success: true, exists: false, declaration: null });
+
+    const saved = mapForm102StatusResponse({
+      data: {
+        formCode: '102',
+        formName: 'IR Persona Natural Obligada',
+        periodYear: 2025,
+        status: 'generated',
+        source: 'system',
+        esValida: true,
+        casilleros: { 868: 100 },
+      },
+      year: 2025,
+    });
+
+    assert.equal(saved.exists, true);
+    assert.equal(saved.declaration.formCode, '102');
+    assert.equal(saved.declaration.periodYear, 2025);
+    assert.equal(Object.hasOwn(saved.declaration, 'casilleros'), false);
   });
 });
