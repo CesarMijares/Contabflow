@@ -145,6 +145,11 @@ service cloud.firestore {
       return 'source' in data && data.source == 'system';
     }
 
+    function isClientManagedSriForm(formId, data) {
+      return !isApiManagedSriFormId(formId) &&
+        !isSystemGeneratedSriForm(data);
+    }
+
     function accountPath(companyId, accountId) {
       return /databases/$(database)/documents/companies/$(companyId)/chart_of_accounts/$(accountId);
     }
@@ -483,14 +488,12 @@ service cloud.firestore {
         allow create, update: if canUseProModule(companyId) &&
           hasRole(companyId, ['owner', 'admin', 'accountant']) &&
           matchingCompanyId(request.resource.data, companyId) &&
-          !isApiManagedSriFormId(formId) &&
-          !isSystemGeneratedSriForm(request.resource.data) &&
+          isClientManagedSriForm(formId, request.resource.data) &&
           (!exists(/databases/$(database)/documents/companies/$(companyId)/sri_forms/$(formId)) ||
             !isSystemGeneratedSriForm(resource.data));
         allow delete: if canUseProModule(companyId) &&
           hasRole(companyId, ['owner', 'admin', 'accountant']) &&
-          !isApiManagedSriFormId(formId) &&
-          !isSystemGeneratedSriForm(resource.data);
+          isClientManagedSriForm(formId, resource.data);
       }
     }
   }

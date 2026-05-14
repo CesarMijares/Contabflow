@@ -351,6 +351,13 @@ const buildForm102TraceDetail = ({ account, amount, target, entryIds = [], manua
   amount: roundMoney(amount),
 });
 
+const isApiManagedSriFormId = (formId) => /^(102|104)-.*$/.test(formId);
+const isSystemGeneratedSriForm = (data) => data?.source === 'system';
+const canClientWriteSriForm = ({ formId, requestData, existingData = null }) =>
+  !isApiManagedSriFormId(formId) &&
+  !isSystemGeneratedSriForm(requestData) &&
+  !(existingData && isSystemGeneratedSriForm(existingData));
+
 describe('secure purchase list API contract', () => {
   it('maps all purchase screen datasets without exposing Firestore snapshots', () => {
     const result = mapPurchaseListResponse({
@@ -622,5 +629,44 @@ describe('critical accounting API contracts', () => {
     assert.equal(manualTrace.code, 'MANUAL');
     assert.equal(manualTrace.sourceKind, 'manual');
     assert.deepEqual(manualTrace.casilleros, ['845']);
+  });
+
+  it('keeps API-managed SRI forms read-only from the client rules contract', () => {
+    assert.equal(
+      canClientWriteSriForm({
+        formId: '102-2025',
+        requestData: { source: 'manual', formCode: '102' },
+      }),
+      false
+    );
+    assert.equal(
+      canClientWriteSriForm({
+        formId: '104-2026-05',
+        requestData: { source: 'manual', formCode: '104' },
+      }),
+      false
+    );
+    assert.equal(
+      canClientWriteSriForm({
+        formId: 'manual-iva-ajuste',
+        requestData: { source: 'system', formCode: 'AJUSTE' },
+      }),
+      false
+    );
+    assert.equal(
+      canClientWriteSriForm({
+        formId: 'manual-iva-ajuste',
+        requestData: { source: 'manual', formCode: 'AJUSTE' },
+        existingData: { source: 'system' },
+      }),
+      false
+    );
+    assert.equal(
+      canClientWriteSriForm({
+        formId: 'manual-iva-ajuste',
+        requestData: { source: 'manual', formCode: 'AJUSTE' },
+      }),
+      true
+    );
   });
 });
