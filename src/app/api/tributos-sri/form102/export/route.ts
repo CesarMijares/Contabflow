@@ -44,6 +44,25 @@ const money = (value: unknown) => numberValue(value);
 
 const safeSheetName = (name: string) => name.slice(0, 31);
 
+const excelTheme = {
+  blue: '1E61F0',
+  blueDark: '153E9F',
+  blueLight: 'EAF2FF',
+  green: '107C41',
+  greenLight: 'EAF7EF',
+  amber: 'FFF7E6',
+  amberText: 'B45309',
+  border: 'D9E2F3',
+  white: 'FFFFFF',
+};
+
+const thinBorder = {
+  top: { style: 'thin', color: { rgb: excelTheme.border } },
+  bottom: { style: 'thin', color: { rgb: excelTheme.border } },
+  left: { style: 'thin', color: { rgb: excelTheme.border } },
+  right: { style: 'thin', color: { rgb: excelTheme.border } },
+};
+
 const sanitizeFilenamePart = (value: string) =>
   value
     .normalize('NFD')
@@ -99,6 +118,44 @@ function setCell(sheet: XLSX.WorkSheet, address: string, value: string | number,
   };
 }
 
+function mergeStyle(sheet: XLSX.WorkSheet, address: string, style: Record<string, unknown>) {
+  sheet[address] = {
+    ...(sheet[address] ?? { t: 's', v: '' }),
+    s: {
+      ...((sheet[address] as any)?.s ?? {}),
+      ...style,
+    },
+  };
+}
+
+function styleRange(sheet: XLSX.WorkSheet, range: string, style: Record<string, unknown>) {
+  const decoded = XLSX.utils.decode_range(range);
+  for (let row = decoded.s.r; row <= decoded.e.r; row += 1) {
+    for (let col = decoded.s.c; col <= decoded.e.c; col += 1) {
+      mergeStyle(sheet, XLSX.utils.encode_cell({ r: row, c: col }), style);
+    }
+  }
+}
+
+function formatNumberRange(sheet: XLSX.WorkSheet, range: string, format = '$#,##0.00') {
+  const decoded = XLSX.utils.decode_range(range);
+  for (let row = decoded.s.r; row <= decoded.e.r; row += 1) {
+    for (let col = decoded.s.c; col <= decoded.e.c; col += 1) {
+      const address = XLSX.utils.encode_cell({ r: row, c: col });
+      if (sheet[address]?.t === 'n') {
+        sheet[address].z = format;
+      }
+    }
+  }
+}
+
+function applyWorkbookView(workbook: XLSX.WorkBook, activeTab = 0) {
+  workbook.Workbook = {
+    ...(workbook.Workbook ?? {}),
+    Views: [{ activeTab } as unknown as XLSX.WBView],
+  };
+}
+
 function addSummarySheet(
   workbook: XLSX.WorkBook,
   form: SriForm102Document,
@@ -120,6 +177,7 @@ function addSummarySheet(
     ['Año fiscal', form.periodYear ?? ''],
     ['Fecha de exportación', formatExportDate()],
     ['Documento fuente', `companies/{empresaId}/sri_forms/102-${form.periodYear ?? ''}`],
+    ['Estado de validación', fillResult.missingCodes.length === 0 ? 'Plantilla completa' : 'Revisar casilleros no ubicados'],
     ['Casilleros alimentados', fillResult.filledCodes.length],
     ['Casilleros calculados no ubicados en plantilla', fillResult.missingCodes.length],
     ['Detalle de no ubicados', missingCodes],
@@ -129,7 +187,7 @@ function addSummarySheet(
     ['Base imponible 832', money(summary.baseImponible)],
     ['Impuesto causado 839', money(summary.impuestoCausado)],
     ['Rebaja gastos personales 828', money(summary.rebajaGastosPersonales)],
-    ['Créditos y retenciones', money(summary.creditosRetenciones)],
+    ['Créditos y retenciones', money(summary.creditosAplicados)],
     ['IR a pagar 868', money(summary.impuestoRentaPagar)],
     ['Saldo a favor 869', money(summary.saldoFavorContribuyente)],
     [],
@@ -151,7 +209,8 @@ function addSummarySheet(
   ];
 
   const sheet = XLSX.utils.aoa_to_sheet(rows);
-  sheet['!cols'] = [{ wch: 44 }, { wch: 34 }];
+  sheet['!cols'] = [{ wch: 48 }, { wch: 38 }];
+  sheet['!rows'] = [{ hpt: 28 }, { hpt: 21 }];
   sheet['!merges'] = [
     { s: { r: 0, c: 0 }, e: { r: 0, c: 1 } },
     { s: { r: 1, c: 0 }, e: { r: 1, c: 1 } },
@@ -159,6 +218,51 @@ function addSummarySheet(
 
   setCell(sheet, 'A1', 'Formulario 102 - Impuesto a la Renta Personas Naturales');
   setCell(sheet, 'A2', 'Exportación profesional generada desde ContabFlow');
+
+  styleRange(sheet, 'A1:B1', {
+    font: { bold: true, color: { rgb: excelTheme.white }, sz: 16 },
+    fill: { fgColor: { rgb: excelTheme.blue } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+  });
+  styleRange(sheet, 'A2:B2', {
+    font: { italic: true, color: { rgb: excelTheme.blueDark } },
+    fill: { fgColor: { rgb: excelTheme.blueLight } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+  });
+  styleRange(sheet, 'A4:B12', {
+    border: thinBorder,
+    alignment: { vertical: 'center', wrapText: true },
+  });
+  styleRange(sheet, 'A14:B14', {
+    font: { bold: true, color: { rgb: excelTheme.white } },
+    fill: { fgColor: { rgb: excelTheme.green } },
+    border: thinBorder,
+  });
+  styleRange(sheet, 'A15:B21', {
+    border: thinBorder,
+    alignment: { vertical: 'center' },
+  });
+  styleRange(sheet, 'A23:B23', {
+    font: { bold: true, color: { rgb: excelTheme.white } },
+    fill: { fgColor: { rgb: excelTheme.blueDark } },
+    border: thinBorder,
+  });
+  styleRange(sheet, 'A24:B37', {
+    border: thinBorder,
+    alignment: { vertical: 'center' },
+  });
+  mergeStyle(sheet, 'B9', {
+    font: {
+      bold: true,
+      color: { rgb: fillResult.missingCodes.length === 0 ? excelTheme.green : excelTheme.amberText },
+    },
+    fill: { fgColor: { rgb: fillResult.missingCodes.length === 0 ? excelTheme.greenLight : excelTheme.amber } },
+  });
+  formatNumberRange(sheet, 'B10:B11', '#,##0');
+  formatNumberRange(sheet, 'B15:B21');
+  formatNumberRange(sheet, 'B24:B37');
+  sheet['!autofilter'] = { ref: 'A23:B37' };
+  (sheet as XLSX.WorkSheet & { '!freeze'?: unknown })['!freeze'] = { xSplit: 0, ySplit: 14 };
 
   XLSX.utils.book_append_sheet(workbook, sheet, safeSheetName('Resumen ContabFlow'));
   workbook.SheetNames = [
@@ -168,6 +272,7 @@ function addSummarySheet(
 }
 
 function addAuditSheet(workbook: XLSX.WorkBook, form: SriForm102Document, fillResult: FillResult) {
+  const sourceDetails = form.sourceDetails ?? [];
   const rows = [
     ['Formulario', '102 - IR Persona Natural Obligada'],
     ['Año fiscal', form.periodYear ?? ''],
@@ -178,7 +283,7 @@ function addAuditSheet(workbook: XLSX.WorkBook, form: SriForm102Document, fillRe
     [],
     ['Trazabilidad contable'],
     ['Cuenta', 'Nombre', 'Grupo', 'Destino', 'Casilleros', 'Asientos', 'Lineas', 'Fuente', 'Valor'],
-    ...(form.sourceDetails ?? []).map((item) => [
+    ...sourceDetails.map((item) => [
       item.code ?? '',
       item.name ?? '',
       item.financialGroup ?? '',
@@ -203,6 +308,30 @@ function addAuditSheet(workbook: XLSX.WorkBook, form: SriForm102Document, fillRe
     { wch: 12 },
     { wch: 14 },
   ];
+  styleRange(sheet, 'A1:I6', {
+    border: thinBorder,
+    alignment: { vertical: 'center', wrapText: true },
+  });
+  styleRange(sheet, 'A8:I8', {
+    font: { bold: true, color: { rgb: excelTheme.white }, sz: 13 },
+    fill: { fgColor: { rgb: excelTheme.blue } },
+    alignment: { horizontal: 'center' },
+  });
+  styleRange(sheet, 'A9:I9', {
+    font: { bold: true, color: { rgb: excelTheme.white } },
+    fill: { fgColor: { rgb: excelTheme.blueDark } },
+    border: thinBorder,
+  });
+  if (sourceDetails.length > 0) {
+    const lastRow = 9 + sourceDetails.length;
+    styleRange(sheet, `A10:I${lastRow}`, {
+      border: thinBorder,
+      alignment: { vertical: 'center', wrapText: true },
+    });
+    formatNumberRange(sheet, `I10:I${lastRow}`);
+    sheet['!autofilter'] = { ref: `A9:I${lastRow}` };
+  }
+  (sheet as XLSX.WorkSheet & { '!freeze'?: unknown })['!freeze'] = { xSplit: 0, ySplit: 9 };
   XLSX.utils.book_append_sheet(workbook, sheet, safeSheetName('Trazabilidad ContabFlow'));
 }
 
@@ -265,6 +394,7 @@ export async function GET(request: NextRequest) {
 
     addSummarySheet(workbook, form, company, fillResult);
     addAuditSheet(workbook, form, fillResult);
+    applyWorkbookView(workbook, 0);
 
     workbook.Props = {
       ...(workbook.Props ?? {}),
@@ -272,6 +402,7 @@ export async function GET(request: NextRequest) {
       Subject: 'Impuesto a la Renta Personas Naturales',
       Author: 'ContabFlow',
       Company: textValue(company.razonSocial || company.legalName || company.name) || 'ContabFlow',
+      Keywords: 'Formulario 102, SRI, ContabFlow, Impuesto a la Renta',
     };
 
     const buffer = XLSX.write(workbook, {
