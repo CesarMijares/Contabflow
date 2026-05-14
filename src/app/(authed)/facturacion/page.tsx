@@ -750,15 +750,15 @@ export default function FacturacionPage() {
       </div>
 
       <Dialog open={isCreateModalOpen} onOpenChange={setIsCreateModalOpen}>
-        <DialogContent className="flex max-h-[calc(100vh-48px)] w-[calc(100vw-48px)] max-w-7xl flex-col overflow-hidden p-0">
-          <DialogHeader className="shrink-0 px-6 pb-4 pt-6">
+        <DialogContent className="flex max-h-[calc(100vh-16px)] w-[calc(100vw-16px)] max-w-7xl flex-col overflow-hidden p-0 sm:max-h-[calc(100vh-48px)] sm:w-[calc(100vw-48px)]">
+          <DialogHeader className="shrink-0 px-4 pb-4 pt-5 sm:px-6 sm:pt-6">
             <DialogTitle className="font-headline text-2xl">Nueva Factura</DialogTitle>
             <DialogDescription>
               Guarda una factura real en la base de datos. La emisión al SRI queda fuera de esta pantalla hasta tener backend dedicado.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="flex-1 overflow-y-auto px-6 pb-6">
+          <div className="flex-1 overflow-y-auto px-4 pb-4 sm:px-6 sm:pb-6">
             <div className="grid grid-cols-1 gap-8 md:grid-cols-5">
               <div className="space-y-4 md:col-span-3">
                 <Card className="overflow-hidden border-blue-100">
@@ -1021,7 +1021,7 @@ export default function FacturacionPage() {
             </div>
           </div>
 
-          <DialogFooter className="shrink-0 border-t bg-background px-6 py-4">
+          <DialogFooter className="shrink-0 border-t bg-background px-4 py-4 sm:px-6">
             <Button variant="outline" onClick={() => setIsCreateModalOpen(false)}>
               Cancelar
             </Button>

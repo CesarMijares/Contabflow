@@ -972,7 +972,7 @@ export default function CompraDetallePage() {
         </div>
       </main>
       <Dialog open={isCorrectionOpen} onOpenChange={setIsCorrectionOpen}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-h-[calc(100vh-16px)] w-[calc(100vw-16px)] max-w-2xl overflow-y-auto sm:max-h-[90vh]">
           <DialogHeader>
             <DialogTitle>Corregir documento de compra</DialogTitle>
             <DialogDescription>

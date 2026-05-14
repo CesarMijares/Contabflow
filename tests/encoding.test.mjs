@@ -21,6 +21,8 @@ const TEXT_EXTENSIONS = new Set([
 const MOJIBAKE_PATTERNS = [
   /\u00c3[\u00a1-\u00bf]/,
   /\u00c2[\u00a1-\u00bf]/,
+  /\u00e2[\u0080-\u00bf]/,
+  /\u00ef\u00b8/,
   /\ufffd/,
   /contrase\u00c3/i,
   /declaraci\u00c3/i,

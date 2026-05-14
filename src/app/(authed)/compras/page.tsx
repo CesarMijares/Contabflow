@@ -1739,7 +1739,7 @@ export default function ComprasPage() {
         </div>
       </main>
       <Dialog open={Boolean(compraDetalle)} onOpenChange={(open) => !open && setCompraDetalle(null)}>
-        <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+        <DialogContent className="max-h-[calc(100vh-16px)] w-[calc(100vw-16px)] max-w-5xl overflow-y-auto sm:max-h-[90vh]">
           <DialogHeader>
             <DialogTitle>Detalle de factura de compra</DialogTitle>
             <DialogDescription>
@@ -2042,7 +2042,7 @@ export default function ComprasPage() {
         </DialogContent>
       </Dialog>
       <Dialog open={Boolean(imageViewerCompra)} onOpenChange={(open) => !open && setImageViewerCompra(null)}>
-        <DialogContent className="max-h-[94vh] max-w-6xl overflow-y-auto">
+        <DialogContent className="max-h-[calc(100vh-16px)] w-[calc(100vw-16px)] max-w-6xl overflow-y-auto sm:max-h-[94vh]">
           <DialogHeader>
             <DialogTitle>Imagen de factura</DialogTitle>
             <DialogDescription>

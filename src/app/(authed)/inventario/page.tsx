@@ -974,9 +974,9 @@ export default function ProductosServiciosPage() {
       </div>
 
       {modalImportar && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl bg-white shadow-xl">
-            <div className="shrink-0 border-b border-gray-100 px-6 py-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">
+          <div className="flex max-h-[calc(100vh-16px)] w-full max-w-2xl flex-col rounded-2xl bg-white shadow-xl sm:max-h-[90vh]">
+            <div className="shrink-0 border-b border-gray-100 px-4 py-4 sm:px-6">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold text-gray-900">Carga masiva de productos y servicios</h2>
                 <button onClick={() => setModalImportar(false)}
@@ -989,7 +989,7 @@ export default function ProductosServiciosPage() {
               </p>
             </div>
 
-            <div className="flex-1 space-y-5 overflow-y-auto p-6">
+            <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
               <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
                 <p className="font-semibold">Formato esperado</p>
                 <p className="mt-1">
@@ -1047,11 +1047,11 @@ export default function ProductosServiciosPage() {
               </div>
             </div>
 
-            <div className="shrink-0 border-t border-gray-100 px-6 py-4">
-              <div className="flex justify-end gap-3">
+            <div className="shrink-0 border-t border-gray-100 px-4 py-4 sm:px-6">
+              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
                 <Button variant="outline" onClick={() => setModalImportar(false)}>Cancelar</Button>
                 <Button onClick={importarLote} disabled={!importFile || importando}
-                  className="min-w-[150px] bg-blue-600 text-white hover:bg-blue-700">
+                  className="w-full bg-blue-600 text-white hover:bg-blue-700 sm:w-auto sm:min-w-[150px]">
                   {importando
                     ? <><RefreshCw className="mr-2 h-4 w-4 animate-spin" />Importando...</>
                     : <><Upload className="mr-2 h-4 w-4" />Importar</>}
@@ -1063,9 +1063,9 @@ export default function ProductosServiciosPage() {
       )}
 
       {modal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl bg-white shadow-xl">
-            <div className="shrink-0 border-b border-gray-100 px-6 py-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">
+          <div className="flex max-h-[calc(100vh-16px)] w-full max-w-lg flex-col rounded-2xl bg-white shadow-xl sm:max-h-[90vh]">
+            <div className="shrink-0 border-b border-gray-100 px-4 py-4 sm:px-6">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold text-gray-900">
                   {editando ? '✏️ Editar producto' : '+ Nuevo producto'}
@@ -1077,8 +1077,8 @@ export default function ProductosServiciosPage() {
               </div>
             </div>
 
-            <div className="flex-1 space-y-4 overflow-y-auto p-6">
-              <div className="grid grid-cols-2 gap-4">
+            <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
                     Código principal <span className="text-red-500">*</span>
@@ -1112,7 +1112,7 @@ export default function ProductosServiciosPage() {
                 <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-gray-600">
                   Foto del producto
                 </label>
-                <div className="flex items-center gap-4">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
                   {productImagePreview ? (
                     <Image
                       src={productImagePreview}
@@ -1305,11 +1305,11 @@ export default function ProductosServiciosPage() {
               </div>
             </div>
 
-            <div className="shrink-0 border-t border-gray-100 px-6 py-4">
-              <div className="flex justify-end gap-3">
+            <div className="shrink-0 border-t border-gray-100 px-4 py-4 sm:px-6">
+              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
                 <Button variant="outline" onClick={() => setModal(false)}>Cancelar</Button>
                 <Button onClick={guardar} disabled={guardando}
-                  className="min-w-[120px] bg-blue-600 text-white hover:bg-blue-700">
+                  className="w-full bg-blue-600 text-white hover:bg-blue-700 sm:w-auto sm:min-w-[120px]">
                   {guardando
                     ? <><RefreshCw className="mr-2 h-4 w-4 animate-spin" />Guardando...</>
                     : editando ? '✓ Actualizar' : '✓ Guardar'}
@@ -1321,9 +1321,9 @@ export default function ProductosServiciosPage() {
       )}
 
       {modalCategoria && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-xl">
-            <div className="border-b border-gray-100 px-6 py-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">
+          <div className="flex max-h-[calc(100vh-16px)] w-full max-w-md flex-col rounded-2xl bg-white shadow-xl sm:max-h-[90vh]">
+            <div className="shrink-0 border-b border-gray-100 px-4 py-4 sm:px-6">
               <div className="flex items-center justify-between">
                 <h2 className="text-base font-bold text-gray-900">
                   {categoriaEditando ? 'Editar categoría' : '+ Nueva categoría'}
@@ -1335,7 +1335,7 @@ export default function ProductosServiciosPage() {
               </div>
             </div>
 
-            <div className="space-y-4 p-6">
+            <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
               <div>
                 <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
                   Nombre <span className="text-red-500">*</span>
@@ -1362,13 +1362,13 @@ export default function ProductosServiciosPage() {
               </div>
             </div>
 
-            <div className="border-t border-gray-100 px-6 py-4">
-              <div className="flex justify-end gap-3">
+            <div className="shrink-0 border-t border-gray-100 px-4 py-4 sm:px-6">
+              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
                 <Button variant="outline" onClick={() => { setModalCategoria(false); setCategoriaEditando(null) }}>Cancelar</Button>
                 <Button
                   onClick={guardarCategoria}
                   disabled={guardandoCategoria}
-                  className="min-w-[140px] bg-blue-600 text-white hover:bg-blue-700"
+                  className="w-full bg-blue-600 text-white hover:bg-blue-700 sm:w-auto sm:min-w-[140px]"
                 >
                   {guardandoCategoria
                     ? <><RefreshCw className="mr-2 h-4 w-4 animate-spin" />Guardando...</>
@@ -1377,7 +1377,7 @@ export default function ProductosServiciosPage() {
               </div>
             </div>
 
-            <div className="border-t border-gray-100 px-6 py-4">
+            <div className="shrink-0 border-t border-gray-100 px-4 py-4 sm:px-6">
               <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
                 Categorías existentes
               </h3>
