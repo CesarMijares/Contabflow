@@ -32,9 +32,8 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
 import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
-import { collection, deleteDoc, doc, orderBy, query } from 'firebase/firestore';
+import { collection, orderBy, query } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
-import { createAuditRecordClient } from '@/lib/audit-client';
 
 type Proveedor = {
   id: string;
@@ -78,22 +77,20 @@ export default function ProveedoresPage() {
   }, [proveedores, searchTerm]);
 
   const handleDelete = async (proveedor: Proveedor) => {
-    if (!firestore || !userProfile?.activeCompanyId || !user) return;
+    if (!userProfile?.activeCompanyId || !user) return;
 
     try {
-      await deleteDoc(
-        doc(firestore, 'companies', userProfile.activeCompanyId, 'proveedores', proveedor.id)
-      );
-
-      await createAuditRecordClient({
-        firestore,
-        companyId: userProfile.activeCompanyId,
-        user,
-        profile: userProfile,
-        action: 'ELIMINAR',
-        module: 'Proveedores',
-        description: `Eliminó el proveedor ${proveedor.nombre} (${proveedor.ruc}).`,
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/proveedores/${proveedor.id}/delete`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ companyId: userProfile.activeCompanyId }),
       });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudo eliminar el proveedor.');
 
       toast({
         title: 'Proveedor eliminado',

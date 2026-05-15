@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { collection, deleteDoc, doc, orderBy, query, serverTimestamp, setDoc } from 'firebase/firestore';
+import { collection, orderBy, query } from 'firebase/firestore';
 import { BookLock, CalendarClock, CheckCircle2, Lock, RotateCcw } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
@@ -38,7 +38,6 @@ import { useAuth } from '@/contexts/auth-context';
 import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { useCompanyAccess } from '@/hooks/use-company-access';
-import { createAuditRecordClient } from '@/lib/audit-client';
 import { cn } from '@/lib/utils';
 
 type ClosedPeriod = {
@@ -167,42 +166,35 @@ export default function PeriodosPage() {
 
     setSubmittingPeriodId(period.id);
     try {
-      await setDoc(
-        doc(firestore, 'companies', activeCompanyId, 'closed_periods', period.id),
-        {
+      const token = await user.getIdToken();
+      const response = await fetch('/api/periodos/close', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          companyId: activeCompanyId,
           periodId: period.id,
           year: period.year,
           month: period.month,
           startDate: period.startDate,
           endDate: period.endDate,
-          status: 'CLOSED',
           entriesCount: period.entriesCount,
-          closedBy: user.uid,
-          closedAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
-
-      await createAuditRecordClient({
-        firestore,
-        companyId: activeCompanyId,
-        user,
-        profile: userProfile,
-        action: 'CLOSE_PERIOD',
-        module: 'Periodos Contables',
-        description: `Cerro el periodo ${period.id}.`,
+        }),
       });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudo cerrar el periodo');
       toast({
         title: 'Periodo cerrado',
         description: `El periodo ${period.id} quedo bloqueado para nuevos asientos.`,
       });
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error closing period:', error);
       toast({
         variant: 'destructive',
         title: 'No se pudo cerrar el periodo',
-        description: 'Verifica tus permisos y vuelve a intentarlo.',
+        description: error.message || 'Verifica tus permisos y vuelve a intentarlo.',
       });
     } finally {
       setSubmittingPeriodId(null);
@@ -214,27 +206,27 @@ export default function PeriodosPage() {
 
     setSubmittingPeriodId(period.id);
     try {
-      await deleteDoc(doc(firestore, 'companies', activeCompanyId, 'closed_periods', period.id));
-
-      await createAuditRecordClient({
-        firestore,
-        companyId: activeCompanyId,
-        user,
-        profile: userProfile,
-        action: 'REOPEN_PERIOD',
-        module: 'Periodos Contables',
-        description: `Reabrio el periodo ${period.id}.`,
+      const token = await user.getIdToken();
+      const response = await fetch('/api/periodos/reopen', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ companyId: activeCompanyId, periodId: period.id }),
       });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudo reabrir el periodo');
       toast({
         title: 'Periodo reabierto',
         description: `El periodo ${period.id} vuelve a aceptar movimientos contables.`,
       });
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error reopening period:', error);
       toast({
         variant: 'destructive',
         title: 'No se pudo reabrir el periodo',
-        description: 'Verifica tus permisos y vuelve a intentarlo.',
+        description: error.message || 'Verifica tus permisos y vuelve a intentarlo.',
       });
     } finally {
       setSubmittingPeriodId(null);

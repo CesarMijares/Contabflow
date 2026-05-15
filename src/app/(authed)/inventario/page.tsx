@@ -6,8 +6,7 @@ import * as XLSX from 'xlsx'
 import { useAuth } from '@/contexts/auth-context'
 import { useFirebase } from '@/firebase'
 import {
-  collection, doc, getDocs, addDoc, updateDoc,
-  deleteDoc, writeBatch, query, orderBy,
+  collection, getDocs, query, orderBy,
 } from 'firebase/firestore'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -227,6 +226,24 @@ export default function ProductosServiciosPage() {
     return user.getIdToken()
   }, [user])
 
+  const apiRequest = useCallback(async (url: string, body: Record<string, unknown>) => {
+    if (!user) throw new Error('No hay usuario autenticado')
+    const token = await user.getIdToken()
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok) {
+      throw new Error(data?.error || 'No se pudo completar la operacion.')
+    }
+    return data
+  }, [user])
+
   const cargar = useCallback(async () => {
     if (!firestore || !companyId) return
     setLoading(true)
@@ -384,16 +401,13 @@ export default function ProductosServiciosPage() {
         }
       }
 
-      const categoria = categorias.find(c => c.id === form.categoria_id)
-      if (!categoria) { flash('La categoría seleccionada no existe', false); return }
       const proveedorPrincipal = proveedores.find(p => p.id === form.proveedor_principal_id)
 
       const data: Record<string, unknown> = {
         codigo_principal: form.codigo_principal.trim().toUpperCase().slice(0, 25),
         codigo_auxiliar: form.codigo_auxiliar.trim().slice(0, 25) || null,
         nombre: form.nombre.trim(),
-        categoria_id: categoria.id,
-        categoria_nombre: categoria.nombre,
+        categoria_id: form.categoria_id,
         proveedor_ids: proveedorPrincipal ? [proveedorPrincipal.id] : [],
         proveedor_nombres: proveedorPrincipal ? [proveedorPrincipal.nombre] : [],
         proveedor_rucs: proveedorPrincipal?.ruc ? [proveedorPrincipal.ruc] : [],
@@ -411,63 +425,51 @@ export default function ProductosServiciosPage() {
         updated_at: new Date().toISOString(),
       }
 
-      if (editando) {
-        await updateDoc(doc(firestore, 'companies', companyId, 'productos', editando.id), data)
-        flash('Producto actualizado ✓')
-      } else {
-        await addDoc(collection(firestore, 'companies', companyId, 'productos'), {
-          ...data,
-          created_at: new Date().toISOString(),
-        })
-        flash('Producto creado ✓')
-      }
+      await apiRequest('/api/inventario/products/upsert', {
+        companyId,
+        productId: editando?.id || null,
+        product: data,
+      })
+      flash(editando ? 'Producto actualizado' : 'Producto creado')
 
       setModal(false)
       await cargar()
-    } catch {
-      flash('Error al guardar', false)
+    } catch (error: any) {
+      flash(error.message || 'Error al guardar', false)
     } finally {
       setGuardando(false)
     }
   }
 
   async function guardarCategoria() {
-    if (!categoryForm.nombre.trim()) { flash('El nombre de la categoría es requerido', false); return }
+    if (!categoryForm.nombre.trim()) { flash('El nombre de la categoria es requerido', false); return }
     if (!firestore || !companyId) return
     setGuardandoCategoria(true)
     try {
-      const categoria: Record<string, unknown> = {
-        nombre: categoryForm.nombre.trim(),
-        descripcion: categoryForm.descripcion.trim() || null,
-        updated_at: new Date().toISOString(),
-      }
+      let newCategoryId: string | null = null
       if (categoriaEditando) {
-        await updateDoc(doc(firestore, 'companies', companyId, 'product_categories', categoriaEditando.id), categoria)
-
-        const productosCategoria = productos.filter(p => p.categoria_id === categoriaEditando.id)
-        if (productosCategoria.length > 0) {
-          const batch = writeBatch(firestore)
-          productosCategoria.forEach(p => {
-            batch.update(doc(firestore, 'companies', companyId, 'productos', p.id), {
-              categoria_nombre: categoryForm.nombre.trim(),
-              updated_at: new Date().toISOString(),
-            })
-          })
-          await batch.commit()
-        }
-
-        flash('Categoría actualizada ✓')
+        await apiRequest('/api/inventario/categories/upsert', {
+          companyId,
+          categoryId: categoriaEditando.id,
+          nombre: categoryForm.nombre.trim(),
+          descripcion: categoryForm.descripcion.trim(),
+        })
+        flash('Categoria actualizada')
       } else {
-        categoria.created_at = new Date().toISOString()
-        const ref = await addDoc(collection(firestore, 'companies', companyId, 'product_categories'), categoria)
-        setForm(prev => ({ ...prev, categoria_id: ref.id }))
-        flash('Categoría creada ✓')
+        const result = await apiRequest('/api/inventario/categories/upsert', {
+          companyId,
+          nombre: categoryForm.nombre.trim(),
+          descripcion: categoryForm.descripcion.trim(),
+        })
+        newCategoryId = String(result.categoryId || '')
+        flash('Categoria creada')
       }
+      if (newCategoryId) setForm(prev => ({ ...prev, categoria_id: newCategoryId }))
       setModalCategoria(false)
       setCategoriaEditando(null)
       await cargar()
-    } catch {
-      flash('Error al guardar la categoría', false)
+    } catch (error: any) {
+      flash(error.message || 'Error al guardar la categoria', false)
     } finally {
       setGuardandoCategoria(false)
     }
@@ -477,48 +479,46 @@ export default function ProductosServiciosPage() {
     if (!firestore || !companyId) return
     const productosCategoria = productos.filter(p => p.categoria_id === categoria.id)
     if (productosCategoria.length > 0) {
-      flash(`No se puede eliminar. Hay ${productosCategoria.length} producto${productosCategoria.length !== 1 ? 's' : ''} usando esta categoría.`, false)
+      flash(`No se puede eliminar. Hay ${productosCategoria.length} producto${productosCategoria.length !== 1 ? 's' : ''} usando esta categoria.`, false)
       setConfirmCategoriaElim(null)
       return
     }
 
     try {
-      await deleteDoc(doc(firestore, 'companies', companyId, 'product_categories', categoria.id))
-      flash('Categoría eliminada')
+      await apiRequest('/api/inventario/categories/delete', { companyId, categoryId: categoria.id })
+      flash('Categoria eliminada')
       setConfirmCategoriaElim(null)
       if (form.categoria_id === categoria.id) {
         setForm(prev => ({ ...prev, categoria_id: '' }))
       }
       await cargar()
-    } catch {
-      flash('Error al eliminar la categoría', false)
+    } catch (error: any) {
+      flash(error.message || 'Error al eliminar la categoria', false)
     }
   }
 
   async function eliminarUno(p: Producto) {
     if (!firestore || !companyId) return
     try {
-      await deleteDoc(doc(firestore, 'companies', companyId, 'productos', p.id))
+      await apiRequest('/api/inventario/products/delete', { companyId, productId: p.id })
       flash('Producto eliminado')
       setConfirmElim(null)
       setElimTarget(null)
       await cargar()
-    } catch {
-      flash('Error al eliminar', false)
+    } catch (error: any) {
+      flash(error.message || 'Error al eliminar', false)
     }
   }
 
   async function eliminarTodos() {
     if (!firestore || !companyId) return
     try {
-      const batch = writeBatch(firestore)
-      productos.forEach(p => batch.delete(doc(firestore, 'companies', companyId, 'productos', p.id)))
-      await batch.commit()
+      await apiRequest('/api/inventario/products/delete', { companyId, deleteAll: true })
       flash('Todos los productos eliminados')
       setConfirmElim(null)
       await cargar()
-    } catch {
-      flash('Error al eliminar', false)
+    } catch (error: any) {
+      flash(error.message || 'Error al eliminar', false)
     }
   }
 
@@ -646,50 +646,6 @@ export default function ProductosServiciosPage() {
     throw new Error('Solo se aceptan archivos Excel .xlsx/.xls o XML .xml.')
   }
 
-  async function asegurarCategoria(nombre: string, cache: Map<string, Categoria>) {
-    if (!companyId) throw new Error('Empresa activa no disponible.')
-    const key = nombre.trim().toLowerCase()
-    const existing = cache.get(key)
-    if (existing) return existing
-
-    const data = {
-      nombre: nombre.trim() || 'Sin categoria',
-      descripcion: 'Creada desde carga masiva',
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    }
-    const ref = await addDoc(collection(firestore, 'companies', companyId, 'product_categories'), data)
-    const categoria = { id: ref.id, ...data }
-    cache.set(key, categoria)
-    return categoria
-  }
-
-  async function asegurarProveedor(item: ReturnType<typeof normalizarProductoImportado>, cache: Map<string, Proveedor>) {
-    if (!companyId) throw new Error('Empresa activa no disponible.')
-    const key = (item.proveedor_ruc || item.proveedor_nombre).trim().toLowerCase()
-    if (!key) return null
-    const existing = cache.get(key)
-    if (existing) return existing
-
-    const data = {
-      nombre: item.proveedor_nombre || `Proveedor ${item.proveedor_ruc}`,
-      ruc: item.proveedor_ruc || '',
-      email: item.proveedor_email || '',
-      telefono: item.proveedor_telefono || '',
-      tipoId: item.proveedor_ruc ? 'ruc' : 'cedula',
-      estado: 'Activo' as const,
-      direccion: '',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }
-    const ref = await addDoc(collection(firestore, 'companies', companyId, 'proveedores'), data)
-    const proveedor = { id: ref.id, ...data }
-    cache.set(key, proveedor)
-    if (item.proveedor_ruc) cache.set(item.proveedor_ruc.trim().toLowerCase(), proveedor)
-    if (item.proveedor_nombre) cache.set(item.proveedor_nombre.trim().toLowerCase(), proveedor)
-    return proveedor
-  }
-
   async function importarLote() {
     if (!importFile || !firestore || !companyId) return
     setImportando(true)
@@ -699,54 +655,8 @@ export default function ProductosServiciosPage() {
       if (items.length === 0) throw new Error('No se encontraron productos validos en el archivo.')
       if (items.length > 400) throw new Error('Importa maximo 400 productos por lote.')
 
-      const categoriasCache = new Map(categorias.map(c => [c.nombre.trim().toLowerCase(), c]))
-      const proveedoresCache = new Map<string, Proveedor>()
-      proveedores.forEach(p => {
-        if (p.ruc) proveedoresCache.set(p.ruc.trim().toLowerCase(), p)
-        proveedoresCache.set(p.nombre.trim().toLowerCase(), p)
-      })
-      const productosPorCodigo = new Map(productos.map(p => [p.codigo_principal.toUpperCase(), p]))
-      const batch = writeBatch(firestore)
-      let creados = 0
-      let actualizados = 0
-
-      for (const item of items) {
-        const categoria = await asegurarCategoria(item.categoria_nombre, categoriasCache)
-        const proveedor = await asegurarProveedor(item, proveedoresCache)
-        const existing = productosPorCodigo.get(item.codigo_principal)
-        const ref = existing
-          ? doc(firestore, 'companies', companyId, 'productos', existing.id)
-          : doc(collection(firestore, 'companies', companyId, 'productos'))
-
-        batch.set(ref, {
-          codigo_principal: item.codigo_principal,
-          codigo_auxiliar: item.codigo_auxiliar || null,
-          nombre: item.nombre,
-          categoria_id: categoria.id,
-          categoria_nombre: categoria.nombre,
-          proveedor_ids: proveedor ? [proveedor.id] : [],
-          proveedor_nombres: proveedor ? [proveedor.nombre] : [],
-          proveedor_rucs: proveedor?.ruc ? [proveedor.ruc] : [],
-          proveedor_principal_id: proveedor?.id || null,
-          proveedor_principal_nombre: proveedor?.nombre || null,
-          unidad_medida: item.unidad_medida,
-          cantidad: Math.max(0, item.cantidad),
-          precio_unitario: item.precio_unitario,
-          info_adicional: item.info_adicional || null,
-          tarifa_iva: item.tarifa_iva,
-          aplica_iva_turismo: false,
-          aplica_ice: false,
-          codigo_ice: null,
-          created_at: existing?.created_at || new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        }, { merge: true })
-
-        if (existing) actualizados += 1
-        else creados += 1
-      }
-
-      await batch.commit()
-      flash(`Importacion completada: ${creados} creados, ${actualizados} actualizados.`)
+      const result = await apiRequest('/api/inventario/import', { companyId, items })
+      flash(`Importacion completada: ${result.creados ?? 0} creados, ${result.actualizados ?? 0} actualizados.`)
       setModalImportar(false)
       await cargar()
     } catch (error: any) {

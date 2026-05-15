@@ -5,7 +5,7 @@ import { useState, useEffect, useRef } from 'react'
 import Image from 'next/image'
 import { useAuth } from '@/contexts/auth-context'
 import { useFirebase } from '@/firebase'
-import { doc, getDoc, setDoc } from 'firebase/firestore'
+import { doc, getDoc } from 'firebase/firestore'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -13,7 +13,6 @@ import {
   Building2, Shield, Save, RefreshCw, Receipt, Scale,
   ShoppingCart,
 } from 'lucide-react'
-import { createAuditRecordClient } from '@/lib/audit-client'
 
 // ─── Tipos ───────────────────────────────────────────────────────
 type PerfilFirma = {
@@ -322,88 +321,31 @@ export default function ConfiguracionFiscalPage() {
 
   // ── Guardar ──
   async function guardar() {
-    if (!firestore || !companyId) return
+    if (!firestore || !companyId || !user) return
     setGuardando(true)
     try {
-      const ts = new Date().toISOString()
-      if (tab === 'firma') {
-        if (firma.ruc && !/^\d{13}$/.test(firma.ruc)) {
-          throw new Error('El RUC del emisor debe tener 13 digitos numericos.')
-        }
-
-        await setDoc(doc(firestore, 'companies', companyId, 'config', 'perfil_firma'),
-          { ...firma, companyId, updated_at: ts, updatedBy: user?.uid ?? null }, { merge: true })
-
-        try {
-          await setDoc(doc(firestore, 'companies', companyId), {
-            ruc: firma.ruc || '',
-            legalName: firma.razon_social || '',
-            name: firma.nombre_comercial || firma.razon_social || '',
-            direccion: firma.direccion_matriz || '',
-            sriIssuer: {
-              ruc: firma.ruc || '',
-              razon_social: firma.razon_social || '',
-              nombre_comercial: firma.nombre_comercial || '',
-              direccion_matriz: firma.direccion_matriz || '',
-              direccion_establecimiento: firma.direccion_establecimiento || '',
-              codigo_establecimiento: firma.codigo_establecimiento || '001',
-              punto_emision: firma.punto_emision || '001',
-              secuencial_actual: firma.secuencial_actual ?? 0,
-              ambiente: firma.ambiente,
-            },
-            updatedAt: ts,
-          }, { merge: true })
-        } catch (companySyncError) {
-          console.warn('No se pudo sincronizar datos SRI al documento de empresa:', companySyncError)
-        }
-
-        await createAuditRecordClient({
-          firestore,
+      const payloadByTab = {
+        firma,
+        impuestos,
+        obligaciones,
+        facturacion_fisica: facturacionFisica,
+      } as const
+      const token = await user.getIdToken()
+      const response = await fetch('/api/configuracion-fiscal/save', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
           companyId,
-          user: user!,
-          profile: userProfile,
-          action: 'CONFIGURAR',
-          module: 'Configuración Fiscal',
-          description: `Actualizó firma electrónica y datos del emisor en ambiente ${firma.ambiente}.`,
-        })
-      } else if (tab === 'impuestos') {
-        await setDoc(doc(firestore, 'companies', companyId, 'config', 'impuestos'),
-          { ...impuestos, updated_at: ts }, { merge: true })
-        await createAuditRecordClient({
-          firestore,
-          companyId,
-          user: user!,
-          profile: userProfile,
-          action: 'CONFIGURAR',
-          module: 'Configuración Fiscal',
-          description: `Actualizó impuestos. IVA configurado en ${impuestos.iva}%.`,
-        })
-      } else if (tab === 'facturacion_fisica') {
-        await setDoc(doc(firestore, 'companies', companyId, 'config', 'facturacion_fisica'),
-          { ...facturacionFisica, updated_at: ts }, { merge: true })
-        await createAuditRecordClient({
-          firestore,
-          companyId,
-          user: user!,
-          profile: userProfile,
-          action: 'CONFIGURAR',
-          module: 'Configuración Fiscal',
-          description: `Actualizó configuración de facturación física/POS con prefijo ${facturacionFisica.prefijo}.`,
-        })
-      } else {
-        await setDoc(doc(firestore, 'companies', companyId, 'config', 'obligaciones'),
-          { ...obligaciones, updated_at: ts }, { merge: true })
-        await createAuditRecordClient({
-          firestore,
-          companyId,
-          user: user!,
-          profile: userProfile,
-          action: 'CONFIGURAR',
-          module: 'Configuración Fiscal',
-          description: 'Actualizó obligaciones tributarias de la empresa.',
-        })
-      }
-      flash('Cambios guardados ✓')
+          section: tab === 'sri' ? 'obligaciones' : tab,
+          payload: payloadByTab[(tab === 'sri' ? 'obligaciones' : tab) as keyof typeof payloadByTab],
+        }),
+      })
+      const result = await response.json().catch(() => null)
+      if (!response.ok) throw new Error(result?.error || 'Error al guardar')
+      flash('Cambios guardados')
     } catch (error) {
       console.error('Error guardando configuracion fiscal:', error)
       flash(error instanceof Error ? error.message : 'Error al guardar', false)

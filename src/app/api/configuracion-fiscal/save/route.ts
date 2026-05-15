@@ -1,0 +1,114 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { createAuditRecordAdmin } from '@/lib/audit-admin';
+import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
+
+const clean = (value: unknown) => String(value ?? '').trim();
+
+const SECTION_DOC: Record<string, string> = {
+  firma: 'perfil_firma',
+  impuestos: 'impuestos',
+  obligaciones: 'obligaciones',
+  facturacion_fisica: 'facturacion_fisica',
+};
+
+function sanitizePayload(section: string, payload: Record<string, unknown>) {
+  if (section === 'firma') {
+    const ruc = clean(payload.ruc);
+    if (ruc && !/^\d{13}$/.test(ruc)) {
+      throw new Error('El RUC del emisor debe tener 13 digitos numericos.');
+    }
+  }
+
+  return Object.fromEntries(
+    Object.entries(payload).filter(([key]) => !['id', 'companyId', 'createdBy', 'createdAt'].includes(key))
+  );
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const authHeader = request.headers.get('authorization');
+    if (!authHeader?.startsWith('Bearer ')) {
+      return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
+    }
+
+    const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
+    const body = await request.json();
+    const companyId = clean(body.companyId);
+    const section = clean(body.section);
+    const payload = (body.payload ?? {}) as Record<string, unknown>;
+    const docId = SECTION_DOC[section];
+
+    if (!companyId || !docId) {
+      return NextResponse.json({ error: 'Empresa y seccion son obligatorias.' }, { status: 400 });
+    }
+
+    await requireCompanyRole(
+      companyId,
+      decoded.uid,
+      ['owner', 'admin', 'accountant', 'contador'],
+      'Tu rol no permite modificar la configuracion fiscal.'
+    );
+    await requireCompanyPlan(companyId, 'basic', 'Configuracion fiscal', 'modificar configuracion fiscal');
+
+    const ts = new Date().toISOString();
+    const cleanPayload = sanitizePayload(section, payload);
+    const companyRef = adminDb.collection('companies').doc(companyId);
+
+    await companyRef.collection('config').doc(docId).set(
+      {
+        ...cleanPayload,
+        companyId,
+        updated_at: ts,
+        updatedBy: decoded.uid,
+      },
+      { merge: true }
+    );
+
+    if (section === 'firma') {
+      await companyRef.set(
+        {
+          ruc: clean(cleanPayload.ruc),
+          legalName: clean(cleanPayload.razon_social),
+          name: clean(cleanPayload.nombre_comercial) || clean(cleanPayload.razon_social),
+          direccion: clean(cleanPayload.direccion_matriz),
+          sriIssuer: {
+            ruc: clean(cleanPayload.ruc),
+            razon_social: clean(cleanPayload.razon_social),
+            nombre_comercial: clean(cleanPayload.nombre_comercial),
+            direccion_matriz: clean(cleanPayload.direccion_matriz),
+            direccion_establecimiento: clean(cleanPayload.direccion_establecimiento),
+            codigo_establecimiento: clean(cleanPayload.codigo_establecimiento) || '001',
+            punto_emision: clean(cleanPayload.punto_emision) || '001',
+            secuencial_actual: Number(cleanPayload.secuencial_actual ?? 0) || 0,
+            ambiente: clean(cleanPayload.ambiente) || 'pruebas',
+          },
+          updatedAt: ts,
+        },
+        { merge: true }
+      );
+    }
+
+    const descriptions: Record<string, string> = {
+      firma: `Actualizo firma electronica y datos del emisor en ambiente ${clean(cleanPayload.ambiente) || 'pruebas'}.`,
+      impuestos: `Actualizo impuestos. IVA configurado en ${Number(cleanPayload.iva ?? 0) || 0}%.`,
+      obligaciones: 'Actualizo obligaciones tributarias de la empresa.',
+      facturacion_fisica: `Actualizo configuracion de facturacion fisica/POS con prefijo ${clean(cleanPayload.prefijo)}.`,
+    };
+
+    await createAuditRecordAdmin({
+      companyId,
+      uid: decoded.uid,
+      action: 'CONFIGURAR',
+      module: 'Configuracion Fiscal',
+      description: descriptions[section] || 'Actualizo configuracion fiscal.',
+    });
+
+    return NextResponse.json({ success: true, section });
+  } catch (error: any) {
+    return NextResponse.json(
+      { error: error.message || 'No se pudo guardar la configuracion fiscal.' },
+      { status: 500 }
+    );
+  }
+}

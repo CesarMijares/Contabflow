@@ -12,7 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { FileMinus, Plus, Search, MoreVertical, Eye, Edit, Trash2, FileText, AlertCircle } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { collection, query, getDocs, deleteDoc, doc } from 'firebase/firestore';
+import { collection, query, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import {
   endOfDay,
@@ -43,7 +43,7 @@ type PeriodFilter = 'ALL' | 'TODAY' | 'THIS_MONTH' | 'THIS_YEAR' | 'CUSTOM';
 
 export default function NotasCreditoPage() {
   const router = useRouter();
-  const { userProfile } = useAuth();
+  const { userProfile, user } = useAuth();
   const { toast } = useToast();
   const [notas, setNotas] = useState<NotaCredito[]>([]);
   const [loading, setLoading] = useState(true);
@@ -87,11 +87,21 @@ export default function NotasCreditoPage() {
   }, [loadNotas, userProfile?.activeCompanyId]);
 
   const handleDelete = async (id: string) => {
-    if (!userProfile?.activeCompanyId) return;
+    if (!userProfile?.activeCompanyId || !user) return;
     if (!confirm('¿Está seguro de eliminar esta nota de crédito?')) return;
 
     try {
-      await deleteDoc(doc(db, 'companies', userProfile.activeCompanyId, 'notasCredito', id));
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/notas-credito/${id}/delete`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ companyId: userProfile.activeCompanyId }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudo eliminar la nota de credito');
       toast({
         title: 'Éxito',
         description: 'Nota de crédito eliminada correctamente',

@@ -11,7 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { AlertCircle, ArrowLeft, Plus, Trash2, Save, FileText, Calculator } from 'lucide-react';
-import { collection, addDoc, getDocs, query, serverTimestamp } from 'firebase/firestore';
+import { collection, getDocs, query } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { format } from 'date-fns';
@@ -137,17 +137,6 @@ export default function NuevaNotaCreditoPage() {
 
   const totales = calcularTotales();
 
-  const generarNumeroNC = async () => {
-    if (!userProfile?.activeCompanyId) return 'NC-2026-001';
-    try {
-      const notasRef = collection(db, 'companies', userProfile.activeCompanyId, 'notasCredito');
-      const snapshot = await getDocs(query(notasRef));
-      return `NC-${new Date().getFullYear()}-${(snapshot.size + 1).toString().padStart(3, '0')}`;
-    } catch {
-      return `NC-${new Date().getFullYear()}-001`;
-    }
-  };
-
   const handleSubmit = async (estado: 'borrador' | 'emitida') => {
     if (!clienteSeleccionado || !motivo || !concepto.trim()) {
       toast({
@@ -161,14 +150,17 @@ export default function NuevaNotaCreditoPage() {
 
     setLoading(true);
     try {
-      const numero = await generarNumeroNC();
-      const cliente = clientes.find((c) => c.id === clienteSeleccionado);
-      await addDoc(collection(db, 'companies', userProfile.activeCompanyId, 'notasCredito'), {
-        numero,
-        fecha: new Date(fecha),
+      const token = await user.getIdToken();
+      const response = await fetch('/api/notas-credito/create', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          companyId: userProfile.activeCompanyId,
+          fecha,
         clienteId: clienteSeleccionado,
-        clienteNombre: cliente?.nombre || '',
-        clienteIdentificacion: cliente?.identificacion || '',
         facturaRelacionada: facturaRelacionada || null,
         concepto,
         motivo,
@@ -187,10 +179,10 @@ export default function NuevaNotaCreditoPage() {
         total: totales.total,
         estado,
         notas,
-        companyId: userProfile.activeCompanyId,
-        createdBy: user.uid,
-        createdAt: serverTimestamp(),
+        }),
       });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudo guardar');
 
       toast({
         title: 'Éxito',
