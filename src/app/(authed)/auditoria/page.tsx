@@ -46,15 +46,10 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
 import { db } from '@/lib/firebase';
 import {
-  addDoc,
   collection,
-  deleteDoc,
-  doc,
   getDocs,
   orderBy,
   query,
-  serverTimestamp,
-  updateDoc,
 } from 'firebase/firestore';
 import {
   endOfDay,
@@ -330,53 +325,67 @@ export default function AuditoriaPage() {
       toast({
         variant: 'destructive',
         title: 'Campos requeridos',
-        description: 'Módulo y descripción son obligatorios.',
+        description: 'Modulo y descripcion son obligatorios.',
       });
       return;
     }
 
     setSaving(true);
     try {
+      const token = await user.getIdToken();
       if (editingRecord) {
-        await updateDoc(doc(db, 'companies', companyId, 'auditoria', editingRecord.id), {
-          action: form.action,
-          module: form.module.trim(),
-          description: form.description.trim(),
-          updatedAt: serverTimestamp(),
+        const response = await fetch(`/api/auditoria/${editingRecord.id}`, {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            companyId,
+            action: form.action,
+            module: form.module.trim(),
+            description: form.description.trim(),
+          }),
         });
+        const result = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(result?.error || 'No se pudo actualizar auditoria.');
 
         toast({
           title: 'Registro actualizado',
-          description: 'La entrada de auditoría se actualizó correctamente.',
+          description: 'La entrada de auditoria se actualizo correctamente.',
         });
       } else {
-        await addDoc(collection(db, 'companies', companyId, 'auditoria'), {
-          userId: user.uid,
-          userName: userProfile?.name || user.displayName || user.email || 'Usuario',
-          userEmail: user.email || userProfile?.email || '',
-          userAvatar: user.photoURL || '',
-          action: form.action,
-          module: form.module.trim(),
-          description: form.description.trim(),
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
+        const response = await fetch('/api/auditoria/create', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            companyId,
+            action: form.action,
+            module: form.module.trim(),
+            description: form.description.trim(),
+          }),
         });
+        const result = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(result?.error || 'No se pudo crear auditoria.');
 
         toast({
           title: 'Registro creado',
-          description: 'La entrada de auditoría se guardó correctamente.',
+          description: 'La entrada de auditoria se guardo correctamente.',
         });
       }
 
       setDialogOpen(false);
       resetForm();
       await loadAuditLog();
-    } catch (error) {
-      console.error('Error guardando auditoría:', error);
+    } catch (error: any) {
+      console.error('Error guardando auditoria:', error);
       toast({
         variant: 'destructive',
         title: 'Error',
-        description: 'No se pudo guardar la entrada de auditoría.',
+        description: error.message || 'No se pudo guardar la entrada de auditoria.',
       });
     } finally {
       setSaving(false);
@@ -384,23 +393,32 @@ export default function AuditoriaPage() {
   };
 
   const handleDelete = async (recordId: string) => {
-    if (!companyId) {
+    if (!companyId || !user) {
       return;
     }
 
     try {
-      await deleteDoc(doc(db, 'companies', companyId, 'auditoria', recordId));
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/auditoria/${recordId}?companyId=${encodeURIComponent(companyId)}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudo eliminar auditoria.');
+
       toast({
         title: 'Registro eliminado',
-        description: 'La entrada de auditoría fue eliminada.',
+        description: 'La entrada de auditoria fue eliminada.',
       });
       await loadAuditLog();
-    } catch (error) {
-      console.error('Error eliminando auditoría:', error);
+    } catch (error: any) {
+      console.error('Error eliminando auditoria:', error);
       toast({
         variant: 'destructive',
         title: 'Error',
-        description: 'No se pudo eliminar la entrada de auditoría.',
+        description: error.message || 'No se pudo eliminar la entrada de auditoria.',
       });
     }
   };

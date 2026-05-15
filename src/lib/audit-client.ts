@@ -1,13 +1,12 @@
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
-
 type ClientAuditInput = {
-  firestore: any;
+  firestore?: any;
   companyId: string;
   user: {
     uid: string;
     email?: string | null;
     displayName?: string | null;
     photoURL?: string | null;
+    getIdToken?: () => Promise<string>;
   };
   profile?: {
     name?: string | null;
@@ -19,7 +18,6 @@ type ClientAuditInput = {
 };
 
 export async function createAuditRecordClient({
-  firestore,
   companyId,
   user,
   profile,
@@ -27,19 +25,30 @@ export async function createAuditRecordClient({
   module,
   description,
 }: ClientAuditInput) {
-  if (!firestore || !companyId || !user?.uid) {
+  if (!companyId || !user?.uid || typeof user.getIdToken !== 'function') {
     return;
   }
 
-  await addDoc(collection(firestore, 'companies', companyId, 'auditoria'), {
-    userId: user.uid,
-    userName: profile?.name || user.displayName || user.email || 'Usuario',
-    userEmail: user.email || profile?.email || '',
-    userAvatar: user.photoURL || '',
-    action,
-    module,
-    description,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
+  const token = await user.getIdToken();
+  const response = await fetch('/api/auditoria/create', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      companyId,
+      action,
+      module,
+      description,
+      userName: profile?.name || user.displayName || user.email || 'Usuario',
+      userEmail: user.email || profile?.email || '',
+      userAvatar: user.photoURL || '',
+    }),
   });
+
+  if (!response.ok) {
+    const result = await response.json().catch(() => null);
+    throw new Error(result?.error || 'No se pudo registrar auditoria.');
+  }
 }
