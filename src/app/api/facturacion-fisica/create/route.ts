@@ -1,0 +1,338 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { FieldValue } from 'firebase-admin/firestore';
+import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
+
+type AccountData = {
+  id: string;
+  code?: string;
+  name?: string;
+  type?: string;
+  isActive?: boolean;
+  acceptsEntries?: boolean;
+};
+
+type PosCartItem = {
+  productId: string;
+  codigo: string;
+  nombre: string;
+  unidad: string;
+  cantidad: number;
+  precioUnitario: number;
+  ivaPorcentaje: number;
+};
+
+const DEFAULT_POS_CONFIG = {
+  prefijo: 'POS-001-001',
+  secuencial_actual: 0,
+  iva_porcentaje: 15,
+  descontar_inventario: true,
+  consumidor_final_nombre: 'Consumidor Final',
+};
+
+const clean = (value: unknown) => String(value ?? '').trim();
+const numberValue = (value: unknown) => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+const money = (value: unknown) => Math.round(numberValue(value) * 100) / 100;
+const normalize = (value: string) =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+async function findAccount(
+  companyId: string,
+  matcher: (account: AccountData) => boolean,
+  fallbackType?: string
+) {
+  const snap = await adminDb
+    .collection('companies')
+    .doc(companyId)
+    .collection('chart_of_accounts')
+    .get();
+
+  const accounts: AccountData[] = snap.docs
+    .map((item) => ({ id: item.id, ...(item.data() as Omit<AccountData, 'id'>) }))
+    .filter((account) => account.isActive !== false && account.acceptsEntries !== false);
+
+  const direct = accounts.find(matcher);
+  if (direct) return direct;
+  if (!fallbackType) return null;
+  return accounts.find((account) => account.type === fallbackType) ?? null;
+}
+
+function validateEntry(lines: Array<{ debe: number; haber: number }>) {
+  const totals = lines.reduce(
+    (sum, line) => ({
+      debe: money(sum.debe + money(line.debe)),
+      haber: money(sum.haber + money(line.haber)),
+    }),
+    { debe: 0, haber: 0 }
+  );
+
+  if (Math.abs(totals.debe - totals.haber) > 0.01) {
+    throw new Error('El asiento automatico de la venta POS esta descuadrado.');
+  }
+
+  return totals;
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const authHeader = request.headers.get('authorization');
+    if (!authHeader?.startsWith('Bearer ')) {
+      return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
+    }
+
+    const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
+    const body = await request.json();
+    const companyId = clean(body.companyId);
+    const cliente = body.cliente ?? {};
+    const paymentMethod = clean(body.paymentMethod) || 'efectivo';
+    const amountReceived = money(body.amountReceived);
+    const rawCart = Array.isArray(body.items) ? body.items : [];
+    const cart: PosCartItem[] = rawCart
+      .map((item: any) => ({
+        productId: clean(item.productId),
+        codigo: clean(item.codigo),
+        nombre: clean(item.nombre),
+        unidad: clean(item.unidad) || 'unidad',
+        cantidad: numberValue(item.cantidad),
+        precioUnitario: money(item.precioUnitario),
+        ivaPorcentaje: numberValue(item.ivaPorcentaje),
+      }))
+      .filter((item: PosCartItem) => item.productId && item.nombre && item.cantidad > 0 && item.precioUnitario >= 0);
+
+    if (!companyId || cart.length === 0) {
+      return NextResponse.json({ error: 'Empresa y detalle de venta son obligatorios.' }, { status: 400 });
+    }
+
+    await requireCompanyRole(
+      companyId,
+      decoded.uid,
+      ['owner', 'admin', 'accountant', 'contador'],
+      'Tu rol no permite registrar ventas POS.'
+    );
+    await requireCompanyPlan(companyId, 'basic', 'POS Ventas', 'registrar ventas POS');
+
+    const subtotal = money(cart.reduce((sum, item) => sum + item.cantidad * item.precioUnitario, 0));
+    const iva = money(
+      cart.reduce((sum, item) => sum + item.cantidad * item.precioUnitario * (item.ivaPorcentaje / 100), 0)
+    );
+    const total = money(subtotal + iva);
+    const change = money(amountReceived - total);
+
+    if (total <= 0) {
+      return NextResponse.json({ error: 'El total de la venta debe ser mayor a cero.' }, { status: 400 });
+    }
+    if (paymentMethod === 'efectivo' && amountReceived + 0.000001 < total) {
+      return NextResponse.json({ error: 'El efectivo recibido no puede ser menor al total.' }, { status: 400 });
+    }
+
+    const debitAccount = await findAccount(
+      companyId,
+      (account) => {
+        const name = normalize(String(account.name || ''));
+        if (paymentMethod === 'efectivo') return name.includes('efectivo') || name.includes('caja');
+        return name.includes('banco');
+      },
+      'ASSET'
+    );
+    const revenueAccount = await findAccount(
+      companyId,
+      (account) => {
+        const name = normalize(String(account.name || ''));
+        return name.includes('venta') || name.includes('ingreso');
+      },
+      'INCOME'
+    );
+    const ivaAccount = await findAccount(
+      companyId,
+      (account) => {
+        const name = normalize(String(account.name || ''));
+        return name.includes('iva') && name.includes('pagar');
+      },
+      'LIABILITY'
+    );
+
+    if (!debitAccount || !revenueAccount || (iva > 0 && !ivaAccount)) {
+      return NextResponse.json(
+        { error: 'Faltan cuentas validas para caja/bancos, ingresos o IVA por pagar.' },
+        { status: 400 }
+      );
+    }
+
+    const companyRef = adminDb.collection('companies').doc(companyId);
+    const configRef = companyRef.collection('config').doc('facturacion_fisica');
+    const invoiceRef = companyRef.collection('facturas').doc();
+    const entryRef = companyRef.collection('journal_entries').doc();
+    const auditRef = companyRef.collection('auditoria').doc();
+    const productRefs = cart.map((item) => companyRef.collection('productos').doc(item.productId));
+    const date = new Date().toISOString().slice(0, 10);
+
+    const result = await adminDb.runTransaction(async (tx) => {
+      const [configSnap, ...productSnaps] = await Promise.all([
+        tx.get(configRef),
+        ...productRefs.map((ref) => tx.get(ref)),
+      ]);
+      const posConfig = {
+        ...DEFAULT_POS_CONFIG,
+        ...(configSnap.exists ? configSnap.data() : {}),
+      };
+      const numero = `${posConfig.prefijo}-${String(numberValue(posConfig.secuencial_actual) + 1).padStart(9, '0')}`;
+
+      if (posConfig.descontar_inventario !== false) {
+        productSnaps.forEach((snap, index) => {
+          if (!snap.exists) {
+            throw new Error(`El producto ${cart[index].nombre} no existe.`);
+          }
+          const stock = numberValue(snap.data()?.cantidad);
+          if (stock + 0.000001 < cart[index].cantidad) {
+            throw new Error(`No hay stock suficiente para vender ${cart[index].nombre}.`);
+          }
+        });
+      }
+
+      const lines = [
+        {
+          accountId: debitAccount.id,
+          accountCode: debitAccount.code || debitAccount.id,
+          accountName: debitAccount.name || 'Caja / Bancos',
+          debe: total,
+          haber: 0,
+        },
+        {
+          accountId: revenueAccount.id,
+          accountCode: revenueAccount.code || revenueAccount.id,
+          accountName: revenueAccount.name || 'Ventas',
+          debe: 0,
+          haber: subtotal,
+        },
+        ...(iva > 0 && ivaAccount
+          ? [
+              {
+                accountId: ivaAccount.id,
+                accountCode: ivaAccount.code || ivaAccount.id,
+                accountName: ivaAccount.name || 'IVA por Pagar',
+                debe: 0,
+                haber: iva,
+              },
+            ]
+          : []),
+      ];
+      const totals = validateEntry(lines);
+
+      if (posConfig.descontar_inventario !== false) {
+        productRefs.forEach((ref, index) => {
+          tx.update(ref, {
+            cantidad: money(numberValue(productSnaps[index].data()?.cantidad) - cart[index].cantidad),
+            updated_at: new Date().toISOString(),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        });
+      }
+
+      tx.set(invoiceRef, {
+        numero,
+        tipo: 'POS',
+        clienteId: clean(cliente.id) === '__consumidor_final__' ? null : clean(cliente.id),
+        clienteNombre: clean(cliente.nombre) || posConfig.consumidor_final_nombre,
+        clienteIdentificacion: clean(cliente.ruc) || '9999999999999',
+        clienteDireccion: clean(cliente.direccion),
+        fechaEmision: date,
+        subtotal,
+        descuentoTotal: 0,
+        ivaTotal: iva,
+        total,
+        estado: 'Emitida',
+        estadoPago: 'Pagada',
+        estadoSRI: 'No aplica',
+        formaPago: paymentMethod,
+        montoRecibido: paymentMethod === 'efectivo' ? amountReceived : total,
+        cambio: paymentMethod === 'efectivo' ? Math.max(change, 0) : 0,
+        origen: 'pos',
+        accountingStatus: 'contabilizado',
+        journalEntryId: entryRef.id,
+        items: cart.map((item) => ({
+          productoId: item.productId,
+          codigo: item.codigo,
+          descripcion: item.nombre,
+          unidad: item.unidad,
+          cantidad: item.cantidad,
+          precioUnitario: item.precioUnitario,
+          ivaPorcentaje: item.ivaPorcentaje,
+          total: money(item.cantidad * item.precioUnitario),
+        })),
+        companyId,
+        createdBy: decoded.uid,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      tx.set(
+        configRef,
+        {
+          ...posConfig,
+          secuencial_actual: numberValue(posConfig.secuencial_actual) + 1,
+          updated_at: new Date().toISOString(),
+          updatedBy: decoded.uid,
+        },
+        { merge: true }
+      );
+
+      tx.set(entryRef, {
+        companyId,
+        date,
+        description: `Venta POS ${numero} a ${clean(cliente.nombre) || posConfig.consumidor_final_nombre}`,
+        status: 'POSTED',
+        reference: {
+          module: 'pos',
+          operationId: invoiceRef.id,
+        },
+        ref: {
+          module: 'pos',
+          operationId: invoiceRef.id,
+        },
+        totals,
+        lineCount: lines.length,
+        isBalanced: true,
+        validationErrors: [],
+        createdBy: decoded.uid,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      lines.forEach((line) => {
+        tx.set(companyRef.collection('journal_lines').doc(), {
+          entryId: entryRef.id,
+          ...line,
+          detalle: `Venta POS ${numero}`,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+      });
+
+      tx.set(auditRef, {
+        userId: decoded.uid,
+        userName: decoded.email || 'Usuario',
+        userEmail: decoded.email || '',
+        userAvatar: '',
+        action: 'CREAR',
+        module: 'POS',
+        description: `Registro venta POS ${numero} por ${total.toFixed(2)}. Asiento ${entryRef.id}.`,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      return { invoiceId: invoiceRef.id, entryId: entryRef.id, numero };
+    });
+
+    return NextResponse.json({ success: true, ...result });
+  } catch (error: any) {
+    return NextResponse.json(
+      { error: error.message || 'No se pudo registrar la venta POS.' },
+      { status: 500 }
+    );
+  }
+}

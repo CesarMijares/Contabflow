@@ -13,7 +13,6 @@ import {
   ShoppingCart,
   Trash2,
 } from 'lucide-react';
-import { format } from 'date-fns';
 import {
   collection,
   doc,
@@ -21,8 +20,6 @@ import {
   getDocs,
   orderBy,
   query,
-  serverTimestamp,
-  writeBatch,
 } from 'firebase/firestore';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
@@ -57,8 +54,6 @@ import { Separator } from '@/components/ui/separator';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
 import { db } from '@/lib/firebase';
-import { createAuditRecordClient } from '@/lib/audit-client';
-import { postJournalEntry } from '@/services/accounting-service';
 import { ProductImageThumbnail } from '@/components/product-image-thumbnail';
 
 type Cliente = {
@@ -79,15 +74,6 @@ type ProductoCatalogo = {
   precio_unitario: number;
   tarifa_iva?: string;
   image_pathname?: string | null;
-};
-
-type Cuenta = {
-  id: string;
-  code: string;
-  name: string;
-  type: string;
-  isActive: boolean;
-  acceptsEntries?: boolean;
 };
 
 type PosConfig = {
@@ -153,22 +139,6 @@ const getProductVatRate = (producto: ProductoCatalogo, defaultRate: number) => {
   return Number.isFinite(parsed) ? parsed : defaultRate;
 };
 
-const pickAccount = (
-  accounts: Cuenta[],
-  matcher: (account: Cuenta) => boolean,
-  fallbackType?: string
-) => {
-  const activeAccounts = accounts.filter(
-    (account) => account.isActive && account.acceptsEntries !== false
-  );
-
-  const directMatch = activeAccounts.find(matcher);
-  if (directMatch) return directMatch;
-
-  if (!fallbackType) return null;
-  return activeAccounts.find((account) => account.type === fallbackType) ?? null;
-};
-
 export default function PuntoVentaPage() {
   const { userProfile, user } = useAuth();
   const { toast } = useToast();
@@ -178,7 +148,6 @@ export default function PuntoVentaPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [productosCatalogo, setProductosCatalogo] = useState<ProductoCatalogo[]>([]);
   const [clientes, setClientes] = useState<Cliente[]>([]);
-  const [cuentas, setCuentas] = useState<Cuenta[]>([]);
   const [posConfig, setPosConfig] = useState(DEFAULT_POS_CONFIG);
   const [clienteSeleccionado, setClienteSeleccionado] = useState(CONSUMIDOR_FINAL_ID);
   const [busqueda, setBusqueda] = useState('');
@@ -219,10 +188,9 @@ export default function PuntoVentaPage() {
 
     setIsLoadingData(true);
     try {
-      const [clientesSnap, productosSnap, cuentasSnap, configSnap] = await Promise.all([
+      const [clientesSnap, productosSnap, configSnap] = await Promise.all([
         getDocs(query(collection(db, 'companies', companyId, 'clientes'), orderBy('nombre'))),
         getDocs(query(collection(db, 'companies', companyId, 'productos'), orderBy('nombre'))),
-        getDocs(query(collection(db, 'companies', companyId, 'chart_of_accounts'), orderBy('code'))),
         getDoc(doc(db, 'companies', companyId, 'config', 'facturacion_fisica')),
       ]);
 
@@ -255,16 +223,6 @@ export default function PuntoVentaPage() {
         }))
       );
 
-      setCuentas(
-        cuentasSnap.docs.map((docSnap) => ({
-          id: docSnap.id,
-          code: docSnap.data().code ?? docSnap.id,
-          name: docSnap.data().name ?? '',
-          type: docSnap.data().type ?? '',
-          isActive: docSnap.data().isActive !== false,
-          acceptsEntries: docSnap.data().acceptsEntries,
-        }))
-      );
     } catch (error) {
       console.error('Error cargando POS:', error);
       toast({
@@ -400,157 +358,29 @@ export default function PuntoVentaPage() {
       return;
     }
 
-    const cashAccount = pickAccount(
-      cuentas,
-      (account) => {
-        const name = normalize(account.name);
-        return name.includes('efectivo') || name.includes('caja');
-      },
-      'ASSET'
-    );
-
-    const bankAccount = pickAccount(
-      cuentas,
-      (account) => normalize(account.name).includes('banco'),
-      'ASSET'
-    );
-
-    const revenueAccount = pickAccount(
-      cuentas,
-      (account) => {
-        const name = normalize(account.name);
-        return name.includes('venta') || name.includes('ingreso');
-      },
-      'INCOME'
-    );
-
-    const ivaAccount = pickAccount(
-      cuentas,
-      (account) => {
-        const name = normalize(account.name);
-        return name.includes('iva') && name.includes('pagar');
-      },
-      'LIABILITY'
-    );
-
-    const debitAccount = paymentMethod === 'efectivo' ? cashAccount : bankAccount;
-
-    if (!debitAccount || !revenueAccount || !ivaAccount) {
-      toast({
-        variant: 'destructive',
-        title: 'Plan de cuentas incompleto',
-        description: 'Faltan cuentas validas para caja/bancos, ingresos o IVA por pagar.',
-      });
-      return;
-    }
-
     setIsSubmitting(true);
     try {
-      const batch = writeBatch(db);
-      const facturaRef = doc(collection(db, 'companies', companyId, 'facturas'));
-
-      if (posConfig.descontar_inventario) {
-        for (const item of cart) {
-          batch.update(doc(db, 'companies', companyId, 'productos', item.productId), {
-            cantidad: Math.max(0, item.stock - item.cantidad),
-            updated_at: new Date().toISOString(),
-          });
-        }
-      }
-
-      batch.set(facturaRef, {
-        numero: numeroVenta,
-        tipo: 'POS',
-        clienteId: selectedClient.id === CONSUMIDOR_FINAL_ID ? null : selectedClient.id,
-        clienteNombre: selectedClient.nombre,
-        clienteIdentificacion: selectedClient.ruc,
-        clienteDireccion: selectedClient.direccion ?? '',
-        fechaEmision: format(new Date(), 'yyyy-MM-dd'),
-        subtotal,
-        descuentoTotal: 0,
-        ivaTotal: iva,
-        total,
-        estado: 'Emitida',
-        estadoPago: 'Pagada',
-        estadoSRI: 'No aplica',
-        formaPago: paymentMethod,
-        montoRecibido: paymentMethod === 'efectivo' ? amountReceived : total,
-        cambio: paymentMethod === 'efectivo' ? change : 0,
-        origen: 'pos',
-        items: cart.map((item) => ({
-          productoId: item.productId,
-          codigo: item.codigo,
-          descripcion: item.nombre,
-          unidad: item.unidad,
-          cantidad: item.cantidad,
-          precioUnitario: item.precioUnitario,
-          ivaPorcentaje: item.ivaPorcentaje,
-          total: item.cantidad * item.precioUnitario,
-        })),
-        companyId,
-        createdAt: serverTimestamp(),
-      });
-
-      batch.set(
-        doc(db, 'companies', companyId, 'config', 'facturacion_fisica'),
-        {
-          ...posConfig,
-          secuencial_actual: posConfig.secuencial_actual + 1,
-          updated_at: new Date().toISOString(),
+      const token = await user.getIdToken();
+      const response = await fetch('/api/facturacion-fisica/create', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
         },
-        { merge: true }
-      );
-
-      await batch.commit();
-
-      const entry = {
-        companyId,
-        date: format(new Date(), 'yyyy-MM-dd'),
-        description: `Venta POS ${numeroVenta} a ${selectedClient.nombre}`,
-        reference: {
-          module: 'pos',
-          operationId: facturaRef.id,
-        },
-        lines: [
-          {
-            accountId: debitAccount.id,
-            accountCode: debitAccount.code,
-            accountName: debitAccount.name,
-            debe: total,
-            haber: 0,
-          },
-          {
-            accountId: revenueAccount.id,
-            accountCode: revenueAccount.code,
-            accountName: revenueAccount.name,
-            debe: 0,
-            haber: subtotal,
-          },
-          {
-            accountId: ivaAccount.id,
-            accountCode: ivaAccount.code,
-            accountName: ivaAccount.name,
-            debe: 0,
-            haber: iva,
-          },
-        ],
-      };
-
-      const result = await postJournalEntry(entry);
-
-      await createAuditRecordClient({
-        firestore: db,
-        companyId,
-        user,
-        profile: userProfile,
-        action: 'CREAR',
-        module: 'POS',
-        description: `Registro venta POS ${numeroVenta} por ${formatCurrency(total)}. Asiento ${result.entryId}.`,
+        body: JSON.stringify({
+          companyId,
+          cliente: selectedClient,
+          paymentMethod,
+          amountReceived: paymentMethod === 'efectivo' ? amountReceived : total,
+          items: cart,
+        }),
       });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudo registrar la venta POS.');
 
       toast({
         title: 'Venta registrada',
-        description: `Se registro la venta ${numeroVenta} y el asiento ${result.entryId}.`,
+        description: `Se registro la venta ${result.numero || numeroVenta} y el asiento ${result.entryId}.`,
       });
 
       setPosConfig((current) => ({
