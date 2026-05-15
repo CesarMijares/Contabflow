@@ -4,12 +4,8 @@ import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from
 import { useRouter } from 'next/navigation';
 import {
   collection,
-  doc,
   documentId,
-  getDoc,
   query,
-  serverTimestamp,
-  updateDoc,
   where,
 } from 'firebase/firestore';
 import {
@@ -54,7 +50,6 @@ import { Switch } from '@/components/ui/switch';
 import { useAuth } from '@/contexts/auth-context';
 import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
-import { createAuditRecordClient } from '@/lib/audit-client';
 import { normalizeEcuadorRuc, validateEcuadorRuc } from '@/lib/ecuador-ruc';
 import { createCompany } from '@/services/company-service';
 
@@ -211,19 +206,21 @@ export default function EmpresasPage() {
   };
 
   const handleSelectCompany = async (companyId: string) => {
-    if (!firestore || !user) return;
+    if (!user) return;
 
     setIsSelecting(companyId);
     try {
-      const userRef = doc(firestore, 'users', user.uid);
-      const companyUserRef = doc(firestore, 'companies', companyId, 'users', user.uid);
-      const companyUserSnap = await getDoc(companyUserRef);
-      const role = companyUserSnap.data()?.role || null;
-
-      await updateDoc(userRef, {
-        activeCompanyId: companyId,
-        role,
+      const token = await user.getIdToken();
+      const response = await fetch('/api/company/select', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ companyId }),
       });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudo seleccionar la empresa.');
 
       toast({
         title: 'Empresa activa actualizada',
@@ -231,11 +228,11 @@ export default function EmpresasPage() {
       });
       router.push('/dashboard');
       router.refresh();
-    } catch {
+    } catch (error: any) {
       toast({
         variant: 'destructive',
         title: 'Error al seleccionar',
-        description: 'No se pudo seleccionar la empresa.',
+        description: error.message || 'No se pudo seleccionar la empresa.',
       });
       setIsSelecting(null);
     }
@@ -254,7 +251,7 @@ export default function EmpresasPage() {
   };
 
   const handleSaveCompany = async () => {
-    if (!firestore || !user || !editingCompany || !canManageActiveCompany) return;
+    if (!user || !editingCompany || !canManageActiveCompany) return;
 
     if (!editForm.name.trim()) {
       toast({
@@ -276,37 +273,36 @@ export default function EmpresasPage() {
 
     setIsSaving(true);
     try {
-      await updateDoc(doc(firestore, 'companies', editingCompany.id), {
-        name: editForm.name.trim(),
-        legalName: editForm.legalName.trim(),
-        ruc: rucValidation.value,
-        country: editForm.country,
-        currency: editForm.currency,
-        updatedAt: serverTimestamp(),
-        updatedBy: user.uid,
+      const token = await user.getIdToken();
+      const response = await fetch('/api/company/update', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          companyId: editingCompany.id,
+          name: editForm.name.trim(),
+          legalName: editForm.legalName.trim(),
+          ruc: rucValidation.value,
+          country: editForm.country,
+          currency: editForm.currency,
+        }),
       });
-
-      await createAuditRecordClient({
-        firestore,
-        companyId: editingCompany.id,
-        user,
-        profile: userProfile,
-        action: 'UPDATE_COMPANY',
-        module: 'Empresas',
-        description: `Actualizo los datos generales de ${editForm.name.trim()}.`,
-      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudo guardar la empresa.');
 
       toast({
         title: 'Empresa actualizada',
         description: 'Los datos generales fueron guardados.',
       });
       setIsEditDialogOpen(false);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error updating company:', error);
       toast({
         variant: 'destructive',
         title: 'No se pudo guardar',
-        description: 'Verifica tus permisos y vuelve a intentarlo.',
+        description: error.message || 'Verifica tus permisos y vuelve a intentarlo.',
       });
     } finally {
       setIsSaving(false);
@@ -348,7 +344,7 @@ export default function EmpresasPage() {
   };
 
   const handleToggleStatus = async (company: Company) => {
-    if (!firestore || !user || !canManageActiveCompany) return;
+    if (!user || !canManageActiveCompany) return;
 
     const nextStatus = company.status === 'inactive' ? 'active' : 'inactive';
     const isCurrentActiveCompany = company.id === userProfile?.activeCompanyId;
@@ -367,49 +363,29 @@ export default function EmpresasPage() {
 
     setIsTogglingStatus(company.id);
     try {
-      await updateDoc(doc(firestore, 'companies', company.id), {
-        status: nextStatus,
-        updatedAt: serverTimestamp(),
-        updatedBy: user.uid,
+      const token = await user.getIdToken();
+      const response = await fetch('/api/company/status', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ companyId: company.id, status: nextStatus }),
       });
-
-      await createAuditRecordClient({
-        firestore,
-        companyId: company.id,
-        user,
-        profile: userProfile,
-        action: nextStatus === 'active' ? 'ACTIVATE_COMPANY' : 'DEACTIVATE_COMPANY',
-        module: 'Empresas',
-        description: `${nextStatus === 'active' ? 'Activo' : 'Inactivo'} la empresa ${company.name}.`,
-      });
-
-      if (nextStatus === 'inactive' && isCurrentActiveCompany && replacementCompany) {
-        const replacementMembershipRef = doc(
-          firestore,
-          'companies',
-          replacementCompany.id,
-          'users',
-          user.uid
-        );
-        const replacementMembershipSnap = await getDoc(replacementMembershipRef);
-
-        await updateDoc(doc(firestore, 'users', user.uid), {
-          activeCompanyId: replacementCompany.id,
-          role: replacementMembershipSnap.data()?.role || null,
-        });
-      }
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudo cambiar el estado.');
 
       toast({
         title: nextStatus === 'active' ? 'Empresa activada' : 'Empresa inactivada',
         description: 'El estado de la empresa fue actualizado.',
       });
       router.refresh();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error toggling company status:', error);
       toast({
         variant: 'destructive',
         title: 'No se pudo cambiar el estado',
-        description: 'Verifica tus permisos y vuelve a intentarlo.',
+        description: error.message || 'Verifica tus permisos y vuelve a intentarlo.',
       });
     } finally {
       setIsTogglingStatus(null);
