@@ -37,15 +37,11 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
 import { db } from '@/lib/firebase';
-import { createAuditRecordClient } from '@/lib/audit-client';
-import { postJournalEntry } from '@/services/accounting-service';
 import {
-  addDoc,
   collection,
   getDocs,
   orderBy,
   query,
-  serverTimestamp,
 } from 'firebase/firestore';
 
 type Producto = {
@@ -55,15 +51,6 @@ type Producto = {
   precio_unitario: number;
   info_adicional?: string;
   unidad_medida?: string;
-};
-
-type Cuenta = {
-  id: string;
-  code: string;
-  name: string;
-  type: string;
-  isActive: boolean;
-  acceptsEntries?: boolean;
 };
 
 type ProductionLine = {
@@ -212,27 +199,6 @@ const unitOptionsFor = (inventoryUnit?: string) => {
   return MEASUREMENT_UNITS.filter((unit) => getUnitFamily(unit) === family);
 };
 
-const pickAccount = (
-  accounts: Cuenta[],
-  matcher: (account: Cuenta) => boolean,
-  fallbackType?: string
-) => {
-  const activeAccounts = accounts.filter(
-    (account) => account.isActive && account.acceptsEntries !== false
-  );
-
-  const directMatch = activeAccounts.find(matcher);
-  if (directMatch) {
-    return directMatch;
-  }
-
-  if (!fallbackType) {
-    return null;
-  }
-
-  return activeAccounts.find((account) => account.type === fallbackType) ?? null;
-};
-
 export default function ProduccionPage() {
   const { toast } = useToast();
   const { userProfile, user } = useAuth();
@@ -251,7 +217,6 @@ export default function ProduccionPage() {
     useState<(typeof MEASUREMENT_UNITS)[number]>('unidad');
   const [notes, setNotes] = useState('');
   const [products, setProducts] = useState<Producto[]>([]);
-  const [accounts, setAccounts] = useState<Cuenta[]>([]);
   const [orders, setOrders] = useState<ProductionOrder[]>([]);
   const [ingredients, setIngredients] = useState<ProductionLine[]>([createEmptyLine()]);
 
@@ -263,9 +228,8 @@ export default function ProduccionPage() {
 
     setIsLoading(true);
     try {
-      const [productsSnap, accountsSnap, ordersSnap] = await Promise.all([
+      const [productsSnap, ordersSnap] = await Promise.all([
         getDocs(query(collection(db, 'companies', companyId, 'productos'), orderBy('nombre'))),
-        getDocs(query(collection(db, 'companies', companyId, 'chart_of_accounts'), orderBy('code'))),
         getDocs(query(collection(db, 'companies', companyId, 'production_orders'), orderBy('createdAt', 'desc'))),
       ]);
 
@@ -276,15 +240,6 @@ export default function ProduccionPage() {
         precio_unitario: Number(docSnap.data().precio_unitario ?? 0),
         info_adicional: docSnap.data().info_adicional ?? '',
         unidad_medida: docSnap.data().unidad_medida ?? 'unidad',
-      }));
-
-      const accountData = accountsSnap.docs.map((docSnap) => ({
-        id: docSnap.id,
-        code: docSnap.data().code ?? docSnap.id,
-        name: docSnap.data().name ?? '',
-        type: docSnap.data().type ?? '',
-        isActive: docSnap.data().isActive !== false,
-        acceptsEntries: docSnap.data().acceptsEntries,
       }));
 
       const orderData = ordersSnap.docs.map((docSnap) => ({
@@ -307,7 +262,6 @@ export default function ProduccionPage() {
       }));
 
       setProducts(productData);
-      setAccounts(accountData);
       setOrders(orderData);
       setOrderNumber(`OP-${String(orderData.length + 1).padStart(5, '0')}`);
     } catch (error) {
@@ -315,7 +269,7 @@ export default function ProduccionPage() {
       toast({
         variant: 'destructive',
         title: 'Error',
-        description: 'No se pudieron cargar productos, cuentas u ordenes de produccion.',
+        description: 'No se pudieron cargar productos u ordenes de produccion.',
       });
     } finally {
       setIsLoading(false);
@@ -457,7 +411,7 @@ export default function ProduccionPage() {
   };
 
   const handleCreateOrder = async () => {
-    if (!companyId || !user || !userProfile) {
+    if (!companyId || !user) {
       toast({
         variant: 'destructive',
         title: 'Empresa no disponible',
@@ -497,110 +451,45 @@ export default function ProduccionPage() {
     setIsSubmitting(true);
 
     try {
-      const inventoryAccount = pickAccount(
-        accounts,
-        (account) => normalize(account.name).includes('inventario'),
-        'ASSET'
-      );
-
-      const productionCreditAccount =
-        pickAccount(
-          accounts,
-          (account) => {
-            const name = normalize(account.name);
-            return name.includes('materia prima') || name.includes('produccion en proceso');
-          },
-          undefined
-        ) ??
-        pickAccount(
-          accounts,
-          (account) => {
-            const name = normalize(account.name);
-            return name.includes('ajuste') && name.includes('inventario');
-          },
-          'EXPENSE'
-        );
-
-      let status: ProductionOrder['status'] = 'Pendiente de contabilizar';
-      let accountingMessage =
-        'La orden se guardo, pero no se encontro una configuracion contable suficiente para contabilizarla automaticamente.';
-      let linkedJournalEntryId: string | null = null;
-
-      if (inventoryAccount && productionCreditAccount) {
-        const result = await postJournalEntry({
+      const token = await user.getIdToken();
+      const response = await fetch('/api/produccion/orders/create', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
           companyId,
-          date: productionDate,
-          description: `Produccion ${orderNumber} de ${finishedProduct.nombre}`,
-          reference: {
-            module: 'produccion',
-            operationId: orderNumber,
-          },
-          lines: [
-            {
-              accountId: inventoryAccount.id,
-              accountCode: inventoryAccount.code,
-              accountName: inventoryAccount.name,
-              debe: totalCost,
-              haber: 0,
-            },
-            {
-              accountId: productionCreditAccount.id,
-              accountCode: productionCreditAccount.code,
-              accountName: productionCreditAccount.name,
-              debe: 0,
-              haber: totalCost,
-            },
-          ],
-        });
+          orderNumber,
+          productionDate,
+          finishedProductId: finishedProduct.id,
+          quantityProduced: productionQuantity,
+          productionUnit,
+          batchNumber: batchNumber.trim(),
+          shift,
+          formula: formula.trim(),
+          notes: notes.trim(),
+          ingredients: validIngredients.map((ingredient) => ({
+            productId: ingredient.productId,
+            productCode: ingredient.productCode,
+            productName: ingredient.productName,
+            inventoryUnit: ingredient.inventoryUnit,
+            quantity: ingredient.quantity,
+            unit: ingredient.unit,
+            unitCost: ingredient.unitCost,
+            subtotal: ingredient.subtotal,
+          })),
+        }),
+      });
 
-        status = 'Contabilizada';
-        linkedJournalEntryId = result.entryId;
-        accountingMessage = `Se genero el asiento contable ${result.entryId}.`;
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo registrar la orden de produccion.');
       }
-
-      await addDoc(collection(db, 'companies', companyId, 'production_orders'), {
-        orderNumber,
-        productionDate,
-        finishedProductId: finishedProduct.id,
-        finishedProductName: `${finishedProduct.codigo_principal} - ${finishedProduct.nombre}`,
-        quantityProduced: productionQuantity,
-        productionUnit,
-        totalCost,
-        unitCost: costPerUnit,
-        batchNumber: batchNumber.trim(),
-        shift,
-        formula: formula.trim(),
-        notes: notes.trim(),
-        ingredients: validIngredients.map((ingredient) => ({
-          productId: ingredient.productId,
-          productCode: ingredient.productCode,
-          productName: ingredient.productName,
-          inventoryUnit: ingredient.inventoryUnit,
-          quantity: ingredient.quantity,
-          unit: ingredient.unit,
-          unitCost: ingredient.unitCost,
-          subtotal: ingredient.subtotal,
-        })),
-        status,
-        accountingMessage,
-        linkedJournalEntryId,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      await createAuditRecordClient({
-        firestore: db,
-        companyId,
-        user,
-        profile: userProfile,
-        action: 'CREAR',
-        module: 'Produccion',
-        description: `Registro la orden ${orderNumber} para ${finishedProduct.nombre} por ${formatCurrency(totalCost)} con estado ${status}.`,
-      });
 
       toast({
         title: 'Orden registrada',
-        description: accountingMessage,
+        description: result?.accountingMessage || 'La orden de produccion fue registrada.',
       });
 
       const nextOrderNumber = `OP-${String(orders.length + 2).padStart(5, '0')}`;
