@@ -44,13 +44,6 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
-import { db } from '@/lib/firebase';
-import {
-  collection,
-  getDocs,
-  orderBy,
-  query,
-} from 'firebase/firestore';
 import {
   endOfDay,
   endOfMonth,
@@ -163,30 +156,23 @@ export default function AuditoriaPage() {
 
     setLoading(true);
     try {
-      const snapshot = await getDocs(
-        query(collection(db, 'companies', companyId, 'auditoria'), orderBy('createdAt', 'desc'))
-      );
+      if (!user) {
+        setAuditLog([]);
+        return;
+      }
 
-      const records = snapshot.docs.map((item) => {
-        const data = item.data();
-        const createdAt = data.createdAt?.toDate?.()?.toISOString?.() ?? new Date().toISOString();
-        const updatedAt = data.updatedAt?.toDate?.()?.toISOString?.() ?? undefined;
-
-        return {
-          id: item.id,
-          userId: data.userId ?? '',
-          userName: data.userName ?? 'Usuario',
-          userEmail: data.userEmail ?? '',
-          userAvatar: data.userAvatar ?? '',
-          action: data.action ?? 'LEER',
-          module: data.module ?? '',
-          description: data.description ?? '',
-          createdAt,
-          updatedAt,
-        } as AuditRecord;
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/auditoria/list?companyId=${encodeURIComponent(companyId)}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
       });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo cargar la bitacora de auditoria.');
+      }
 
-      setAuditLog(records);
+      setAuditLog((result?.records ?? []) as AuditRecord[]);
     } catch (error) {
       console.error('Error cargando auditoría:', error);
       toast({
@@ -197,7 +183,7 @@ export default function AuditoriaPage() {
     } finally {
       setLoading(false);
     }
-  }, [companyId, toast]);
+  }, [companyId, toast, user]);
 
   useEffect(() => {
     loadAuditLog();
