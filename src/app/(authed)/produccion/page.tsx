@@ -36,13 +36,6 @@ import {
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
-import { db } from '@/lib/firebase';
-import {
-  collection,
-  getDocs,
-  orderBy,
-  query,
-} from 'firebase/firestore';
 
 type Producto = {
   id: string;
@@ -228,38 +221,25 @@ export default function ProduccionPage() {
 
     setIsLoading(true);
     try {
-      const [productsSnap, ordersSnap] = await Promise.all([
-        getDocs(query(collection(db, 'companies', companyId, 'productos'), orderBy('nombre'))),
-        getDocs(query(collection(db, 'companies', companyId, 'production_orders'), orderBy('createdAt', 'desc'))),
-      ]);
+      if (!user) {
+        setProducts([]);
+        setOrders([]);
+        return;
+      }
 
-      const productData = productsSnap.docs.map((docSnap) => ({
-        id: docSnap.id,
-        codigo_principal: docSnap.data().codigo_principal ?? '',
-        nombre: docSnap.data().nombre ?? '',
-        precio_unitario: Number(docSnap.data().precio_unitario ?? 0),
-        info_adicional: docSnap.data().info_adicional ?? '',
-        unidad_medida: docSnap.data().unidad_medida ?? 'unidad',
-      }));
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/produccion/orders/list?companyId=${encodeURIComponent(companyId)}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudieron cargar datos de produccion.');
+      }
 
-      const orderData = ordersSnap.docs.map((docSnap) => ({
-        id: docSnap.id,
-        orderNumber: docSnap.data().orderNumber ?? docSnap.id,
-        productionDate: docSnap.data().productionDate ?? new Date().toISOString().slice(0, 10),
-        finishedProductId: docSnap.data().finishedProductId ?? '',
-        finishedProductName: docSnap.data().finishedProductName ?? '',
-        quantityProduced: Number(docSnap.data().quantityProduced ?? 0),
-        productionUnit: docSnap.data().productionUnit ?? 'unidad',
-        totalCost: Number(docSnap.data().totalCost ?? 0),
-        unitCost: Number(docSnap.data().unitCost ?? 0),
-        status: (docSnap.data().status ?? 'Pendiente de contabilizar') as ProductionOrder['status'],
-        accountingMessage: docSnap.data().accountingMessage ?? '',
-        linkedJournalEntryId: docSnap.data().linkedJournalEntryId ?? null,
-        batchNumber: docSnap.data().batchNumber ?? '',
-        shift: docSnap.data().shift ?? '',
-        formula: docSnap.data().formula ?? '',
-        notes: docSnap.data().notes ?? '',
-      }));
+      const productData = (result?.products ?? []) as Producto[];
+      const orderData = (result?.orders ?? []) as ProductionOrder[];
 
       setProducts(productData);
       setOrders(orderData);
@@ -274,7 +254,7 @@ export default function ProduccionPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [companyId, toast]);
+  }, [companyId, toast, user]);
 
   useEffect(() => {
     void loadData();
