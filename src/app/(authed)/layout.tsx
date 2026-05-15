@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { arrayUnion, collection, doc, limit, orderBy, query, updateDoc } from 'firebase/firestore';
+import { collection, doc, limit, orderBy, query } from 'firebase/firestore';
 import { AlertTriangle, Bell, Calendar, Clock, HelpCircle, PanelLeft, ShieldAlert } from 'lucide-react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
@@ -116,15 +116,21 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
     unreadStoredNotifications.length > 0 ? unreadStoredNotifications : fallbackPlanNotifications;
 
   const markNotificationRead = async (notificationId?: string) => {
-    if (!firestore || !userProfile?.activeCompanyId || !user?.uid || !notificationId) return;
+    if (!userProfile?.activeCompanyId || !user || !notificationId) return;
 
     try {
-      await updateDoc(
-        doc(firestore, 'companies', userProfile.activeCompanyId, 'notifications', notificationId),
-        {
-          readBy: arrayUnion(user.uid),
-        }
-      );
+      const token = await user.getIdToken();
+      await fetch('/api/notificaciones/read', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          companyId: userProfile.activeCompanyId,
+          notificationId,
+        }),
+      });
     } catch {
       // Notification read state should not block navigation.
     }

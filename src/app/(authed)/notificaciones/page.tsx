@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { arrayUnion, collection, doc, orderBy, query, updateDoc } from 'firebase/firestore';
+import { collection, orderBy, query } from 'firebase/firestore';
 import { Bell, CheckCheck, CircleAlert, CircleCheck, Clock } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
@@ -78,18 +78,37 @@ export default function NotificacionesPage() {
   );
 
   const markRead = async (notificationId: string) => {
-    if (!firestore || !userProfile?.activeCompanyId || !user?.uid) return;
+    if (!userProfile?.activeCompanyId || !user) return;
 
-    await updateDoc(
-      doc(firestore, 'companies', userProfile.activeCompanyId, 'notifications', notificationId),
-      {
-        readBy: arrayUnion(user.uid),
-      }
-    );
+    const token = await user.getIdToken();
+    await fetch('/api/notificaciones/read', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        companyId: userProfile.activeCompanyId,
+        notificationId,
+      }),
+    });
   };
 
   const markAllRead = async () => {
-    await Promise.all(unreadNotifications.map((notification) => markRead(notification.id)));
+    if (!userProfile?.activeCompanyId || !user || unreadNotifications.length === 0) return;
+
+    const token = await user.getIdToken();
+    await fetch('/api/notificaciones/read', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        companyId: userProfile.activeCompanyId,
+        notificationIds: unreadNotifications.map((notification) => notification.id),
+      }),
+    });
   };
 
   return (
