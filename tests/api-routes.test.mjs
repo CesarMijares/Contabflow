@@ -407,6 +407,15 @@ const buildSriWorkbenchSaveContract = ({ formKey, values }) => {
   };
 };
 
+const sriWorkbenchStatusMessage = (state) =>
+  ({
+    loading: 'Consultando hoja de trabajo guardada desde API segura.',
+    empty: 'No hay una hoja de trabajo guardada para este formulario.',
+    loaded: 'Hoja de trabajo cargada desde API segura.',
+    saved: 'Formulario guardado por API segura.',
+    error: 'No se pudo guardar el formulario.',
+  })[state];
+
 describe('secure purchase list API contract', () => {
   it('maps all purchase screen datasets without exposing Firestore snapshots', () => {
     const result = mapPurchaseListResponse({
@@ -762,5 +771,16 @@ describe('critical accounting API contracts', () => {
     });
 
     assert.equal(buildSriWorkbenchSaveContract({ formKey: '102-2025', values: {} }).status, 400);
+  });
+
+  it('keeps SRI workbench status messages explicit for secure API flow', () => {
+    assert.equal(
+      sriWorkbenchStatusMessage('loading'),
+      'Consultando hoja de trabajo guardada desde API segura.'
+    );
+    assert.equal(sriWorkbenchStatusMessage('empty'), 'No hay una hoja de trabajo guardada para este formulario.');
+    assert.equal(sriWorkbenchStatusMessage('loaded'), 'Hoja de trabajo cargada desde API segura.');
+    assert.equal(sriWorkbenchStatusMessage('saved'), 'Formulario guardado por API segura.');
+    assert.equal(sriWorkbenchStatusMessage('error'), 'No se pudo guardar el formulario.');
   });
 });

@@ -77,6 +77,11 @@ type SriWorkbenchResponse = {
   form?: SriStoredForm | null;
 };
 
+type WorkbenchStatus = {
+  tone: 'neutral' | 'success' | 'warning' | 'danger';
+  message: string;
+};
+
 type OperationalFormDefinition = {
   key: string;
   code: string;
@@ -559,6 +564,7 @@ export function SriFormCenter({
   );
   const [saving, setSaving] = useState(false);
   const [loadingStoredForm, setLoadingStoredForm] = useState(false);
+  const [workbenchStatus, setWorkbenchStatus] = useState<WorkbenchStatus | null>(null);
 
   const officialDefinitions = useMemo(() => {
     const operationalCodes = new Set(operationalForms.map((form) => form.code));
@@ -594,12 +600,14 @@ export function SriFormCenter({
   useEffect(() => {
     if (!selectedOfficialForm) return;
     setFormValues(initialValuesFor(selectedOfficialForm));
+    setWorkbenchStatus(null);
   }, [selectedOfficialForm]);
 
   const loadStoredForm = useCallback(async () => {
     if (!selectedOfficialForm || !companyId || !user) return;
 
     setLoadingStoredForm(true);
+    setWorkbenchStatus({ tone: 'neutral', message: 'Consultando hoja de trabajo guardada desde API segura.' });
     try {
       const token = await user.getIdToken();
       const response = await fetch(
@@ -614,13 +622,27 @@ export function SriFormCenter({
       if (!response.ok) {
         throw new Error(payload.error || 'No se pudo cargar el formulario guardado.');
       }
-      if (!payload.exists || !payload.form?.values) return;
+      if (!payload.exists || !payload.form?.values) {
+        setWorkbenchStatus({
+          tone: 'warning',
+          message: 'No hay una hoja de trabajo guardada para este formulario.',
+        });
+        return;
+      }
 
       setFormValues((current) => ({
         ...current,
         ...payload.form?.values,
       }));
+      setWorkbenchStatus({
+        tone: 'success',
+        message: 'Hoja de trabajo cargada desde API segura.',
+      });
     } catch (error: any) {
+      setWorkbenchStatus({
+        tone: 'danger',
+        message: error.message || 'No se pudo cargar la hoja de trabajo guardada.',
+      });
       toast({
         variant: 'destructive',
         title: 'No se pudo cargar el formulario',
@@ -680,11 +702,19 @@ export function SriFormCenter({
         throw new Error(payload.error || 'No se pudo guardar el formulario.');
       }
 
+      setWorkbenchStatus({
+        tone: 'success',
+        message: 'Formulario guardado por API segura.',
+      });
       toast({
         title: 'Formulario guardado',
         description: `${selectedOfficialForm.code} quedó guardado para la empresa activa.`,
       });
     } catch (error: any) {
+      setWorkbenchStatus({
+        tone: 'danger',
+        message: error.message || 'No se pudo guardar el formulario.',
+      });
       toast({
         variant: 'destructive',
         title: 'No se pudo guardar el formulario',
@@ -769,6 +799,22 @@ export function SriFormCenter({
               </Button>
             ) : null}
           </div>
+
+          {selectedOfficialForm && workbenchStatus ? (
+            <div
+              className={`rounded-md border px-4 py-3 text-sm ${
+                workbenchStatus.tone === 'success'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : workbenchStatus.tone === 'danger'
+                    ? 'border-red-200 bg-red-50 text-red-800'
+                    : workbenchStatus.tone === 'warning'
+                      ? 'border-amber-200 bg-amber-50 text-amber-800'
+                      : 'border-blue-200 bg-blue-50 text-blue-800'
+              }`}
+            >
+              {workbenchStatus.message}
+            </div>
+          ) : null}
 
           {selectedOperationalForm ? (
             <div className="space-y-4">{selectedOperationalForm.content}</div>
