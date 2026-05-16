@@ -4,8 +4,6 @@
 import { useState, useEffect, useRef } from 'react'
 import Image from 'next/image'
 import { useAuth } from '@/contexts/auth-context'
-import { useFirebase } from '@/firebase'
-import { doc, getDoc } from 'firebase/firestore'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -101,7 +99,6 @@ const DEFAULT_FACTURACION_FISICA: FacturacionFisicaConfig = {
 // ─── Componente principal ─────────────────────────────────────────
 export default function ConfiguracionFiscalPage() {
   const { userProfile, user }  = useAuth()
-  const { firestore } = useFirebase() as any
   const companyId              = userProfile?.activeCompanyId
 
   const [tab, setTab]          = useState<'firma' | 'impuestos' | 'obligaciones' | 'facturacion_fisica' | 'sri'>('firma')
@@ -122,46 +119,49 @@ export default function ConfiguracionFiscalPage() {
 
   // ── Cargar desde Firestore ──
   useEffect(() => {
-    if (!firestore || !companyId) return
+    if (!companyId || !user) {
+      setLoading(false)
+      return
+    }
+
     const cargar = async () => {
       try {
-        const [snapCompany, snapFirmaConfig, snapImpConfig, snapOblConfig, snapFactFisicaConfig] = await Promise.all([
-          getDoc(doc(firestore, 'companies', companyId)),
-          getDoc(doc(firestore, 'companies', companyId, 'config', 'perfil_firma')),
-          getDoc(doc(firestore, 'companies', companyId, 'config', 'impuestos')),
-          getDoc(doc(firestore, 'companies', companyId, 'config', 'obligaciones')),
-          getDoc(doc(firestore, 'companies', companyId, 'config', 'facturacion_fisica')),
-        ])
-        const companyData = snapCompany.exists() ? snapCompany.data() : {}
-        if (snapFirmaConfig.exists()) {
-          const firmaData = snapFirmaConfig.data() as PerfilFirma
-          setFirma({
-            ...DEFAULT_FIRMA,
-            nombre_comercial: companyData.name || '',
-            razon_social: companyData.legalName || companyData.name || '',
-            ...firmaData,
-            ruc: firmaData.ruc || companyData.ruc || '',
-          })
-        } else {
-          setFirma({
-            ...DEFAULT_FIRMA,
-            nombre_comercial: companyData.name || '',
-            razon_social: companyData.legalName || companyData.name || '',
-            ruc: companyData.ruc || '',
-          })
+        setLoading(true)
+        const token = await user.getIdToken()
+        const response = await fetch(`/api/configuracion-fiscal/load?companyId=${encodeURIComponent(companyId)}`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        })
+        const result = await response.json().catch(() => null)
+        if (!response.ok) {
+          throw new Error(result?.error || 'No se pudo cargar la configuracion fiscal')
         }
-        if (snapImpConfig.exists()) setImpuestos({ ...DEFAULT_IMPUESTOS, ...snapImpConfig.data() as Impuestos })
-        if (snapOblConfig.exists()) setObligaciones({ ...DEFAULT_OBLIGACIONES, ...snapOblConfig.data() as Obligaciones })
-        if (snapFactFisicaConfig.exists()) {
+
+        const companyData = result?.company ?? {}
+        setFirma({
+          ...DEFAULT_FIRMA,
+          nombre_comercial: companyData.name || '',
+          razon_social: companyData.legalName || companyData.name || '',
+          ...(result?.firma ?? {}),
+          ruc: result?.firma?.ruc || companyData.ruc || '',
+        })
+
+        if (result?.impuestos) setImpuestos({ ...DEFAULT_IMPUESTOS, ...result.impuestos as Impuestos })
+        if (result?.obligaciones) setObligaciones({ ...DEFAULT_OBLIGACIONES, ...result.obligaciones as Obligaciones })
+        if (result?.facturacionFisica) {
           setFacturacionFisica({
             ...DEFAULT_FACTURACION_FISICA,
-            ...snapFactFisicaConfig.data() as FacturacionFisicaConfig,
+            ...result.facturacionFisica as FacturacionFisicaConfig,
           })
         }
+      } catch (error) {
+        console.error('Error cargando configuracion fiscal:', error)
+        flash(error instanceof Error ? error.message : 'No se pudo cargar la configuracion fiscal', false)
       } finally { setLoading(false) }
     }
-    cargar()
-  }, [firestore, companyId])
+    void cargar()
+  }, [companyId, user])
 
   useEffect(() => {
     let revokedUrl: string | null = null
@@ -321,7 +321,7 @@ export default function ConfiguracionFiscalPage() {
 
   // ── Guardar ──
   async function guardar() {
-    if (!firestore || !companyId || !user) return
+    if (!companyId || !user) return
     setGuardando(true)
     try {
       const payloadByTab = {
