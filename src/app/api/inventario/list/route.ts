@@ -1,0 +1,110 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
+
+const clean = (value: unknown) => String(value ?? '').trim();
+const numberValue = (value: unknown) => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+export async function GET(request: NextRequest) {
+  try {
+    const authHeader = request.headers.get('authorization');
+    if (!authHeader?.startsWith('Bearer ')) {
+      return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
+    }
+
+    const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
+    const companyId = clean(request.nextUrl.searchParams.get('companyId'));
+
+    if (!companyId) {
+      return NextResponse.json({ error: 'Empresa obligatoria.' }, { status: 400 });
+    }
+
+    await requireCompanyRole(
+      companyId,
+      decoded.uid,
+      ['owner', 'admin', 'accountant', 'contador'],
+      'Tu rol no permite consultar inventario.'
+    );
+    await requireCompanyPlan(companyId, 'basic', 'Inventario', 'consultar inventario');
+
+    const companyRef = adminDb.collection('companies').doc(companyId);
+    const [productosSnap, categoriasSnap, proveedoresSnap] = await Promise.all([
+      companyRef.collection('productos').orderBy('created_at', 'desc').get(),
+      companyRef.collection('product_categories').orderBy('nombre').get(),
+      companyRef.collection('proveedores').orderBy('nombre').get(),
+    ]);
+
+    const categorias = categoriasSnap.docs.map((docSnap) => {
+      const data = docSnap.data();
+
+      return {
+        id: docSnap.id,
+        nombre: clean(data.nombre),
+        descripcion: clean(data.descripcion),
+        created_at: clean(data.created_at),
+        updated_at: clean(data.updated_at),
+      };
+    });
+
+    const proveedores = proveedoresSnap.docs.map((docSnap) => {
+      const data = docSnap.data();
+
+      return {
+        id: docSnap.id,
+        nombre: clean(data.nombre),
+        ruc: clean(data.ruc),
+        email: clean(data.email),
+        telefono: clean(data.telefono),
+        estado: clean(data.estado) || 'Activo',
+      };
+    });
+
+    const productos = productosSnap.docs
+      .map((docSnap) => {
+        const data = docSnap.data();
+
+        return {
+          id: docSnap.id,
+          codigo_principal: clean(data.codigo_principal),
+          codigo_auxiliar: clean(data.codigo_auxiliar),
+          nombre: clean(data.nombre),
+          categoria_id: clean(data.categoria_id),
+          categoria_nombre: clean(data.categoria_nombre),
+          proveedor_ids: Array.isArray(data.proveedor_ids) ? data.proveedor_ids.map(clean).filter(Boolean) : [],
+          proveedor_nombres: Array.isArray(data.proveedor_nombres) ? data.proveedor_nombres.map(clean).filter(Boolean) : [],
+          proveedor_rucs: Array.isArray(data.proveedor_rucs) ? data.proveedor_rucs.map(clean).filter(Boolean) : [],
+          proveedor_principal_id: clean(data.proveedor_principal_id) || null,
+          proveedor_principal_nombre: clean(data.proveedor_principal_nombre) || null,
+          image_url: clean(data.image_url) || null,
+          image_pathname: clean(data.image_pathname) || null,
+          image_name: clean(data.image_name) || null,
+          unidad_medida: clean(data.unidad_medida) || 'unidad',
+          cantidad: numberValue(data.cantidad),
+          precio_unitario: numberValue(data.precio_unitario),
+          info_adicional: clean(data.info_adicional),
+          tarifa_iva: clean(data.tarifa_iva),
+          aplica_iva_turismo: data.aplica_iva_turismo === true,
+          aplica_ice: data.aplica_ice === true,
+          codigo_ice: clean(data.codigo_ice),
+          created_at: clean(data.created_at),
+          updated_at: clean(data.updated_at),
+        };
+      })
+      .sort((a, b) => {
+        const catA = a.categoria_nombre.toLowerCase();
+        const catB = b.categoria_nombre.toLowerCase();
+        if (catA !== catB) return catA.localeCompare(catB);
+        return a.nombre.localeCompare(b.nombre);
+      });
+
+    return NextResponse.json({ productos, categorias, proveedores });
+  } catch (error: any) {
+    return NextResponse.json(
+      { error: error.message || 'No se pudo cargar inventario.' },
+      { status: 500 }
+    );
+  }
+}

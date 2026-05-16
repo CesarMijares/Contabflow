@@ -4,10 +4,6 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import Image from 'next/image'
 import * as XLSX from 'xlsx'
 import { useAuth } from '@/contexts/auth-context'
-import { useFirebase } from '@/firebase'
-import {
-  collection, getDocs, query, orderBy,
-} from 'firebase/firestore'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -189,7 +185,6 @@ const ALLOWED_PRODUCT_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
 
 export default function ProductosServiciosPage() {
   const { userProfile, user } = useAuth()
-  const { firestore } = useFirebase() as any
   const companyId = userProfile?.activeCompanyId
 
   const [productos, setProductos] = useState<Producto[]>([])
@@ -245,31 +240,28 @@ export default function ProductosServiciosPage() {
   }, [user])
 
   const cargar = useCallback(async () => {
-    if (!firestore || !companyId) return
+    if (!companyId || !user) {
+      setLoading(false)
+      return
+    }
     setLoading(true)
     try {
-      const [productosSnap, categoriasSnap, proveedoresSnap] = await Promise.all([
-        getDocs(query(collection(firestore, 'companies', companyId, 'productos'), orderBy('created_at', 'desc'))),
-        getDocs(query(collection(firestore, 'companies', companyId, 'product_categories'), orderBy('nombre'))),
-        getDocs(query(collection(firestore, 'companies', companyId, 'proveedores'), orderBy('nombre'))),
-      ])
+      const token = await user.getIdToken()
+      const response = await fetch(`/api/inventario/list?companyId=${encodeURIComponent(companyId)}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      })
+      const result = await response.json().catch(() => null)
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo cargar inventario.')
+      }
 
-      const categoriasData = categoriasSnap.docs.map(d => ({ id: d.id, ...d.data() } as Categoria))
-      const proveedoresData = proveedoresSnap.docs.map(d => ({ id: d.id, ...d.data() } as Proveedor))
-      const productosData = productosSnap.docs
-        .map(d => ({ id: d.id, ...d.data() } as Producto))
-        .sort((a, b) => {
-          const catA = (a.categoria_nombre || '').toLowerCase()
-          const catB = (b.categoria_nombre || '').toLowerCase()
-          if (catA !== catB) return catA.localeCompare(catB)
-          return a.nombre.localeCompare(b.nombre)
-        })
-
-      setCategorias(categoriasData)
-      setProveedores(proveedoresData)
-      setProductos(productosData)
+      setCategorias((result?.categorias ?? []) as Categoria[])
+      setProveedores((result?.proveedores ?? []) as Proveedor[])
+      setProductos((result?.productos ?? []) as Producto[])
     } finally { setLoading(false) }
-  }, [firestore, companyId])
+  }, [companyId, user])
 
   useEffect(() => { void cargar() }, [cargar])
 
@@ -363,7 +355,7 @@ export default function ProductosServiciosPage() {
     if (!form.nombre.trim()) { flash('El nombre es requerido', false); return }
     if (!form.categoria_id) { flash('Selecciona una categoría', false); return }
     if (!form.tarifa_iva) { flash('Selecciona la tarifa IVA', false); return }
-    if (!firestore || !companyId) return
+    if (!companyId) return
     setGuardando(true)
     try {
       let imageData = {
@@ -443,7 +435,7 @@ export default function ProductosServiciosPage() {
 
   async function guardarCategoria() {
     if (!categoryForm.nombre.trim()) { flash('El nombre de la categoria es requerido', false); return }
-    if (!firestore || !companyId) return
+    if (!companyId) return
     setGuardandoCategoria(true)
     try {
       let newCategoryId: string | null = null
@@ -476,7 +468,7 @@ export default function ProductosServiciosPage() {
   }
 
   async function eliminarCategoria(categoria: Categoria) {
-    if (!firestore || !companyId) return
+    if (!companyId) return
     const productosCategoria = productos.filter(p => p.categoria_id === categoria.id)
     if (productosCategoria.length > 0) {
       flash(`No se puede eliminar. Hay ${productosCategoria.length} producto${productosCategoria.length !== 1 ? 's' : ''} usando esta categoria.`, false)
@@ -498,7 +490,7 @@ export default function ProductosServiciosPage() {
   }
 
   async function eliminarUno(p: Producto) {
-    if (!firestore || !companyId) return
+    if (!companyId) return
     try {
       await apiRequest('/api/inventario/products/delete', { companyId, productId: p.id })
       flash('Producto eliminado')
@@ -511,7 +503,7 @@ export default function ProductosServiciosPage() {
   }
 
   async function eliminarTodos() {
-    if (!firestore || !companyId) return
+    if (!companyId) return
     try {
       await apiRequest('/api/inventario/products/delete', { companyId, deleteAll: true })
       flash('Todos los productos eliminados')
@@ -647,7 +639,7 @@ export default function ProductosServiciosPage() {
   }
 
   async function importarLote() {
-    if (!importFile || !firestore || !companyId) return
+    if (!importFile || !companyId) return
     setImportando(true)
     try {
       const rows = await leerArchivoImportacion(importFile)
