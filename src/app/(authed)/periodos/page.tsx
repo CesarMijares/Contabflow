@@ -1,7 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { collection, orderBy, query } from 'firebase/firestore';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookLock, CalendarClock, CheckCircle2, Lock, RotateCcw } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
@@ -35,7 +34,6 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { useCompanyAccess } from '@/hooks/use-company-access';
 import { cn } from '@/lib/utils';
@@ -107,31 +105,51 @@ function buildRecentPeriods(months = 12) {
 
 export default function PeriodosPage() {
   const { user, userProfile } = useAuth();
-  const { firestore } = useFirebase();
   const { toast } = useToast();
   const { role } = useCompanyAccess();
   const [submittingPeriodId, setSubmittingPeriodId] = useState<string | null>(null);
+  const [closedPeriods, setClosedPeriods] = useState<ClosedPeriod[]>([]);
+  const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   const activeCompanyId = userProfile?.activeCompanyId ?? '';
   const canManagePeriods = ['owner', 'admin', 'accountant'].includes(role ?? '');
 
-  const closedPeriodsQuery = useMemoFirebase(() => {
-    if (!firestore || !activeCompanyId) return null;
-    return query(
-      collection(firestore, 'companies', activeCompanyId, 'closed_periods'),
-      orderBy('periodId', 'desc')
-    );
-  }, [activeCompanyId, firestore]);
+  const loadPeriods = useCallback(async () => {
+    if (!activeCompanyId || !user) {
+      setClosedPeriods([]);
+      setJournalEntries([]);
+      setIsLoading(false);
+      return;
+    }
 
-  const journalEntriesQuery = useMemoFirebase(() => {
-    if (!firestore || !activeCompanyId) return null;
-    return query(collection(firestore, 'companies', activeCompanyId, 'journal_entries'));
-  }, [activeCompanyId, firestore]);
+    try {
+      setIsLoading(true);
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/periodos?companyId=${encodeURIComponent(activeCompanyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudieron cargar los periodos.');
+      }
+      setClosedPeriods((result?.closedPeriods ?? []) as ClosedPeriod[]);
+      setJournalEntries((result?.journalEntries ?? []) as JournalEntry[]);
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudieron cargar los periodos',
+        description: error.message || 'Verifica tus permisos y vuelve a intentarlo.',
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }, [activeCompanyId, toast, user]);
 
-  const { data: closedPeriods, isLoading: isLoadingClosedPeriods } =
-    useCollection<ClosedPeriod>(closedPeriodsQuery);
-  const { data: journalEntries, isLoading: isLoadingEntries } =
-    useCollection<JournalEntry>(journalEntriesQuery);
+  useEffect(() => {
+    void loadPeriods();
+  }, [loadPeriods]);
 
   const periodRows = useMemo<PeriodRow[]>(() => {
     const closedMap = new Map((closedPeriods ?? []).map((period) => [period.id, period]));
@@ -159,10 +177,8 @@ export default function PeriodosPage() {
   const currentYearRows = periodRows.filter((period) => period.year === currentYear);
   const closedCurrentYearCount = currentYearRows.filter((period) => period.isClosed).length;
   const canCloseYear = currentYearRows.length === 12 && closedCurrentYearCount === 12;
-  const isLoading = isLoadingClosedPeriods || isLoadingEntries;
-
   const closePeriod = async (period: PeriodRow) => {
-    if (!firestore || !activeCompanyId || !user || !canManagePeriods) return;
+    if (!activeCompanyId || !user || !canManagePeriods) return;
 
     setSubmittingPeriodId(period.id);
     try {
@@ -189,6 +205,7 @@ export default function PeriodosPage() {
         title: 'Periodo cerrado',
         description: `El periodo ${period.id} quedo bloqueado para nuevos asientos.`,
       });
+      await loadPeriods();
     } catch (error: any) {
       console.error('Error closing period:', error);
       toast({
@@ -202,7 +219,7 @@ export default function PeriodosPage() {
   };
 
   const reopenPeriod = async (period: PeriodRow) => {
-    if (!firestore || !activeCompanyId || !user || !canManagePeriods) return;
+    if (!activeCompanyId || !user || !canManagePeriods) return;
 
     setSubmittingPeriodId(period.id);
     try {
@@ -221,6 +238,7 @@ export default function PeriodosPage() {
         title: 'Periodo reabierto',
         description: `El periodo ${period.id} vuelve a aceptar movimientos contables.`,
       });
+      await loadPeriods();
     } catch (error: any) {
       console.error('Error reopening period:', error);
       toast({
