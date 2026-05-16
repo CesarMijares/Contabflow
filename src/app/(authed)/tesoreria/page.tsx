@@ -1,7 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
-import { collection, query } from 'firebase/firestore';
+import { useCallback, useEffect, useState } from 'react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import {
   Card,
@@ -22,31 +21,7 @@ import { Landmark, ArrowDownCircle, ArrowUpCircle, Wallet } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/auth-context';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { Skeleton } from '@/components/ui/skeleton';
-
-type JournalLine = {
-  id: string;
-  entryId: string;
-  accountId: string;
-  accountCode: string;
-  accountName: string;
-  debe: number;
-  haber: number;
-};
-
-type JournalEntry = {
-  id: string;
-  date: string;
-  description: string;
-};
-
-type ChartAccount = {
-  id: string;
-  code: string;
-  name: string;
-  type: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
-};
 
 type CuentaTesoreria = {
   id: string;
@@ -76,136 +51,49 @@ const getStatusBadge = (estado: CuentaTesoreria['estado']) => {
 };
 
 export default function TesoreriaPage() {
-  const { userProfile } = useAuth();
-  const { firestore } = useFirebase();
+  const { user, userProfile } = useAuth();
+  const [treasuryData, setTreasuryData] = useState<{
+    saldoBancos: number;
+    cuentasPorCobrar: CuentaTesoreria[];
+    cuentasPorPagar: CuentaTesoreria[];
+  }>({
+    saldoBancos: 0,
+    cuentasPorCobrar: [],
+    cuentasPorPagar: [],
+  });
+  const [isLoading, setIsLoading] = useState(true);
 
-  const journalLinesQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(
-        firestore,
-        'companies',
-        userProfile.activeCompanyId,
-        'journal_lines'
-      )
-    );
-  }, [firestore, userProfile?.activeCompanyId]);
-
-  const journalEntriesQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(
-        firestore,
-        'companies',
-        userProfile.activeCompanyId,
-        'journal_entries'
-      )
-    );
-  }, [firestore, userProfile?.activeCompanyId]);
-
-  const chartAccountsQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(
-        firestore,
-        'companies',
-        userProfile.activeCompanyId,
-        'chart_of_accounts'
-      )
-    );
-  }, [firestore, userProfile?.activeCompanyId]);
-
-  const { data: journalLines, isLoading: isLoadingLines } =
-    useCollection<JournalLine>(journalLinesQuery);
-  const { data: journalEntries, isLoading: isLoadingEntries } =
-    useCollection<JournalEntry>(journalEntriesQuery);
-  const { data: chartAccounts, isLoading: isLoadingAccounts } =
-    useCollection<ChartAccount>(chartAccountsQuery);
-
-  const treasuryData = useMemo(() => {
-    const entryMap = new Map((journalEntries ?? []).map((entry) => [entry.id, entry]));
-    const accountMap = new Map((chartAccounts ?? []).map((account) => [account.code, account]));
-
-    const bankCodes = new Set(
-      (chartAccounts ?? [])
-        .filter(
-          (account) =>
-            account.type === 'ASSET' &&
-            account.name.toLowerCase().includes('banco')
-        )
-        .map((account) => account.code)
-    );
-
-    const receivableCodes = new Set(
-      (chartAccounts ?? [])
-        .filter(
-          (account) =>
-            account.type === 'ASSET' &&
-            account.name.toLowerCase().includes('cobrar')
-        )
-        .map((account) => account.code)
-    );
-
-    const payableCodes = new Set(
-      (chartAccounts ?? [])
-        .filter(
-          (account) =>
-            account.type === 'LIABILITY' &&
-            account.name.toLowerCase().includes('pagar')
-        )
-        .map((account) => account.code)
-    );
-
-    let saldoBancos = 0;
-    const cuentasPorCobrar: CuentaTesoreria[] = [];
-    const cuentasPorPagar: CuentaTesoreria[] = [];
-
-    for (const line of journalLines ?? []) {
-      const accountCode = line.accountCode || line.accountId;
-      const entry = entryMap.get(line.entryId);
-      const description = entry?.description || line.accountName || 'Movimiento contable';
-      const reference = line.entryId || 'Sin referencia';
-      const date = entry?.date || '';
-      const account = accountMap.get(accountCode);
-      const normalizedName = account?.name?.toLowerCase() || line.accountName?.toLowerCase() || '';
-
-      if (bankCodes.has(accountCode) || normalizedName.includes('banco')) {
-        saldoBancos += Number(line.debe ?? 0) - Number(line.haber ?? 0);
-      }
-
-      if (receivableCodes.has(accountCode) || normalizedName.includes('cobrar')) {
-        const net = Number(line.debe ?? 0) - Number(line.haber ?? 0);
-        cuentasPorCobrar.push({
-          id: line.id,
-          tercero: description,
-          referencia: reference,
-          vencimiento: date,
-          monto: Math.abs(net),
-          estado: net > 0 ? 'Pendiente' : 'Cobrado',
-        });
-      }
-
-      if (payableCodes.has(accountCode) || normalizedName.includes('pagar')) {
-        const net = Number(line.haber ?? 0) - Number(line.debe ?? 0);
-        cuentasPorPagar.push({
-          id: line.id,
-          tercero: description,
-          referencia: reference,
-          vencimiento: date,
-          monto: Math.abs(net),
-          estado: net > 0 ? 'Pendiente' : 'Pagado',
-        });
-      }
+  const loadTreasury = useCallback(async () => {
+    if (!user || !userProfile?.activeCompanyId) {
+      setTreasuryData({ saldoBancos: 0, cuentasPorCobrar: [], cuentasPorPagar: [] });
+      setIsLoading(false);
+      return;
     }
 
-    return {
-      saldoBancos,
-      cuentasPorCobrar: cuentasPorCobrar.filter((item) => item.monto > 0),
-      cuentasPorPagar: cuentasPorPagar.filter((item) => item.monto > 0),
-    };
-  }, [chartAccounts, journalEntries, journalLines]);
+    try {
+      setIsLoading(true);
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/tesoreria/summary?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo cargar tesorería.');
+      }
+      setTreasuryData({
+        saldoBancos: Number(result?.saldoBancos ?? 0),
+        cuentasPorCobrar: (result?.cuentasPorCobrar ?? []) as CuentaTesoreria[],
+        cuentasPorPagar: (result?.cuentasPorPagar ?? []) as CuentaTesoreria[],
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }, [user, userProfile?.activeCompanyId]);
 
-  const isLoading = isLoadingLines || isLoadingEntries || isLoadingAccounts;
+  useEffect(() => {
+    void loadTreasury();
+  }, [loadTreasury]);
   const totalPorCobrar = treasuryData.cuentasPorCobrar
     .filter((item) => item.estado === 'Pendiente')
     .reduce((sum, item) => sum + item.monto, 0);
