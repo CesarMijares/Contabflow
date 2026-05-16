@@ -38,12 +38,10 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { SidebarTrigger } from '@/components/ui/sidebar';
-import { useState, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FirestoreAccount } from './account-list';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/auth-context';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
-import { collection, orderBy, query } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -150,26 +148,49 @@ export default function PlanDeCuentasPage() {
   const [previewRows, setPreviewRows] = useState<ImportPreviewRow[]>([]);
   const [previewErrors, setPreviewErrors] = useState<string[]>([]);
   const [validPreviewCount, setValidPreviewCount] = useState(0);
+  const [accounts, setAccounts] = useState<FirestoreAccount[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { userProfile, user } = useAuth();
-  const { firestore } = useFirebase();
   const { toast } = useToast();
 
-  const accountsQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(
-        firestore,
-        'companies',
-        userProfile.activeCompanyId,
-        'chart_of_accounts'
-      ),
-      orderBy('code')
-    );
-  }, [firestore, userProfile?.activeCompanyId]);
+  const loadAccounts = useCallback(async () => {
+    if (!userProfile?.activeCompanyId || !user) {
+      setAccounts([]);
+      setIsLoading(false);
+      return;
+    }
 
-  const { data: accounts, isLoading } =
-    useCollection<FirestoreAccount>(accountsQuery);
+    setIsLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/plan-cuentas?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo cargar el plan de cuentas.');
+      }
+      setAccounts((result?.cuentas ?? []) as FirestoreAccount[]);
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error al cargar',
+        description: error.message || 'No se pudo cargar el plan de cuentas.',
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }, [toast, user, userProfile?.activeCompanyId]);
+
+  useEffect(() => {
+    void loadAccounts();
+  }, [loadAccounts]);
 
   const filteredAccounts = useMemo(() => {
     if (!accounts) return [];
@@ -217,6 +238,7 @@ export default function PlanDeCuentasPage() {
         title: 'Cuenta eliminada',
         description: `${account.code} - ${account.name} fue eliminada correctamente.`,
       });
+      await loadAccounts();
     } catch (error: any) {
       toast({
         variant: 'destructive',
@@ -246,7 +268,7 @@ export default function PlanDeCuentasPage() {
   }, [filteredAccounts]);
 
   const existingAccountCodes = useMemo(
-    () => new Set((accounts ?? []).map((account) => account.code)),
+    () => new Set(accounts.map((account) => account.code)),
     [accounts]
   );
 
@@ -444,6 +466,7 @@ export default function PlanDeCuentasPage() {
 
       resetImportState();
       setIsImportDialogOpen(false);
+      await loadAccounts();
     } catch (error: any) {
       toast({
         variant: 'destructive',

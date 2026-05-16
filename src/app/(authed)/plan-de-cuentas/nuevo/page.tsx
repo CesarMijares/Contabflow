@@ -1,9 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { collection, orderBy, query } from 'firebase/firestore';
 import { useAuth } from '@/contexts/auth-context';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,7 +19,6 @@ import {
 } from '@/components/ui/select';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { useToast } from '@/hooks/use-toast';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 
 type FirestoreAccount = {
   id: string;
@@ -47,9 +45,10 @@ export default function NuevaCuentaPage() {
   const router = useRouter();
   const { userProfile, user } = useAuth();
   const { toast } = useToast();
-  const { firestore } = useFirebase();
 
   const [loading, setLoading] = useState(false);
+  const [loadingAccounts, setLoadingAccounts] = useState(true);
+  const [accounts, setAccounts] = useState<FirestoreAccount[]>([]);
   const [codigo, setCodigo] = useState('');
   const [nombre, setNombre] = useState('');
   const [tipoCuenta, setTipoCuenta] = useState('');
@@ -59,18 +58,47 @@ export default function NuevaCuentaPage() {
   const [nivelCuenta, setNivelCuenta] = useState('detalle');
   const [descripcion, setDescripcion] = useState('');
 
-  const accountsQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(firestore, 'companies', userProfile.activeCompanyId, 'chart_of_accounts'),
-      orderBy('code')
-    );
-  }, [firestore, userProfile?.activeCompanyId]);
+  const loadAccounts = useCallback(async () => {
+    if (!userProfile?.activeCompanyId || !user) {
+      setAccounts([]);
+      setLoadingAccounts(false);
+      return;
+    }
 
-  const { data: accounts } = useCollection<FirestoreAccount>(accountsQuery);
+    setLoadingAccounts(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/plan-cuentas?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo cargar el plan de cuentas.');
+      }
+
+      setAccounts((result?.cuentas ?? []) as FirestoreAccount[]);
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error al cargar cuentas',
+        description: error.message || 'No se pudo cargar el plan de cuentas.',
+      });
+    } finally {
+      setLoadingAccounts(false);
+    }
+  }, [toast, user, userProfile?.activeCompanyId]);
+
+  useEffect(() => {
+    void loadAccounts();
+  }, [loadAccounts]);
 
   const parentOptions = useMemo(
-    () => (accounts ?? []).filter((account) => account.code !== codigo.trim()),
+    () => accounts.filter((account) => account.code !== codigo.trim()),
     [accounts, codigo]
   );
 
@@ -261,7 +289,7 @@ export default function NuevaCuentaPage() {
 
               <div className="space-y-2">
                 <Label>Cuenta Padre (Opcional)</Label>
-                <Select value={cuentaPadre} onValueChange={setCuentaPadre}>
+                <Select value={cuentaPadre} onValueChange={setCuentaPadre} disabled={loadingAccounts}>
                   <SelectTrigger>
                     <SelectValue placeholder="Seleccione una cuenta padre" />
                   </SelectTrigger>

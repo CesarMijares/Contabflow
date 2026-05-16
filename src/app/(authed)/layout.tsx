@@ -1,16 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { collection, doc, limit, orderBy, query } from 'firebase/firestore';
 import { AlertTriangle, Bell, Calendar, Clock, HelpCircle, PanelLeft, ShieldAlert } from 'lucide-react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { useAuth } from '@/contexts/auth-context';
 import { useCompanyAccess } from '@/hooks/use-company-access';
 import { useInactivityTimeout } from '@/hooks/use-inactivity-timeout';
-import { useCollection, useDoc, useFirebase, useMemoFirebase } from '@/firebase';
 import { formatPlanName } from '@/lib/access-control';
 import { formatPlanDate, getRemainingPlanDays, isPlanExpired } from '@/lib/billing';
 import { AuthGuard } from '@/components/auth/auth-guard';
@@ -54,25 +52,44 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
   const pathname = usePathname();
 
   const { user, userProfile } = useAuth();
-  const { firestore } = useFirebase();
   const { access, isLoading: isAccessLoading } = useCompanyAccess(pathname);
+  const [company, setCompany] = useState<Company | null>(null);
+  const [storedNotifications, setStoredNotifications] = useState<CompanyNotification[]>([]);
+  const [isCompanyLoading, setIsCompanyLoading] = useState(true);
 
-  const companyDocRef = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return doc(firestore, 'companies', userProfile.activeCompanyId);
-  }, [firestore, userProfile?.activeCompanyId]);
+  const loadAppShell = useCallback(async () => {
+    if (!user || !userProfile?.activeCompanyId) {
+      setCompany(null);
+      setStoredNotifications([]);
+      setIsCompanyLoading(false);
+      return;
+    }
 
-  const { data: company, isLoading: isCompanyLoading } = useDoc<Company>(companyDocRef);
-  const notificationsQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(firestore, 'companies', userProfile.activeCompanyId, 'notifications'),
-      orderBy('createdAt', 'desc'),
-      limit(10)
-    );
-  }, [firestore, userProfile?.activeCompanyId]);
+    try {
+      setIsCompanyLoading(true);
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/app-shell?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo cargar la empresa activa.');
+      }
+      setCompany(result.company as Company);
+      setStoredNotifications((result.notifications ?? []) as CompanyNotification[]);
+    } catch {
+      setCompany(null);
+      setStoredNotifications([]);
+    } finally {
+      setIsCompanyLoading(false);
+    }
+  }, [user, userProfile?.activeCompanyId]);
 
-  const { data: storedNotifications } = useCollection<CompanyNotification>(notificationsQuery);
+  useEffect(() => {
+    void loadAppShell();
+  }, [loadAppShell]);
+
   const remainingPlanDays = getRemainingPlanDays(company?.planExpiresAt);
   const planExpired = isPlanExpired(company?.planExpiresAt);
   const fallbackPlanNotifications = useMemo(() => {
@@ -131,6 +148,16 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
           notificationId,
         }),
       });
+      setStoredNotifications((current) =>
+        current.map((notification) =>
+          notification.id === notificationId
+            ? {
+                ...notification,
+                readBy: Array.from(new Set([...(notification.readBy ?? []), user.uid])),
+              }
+            : notification
+        )
+      );
     } catch {
       // Notification read state should not block navigation.
     }
@@ -256,7 +283,7 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
                     </div>
                   ) : (
                     notificationItems.map((notification) => (
-                      <DropdownMenuItem key={notification.title} asChild>
+                      <DropdownMenuItem key={'id' in notification ? notification.id : notification.title} asChild>
                         <Link
                           href={notification.href || '/pricing'}
                           className="flex flex-col items-start gap-1"

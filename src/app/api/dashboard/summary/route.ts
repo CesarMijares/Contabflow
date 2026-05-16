@@ -81,6 +81,10 @@ export async function GET(request: NextRequest) {
       (sum, entry) => sum + numberValue(entry.totals?.haber),
       0
     );
+    const currentMonthExpenses = currentMonthEntries.reduce(
+      (sum, entry) => sum + numberValue(entry.totals?.debe),
+      0
+    );
     const previousMonthVolume = previousMonthEntries.reduce(
       (sum, entry) => sum + numberValue(entry.totals?.haber),
       0
@@ -129,6 +133,35 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       monthlyTransactions: currentMonthEntries.length,
       growthPercentage,
+      currentMonthIncome: currentMonthVolume,
+      currentMonthExpenses,
+      currentMonthBalance: currentMonthVolume - currentMonthExpenses,
+      recentTransactions: entriesSnap.docs
+        .map((item) => {
+          const entry = item.data();
+          return {
+            id: item.id,
+            description: String(entry.description ?? ''),
+            date: String(entry.date ?? ''),
+            status: String(entry.status ?? 'DRAFT'),
+            totals: {
+              debe: numberValue(entry.totals?.debe),
+              haber: numberValue(entry.totals?.haber),
+            },
+            createdAt:
+              typeof entry.createdAt?.toDate === 'function'
+                ? entry.createdAt.toDate().toISOString()
+                : null,
+          };
+        })
+        .sort((a, b) => {
+          const dateDiff =
+            new Date(`${b.date}T00:00:00`).getTime() -
+            new Date(`${a.date}T00:00:00`).getTime();
+          if (dateDiff !== 0) return dateDiff;
+          return String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''));
+        })
+        .slice(0, 5),
       receivables: fromCents(receivablesCents),
       payables: fromCents(payablesCents),
       netExpected: fromCents(receivablesCents - payablesCents),

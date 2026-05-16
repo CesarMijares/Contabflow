@@ -24,7 +24,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
-import { useState, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AsientoDetalle, type JournalEntry } from './asiento-detalle';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -40,9 +40,7 @@ import {
   startOfYear,
 } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { useAuth } from '@/contexts/auth-context';
-import { collection, orderBy, query } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { reverseJournalEntry } from '@/services/accounting-service';
 import type { DateRange } from 'react-day-picker';
@@ -100,8 +98,7 @@ function compareEntriesNewestFirst(a: JournalEntry, b: JournalEntry) {
 }
 
 export default function LibroDiarioPage() {
-  const { userProfile } = useAuth();
-  const { firestore } = useFirebase();
+  const { userProfile, user } = useAuth();
   const { toast } = useToast();
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -110,16 +107,47 @@ export default function LibroDiarioPage() {
   const [isPeriodPopoverOpen, setIsPeriodPopoverOpen] = useState(false);
   const [selectedAsiento, setSelectedAsiento] = useState<JournalEntry | null>(null);
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
+  const [asientos, setAsientos] = useState<JournalEntry[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingDetail, setIsLoadingDetail] = useState(false);
 
-  const entriesQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(firestore, 'companies', userProfile.activeCompanyId, 'journal_entries'),
-      orderBy('date', 'desc')
-    );
-  }, [firestore, userProfile?.activeCompanyId]);
+  const loadEntries = useCallback(async () => {
+    if (!userProfile?.activeCompanyId || !user) {
+      setAsientos([]);
+      setIsLoading(false);
+      return;
+    }
 
-  const { data: asientos, isLoading } = useCollection<JournalEntry>(entriesQuery);
+    setIsLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/accounting/entries?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo cargar el libro diario.');
+      }
+      setAsientos((result?.entries ?? []) as JournalEntry[]);
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error al cargar',
+        description: error.message || 'No se pudo cargar el libro diario.',
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }, [toast, user, userProfile?.activeCompanyId]);
+
+  useEffect(() => {
+    void loadEntries();
+  }, [loadEntries]);
 
   const filteredAsientos = useMemo(() => {
     if (!asientos) return [];
@@ -205,6 +233,7 @@ export default function LibroDiarioPage() {
         title: 'Asiento revertido',
         description: 'Se ha creado un nuevo asiento para revertir la transacción.',
       });
+      await loadEntries();
     } catch (error: any) {
       toast({
         variant: 'destructive',
@@ -214,9 +243,36 @@ export default function LibroDiarioPage() {
     }
   };
 
-  const handleViewClick = (asiento: JournalEntry) => {
+  const handleViewClick = async (asiento: JournalEntry) => {
+    if (!userProfile?.activeCompanyId || !user) return;
+
     setSelectedAsiento(asiento);
     setIsViewModalOpen(true);
+    setIsLoadingDetail(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/accounting/entries/${encodeURIComponent(asiento.id)}?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo cargar el detalle del asiento.');
+      }
+      setSelectedAsiento((result?.entry ?? asiento) as JournalEntry);
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error al cargar detalle',
+        description: error.message || 'No se pudo cargar el detalle del asiento.',
+      });
+    } finally {
+      setIsLoadingDetail(false);
+    }
   };
 
   const formatDateHeader = (dateString: string) => {
@@ -620,7 +676,14 @@ export default function LibroDiarioPage() {
             <DialogHeader className="p-6 pb-0">
               <DialogTitle>Detalle del Asiento</DialogTitle>
             </DialogHeader>
-            <AsientoDetalle asiento={selectedAsiento} />
+            {isLoadingDetail ? (
+              <div className="space-y-4 p-6">
+                <div className="h-6 w-44 animate-pulse rounded bg-muted" />
+                <div className="h-40 animate-pulse rounded bg-muted" />
+              </div>
+            ) : (
+              <AsientoDetalle asiento={selectedAsiento} />
+            )}
             <DialogFooter className="gap-2 border-t p-4 sm:justify-end">
               <Button variant="outline" asChild className="rounded-[3px]" disabled>
                 <span className="cursor-not-allowed">

@@ -1,7 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
-import { collection, orderBy, query } from 'firebase/firestore';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bell, CheckCheck, CircleAlert, CircleCheck, Clock } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
@@ -9,7 +8,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { cn } from '@/lib/utils';
 
 type CompanyNotification = {
@@ -20,17 +18,15 @@ type CompanyNotification = {
   severity?: 'info' | 'warning' | 'critical' | string;
   isActive?: boolean;
   readBy?: string[];
-  createdAt?: {
-    seconds?: number;
-    _seconds?: number;
-  };
+  createdAt?: string | null;
 };
 
 function formatNotificationDate(value: CompanyNotification['createdAt']) {
-  const seconds = value?.seconds ?? value?._seconds;
-  if (!seconds) return 'Sin fecha';
+  if (!value) return 'Sin fecha';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return 'Sin fecha';
 
-  return new Date(seconds * 1000).toLocaleString('es-EC', {
+  return parsed.toLocaleString('es-EC', {
     year: 'numeric',
     month: 'short',
     day: '2-digit',
@@ -52,17 +48,36 @@ function severityClasses(severity?: string) {
 
 export default function NotificacionesPage() {
   const { user, userProfile } = useAuth();
-  const { firestore } = useFirebase();
+  const [notifications, setNotifications] = useState<CompanyNotification[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const notificationsQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(firestore, 'companies', userProfile.activeCompanyId, 'notifications'),
-      orderBy('createdAt', 'desc')
-    );
-  }, [firestore, userProfile?.activeCompanyId]);
+  const loadNotifications = useCallback(async () => {
+    if (!user || !userProfile?.activeCompanyId) {
+      setNotifications([]);
+      setIsLoading(false);
+      return;
+    }
 
-  const { data: notifications, isLoading } = useCollection<CompanyNotification>(notificationsQuery);
+    try {
+      setIsLoading(true);
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/notificaciones?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudieron cargar las notificaciones.');
+      }
+      setNotifications((result?.notifications ?? []) as CompanyNotification[]);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [user, userProfile?.activeCompanyId]);
+
+  useEffect(() => {
+    void loadNotifications();
+  }, [loadNotifications]);
 
   const activeNotifications = useMemo(
     () => (notifications ?? []).filter((notification) => notification.isActive !== false),
@@ -92,6 +107,16 @@ export default function NotificacionesPage() {
         notificationId,
       }),
     });
+    setNotifications((current) =>
+      current.map((notification) =>
+        notification.id === notificationId
+          ? {
+              ...notification,
+              readBy: Array.from(new Set([...(notification.readBy ?? []), user.uid])),
+            }
+          : notification
+      )
+    );
   };
 
   const markAllRead = async () => {
@@ -109,6 +134,17 @@ export default function NotificacionesPage() {
         notificationIds: unreadNotifications.map((notification) => notification.id),
       }),
     });
+    const unreadIds = new Set(unreadNotifications.map((notification) => notification.id));
+    setNotifications((current) =>
+      current.map((notification) =>
+        unreadIds.has(notification.id)
+          ? {
+              ...notification,
+              readBy: Array.from(new Set([...(notification.readBy ?? []), user.uid])),
+            }
+          : notification
+      )
+    );
   };
 
   return (

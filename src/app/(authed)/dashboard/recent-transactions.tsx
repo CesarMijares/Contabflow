@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { useMemo } from 'react';
-import { collection, limit, orderBy, query } from 'firebase/firestore';
 import { Plus } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -17,8 +16,6 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useAuth } from '@/contexts/auth-context';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 
 type Transaction = {
   id: string;
@@ -50,26 +47,13 @@ const formatStatus = (status: string) => {
   }
 };
 
-export function RecentTransactions() {
-  const { userProfile } = useAuth();
-  const { firestore } = useFirebase();
-
-  const transactionsQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(
-        firestore,
-        'companies',
-        userProfile.activeCompanyId,
-        'journal_entries'
-      ),
-      orderBy('date', 'desc'),
-      limit(5)
-    );
-  }, [firestore, userProfile?.activeCompanyId]);
-
-  const { data: transactions, isLoading } = useCollection<Transaction>(transactionsQuery);
-
+export function RecentTransactions({
+  transactions,
+  isLoading = false,
+}: {
+  transactions: Transaction[];
+  isLoading?: boolean;
+}) {
   const normalizedTransactions = useMemo(
     () =>
       (transactions ?? []).map((transaction) => ({

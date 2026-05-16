@@ -34,6 +34,17 @@ type DashboardMetric = {
   growthPercentage: number | null;
 };
 
+type DashboardTransaction = {
+  id: string;
+  description: string;
+  date: string;
+  status: 'POSTED' | 'DRAFT' | 'REVERSED' | string;
+  totals?: {
+    debe?: number;
+    haber?: number;
+  };
+};
+
 const numberValue = (value: unknown) => {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
@@ -55,6 +66,13 @@ export default function DashboardPage() {
     monthlyTransactions: 0,
     growthPercentage: null,
   });
+  const [monthlyStats, setMonthlyStats] = useState({
+    income: 0,
+    expenses: 0,
+    balance: 0,
+  });
+  const [recentTransactions, setRecentTransactions] = useState<DashboardTransaction[]>([]);
+  const [isDashboardSummaryLoading, setIsDashboardSummaryLoading] = useState(true);
   const [financialSnapshot, setFinancialSnapshot] = useState({
     receivables: 0,
     payables: 0,
@@ -80,27 +98,39 @@ export default function DashboardPage() {
 
   const loadDashboardSummary = useCallback(async () => {
     if (!user || !userProfile?.activeCompanyId) return;
-    const token = await user.getIdToken();
-    const response = await fetch(
-      `/api/dashboard/summary?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'No se pudo cargar el dashboard.');
 
-    setDashboardMetrics({
-      monthlyTransactions: result.monthlyTransactions ?? 0,
-      growthPercentage: result.growthPercentage ?? null,
-    });
-    setFinancialSnapshot({
-      receivables: result.receivables ?? 0,
-      payables: result.payables ?? 0,
-      netExpected: result.netExpected ?? 0,
-      monthCollections: result.monthCollections ?? 0,
-      monthPayments: result.monthPayments ?? 0,
-      pendingInvoices: result.pendingInvoices ?? 0,
-      pendingPurchases: result.pendingPurchases ?? 0,
-    });
+    try {
+      setIsDashboardSummaryLoading(true);
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/dashboard/summary?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo cargar el dashboard.');
+
+      setDashboardMetrics({
+        monthlyTransactions: result.monthlyTransactions ?? 0,
+        growthPercentage: result.growthPercentage ?? null,
+      });
+      setMonthlyStats({
+        income: result.currentMonthIncome ?? 0,
+        expenses: result.currentMonthExpenses ?? 0,
+        balance: result.currentMonthBalance ?? 0,
+      });
+      setRecentTransactions((result.recentTransactions ?? []) as DashboardTransaction[]);
+      setFinancialSnapshot({
+        receivables: result.receivables ?? 0,
+        payables: result.payables ?? 0,
+        netExpected: result.netExpected ?? 0,
+        monthCollections: result.monthCollections ?? 0,
+        monthPayments: result.monthPayments ?? 0,
+        pendingInvoices: result.pendingInvoices ?? 0,
+        pendingPurchases: result.pendingPurchases ?? 0,
+      });
+    } finally {
+      setIsDashboardSummaryLoading(false);
+    }
   }, [user, userProfile?.activeCompanyId]);
 
   useEffect(() => {
@@ -337,10 +367,13 @@ export default function DashboardPage() {
 
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
             <div className="space-y-8">
-              <StatsCards />
+              <StatsCards stats={monthlyStats} isLoading={isDashboardSummaryLoading} />
             </div>
             <div>
-              <RecentTransactions />
+              <RecentTransactions
+                transactions={recentTransactions}
+                isLoading={isDashboardSummaryLoading}
+              />
             </div>
           </div>
         </div>

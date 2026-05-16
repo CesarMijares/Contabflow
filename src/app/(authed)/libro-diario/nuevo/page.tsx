@@ -5,7 +5,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { collection, orderBy, query } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -35,7 +34,6 @@ import {
   saveJournalDraft,
 } from '@/services/accounting-service';
 import { useToast } from '@/hooks/use-toast';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 
 type Partida = {
   id: number;
@@ -104,9 +102,8 @@ function normalizeAccountNature(account: FirestoreAccount): 'DEBIT' | 'CREDIT' {
 export default function NuevoAsientoPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { userProfile } = useAuth();
+  const { userProfile, user } = useAuth();
   const { toast } = useToast();
-  const { firestore } = useFirebase();
   const activeCompanyId = userProfile?.activeCompanyId;
   const amountInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
@@ -118,6 +115,8 @@ export default function NuevoAsientoPage() {
   const [isLoadingSource, setIsLoadingSource] = useState(false);
   const [openComboboxId, setOpenComboboxId] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [rawAccounts, setRawAccounts] = useState<FirestoreAccount[]>([]);
+  const [isLoadingAccounts, setIsLoadingAccounts] = useState(true);
   const [partidas, setPartidas] = useState<Partida[]>([
     {
       id: 1,
@@ -139,24 +138,40 @@ export default function NuevoAsientoPage() {
     },
   ]);
 
-  const accountsQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) {
-      return null;
-    }
+  useEffect(() => {
+    const loadAccounts = async () => {
+      if (!activeCompanyId || !user) {
+        setRawAccounts([]);
+        setIsLoadingAccounts(false);
+        return;
+      }
 
-    return query(
-      collection(
-        firestore,
-        'companies',
-        userProfile.activeCompanyId,
-        'chart_of_accounts'
-      ),
-      orderBy('code')
-    );
-  }, [firestore, userProfile?.activeCompanyId]);
+      setIsLoadingAccounts(true);
+      try {
+        const token = await user.getIdToken();
+        const response = await fetch(`/api/plan-cuentas?companyId=${encodeURIComponent(activeCompanyId)}`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok) {
+          throw new Error(result?.error || 'No se pudo cargar el plan de cuentas.');
+        }
+        setRawAccounts((result?.cuentas ?? []) as FirestoreAccount[]);
+      } catch (error: any) {
+        toast({
+          variant: 'destructive',
+          title: 'Error al cargar cuentas',
+          description: error.message || 'No se pudo cargar el plan de cuentas.',
+        });
+      } finally {
+        setIsLoadingAccounts(false);
+      }
+    };
 
-  const { data: rawAccounts, isLoading: isLoadingAccounts } =
-    useCollection<FirestoreAccount>(accountsQuery);
+    void loadAccounts();
+  }, [activeCompanyId, toast, user]);
 
   const cuentasDisponibles = useMemo<AvailableAccount[]>(
     () =>

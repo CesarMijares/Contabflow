@@ -20,7 +20,6 @@ import {
   Undo2,
   XCircle,
 } from 'lucide-react';
-import { collection, orderBy, query } from 'firebase/firestore';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -53,7 +52,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import {
@@ -590,10 +588,15 @@ const downloadCsv = (filename: string, rows: string[][]) => {
 
 export default function AsientosPage() {
   const { userProfile, user } = useAuth();
-  const { firestore } = useFirebase();
   const { toast } = useToast();
   const activeCompanyId = userProfile?.activeCompanyId;
 
+  const [entries, setEntries] = useState<JournalEntry[]>([]);
+  const [chartAccounts, setChartAccounts] = useState<Account[]>([]);
+  const [closedPeriods, setClosedPeriods] = useState<ClosedPeriod[]>([]);
+  const [invoices, setInvoices] = useState<InvoiceSource[]>([]);
+  const [creditNotes, setCreditNotes] = useState<CreditNoteSource[]>([]);
+  const [loadingWorkbench, setLoadingWorkbench] = useState(true);
   const [templates, setTemplates] = useState<AccountingTemplate[]>([]);
   const [recurringEntries, setRecurringEntries] = useState<RecurringEntry[]>([]);
   const [loadingTemplates, setLoadingTemplates] = useState(true);
@@ -626,45 +629,43 @@ export default function AsientosPage() {
   const [validationDialogOpen, setValidationDialogOpen] = useState(false);
   const [validationTarget, setValidationTarget] = useState<ValidatedDraft | null>(null);
 
-  const entriesQuery = useMemoFirebase(() => {
-    if (!firestore || !activeCompanyId) return null;
-    return query(
-      collection(firestore, 'companies', activeCompanyId, 'journal_entries'),
-      orderBy('date', 'desc')
-    );
-  }, [firestore, activeCompanyId]);
+  const loadWorkbench = useCallback(async () => {
+    if (!activeCompanyId || !user) {
+      setEntries([]);
+      setChartAccounts([]);
+      setClosedPeriods([]);
+      setInvoices([]);
+      setCreditNotes([]);
+      setLoadingWorkbench(false);
+      return;
+    }
 
-  const accountsQuery = useMemoFirebase(() => {
-    if (!firestore || !activeCompanyId) return null;
-    return query(
-      collection(firestore, 'companies', activeCompanyId, 'chart_of_accounts'),
-      orderBy('code')
-    );
-  }, [firestore, activeCompanyId]);
-
-  const closedPeriodsQuery = useMemoFirebase(() => {
-    if (!firestore || !activeCompanyId) return null;
-    return query(collection(firestore, 'companies', activeCompanyId, 'closed_periods'));
-  }, [firestore, activeCompanyId]);
-
-  const invoicesQuery = useMemoFirebase(() => {
-    if (!firestore || !activeCompanyId) return null;
-    return query(
-      collection(firestore, 'companies', activeCompanyId, 'facturas'),
-      orderBy('createdAt', 'desc')
-    );
-  }, [firestore, activeCompanyId]);
-
-  const creditNotesQuery = useMemoFirebase(() => {
-    if (!firestore || !activeCompanyId) return null;
-    return query(collection(firestore, 'companies', activeCompanyId, 'notasCredito'));
-  }, [firestore, activeCompanyId]);
-
-  const { data: entries, isLoading: loadingEntries } = useCollection<JournalEntry>(entriesQuery);
-  const { data: chartAccounts, isLoading: loadingAccounts } = useCollection<Account>(accountsQuery);
-  const { data: closedPeriods } = useCollection<ClosedPeriod>(closedPeriodsQuery);
-  const { data: invoices } = useCollection<InvoiceSource>(invoicesQuery);
-  const { data: creditNotes } = useCollection<CreditNoteSource>(creditNotesQuery);
+    try {
+      setLoadingWorkbench(true);
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/accounting/workbench?companyId=${encodeURIComponent(activeCompanyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo cargar el centro de asientos.');
+      }
+      setEntries((result?.entries ?? []) as JournalEntry[]);
+      setChartAccounts((result?.accounts ?? []) as Account[]);
+      setClosedPeriods((result?.closedPeriods ?? []) as ClosedPeriod[]);
+      setInvoices((result?.invoices ?? []) as InvoiceSource[]);
+      setCreditNotes((result?.creditNotes ?? []) as CreditNoteSource[]);
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error',
+        description: error.message || 'No se pudo cargar el centro de asientos.',
+      });
+    } finally {
+      setLoadingWorkbench(false);
+    }
+  }, [activeCompanyId, toast, user]);
 
   const loadTemplates = useCallback(async () => {
     if (!activeCompanyId || !user) {
@@ -727,13 +728,17 @@ export default function AsientosPage() {
   }, [activeCompanyId, toast, user]);
 
   useEffect(() => {
+    void loadWorkbench();
     void loadTemplates();
     void loadRecurring();
-  }, [loadTemplates, loadRecurring]);
+  }, [loadWorkbench, loadTemplates, loadRecurring]);
 
   useEffect(() => {
     setSelectedDraftIds([]);
   }, [entries]);
+
+  const loadingEntries = loadingWorkbench;
+  const loadingAccounts = loadingWorkbench;
 
   const drafts = useMemo(
     () => (entries ?? []).filter((entry) => entry.status === 'DRAFT'),
@@ -1180,6 +1185,7 @@ export default function AsientosPage() {
         title: 'Borrador publicado',
         description: 'El asiento fue contabilizado correctamente.',
       });
+      await loadWorkbench();
     } catch (error: any) {
       toast({
         variant: 'destructive',
@@ -1201,6 +1207,7 @@ export default function AsientosPage() {
         title: 'Borrador eliminado',
         description: 'El borrador fue eliminado correctamente.',
       });
+      await loadWorkbench();
     } catch (error: any) {
       toast({
         variant: 'destructive',
@@ -1221,6 +1228,7 @@ export default function AsientosPage() {
         title: 'Asiento revertido',
         description: 'Se registró el asiento de reverso correctamente.',
       });
+      await loadWorkbench();
     } catch (error: any) {
       toast({
         variant: 'destructive',
@@ -1255,6 +1263,7 @@ export default function AsientosPage() {
       }
 
       setSelectedDraftIds([]);
+      await loadWorkbench();
       toast({
         title: 'Publicación masiva finalizada',
         description:
@@ -1282,6 +1291,7 @@ export default function AsientosPage() {
         }
       }
       setSelectedDraftIds([]);
+      await loadWorkbench();
       toast({
         title: 'Eliminación masiva finalizada',
         description: `Se eliminaron ${success} borradores.`,
@@ -1339,6 +1349,7 @@ export default function AsientosPage() {
         }
       }
       setSelectedAutomaticIds([]);
+      await loadWorkbench();
       toast({
         title: 'Reversión masiva finalizada',
         description: `Se revirtieron ${success} asientos automáticos.`,
