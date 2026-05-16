@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { collection, getDocs, orderBy, query } from 'firebase/firestore';
 import {
   AlertTriangle,
   CalendarDays,
@@ -46,7 +45,6 @@ import {
 } from '@/components/ui/table';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
-import { db } from '@/lib/firebase';
 import { evaluateAccess } from '@/lib/access-control';
 
 type Purchase = {
@@ -184,31 +182,29 @@ export default function CuentasPorPagarPage() {
 
     setLoading(true);
     try {
-      const [purchasesSnap, accountsSnap] = await Promise.all([
-        getDocs(query(collection(db, 'companies', companyId, 'compras'), orderBy('createdAt', 'desc'))),
-        getDocs(query(collection(db, 'companies', companyId, 'chart_of_accounts'), orderBy('code'))),
-      ]);
+      if (!user) {
+        setPurchases([]);
+        setAccounts([]);
+        return;
+      }
 
-      setPurchases(
-        purchasesSnap.docs.map((item) => ({
-          id: item.id,
-          ...(item.data() as Omit<Purchase, 'id'>),
-        }))
-      );
-      setAccounts(
-        accountsSnap.docs.map((item) => ({
-          id: item.id,
-          code: item.data().code ?? item.id,
-          name: item.data().name ?? '',
-          type: item.data().type ?? '',
-          isActive: item.data().isActive !== false,
-          acceptsEntries: item.data().acceptsEntries,
-        }))
-      );
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/accounts-payable/list?companyId=${encodeURIComponent(companyId)}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo cargar cuentas por pagar.');
+      }
+
+      setPurchases((result?.purchases ?? []) as Purchase[]);
+      setAccounts((result?.accounts ?? []) as Account[]);
     } finally {
       setLoading(false);
     }
-  }, [companyId]);
+  }, [companyId, user]);
 
   useEffect(() => {
     void loadData();
