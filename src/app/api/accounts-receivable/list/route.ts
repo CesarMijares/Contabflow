@@ -1,0 +1,75 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
+
+const clean = (value: unknown) => String(value ?? '').trim();
+
+export async function GET(request: NextRequest) {
+  try {
+    const authHeader = request.headers.get('authorization');
+    if (!authHeader?.startsWith('Bearer ')) {
+      return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
+    }
+
+    const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
+    const companyId = clean(request.nextUrl.searchParams.get('companyId'));
+
+    if (!companyId) {
+      return NextResponse.json({ error: 'Empresa obligatoria.' }, { status: 400 });
+    }
+
+    await requireCompanyRole(
+      companyId,
+      decoded.uid,
+      ['owner', 'admin', 'accountant', 'contador'],
+      'Tu rol no permite consultar cuentas por cobrar.'
+    );
+    await requireCompanyPlan(companyId, 'basic', 'Cuentas por Cobrar', 'consultar saldos por cobrar');
+
+    const companyRef = adminDb.collection('companies').doc(companyId);
+    const [invoicesSnap, accountsSnap] = await Promise.all([
+      companyRef.collection('facturas').orderBy('createdAt', 'desc').get(),
+      companyRef.collection('chart_of_accounts').orderBy('code').get(),
+    ]);
+
+    const invoices = invoicesSnap.docs.map((docSnap) => {
+      const data = docSnap.data();
+
+      return {
+        id: docSnap.id,
+        clienteId: clean(data.clienteId),
+        clienteNombre: clean(data.clienteNombre),
+        clienteIdentificacion: clean(data.clienteIdentificacion),
+        fechaEmision: clean(data.fechaEmision),
+        numero: clean(data.numero) || null,
+        estado: clean(data.estado),
+        estadoPago: clean(data.estadoPago),
+        estadoSRI: clean(data.estadoSRI),
+        total: Number(data.total ?? 0),
+        cobrosTotal: Number(data.cobrosTotal ?? 0),
+        saldoPendiente:
+          data.saldoPendiente == null ? undefined : Number(data.saldoPendiente ?? 0),
+      };
+    });
+
+    const accounts = accountsSnap.docs.map((docSnap) => {
+      const data = docSnap.data();
+
+      return {
+        id: docSnap.id,
+        code: clean(data.code) || docSnap.id,
+        name: clean(data.name),
+        type: clean(data.type),
+        isActive: data.isActive !== false,
+        acceptsEntries: data.acceptsEntries,
+      };
+    });
+
+    return NextResponse.json({ invoices, accounts });
+  } catch (error: any) {
+    return NextResponse.json(
+      { error: error.message || 'No se pudo cargar cuentas por cobrar.' },
+      { status: 500 }
+    );
+  }
+}
