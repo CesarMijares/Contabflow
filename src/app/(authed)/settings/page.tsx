@@ -1,10 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { doc } from 'firebase/firestore';
+import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Building, CalendarDays, CreditCard, Save, User } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
-import { useDoc, useFirebase, useMemoFirebase } from '@/firebase';
 import { formatPlanName } from '@/lib/access-control';
 import { formatPlanDate, getRemainingPlanDays, isPlanExpired } from '@/lib/billing';
 import { SidebarTrigger } from '@/components/ui/sidebar';
@@ -25,15 +24,38 @@ type Company = {
 };
 
 export default function SettingsPage() {
-  const { userProfile } = useAuth();
-  const { firestore } = useFirebase();
+  const { user, userProfile } = useAuth();
+  const [company, setCompany] = useState<Company | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const companyDocRef = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return doc(firestore, 'companies', userProfile.activeCompanyId);
-  }, [firestore, userProfile?.activeCompanyId]);
+  const loadCompany = useCallback(async () => {
+    if (!user || !userProfile?.activeCompanyId) {
+      setCompany(null);
+      setIsLoading(false);
+      return;
+    }
 
-  const { data: company, isLoading } = useDoc<Company>(companyDocRef);
+    try {
+      setIsLoading(true);
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/app-shell?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo cargar la empresa activa.');
+      }
+      setCompany(result.company as Company);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [user, userProfile?.activeCompanyId]);
+
+  useEffect(() => {
+    void loadCompany();
+  }, [loadCompany]);
+
   const remainingDays = getRemainingPlanDays(company?.planExpiresAt);
   const expired = isPlanExpired(company?.planExpiresAt);
 

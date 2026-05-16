@@ -49,8 +49,12 @@ export async function GET(request: NextRequest) {
       company: {
         id: companySnap.id,
         name: clean(company.name),
+        ruc: clean(company.ruc),
+        currency: clean(company.currency) || 'USD',
         plan: clean(company.plan) || 'trial',
+        planActivatedAt: serializeTimestamp(company.planActivatedAt),
         planExpiresAt: serializeTimestamp(company.planExpiresAt),
+        subscriptionStatus: clean(company.subscriptionStatus) || 'trialing',
       },
       notifications: notificationsSnap.docs.map((docSnap) => {
         const data = docSnap.data();
