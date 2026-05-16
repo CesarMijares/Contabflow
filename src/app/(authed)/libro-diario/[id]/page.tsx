@@ -3,52 +3,58 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { doc, getDoc } from 'firebase/firestore';
 import { ArrowLeft, FileSearch } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
-import { useFirebase } from '@/firebase';
 import { AsientoDetalle, type JournalEntry } from '../asiento-detalle';
 
 export default function LibroDiarioDetallePage() {
   const params = useParams<{ id: string }>();
   const entryId = typeof params?.id === 'string' ? params.id : '';
-  const { userProfile } = useAuth();
-  const { firestore } = useFirebase();
+  const { userProfile, user } = useAuth();
 
   const [asiento, setAsiento] = useState<JournalEntry | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const loadEntry = async () => {
-      if (!firestore || !userProfile?.activeCompanyId || !entryId) {
+      if (!user || !userProfile?.activeCompanyId || !entryId) {
         setLoading(false);
         return;
       }
 
       try {
-        const snapshot = await getDoc(
-          doc(firestore, 'companies', userProfile.activeCompanyId, 'journal_entries', entryId)
+        setLoading(true);
+        const token = await user.getIdToken();
+        const response = await fetch(
+          `/api/accounting/entries/${encodeURIComponent(entryId)}?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
         );
+        const result = await response.json().catch(() => null);
 
-        if (snapshot.exists()) {
-          setAsiento({
-            id: snapshot.id,
-            ...(snapshot.data() as Omit<JournalEntry, 'id'>),
-          });
-        } else {
+        if (response.status === 404) {
           setAsiento(null);
+          return;
         }
+        if (!response.ok) {
+          throw new Error(result?.error || 'No se pudo cargar el asiento.');
+        }
+
+        setAsiento((result?.entry ?? null) as JournalEntry | null);
       } finally {
         setLoading(false);
       }
     };
 
     void loadEntry();
-  }, [entryId, firestore, userProfile?.activeCompanyId]);
+  }, [entryId, user, userProfile?.activeCompanyId]);
 
   return (
     <div className="flex h-full flex-col bg-background">

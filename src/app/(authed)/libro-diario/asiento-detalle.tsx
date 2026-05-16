@@ -5,10 +5,6 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
-import { useAuth } from '@/contexts/auth-context';
-import { collection, query, where } from 'firebase/firestore';
-import { Skeleton } from '@/components/ui/skeleton';
 
 export type JournalEntry = {
   id: string;
@@ -18,6 +14,7 @@ export type JournalEntry = {
   ref?: { module: string; operationId: string };
   totals: { debe: number; haber: number };
   createdAt: any;
+  lines?: JournalLine[];
 };
 
 export type JournalLine = {
@@ -41,18 +38,7 @@ const statusLabels: Record<JournalEntry['status'], string> = {
 };
 
 export function AsientoDetalle({ asiento }: AsientoDetalleProps) {
-  const { userProfile } = useAuth();
-  const { firestore } = useFirebase();
-
-  const linesQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(firestore, 'companies', userProfile.activeCompanyId, 'journal_lines'),
-      where('entryId', '==', asiento.id)
-    );
-  }, [firestore, userProfile?.activeCompanyId, asiento.id]);
-
-  const { data: lines, isLoading } = useCollection<JournalLine>(linesQuery);
+  const lines = asiento.lines ?? [];
 
   const formatCurrency = (value: number) => {
     return value !== 0
@@ -71,10 +57,11 @@ export function AsientoDetalle({ asiento }: AsientoDetalleProps) {
     }
   };
 
-  const formatDateTime = (timestamp?: { toDate: () => Date }) => {
+  const formatDateTime = (timestamp?: { toDate?: () => Date } | string | null) => {
     if (!timestamp) return '';
     try {
-      return format(timestamp.toDate(), 'dd/MM/yyyy HH:mm');
+      const date = typeof timestamp === 'string' ? new Date(timestamp) : timestamp.toDate?.();
+      return date ? format(date, 'dd/MM/yyyy HH:mm') : '';
     } catch {
       return '';
     }
@@ -122,22 +109,14 @@ export function AsientoDetalle({ asiento }: AsientoDetalleProps) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading
-                  ? Array.from({ length: 3 }).map((_, i) => (
-                      <TableRow key={i}>
-                        <TableCell colSpan={4}>
-                          <Skeleton className="h-5 w-full" />
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  : lines?.map((item) => (
-                      <TableRow key={item.id}>
-                        <TableCell className="font-mono text-xs">{item.accountCode}</TableCell>
-                        <TableCell>{item.accountName}</TableCell>
-                        <TableCell className="text-right font-mono">{formatCurrency(item.debe)}</TableCell>
-                        <TableCell className="text-right font-mono">{formatCurrency(item.haber)}</TableCell>
-                      </TableRow>
-                    ))}
+                {lines.map((item) => (
+                  <TableRow key={item.id}>
+                    <TableCell className="font-mono text-xs">{item.accountCode}</TableCell>
+                    <TableCell>{item.accountName}</TableCell>
+                    <TableCell className="text-right font-mono">{formatCurrency(item.debe)}</TableCell>
+                    <TableCell className="text-right font-mono">{formatCurrency(item.haber)}</TableCell>
+                  </TableRow>
+                ))}
               </TableBody>
               <tfoot>
                 <TableRow className="bg-muted/50 font-bold text-foreground hover:bg-muted/50">
