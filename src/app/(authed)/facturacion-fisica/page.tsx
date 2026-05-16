@@ -13,14 +13,6 @@ import {
   ShoppingCart,
   Trash2,
 } from 'lucide-react';
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  orderBy,
-  query,
-} from 'firebase/firestore';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -53,7 +45,6 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Separator } from '@/components/ui/separator';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
-import { db } from '@/lib/firebase';
 import { ProductImageThumbnail } from '@/components/product-image-thumbnail';
 
 type Cliente = {
@@ -127,11 +118,6 @@ const normalize = (value: string) =>
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
 
-const numberValue = (value: unknown) => {
-  const parsed = Number(value ?? 0);
-  return Number.isFinite(parsed) ? parsed : 0;
-};
-
 const getProductVatRate = (producto: ProductoCatalogo, defaultRate: number) => {
   const rawRate = String(producto.tarifa_iva ?? '').toUpperCase();
   if (rawRate === '0' || rawRate === 'NOO' || rawRate === 'EXE') return 0;
@@ -188,40 +174,27 @@ export default function PuntoVentaPage() {
 
     setIsLoadingData(true);
     try {
-      const [clientesSnap, productosSnap, configSnap] = await Promise.all([
-        getDocs(query(collection(db, 'companies', companyId, 'clientes'), orderBy('nombre'))),
-        getDocs(query(collection(db, 'companies', companyId, 'productos'), orderBy('nombre'))),
-        getDoc(doc(db, 'companies', companyId, 'config', 'facturacion_fisica')),
-      ]);
+      if (!user) {
+        setClientes([]);
+        setProductosCatalogo([]);
+        setPosConfig(DEFAULT_POS_CONFIG);
+        return;
+      }
 
-      const loadedConfig = configSnap.exists()
-        ? ({ ...DEFAULT_POS_CONFIG, ...configSnap.data() } as Required<PosConfig>)
-        : DEFAULT_POS_CONFIG;
-      setPosConfig(loadedConfig);
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/facturacion-fisica/data?companyId=${encodeURIComponent(companyId)}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudieron cargar datos POS.');
+      }
 
-      setClientes(
-        clientesSnap.docs.map((docSnap) => ({
-          id: docSnap.id,
-          nombre: docSnap.data().nombre ?? docSnap.data().razon_social ?? '',
-          ruc: docSnap.data().ruc ?? '',
-          telefono: docSnap.data().telefono ?? '',
-          direccion: docSnap.data().direccion ?? '',
-        }))
-      );
-
-      setProductosCatalogo(
-        productosSnap.docs.map((docSnap) => ({
-          id: docSnap.id,
-          codigo_principal: docSnap.data().codigo_principal ?? docSnap.data().codigo ?? docSnap.id,
-          nombre: docSnap.data().nombre ?? '',
-          categoria_nombre: docSnap.data().categoria_nombre ?? docSnap.data().categoria ?? '',
-          unidad_medida: docSnap.data().unidad_medida ?? 'unidad',
-          cantidad: numberValue(docSnap.data().cantidad),
-          precio_unitario: numberValue(docSnap.data().precio_unitario),
-          tarifa_iva: docSnap.data().tarifa_iva ?? '',
-          image_pathname: docSnap.data().image_pathname ?? null,
-        }))
-      );
+      setPosConfig({ ...DEFAULT_POS_CONFIG, ...(result?.config ?? {}) } as Required<PosConfig>);
+      setClientes((result?.clientes ?? []) as Cliente[]);
+      setProductosCatalogo((result?.productos ?? []) as ProductoCatalogo[]);
 
     } catch (error) {
       console.error('Error cargando POS:', error);
@@ -233,7 +206,7 @@ export default function PuntoVentaPage() {
     } finally {
       setIsLoadingData(false);
     }
-  }, [companyId, toast]);
+  }, [companyId, toast, user]);
 
   useEffect(() => {
     loadData();
