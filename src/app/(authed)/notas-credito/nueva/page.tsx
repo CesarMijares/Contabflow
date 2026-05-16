@@ -11,8 +11,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { AlertCircle, ArrowLeft, Plus, Trash2, Save, FileText, Calculator } from 'lucide-react';
-import { collection, getDocs, query } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { format } from 'date-fns';
 
@@ -58,11 +56,30 @@ export default function NuevaNotaCreditoPage() {
 
   const loadClientes = useCallback(async () => {
     if (!userProfile?.activeCompanyId) return;
+    if (!user) {
+      setClientes([]);
+      return;
+    }
+
     try {
-      const clientesRef = collection(db, 'companies', userProfile.activeCompanyId, 'clientes');
-      const snapshot = await getDocs(query(clientesRef));
-      const clientesData = snapshot.docs.map((item) => ({ id: item.id, ...item.data() })) as Cliente[];
-      setClientes(clientesData);
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/clientes/list?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudieron cargar los clientes');
+      }
+
+      setClientes(
+        ((result?.clientes ?? []) as any[]).map((cliente) => ({
+          id: String(cliente.id ?? ''),
+          nombre: String(cliente.nombre ?? cliente.razon_social ?? ''),
+          identificacion: String(cliente.identificacion ?? cliente.ruc ?? ''),
+        }))
+      );
     } catch (error) {
       console.error('Error cargando clientes:', error);
       toast({
@@ -71,7 +88,7 @@ export default function NuevaNotaCreditoPage() {
         description: 'No se pudieron cargar los clientes',
       });
     }
-  }, [toast, userProfile?.activeCompanyId]);
+  }, [toast, user, userProfile?.activeCompanyId]);
 
   useEffect(() => {
     if (userProfile?.activeCompanyId) {

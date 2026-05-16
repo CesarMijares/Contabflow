@@ -1,0 +1,68 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
+
+const clean = (value: unknown) => String(value ?? '').trim();
+
+function serializeDate(value: any) {
+  if (!value) return new Date().toISOString();
+  if (typeof value.toDate === 'function') return value.toDate().toISOString();
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'string') {
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
+  }
+  return new Date().toISOString();
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const authHeader = request.headers.get('authorization');
+    if (!authHeader?.startsWith('Bearer ')) {
+      return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
+    }
+
+    const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
+    const companyId = clean(request.nextUrl.searchParams.get('companyId'));
+
+    if (!companyId) {
+      return NextResponse.json({ error: 'Empresa obligatoria.' }, { status: 400 });
+    }
+
+    await requireCompanyRole(
+      companyId,
+      decoded.uid,
+      ['owner', 'admin', 'accountant', 'contador'],
+      'Tu rol no permite consultar notas de credito.'
+    );
+    await requireCompanyPlan(companyId, 'basic', 'Notas de credito', 'consultar notas de credito');
+
+    const snap = await adminDb
+      .collection('companies')
+      .doc(companyId)
+      .collection('notasCredito')
+      .orderBy('fecha', 'desc')
+      .get();
+
+    const notas = snap.docs.map((docSnap) => {
+      const data = docSnap.data();
+
+      return {
+        id: docSnap.id,
+        numero: clean(data.numero),
+        fecha: serializeDate(data.fecha),
+        clienteNombre: clean(data.clienteNombre),
+        concepto: clean(data.concepto),
+        total: Number(data.total ?? 0),
+        estado: clean(data.estado) || 'borrador',
+      };
+    });
+
+    return NextResponse.json({ notas });
+  } catch (error: any) {
+    return NextResponse.json(
+      { error: error.message || 'No se pudieron cargar las notas de credito.' },
+      { status: 500 }
+    );
+  }
+}

@@ -12,8 +12,6 @@ import { Badge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { FileMinus, Plus, Search, MoreVertical, Eye, Edit, Trash2, FileText, AlertCircle } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { collection, query, getDocs } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
 import {
   endOfDay,
   endOfMonth,
@@ -55,15 +53,28 @@ export default function NotasCreditoPage() {
 
   const loadNotas = useCallback(async () => {
     if (!userProfile?.activeCompanyId) return;
+    if (!user) {
+      setNotas([]);
+      setLoading(false);
+      return;
+    }
 
     try {
       setLoading(true);
-      const notasRef = collection(db, 'companies', userProfile.activeCompanyId, 'notasCredito');
-      const snapshot = await getDocs(query(notasRef));
-      const notasData = snapshot.docs.map((item) => ({
-        id: item.id,
-        ...item.data(),
-        fecha: item.data().fecha?.toDate?.() || new Date(item.data().fecha || Date.now()),
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/notas-credito/list?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudieron cargar las notas de credito');
+      }
+
+      const notasData = ((result?.notas ?? []) as Array<Omit<NotaCredito, 'fecha'> & { fecha: string }>).map((nota) => ({
+        ...nota,
+        fecha: new Date(nota.fecha || Date.now()),
       })) as NotaCredito[];
 
       notasData.sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
@@ -78,7 +89,7 @@ export default function NotasCreditoPage() {
     } finally {
       setLoading(false);
     }
-  }, [toast, userProfile?.activeCompanyId]);
+  }, [toast, user, userProfile?.activeCompanyId]);
 
   useEffect(() => {
     if (userProfile?.activeCompanyId) {
