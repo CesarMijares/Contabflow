@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Search,
@@ -31,8 +31,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
-import { collection, orderBy, query } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 
 type Proveedor = {
@@ -49,18 +47,43 @@ type Proveedor = {
 export default function ProveedoresPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const { userProfile, user } = useAuth();
-  const { firestore } = useFirebase();
   const { toast } = useToast();
+  const [proveedores, setProveedores] = useState<Proveedor[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const proveedoresQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return query(
-      collection(firestore, 'companies', userProfile.activeCompanyId, 'proveedores'),
-      orderBy('nombre')
-    );
-  }, [firestore, userProfile?.activeCompanyId]);
+  const loadProveedores = useCallback(async () => {
+    if (!user || !userProfile?.activeCompanyId) {
+      setProveedores([]);
+      setIsLoading(false);
+      return;
+    }
 
-  const { data: proveedores, isLoading } = useCollection<Proveedor>(proveedoresQuery);
+    try {
+      setIsLoading(true);
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/proveedores?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudieron cargar los proveedores.');
+      }
+      setProveedores((result?.proveedores ?? []) as Proveedor[]);
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error al cargar',
+        description: error.message || 'No se pudieron cargar los proveedores.',
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  }, [toast, user, userProfile?.activeCompanyId]);
+
+  useEffect(() => {
+    void loadProveedores();
+  }, [loadProveedores]);
 
   const filteredProveedores = useMemo(() => {
     const normalizedTerm = searchTerm.trim().toLowerCase();
@@ -96,6 +119,7 @@ export default function ProveedoresPage() {
         title: 'Proveedor eliminado',
         description: `${proveedor.nombre} fue eliminado correctamente.`,
       });
+      await loadProveedores();
     } catch (error: any) {
       toast({
         variant: 'destructive',
