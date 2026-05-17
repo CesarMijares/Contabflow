@@ -159,15 +159,22 @@ service cloud.firestore {
         );
     }
 
+    function wizardNotWrittenByClient() {
+      return !('wizard' in request.resource.data) ||
+        ('wizard' in resource.data && request.resource.data.wizard == resource.data.wizard);
+    }
+
     match /users/{userId} {
       allow read: if signedIn() && request.auth.uid == userId;
 
       allow create: if signedIn() &&
         request.auth.uid == userId &&
+        !('wizard' in request.resource.data) &&
         (!('status' in request.resource.data) || request.resource.data.status == 'active');
 
       allow update: if signedIn() &&
         request.auth.uid == userId &&
+        wizardNotWrittenByClient() &&
         roleMatchesActiveMembership(request.resource.data) &&
         (
           (!('companyIds' in resource.data) && !('companyIds' in request.resource.data)) ||

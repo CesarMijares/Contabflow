@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 const makeDoc = (id, data) => ({
@@ -782,5 +783,14 @@ describe('critical accounting API contracts', () => {
     assert.equal(sriWorkbenchStatusMessage('loaded'), 'Hoja de trabajo cargada desde API segura.');
     assert.equal(sriWorkbenchStatusMessage('saved'), 'Formulario guardado por API segura.');
     assert.equal(sriWorkbenchStatusMessage('error'), 'No se pudo guardar el formulario.');
+  });
+
+  it('keeps user wizard fields write-protected from client rules', () => {
+    const rules = readFileSync('firestore.rules', 'utf8');
+
+    assert.match(rules, /function wizardNotWrittenByClient\(\)/);
+    assert.match(rules, /!\('wizard' in request\.resource\.data\)/);
+    assert.match(rules, /request\.resource\.data\.wizard == resource\.data\.wizard/);
+    assert.match(rules, /wizardNotWrittenByClient\(\) &&/);
   });
 });
