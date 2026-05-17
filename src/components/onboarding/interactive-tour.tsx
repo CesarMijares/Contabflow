@@ -3,11 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { X, ArrowLeft, ArrowRight, Ban, Sparkles } from 'lucide-react';
-import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { useAuth } from '@/contexts/auth-context';
-import { useFirebase } from '@/firebase';
 
 type TourStep = {
   id: string;
@@ -28,49 +26,49 @@ const TOUR_STEPS: TourStep[] = [
     selector: '[data-tour="dashboard-welcome"]',
     title: 'Bienvenida',
     description:
-      'Aquí tienes un resumen rápido del estado del sistema y accesos directos para arrancar.',
+      'Aqui tienes un resumen rapido del estado del sistema y accesos directos para arrancar.',
   },
   {
     id: 'sidebar-dashboard',
     selector: '[data-tour="sidebar-dashboard"]',
     title: 'Resumen',
     description:
-      'Desde aquí vuelves al panel principal para revisar métricas, actividad y accesos frecuentes.',
+      'Desde aqui vuelves al panel principal para revisar metricas, actividad y accesos frecuentes.',
   },
   {
     id: 'sidebar-plan',
     selector: '[data-tour="sidebar-plan-cuentas"]',
     title: 'Plan de cuentas',
     description:
-      'Aquí defines la estructura contable de la empresa. Es la base para libro diario, tesorería, inventario y producción.',
+      'Aqui defines la estructura contable de la empresa. Es la base para libro diario, tesoreria, inventario y produccion.',
   },
   {
     id: 'sidebar-diary',
     selector: '[data-tour="sidebar-libro-diario"]',
     title: 'Libro diario',
     description:
-      'Aquí registras y consultas los asientos contables cronológicos, incluyendo reversión y validación.',
+      'Aqui registras y consultas los asientos contables cronologicos, incluyendo reversion y validacion.',
   },
   {
     id: 'sidebar-inventory',
     selector: '[data-tour="sidebar-inventario"]',
     title: 'Inventario',
     description:
-      'Aquí gestionas productos, costos, categorías y unidades base que luego se usan en producción y facturación.',
+      'Aqui gestionas productos, costos, categorias y unidades base que luego se usan en produccion y facturacion.',
   },
   {
     id: 'dashboard-metrics',
     selector: '[data-tour="dashboard-metrics"]',
-    title: 'Métricas clave',
+    title: 'Metricas clave',
     description:
       'Estas tarjetas muestran el pulso financiero del negocio y te permiten detectar actividad, crecimiento y carga operativa.',
   },
   {
     id: 'header-help',
     selector: '[data-tour="header-help"]',
-    title: 'Ayuda rápida',
+    title: 'Ayuda rapida',
     description:
-      'Si necesitas volver a ver esta visita después, puedes abrirla manualmente desde este botón.',
+      'Si necesitas volver a ver esta visita despues, puedes abrirla manualmente desde este boton.',
   },
 ];
 
@@ -87,7 +85,6 @@ function setStoredDecision(value: 'completed' | 'dismissed') {
 export function InteractiveTour({ manualOpenSignal = 0 }: { manualOpenSignal?: number }) {
   const pathname = usePathname();
   const { user, userProfile } = useAuth();
-  const { firestore } = useFirebase();
 
   const [isOpen, setIsOpen] = useState(false);
   const [isManual, setIsManual] = useState(false);
@@ -144,18 +141,23 @@ export function InteractiveTour({ manualOpenSignal = 0 }: { manualOpenSignal?: n
 
   const persistDecision = useCallback(
     async (field: 'interactiveTourDismissedAt' | 'interactiveTourCompletedAt') => {
-      if (!firestore || !user) return;
-      await setDoc(
-        doc(firestore, 'users', user.uid),
-        {
-          wizard: {
-            [field]: serverTimestamp(),
-          },
+      if (!user) return;
+      const token = await user.getIdToken();
+      const response = await fetch('/api/onboarding/tour', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
         },
-        { merge: true }
-      );
+        body: JSON.stringify({ field }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => null);
+        throw new Error(errorData?.error || 'No se pudo guardar el estado del recorrido.');
+      }
     },
-    [firestore, user]
+    [user]
   );
 
   const handleDismissForever = useCallback(async () => {
@@ -254,7 +256,7 @@ export function InteractiveTour({ manualOpenSignal = 0 }: { manualOpenSignal?: n
               <Sparkles className="h-4 w-4" />
               <span>
                 Paso {currentStepIndex + 1} de {resolvedSteps.length}
-                {isManual ? ' · recorrido manual' : ''}
+                {isManual ? ' - recorrido manual' : ''}
               </span>
             </div>
             <CardTitle className="text-lg">{currentStep.title}</CardTitle>
@@ -267,7 +269,7 @@ export function InteractiveTour({ manualOpenSignal = 0 }: { manualOpenSignal?: n
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">{currentStep.description}</p>
           <div className="rounded-[6px] bg-slate-50 px-3 py-2 text-xs text-slate-600">
-            Puedes cerrar este recorrido ahora, terminarlo completo o desactivarlo para no verlo otra vez automáticamente.
+            Puedes cerrar este recorrido ahora, terminarlo completo o desactivarlo para no verlo otra vez automaticamente.
           </div>
         </CardContent>
 
@@ -275,7 +277,7 @@ export function InteractiveTour({ manualOpenSignal = 0 }: { manualOpenSignal?: n
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" onClick={handleDismissForever}>
               <Ban className="mr-2 h-4 w-4" />
-              No mostrar más
+              No mostrar mas
             </Button>
             <Button variant="ghost" size="sm" onClick={handleClose}>
               Omitir
@@ -290,7 +292,7 @@ export function InteractiveTour({ manualOpenSignal = 0 }: { manualOpenSignal?: n
               disabled={currentStepIndex === 0}
             >
               <ArrowLeft className="mr-2 h-4 w-4" />
-              Atrás
+              Atras
             </Button>
 
             {isLastStep ? (

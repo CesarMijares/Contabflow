@@ -1,30 +1,32 @@
 'use client';
 
 import { initializeFirebase } from '@/firebase/init';
-import { doc, setDoc } from 'firebase/firestore';
 
 export async function saveCompanyWizardStep(step: number, payload: any) {
-  const { auth, firestore } = initializeFirebase();
+  const { auth } = initializeFirebase();
   const user = auth.currentUser;
 
   if (!user) {
     throw new Error('Usuario no autenticado.');
   }
 
-  const userRef = doc(firestore, 'users', user.uid);
+  const token = await user.getIdToken();
 
-  await setDoc(
-    userRef,
-    {
-      wizard: {
-        step,
-        data: payload,
-      },
+  const response = await fetch('/api/company/wizard', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
     },
-    { merge: true }
-  );
+    body: JSON.stringify({ step, payload }),
+  });
 
-  return { success: true };
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => null);
+    throw new Error(errorData?.error || 'No se pudo guardar el avance del asistente.');
+  }
+
+  return response.json();
 }
 
 interface CompanyData {
