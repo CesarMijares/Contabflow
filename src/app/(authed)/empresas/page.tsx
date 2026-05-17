@@ -111,7 +111,7 @@ function formatDate(value: unknown) {
 export default function EmpresasPage() {
   const router = useRouter();
   const { toast } = useToast();
-  const { user, userProfile, isLoading: isAuthLoading } = useAuth();
+  const { user, userProfile, isLoading: isAuthLoading, refreshUserProfile } = useAuth();
 
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
@@ -244,6 +244,7 @@ export default function EmpresasPage() {
         title: 'Empresa activa actualizada',
         description: 'El sistema trabajara con la empresa seleccionada.',
       });
+      await refreshUserProfile();
       router.push('/dashboard');
       router.refresh();
     } catch (error: any) {

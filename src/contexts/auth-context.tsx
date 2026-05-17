@@ -1,6 +1,13 @@
-﻿'use client';
+'use client';
 
-import React, { createContext, useContext, ReactNode } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  ReactNode,
+  useEffect,
+  useState,
+} from 'react';
 import { useRouter } from 'next/navigation';
 import {
   User,
@@ -11,9 +18,10 @@ import {
   signOut,
   updateProfile,
 } from 'firebase/auth';
-import { useFirebase, useUser, useDoc, useMemoFirebase } from '@/firebase';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { useFirebase, useUser } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
+
+const USER_PROFILE_UPDATED_EVENT = 'contabflow:user-profile-updated';
 
 interface UserProfile {
   id: string;
@@ -23,7 +31,7 @@ interface UserProfile {
   activeCompanyId: string | null;
   role: string | null;
   plan?: string;
-  subscriptionStatus?: string;
+  subscriptionStatus?: string | null;
   planActivatedAt?: unknown;
   planExpiresAt?: unknown;
   status: 'active' | 'inactive';
@@ -39,95 +47,130 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   logout: () => void;
+  refreshUserProfile: () => Promise<UserProfile | null>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-async function validateAuthorizedAccess(
-  firestore: NonNullable<ReturnType<typeof useFirebase>['firestore']>,
-  uid: string
-) {
-  const userRef = doc(firestore, 'users', uid);
-  const userSnap = await getDoc(userRef);
+async function fetchProfileFromApi(user: User) {
+  const token = await user.getIdToken();
+  const response = await fetch('/api/auth/profile', {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const result = await response.json().catch(() => null);
 
-  if (!userSnap.exists()) {
-    return {
-      ok: false as const,
-      message: 'Tu cuenta no tiene un perfil autorizado en el sistema.',
-    };
+  if (response.status === 404) {
+    return null;
   }
 
-  const profile = userSnap.data() as UserProfile;
-  const companyIds = Array.isArray(profile.companyIds) ? profile.companyIds : [];
-  const activeCompanyId = profile.activeCompanyId;
-
-  if (!activeCompanyId || companyIds.length === 0 || !companyIds.includes(activeCompanyId)) {
-    return {
-      ok: false as const,
-      message: 'Tu usuario no está asociado a una empresa activa. No tienes acceso al sistema.',
-    };
+  if (!response.ok) {
+    throw new Error(result?.error || 'No se pudo cargar el perfil de usuario.');
   }
 
-  const membershipRef = doc(firestore, 'companies', activeCompanyId, 'users', uid);
-  const membershipSnap = await getDoc(membershipRef);
+  return (result?.profile ?? null) as UserProfile | null;
+}
 
-  if (!membershipSnap.exists()) {
-    return {
-      ok: false as const,
-      message: 'Tu usuario no tiene membresía válida en la empresa activa.',
-    };
+async function postProfileAction(user: User, body: Record<string, unknown>) {
+  const token = await user.getIdToken();
+  const response = await fetch('/api/auth/profile', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(result?.error || 'No se pudo actualizar el perfil de usuario.');
   }
 
-  return {
-    ok: true as const,
-    userRef,
-  };
+  return (result?.profile ?? null) as UserProfile | null;
+}
+
+export function notifyUserProfileUpdated() {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new Event(USER_PROFILE_UPDATED_EVENT));
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const { user, isUserLoading } = useUser();
-  const { auth, firestore } = useFirebase();
+  const { auth } = useFirebase();
   const router = useRouter();
   const { toast } = useToast();
+  const [userProfile, setUserProfile] = useState<UserProfile | null | undefined>(undefined);
+  const [isProfileLoading, setIsProfileLoading] = useState(false);
 
-  const userDocRef = useMemoFirebase(() => {
-    if (!user || !firestore) return null;
-    return doc(firestore, 'users', user.uid);
-  }, [user, firestore]);
+  const refreshUserProfile = useCallback(async () => {
+    if (!user) {
+      setUserProfile(null);
+      return null;
+    }
 
-  const { data: userProfile, isLoading: isProfileLoading } = useDoc<UserProfile>(userDocRef);
+    setIsProfileLoading(true);
+    try {
+      const profile = await fetchProfileFromApi(user);
+      setUserProfile(profile);
+      return profile;
+    } finally {
+      setIsProfileLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (isUserLoading) return;
+
+    if (!user) {
+      setUserProfile(null);
+      setIsProfileLoading(false);
+      return;
+    }
+
+    void refreshUserProfile();
+  }, [isUserLoading, refreshUserProfile, user]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handler = () => {
+      void refreshUserProfile();
+    };
+
+    window.addEventListener(USER_PROFILE_UPDATED_EVENT, handler);
+    return () => window.removeEventListener(USER_PROFILE_UPDATED_EVENT, handler);
+  }, [refreshUserProfile]);
 
   const login = async (email: string, password: string): Promise<void> => {
     if (!auth) return;
-    await signInWithEmailAndPassword(auth, email, password);
+    const result = await signInWithEmailAndPassword(auth, email, password);
+    const profile = await postProfileAction(result.user, {
+      action: 'mark-login',
+      requireActiveCompany: false,
+    });
+    setUserProfile(profile);
   };
 
   const loginWithGoogle = async (): Promise<void> => {
-    if (!auth || !firestore) return;
+    if (!auth) return;
 
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
 
       const result = await signInWithPopup(auth, provider);
-      const googleUser = result.user;
-      const access = await validateAuthorizedAccess(firestore, googleUser.uid);
-
-      if (!access.ok) {
-        await signOut(auth);
-        throw new Error(access.message);
-      }
-
-      await updateDoc(access.userRef, {
-        updatedAt: serverTimestamp(),
-        lastLoginAt: serverTimestamp(),
+      const profile = await postProfileAction(result.user, {
+        action: 'mark-login',
+        requireActiveCompany: true,
       });
+      setUserProfile(profile);
     } catch (error: any) {
+      await signOut(auth).catch(() => undefined);
       toast({
         variant: 'destructive',
-        title: 'Error al iniciar sesión con Google',
+        title: 'Error al iniciar sesion con Google',
         description:
-          error.message || 'No se pudo completar la autenticación con Google.',
+          error.message || 'No se pudo completar la autenticacion con Google.',
       });
       throw error;
     }
@@ -138,7 +181,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     email: string,
     password: string
   ): Promise<void> => {
-    if (!auth || !firestore) return;
+    if (!auth) return;
 
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
@@ -146,22 +189,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       await updateProfile(newUser, { displayName: name });
 
-      const userRef = doc(firestore, 'users', newUser.uid);
-      await setDoc(userRef, {
-        id: newUser.uid,
-        email: newUser.email,
+      const profile = await postProfileAction(newUser, {
+        action: 'create',
         name,
-        companyIds: [],
-        activeCompanyId: null,
-        role: null,
-        createdAt: serverTimestamp(),
-        status: 'active',
+        email: newUser.email || email,
       });
+      setUserProfile(profile);
     } catch (error: any) {
       toast({
         variant: 'destructive',
         title: 'Error en el registro',
-        description: 'No se pudo crear la cuenta. Puede que el correo ya esté en uso.',
+        description: 'No se pudo crear la cuenta. Puede que el correo ya este en uso.',
       });
       throw error;
     }
@@ -170,6 +208,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = () => {
     if (!auth) return;
     signOut(auth).then(() => {
+      setUserProfile(null);
       router.replace('/login');
     });
   };
@@ -188,6 +227,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loginWithGoogle,
         signup,
         logout,
+        refreshUserProfile,
       }}
     >
       {children}
@@ -202,5 +242,3 @@ export function useAuth() {
   }
   return context;
 }
-
-

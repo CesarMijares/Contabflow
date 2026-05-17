@@ -63,7 +63,11 @@ export async function createCompany(companyData: CompanyData) {
       throw new Error(errorData.error || 'Error al crear la empresa');
     }
 
-    return await response.json();
+    const result = await response.json();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('contabflow:user-profile-updated'));
+    }
+    return result;
   } catch (error) {
     console.error('Error al llamar a la API de crear empresa:', error);
     throw error;
