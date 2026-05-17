@@ -1,13 +1,7 @@
 'use client';
 
-import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from 'react';
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import {
-  collection,
-  documentId,
-  query,
-  where,
-} from 'firebase/firestore';
 import {
   Building,
   Check,
@@ -48,7 +42,6 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useAuth } from '@/contexts/auth-context';
-import { useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { normalizeEcuadorRuc, validateEcuadorRuc } from '@/lib/ecuador-ruc';
 import { createCompany } from '@/services/company-service';
@@ -119,7 +112,6 @@ export default function EmpresasPage() {
   const router = useRouter();
   const { toast } = useToast();
   const { user, userProfile, isLoading: isAuthLoading } = useAuth();
-  const { firestore } = useFirebase();
 
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
@@ -131,16 +123,42 @@ export default function EmpresasPage() {
   const [isMigrating, setIsMigrating] = useState(false);
   const [isSelecting, setIsSelecting] = useState<string | null>(null);
   const [isTogglingStatus, setIsTogglingStatus] = useState<string | null>(null);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [areCompaniesLoading, setAreCompaniesLoading] = useState(true);
 
-  const companiesQuery = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.companyIds?.length) return null;
-    return query(
-      collection(firestore, 'companies'),
-      where(documentId(), 'in', userProfile.companyIds)
-    );
-  }, [firestore, userProfile?.companyIds]);
+  const loadCompanies = useCallback(async () => {
+    if (!user || !userProfile?.companyIds?.length) {
+      setCompanies([]);
+      setAreCompaniesLoading(false);
+      return;
+    }
 
-  const { data: companies, isLoading: areCompaniesLoading } = useCollection<Company>(companiesQuery);
+    try {
+      setAreCompaniesLoading(true);
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/company/list?companyIds=${encodeURIComponent(userProfile.companyIds.join(','))}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudieron cargar las empresas.');
+      }
+      setCompanies((result?.companies ?? []) as Company[]);
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudieron cargar las empresas',
+        description: error.message || 'Verifica tus permisos y vuelve a intentarlo.',
+      });
+    } finally {
+      setAreCompaniesLoading(false);
+    }
+  }, [toast, user, userProfile?.companyIds]);
+
+  useEffect(() => {
+    void loadCompanies();
+  }, [loadCompanies]);
 
   const activeCompany = useMemo(
     () => companies?.find((company) => company.id === userProfile?.activeCompanyId) ?? null,
@@ -148,8 +166,8 @@ export default function EmpresasPage() {
   );
 
   const canManageActiveCompany = ['owner', 'admin'].includes(userProfile?.role ?? '');
-  const activeCompaniesCount = companies?.filter((company) => company.status !== 'inactive').length ?? 0;
-  const inactiveCompaniesCount = companies?.filter((company) => company.status === 'inactive').length ?? 0;
+  const activeCompaniesCount = companies.filter((company) => company.status !== 'inactive').length;
+  const inactiveCompaniesCount = companies.filter((company) => company.status === 'inactive').length;
 
   useEffect(() => {
     if (!isCreateDialogOpen) {
@@ -297,6 +315,7 @@ export default function EmpresasPage() {
         description: 'Los datos generales fueron guardados.',
       });
       setIsEditDialogOpen(false);
+      await loadCompanies();
     } catch (error: any) {
       console.error('Error updating company:', error);
       toast({
@@ -331,6 +350,7 @@ export default function EmpresasPage() {
         title: 'Empresas verificadas',
         description: `Se revisaron ${result.companiesChecked} empresas y ${result.accountsUpdated} cuentas contables.`,
       });
+      await loadCompanies();
       router.refresh();
     } catch (error: any) {
       toast({
@@ -348,7 +368,7 @@ export default function EmpresasPage() {
 
     const nextStatus = company.status === 'inactive' ? 'active' : 'inactive';
     const isCurrentActiveCompany = company.id === userProfile?.activeCompanyId;
-    const replacementCompany = companies?.find(
+    const replacementCompany = companies.find(
       (candidate) => candidate.id !== company.id && candidate.status !== 'inactive'
     );
 
@@ -379,6 +399,7 @@ export default function EmpresasPage() {
         title: nextStatus === 'active' ? 'Empresa activada' : 'Empresa inactivada',
         description: 'El estado de la empresa fue actualizado.',
       });
+      await loadCompanies();
       router.refresh();
     } catch (error: any) {
       console.error('Error toggling company status:', error);
