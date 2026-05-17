@@ -3,12 +3,6 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  collection,
-  doc,
-  orderBy,
-  query,
-} from 'firebase/firestore';
-import {
   BookCheck,  Download,  Landmark,
   Plus,} from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
@@ -26,7 +20,6 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { SriFormCenter } from './_components/sri-form-center';
 import { useAuth } from '@/contexts/auth-context';
-import { useDoc, useCollection, useFirebase, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { calcularFormulario104, type Form104Purchase, type Form104Sale } from '@/lib/form104';
 import type { Form102Result } from '@/lib/form102';
@@ -505,25 +498,42 @@ function filenameFromDisposition(disposition: string | null, fallback: string) {
 
 export default function TributosSriPage() {
   const { userProfile, user } = useAuth();
-  const { firestore } = useFirebase();
   const { toast } = useToast();
   const companyId = userProfile?.activeCompanyId;
+  const [accounts, setAccounts] = useState<FirestoreAccount[]>([]);
+  const [impuestosConfig, setImpuestosConfig] = useState<TaxConfig | null>(null);
 
-  const accountsQuery = useMemoFirebase(() => {
-    if (!firestore || !companyId) return null;
-    return query(
-      collection(firestore, 'companies', companyId, 'chart_of_accounts'),
-      orderBy('code')
-    );
-  }, [firestore, companyId]);
+  const loadTaxWorkbench = useCallback(async () => {
+    if (!companyId || !user) {
+      setAccounts([]);
+      setImpuestosConfig(null);
+      return;
+    }
 
-  const impuestosDocRef = useMemoFirebase(() => {
-    if (!firestore || !companyId) return null;
-    return doc(firestore, 'companies', companyId, 'config', 'impuestos');
-  }, [firestore, companyId]);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/tributos-sri/workbench?companyId=${encodeURIComponent(companyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo cargar el módulo tributario.');
+      }
+      setAccounts((result?.accounts ?? []) as FirestoreAccount[]);
+      setImpuestosConfig((result?.impuestosConfig ?? null) as TaxConfig | null);
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo cargar el módulo tributario',
+        description: error.message || 'Revisa tus permisos y vuelve a intentarlo.',
+      });
+    }
+  }, [companyId, toast, user]);
 
-  const { data: accounts } = useCollection<FirestoreAccount>(accountsQuery);
-  const { data: impuestosConfig } = useDoc<TaxConfig>(impuestosDocRef);
+  useEffect(() => {
+    void loadTaxWorkbench();
+  }, [loadTaxWorkbench]);
 
   const ivaRate = impuestosConfig?.iva ?? 15;
   const tasaIrBase = impuestosConfig?.impuesto_renta_sociedades ?? 25;
@@ -952,11 +962,12 @@ export default function TributosSriPage() {
         });
       }
 
-        toast({
-          title: 'Cuentas tributarias creadas',
-          description:
-            'Se crearon las cuentas faltantes y se organizaron dentro de los subgrupos tributarios sugeridos del plan de cuentas.',
-        });
+      toast({
+        title: 'Cuentas tributarias creadas',
+        description:
+          'Se crearon las cuentas faltantes y se organizaron dentro de los subgrupos tributarios sugeridos del plan de cuentas.',
+      });
+      await loadTaxWorkbench();
     } catch (error: any) {
       toast({
         variant: 'destructive',
