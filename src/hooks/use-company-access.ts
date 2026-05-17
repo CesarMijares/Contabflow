@@ -1,8 +1,7 @@
 'use client';
 
-import { doc } from 'firebase/firestore';
+import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
-import { useDoc, useFirebase, useMemoFirebase } from '@/firebase';
 import { evaluateAccess } from '@/lib/access-control';
 
 type Company = {
@@ -10,45 +9,92 @@ type Company = {
   name: string;
   plan?: string;
   status?: string;
-  subscriptionStatus?: string;
+  subscriptionStatus?: string | null;
   planExpiresAt?: unknown;
 };
 
 type Membership = {
-  role?: string;
+  role?: string | null;
+};
+
+type AccessPayload = {
+  company: Company | null;
+  membership: Membership | null;
 };
 
 export function useCompanyAccess(pathname?: string) {
   const { user, userProfile } = useAuth();
-  const { firestore } = useFirebase();
+  const [payload, setPayload] = useState<AccessPayload>({ company: null, membership: null });
+  const [isLoading, setIsLoading] = useState(false);
 
-  const companyDocRef = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId) return null;
-    return doc(firestore, 'companies', userProfile.activeCompanyId);
-  }, [firestore, userProfile?.activeCompanyId]);
+  useEffect(() => {
+    let cancelled = false;
 
-  const membershipDocRef = useMemoFirebase(() => {
-    if (!firestore || !userProfile?.activeCompanyId || !user?.uid) return null;
-    return doc(firestore, 'companies', userProfile.activeCompanyId, 'users', user.uid);
-  }, [firestore, user?.uid, userProfile?.activeCompanyId]);
+    async function loadAccess() {
+      if (!user || !userProfile?.activeCompanyId) {
+        setPayload({ company: null, membership: null });
+        setIsLoading(false);
+        return;
+      }
 
-  const { data: company, isLoading: isCompanyLoading } = useDoc<Company>(companyDocRef);
-  const { data: membership, isLoading: isMembershipLoading } = useDoc<Membership>(membershipDocRef);
+      setIsLoading(true);
+      try {
+        const token = await user.getIdToken();
+        const response = await fetch(
+          `/api/company/access?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        const result = await response.json().catch(() => null);
 
+        if (!response.ok) {
+          throw new Error(result?.error || 'No se pudo validar el acceso a la empresa.');
+        }
+
+        if (!cancelled) {
+          setPayload({
+            company: result?.company ?? null,
+            membership: result?.membership ?? null,
+          });
+        }
+      } catch {
+        if (!cancelled) {
+          setPayload({ company: null, membership: null });
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    void loadAccess();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, userProfile?.activeCompanyId]);
+
+  const company = payload.company;
+  const membership = payload.membership;
   const role = membership?.role || userProfile?.role || null;
   const plan = company?.plan || userProfile?.plan || 'trial';
   const subscriptionStatus = company?.subscriptionStatus || userProfile?.subscriptionStatus || null;
-  const companyStatus = company?.status || 'active';
+  const companyStatus = company?.status || userProfile?.status || 'active';
+  const planExpiresAt = company?.planExpiresAt ?? userProfile?.planExpiresAt ?? null;
 
-  const access = pathname
-    ? evaluateAccess(pathname, {
-        role,
-        plan,
-        subscriptionStatus,
-        companyStatus,
-        planExpiresAt: company?.planExpiresAt,
-      })
-    : null;
+  const access = useMemo(
+    () =>
+      pathname
+        ? evaluateAccess(pathname, {
+            role,
+            plan,
+            subscriptionStatus,
+            companyStatus,
+            planExpiresAt,
+          })
+        : null,
+    [companyStatus, pathname, plan, planExpiresAt, role, subscriptionStatus]
+  );
 
   return {
     company,
@@ -57,8 +103,8 @@ export function useCompanyAccess(pathname?: string) {
     plan,
     subscriptionStatus,
     companyStatus,
-    planExpiresAt: company?.planExpiresAt ?? null,
+    planExpiresAt,
     access,
-    isLoading: isCompanyLoading || isMembershipLoading,
+    isLoading,
   };
 }
