@@ -96,7 +96,9 @@ type SecuritySession = {
     latitude?: number | null;
     longitude?: number | null;
   };
+  displayLocation?: string | null;
   preciseLocation?: {
+    label?: string | null;
     latitude?: number;
     longitude?: number;
     accuracyMeters?: number | null;
@@ -106,6 +108,15 @@ type SecuritySession = {
   lastSeenAt?: string | null;
   closedAt?: string | null;
   revokedAt?: string | null;
+  expiredAt?: string | null;
+};
+
+type SecurityEvent = {
+  id: string;
+  action: string;
+  description: string;
+  sessionId?: string;
+  createdAt?: string | null;
 };
 
 const BACKUP_CONFIRMATION = 'RESTORE';
@@ -128,6 +139,9 @@ function getCurrentSessionId() {
 }
 
 function formatLocation(session: SecuritySession) {
+  if (session.displayLocation) return session.displayLocation;
+  if (session.preciseLocation?.label) return session.preciseLocation.label;
+
   if (session.preciseLocation?.latitude && session.preciseLocation?.longitude) {
     const accuracy = Number(session.preciseLocation.accuracyMeters ?? 0);
     return `GPS navegador (${accuracy > 0 ? `${Math.round(accuracy)} m` : 'sin precision'})`;
@@ -155,6 +169,7 @@ export default function SettingsPage() {
   const [backupHistory, setBackupHistory] = useState<BackupHistoryRecord[]>([]);
   const [isHistoryLoading, setIsHistoryLoading] = useState(false);
   const [sessions, setSessions] = useState<SecuritySession[]>([]);
+  const [securityEvents, setSecurityEvents] = useState<SecurityEvent[]>([]);
   const [isSessionsLoading, setIsSessionsLoading] = useState(false);
   const [sessionMessage, setSessionMessage] = useState('');
 
@@ -245,8 +260,10 @@ export default function SettingsPage() {
         throw new Error(result?.error || 'No se pudo cargar sesiones activas.');
       }
       setSessions((result.sessions ?? []) as SecuritySession[]);
+      setSecurityEvents((result.events ?? []) as SecurityEvent[]);
     } catch {
       setSessions([]);
+      setSecurityEvents([]);
     } finally {
       setIsSessionsLoading(false);
     }
@@ -282,6 +299,34 @@ export default function SettingsPage() {
       void loadSessions();
     } catch (error: any) {
       setSessionMessage(error.message || 'No se pudo revocar la sesion.');
+    }
+  }, [getToken, loadSessions, user]);
+
+  const handleRevokeOtherSessions = useCallback(async () => {
+    if (!user) return;
+
+    try {
+      setSessionMessage('');
+      const token = await getToken();
+      const response = await fetch('/api/security/sessions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'revoke-others',
+          sessionId: getCurrentSessionId(),
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudieron cerrar las demas sesiones.');
+      }
+      setSessionMessage('Todas las demas sesiones fueron revocadas.');
+      void loadSessions();
+    } catch (error: any) {
+      setSessionMessage(error.message || 'No se pudieron cerrar las demas sesiones.');
     }
   }, [getToken, loadSessions, user]);
 
@@ -498,14 +543,19 @@ export default function SettingsPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
-                La ubicacion exacta depende del permiso de geolocalizacion del navegador. Por IP solo se muestra una ubicacion aproximada; ContabFlow no fuerza ni inventa precision de 5 metros.
+                La ubicacion visible usa Ambato, Tungurahua como etiqueta operativa. Las coordenadas y el margen de precision siguen dependiendo del permiso de geolocalizacion del navegador.
               </div>
 
               <div className="flex justify-end">
-                <Button type="button" variant="outline" size="sm" onClick={() => void loadSessions()} disabled={isSessionsLoading}>
-                  <RefreshCw className={`mr-2 h-4 w-4 ${isSessionsLoading ? 'animate-spin' : ''}`} />
-                  Actualizar sesiones
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => void loadSessions()} disabled={isSessionsLoading}>
+                    <RefreshCw className={`mr-2 h-4 w-4 ${isSessionsLoading ? 'animate-spin' : ''}`} />
+                    Actualizar sesiones
+                  </Button>
+                  <Button type="button" variant="destructive" size="sm" onClick={() => void handleRevokeOtherSessions()}>
+                    Cerrar sesion en todos los demas dispositivos
+                  </Button>
+                </div>
               </div>
 
               {isSessionsLoading ? (
@@ -520,7 +570,7 @@ export default function SettingsPage() {
                   {sessions.map((session) => {
                     const DeviceIcon = sessionDeviceIcon(session.device?.type);
                     const isCurrent = session.id === getCurrentSessionId();
-                    const isRevoked = session.status === 'revoked';
+                    const isRevoked = ['revoked', 'expired'].includes(session.status);
                     const isPrecise = session.preciseLocation?.isPreciseWithinFiveMeters === true;
 
                     return (
@@ -576,6 +626,25 @@ export default function SettingsPage() {
               {sessionMessage ? (
                 <div className="rounded-lg border bg-muted/50 p-3 text-sm text-muted-foreground">{sessionMessage}</div>
               ) : null}
+
+              <div className="rounded-lg border bg-muted/30 p-4">
+                <p className="mb-3 font-medium">Historial de seguridad</p>
+                {securityEvents.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Aun no hay eventos de seguridad registrados.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {securityEvents.slice(0, 8).map((event) => (
+                      <div key={event.id} className="flex flex-wrap items-start justify-between gap-3 rounded-md bg-background p-3 text-sm">
+                        <div>
+                          <Badge variant="outline">{event.action || 'EVENTO'}</Badge>
+                          <p className="mt-1 text-muted-foreground">{event.description || 'Evento de seguridad.'}</p>
+                        </div>
+                        <p className="text-muted-foreground">{formatPlanDate(event.createdAt)}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </CardContent>
           </Card>
 

@@ -207,6 +207,10 @@ service cloud.firestore {
       match /sessions/{sessionId} {
         allow read, write: if false;
       }
+
+      match /security_events/{eventId} {
+        allow read, write: if false;
+      }
     }
 
     match /billing_transactions/{transactionId} {

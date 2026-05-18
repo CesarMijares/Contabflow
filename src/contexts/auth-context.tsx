@@ -24,6 +24,7 @@ import { useToast } from '@/hooks/use-toast';
 const USER_PROFILE_UPDATED_EVENT = 'contabflow:user-profile-updated';
 const SESSION_ID_KEY = 'contabflow:session-id';
 const SESSION_LOCATION_KEY = 'contabflow:session-location-requested';
+const SESSION_LOCATION_LABEL = 'Ambato, Tungurahua, Ecuador';
 
 interface UserProfile {
   id: string;
@@ -116,6 +117,7 @@ async function getBrowserLocationOnce() {
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
           accuracyMeters: position.coords.accuracy,
+          label: SESSION_LOCATION_LABEL,
           capturedAt: new Date().toISOString(),
         });
       },
@@ -205,6 +207,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const response = await postSecuritySession(user, {
         action: 'heartbeat',
         sessionId,
+        locationLabel: SESSION_LOCATION_LABEL,
         location,
       }).catch(() => null);
 
@@ -219,10 +222,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const intervalId = setInterval(() => {
       void heartbeat(false);
     }, 5 * 60 * 1000);
+    const focusHandler = () => {
+      void heartbeat(false);
+    };
+    const visibilityHandler = () => {
+      if (document.visibilityState === 'visible') {
+        void heartbeat(false);
+      }
+    };
+
+    window.addEventListener('focus', focusHandler);
+    document.addEventListener('visibilitychange', visibilityHandler);
 
     return () => {
       cancelled = true;
       if (intervalId) clearInterval(intervalId);
+      window.removeEventListener('focus', focusHandler);
+      document.removeEventListener('visibilitychange', visibilityHandler);
     };
   }, [auth, router, user]);
 

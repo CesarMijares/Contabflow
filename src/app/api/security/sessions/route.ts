@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 
+const SESSION_MAX_INACTIVE_MS = 72 * 60 * 60 * 1000;
+
 const clean = (value: unknown) => String(value ?? '').trim();
 
 function serializeDate(value: any) {
@@ -10,6 +12,17 @@ function serializeDate(value: any) {
   if (value instanceof Date) return value.toISOString();
   if (typeof value === 'string') return value;
   return null;
+}
+
+function toMillis(value: any) {
+  if (!value) return 0;
+  if (typeof value.toDate === 'function') return value.toDate().getTime();
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'string') {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+  }
+  return 0;
 }
 
 async function requireUser(request: NextRequest) {
@@ -89,6 +102,7 @@ function normalizePreciseLocation(value: unknown) {
 
   return {
     source: 'browser-geolocation',
+    label: clean(data.label) || null,
     latitude,
     longitude,
     accuracyMeters: Number.isFinite(accuracyMeters) ? accuracyMeters : null,
@@ -99,26 +113,109 @@ function normalizePreciseLocation(value: unknown) {
 
 function buildSessionPayload(request: NextRequest, body: Record<string, unknown>) {
   const userAgent = clean(request.headers.get('user-agent')) || 'unknown';
+  const preciseLocation = normalizePreciseLocation(body.location);
+  const displayLocation =
+    clean(body.locationLabel) ||
+    clean((body.location as Record<string, unknown> | undefined)?.label) ||
+    clean(preciseLocation?.label) ||
+    null;
+
   return {
     device: parseDevice(userAgent),
     network: {
       ip: getClientIp(request),
       ...getHeaderLocation(request),
     },
-    preciseLocation: normalizePreciseLocation(body.location),
+    displayLocation,
+    preciseLocation,
     lastSeenAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
   };
 }
 
+async function logSecurityEvent(uid: string, payload: Record<string, unknown>) {
+  await adminDb.collection('users').doc(uid).collection('security_events').add({
+    uid,
+    createdAt: FieldValue.serverTimestamp(),
+    ...payload,
+  });
+}
+
+async function createLoginNotification(uid: string, payload: { title: string; description: string }) {
+  const userSnap = await adminDb.collection('users').doc(uid).get();
+  const activeCompanyId = clean(userSnap.data()?.activeCompanyId);
+  if (!activeCompanyId) return;
+
+  const membershipSnap = await adminDb
+    .collection('companies')
+    .doc(activeCompanyId)
+    .collection('users')
+    .doc(uid)
+    .get();
+  if (!membershipSnap.exists) return;
+
+  await adminDb.collection('companies').doc(activeCompanyId).collection('notifications').add({
+    title: payload.title,
+    description: payload.description,
+    href: '/settings',
+    severity: 'warning',
+    isActive: true,
+    readBy: [],
+    createdAt: FieldValue.serverTimestamp(),
+  });
+}
+
+async function expireInactiveSessions(uid: string) {
+  const snapshot = await adminDb.collection('users').doc(uid).collection('sessions').get();
+  const now = Date.now();
+  const batch = adminDb.batch();
+  let expiredCount = 0;
+
+  snapshot.docs.forEach((docSnap) => {
+    const data = docSnap.data();
+    const status = clean(data.status) || 'active';
+    const lastSeenAt = toMillis(data.lastSeenAt);
+    if (status === 'active' && lastSeenAt > 0 && now - lastSeenAt > SESSION_MAX_INACTIVE_MS) {
+      batch.set(
+        docSnap.ref,
+        {
+          status: 'expired',
+          expiredAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      expiredCount += 1;
+    }
+  });
+
+  if (expiredCount > 0) {
+    await batch.commit();
+    await logSecurityEvent(uid, {
+      action: 'SESSIONS_EXPIRED',
+      description: `Expiraron ${expiredCount} sesiones por inactividad.`,
+      count: expiredCount,
+    });
+  }
+}
+
 export async function GET(request: NextRequest) {
   try {
     const decoded = await requireUser(request);
+    await expireInactiveSessions(decoded.uid);
+
     const snapshot = await adminDb
       .collection('users')
       .doc(decoded.uid)
       .collection('sessions')
       .orderBy('lastSeenAt', 'desc')
+      .limit(25)
+      .get();
+    const eventsSnapshot = await adminDb
+      .collection('users')
+      .doc(decoded.uid)
+      .collection('security_events')
+      .orderBy('createdAt', 'desc')
       .limit(25)
       .get();
 
@@ -129,15 +226,28 @@ export async function GET(request: NextRequest) {
         status: clean(data.status) || 'active',
         device: data.device ?? {},
         network: data.network ?? {},
+        displayLocation: clean(data.displayLocation) || null,
         preciseLocation: data.preciseLocation ?? null,
         firstSeenAt: serializeDate(data.firstSeenAt),
         lastSeenAt: serializeDate(data.lastSeenAt),
         closedAt: serializeDate(data.closedAt),
         revokedAt: serializeDate(data.revokedAt),
+        expiredAt: serializeDate(data.expiredAt),
       };
     });
 
-    return NextResponse.json({ sessions });
+    const events = eventsSnapshot.docs.map((docSnap) => {
+      const data = docSnap.data();
+      return {
+        id: docSnap.id,
+        action: clean(data.action),
+        description: clean(data.description),
+        sessionId: clean(data.sessionId),
+        createdAt: serializeDate(data.createdAt),
+      };
+    });
+
+    return NextResponse.json({ sessions, events });
   } catch (error: any) {
     return NextResponse.json(
       { error: error.message || 'No se pudo cargar sesiones.' },
@@ -162,20 +272,54 @@ export async function POST(request: NextRequest) {
 
     if (action === 'heartbeat') {
       const existingStatus = clean(sessionSnap.data()?.status);
-      if (existingStatus === 'revoked') {
-        return NextResponse.json({ revoked: true, session: { id: sessionId, status: 'revoked' } }, { status: 403 });
+      const lastSeenAt = toMillis(sessionSnap.data()?.lastSeenAt);
+      if (existingStatus === 'revoked' || existingStatus === 'expired') {
+        return NextResponse.json({ revoked: true, session: { id: sessionId, status: existingStatus } }, { status: 403 });
+      }
+      if (lastSeenAt > 0 && Date.now() - lastSeenAt > SESSION_MAX_INACTIVE_MS) {
+        await sessionRef.set(
+          {
+            status: 'expired',
+            expiredAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+        await logSecurityEvent(decoded.uid, {
+          action: 'SESSION_EXPIRED',
+          sessionId,
+          description: 'Sesion expirada por inactividad.',
+        });
+        return NextResponse.json({ revoked: true, session: { id: sessionId, status: 'expired' } }, { status: 403 });
       }
 
+      const sessionPayload = buildSessionPayload(request, body);
+      const isNewSession = !sessionSnap.exists;
       await sessionRef.set(
         {
           uid: decoded.uid,
           status: 'active',
           firstSeenAt: sessionSnap.exists ? sessionSnap.data()?.firstSeenAt : FieldValue.serverTimestamp(),
           createdAt: sessionSnap.exists ? sessionSnap.data()?.createdAt : FieldValue.serverTimestamp(),
-          ...buildSessionPayload(request, body),
+          ...sessionPayload,
         },
         { merge: true }
       );
+
+      if (isNewSession) {
+        const description = `${sessionPayload.device.browser} en ${sessionPayload.device.os} desde ${sessionPayload.displayLocation || sessionPayload.network.city || 'ubicacion no disponible'}.`;
+        await Promise.all([
+          logSecurityEvent(decoded.uid, {
+            action: 'SESSION_CREATED',
+            sessionId,
+            description,
+          }),
+          createLoginNotification(decoded.uid, {
+            title: 'Nuevo inicio de sesion',
+            description,
+          }),
+        ]);
+      }
 
       return NextResponse.json({ success: true, session: { id: sessionId, status: 'active' } });
     }
@@ -190,6 +334,11 @@ export async function POST(request: NextRequest) {
         },
         { merge: true }
       );
+      await logSecurityEvent(decoded.uid, {
+        action: 'SESSION_CLOSED',
+        sessionId,
+        description: 'Sesion cerrada por el usuario.',
+      });
       return NextResponse.json({ success: true });
     }
 
@@ -209,6 +358,46 @@ export async function POST(request: NextRequest) {
         },
         { merge: true }
       );
+      await logSecurityEvent(decoded.uid, {
+        action: 'SESSION_REVOKED',
+        sessionId: targetSessionId,
+        description: 'Sesion revocada desde configuracion.',
+      });
+      return NextResponse.json({ success: true });
+    }
+
+    if (action === 'revoke-others') {
+      const snapshot = await adminDb.collection('users').doc(decoded.uid).collection('sessions').get();
+      const batch = adminDb.batch();
+      let revokedCount = 0;
+
+      snapshot.docs.forEach((docSnap) => {
+        const status = clean(docSnap.data().status) || 'active';
+        if (docSnap.id !== sessionId && !['closed', 'revoked', 'expired'].includes(status)) {
+          batch.set(
+            docSnap.ref,
+            {
+              status: 'revoked',
+              revokedAt: FieldValue.serverTimestamp(),
+              revokedBy: decoded.uid,
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+          revokedCount += 1;
+        }
+      });
+
+      if (revokedCount > 0) {
+        await batch.commit();
+      }
+
+      await logSecurityEvent(decoded.uid, {
+        action: 'OTHER_SESSIONS_REVOKED',
+        sessionId,
+        count: revokedCount,
+        description: `Se revocaron ${revokedCount} sesiones en otros dispositivos.`,
+      });
       return NextResponse.json({ success: true });
     }
 
