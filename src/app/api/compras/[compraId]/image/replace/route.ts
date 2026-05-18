@@ -4,6 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { requireActiveSession } from '@/lib/session-guard';
 
 type Params = { params: Promise<{ compraId: string }> };
 
@@ -25,6 +26,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 
     const token = authHeader.split('Bearer ')[1];
     const decoded = await adminAuth.verifyIdToken(token);
+    await requireActiveSession(request, decoded.uid);
     const { compraId } = await params;
     const body = await request.json();
     const companyId = String(body.companyId || '').trim();

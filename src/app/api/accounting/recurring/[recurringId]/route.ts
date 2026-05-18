@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireActiveSession } from '@/lib/session-guard';
 import {
   calculateDraftMetadata,
   getAuthContext,
@@ -15,6 +16,7 @@ type Params = { params: Promise<{ recurringId: string }> };
 export async function GET(request: NextRequest, { params }: Params) {
   try {
     const { uid } = await getAuthContext(request);
+    await requireActiveSession(request, uid);
     const { recurringId } = await params;
     const companyId = request.nextUrl.searchParams.get('companyId');
     if (!companyId) {
@@ -46,6 +48,7 @@ export async function GET(request: NextRequest, { params }: Params) {
 export async function PATCH(request: NextRequest, { params }: Params) {
   try {
     const { uid } = await getAuthContext(request);
+    await requireActiveSession(request, uid);
     const { recurringId } = await params;
     const { companyId, name, description, frequency, nextRunDate, lines, isActive } =
       await request.json();
@@ -95,6 +98,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 export async function DELETE(request: NextRequest, { params }: Params) {
   try {
     const { uid } = await getAuthContext(request);
+    await requireActiveSession(request, uid);
     const { recurringId } = await params;
     const companyId = request.nextUrl.searchParams.get('companyId');
     if (!companyId) {

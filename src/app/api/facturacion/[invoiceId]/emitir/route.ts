@@ -3,6 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { buildInvoiceXml, createAccessKey, sendToSri, signXml } from '@/lib/sri';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
+import { requireActiveSession } from '@/lib/session-guard';
 
 type PerfilFirma = {
   certificado_url?: string;
@@ -44,6 +45,7 @@ export async function POST(
 
     const token = authHeader.split('Bearer ')[1];
     const decodedToken = await adminAuth.verifyIdToken(token);
+    await requireActiveSession(request, decodedToken.uid);
     const uid = decodedToken.uid;
 
     const body = await request.json();

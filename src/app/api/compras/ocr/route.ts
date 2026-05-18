@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { extractPurchaseInvoice } from '@/ai/flows/extract-purchase-invoice';
+import { requireActiveSession } from '@/lib/session-guard';
 
 type ProductCandidate = {
   id: string;
@@ -152,6 +153,7 @@ export async function POST(request: NextRequest) {
     }
 
     const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
+    await requireActiveSession(request, decoded.uid);
     const formData = await request.formData();
     const companyId = String(formData.get('companyId') || '').trim();
     const file = formData.get('file');

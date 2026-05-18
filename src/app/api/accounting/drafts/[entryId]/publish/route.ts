@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireActiveSession } from '@/lib/session-guard';
 import {
   AccountingLineInput,
   calculateDraftMetadata,
@@ -18,6 +19,7 @@ type Params = { params: Promise<{ entryId: string }> };
 export async function POST(request: NextRequest, { params }: Params) {
   try {
     const { uid } = await getAuthContext(request);
+    await requireActiveSession(request, uid);
     const { entryId } = await params;
     const { companyId } = await request.json();
 

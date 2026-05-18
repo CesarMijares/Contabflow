@@ -7,6 +7,7 @@ import {
   normalizeFinancialGroup,
 } from '@/lib/chart-of-accounts-import';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
+import { requireActiveSession } from '@/lib/session-guard';
 
 async function requireMembership(companyId: string, uid: string) {
   const membershipRef = adminDb
@@ -26,6 +27,7 @@ async function requireAuthenticatedUser(request: NextRequest) {
 
   const token = authHeader.split('Bearer ')[1];
   const decodedToken = await adminAuth.verifyIdToken(token);
+  await requireActiveSession(request, decodedToken.uid);
   return decodedToken.uid;
 }
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { requireActiveSession } from '@/lib/session-guard';
 
 type Params = { params: Promise<{ paymentId: string }> };
 
@@ -39,6 +40,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 
     const token = authHeader.split('Bearer ')[1];
     const decoded = await adminAuth.verifyIdToken(token);
+    await requireActiveSession(request, decoded.uid);
     const { paymentId } = await params;
     const { companyId } = await request.json();
     const cleanCompanyId = String(companyId || '').trim();

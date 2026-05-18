@@ -143,6 +143,39 @@ async function postSecuritySession(user: User, body: Record<string, unknown>) {
   });
 }
 
+function installSessionFetchPatch() {
+  if (typeof window === 'undefined') return;
+  const scopedWindow = window as typeof window & {
+    __contabflowFetchPatched?: boolean;
+    __contabflowOriginalFetch?: typeof window.fetch;
+  };
+  if (scopedWindow.__contabflowFetchPatched) return;
+
+  scopedWindow.__contabflowOriginalFetch = window.fetch.bind(window);
+  scopedWindow.__contabflowFetchPatched = true;
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const isInternalApi =
+      url.startsWith('/api/') ||
+      (url.startsWith(window.location.origin) && new URL(url).pathname.startsWith('/api/'));
+
+    if (!isInternalApi) {
+      return scopedWindow.__contabflowOriginalFetch!(input, init);
+    }
+
+    const sessionId = getClientSessionId();
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    if (sessionId && !headers.has('x-contabflow-session-id')) {
+      headers.set('x-contabflow-session-id', sessionId);
+    }
+
+    return scopedWindow.__contabflowOriginalFetch!(input, {
+      ...init,
+      headers,
+    });
+  };
+}
+
 export function notifyUserProfileUpdated() {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new Event(USER_PROFILE_UPDATED_EVENT));
@@ -155,6 +188,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { toast } = useToast();
   const [userProfile, setUserProfile] = useState<UserProfile | null | undefined>(undefined);
   const [isProfileLoading, setIsProfileLoading] = useState(false);
+
+  useEffect(() => {
+    installSessionFetchPatch();
+  }, []);
 
   const refreshUserProfile = useCallback(async () => {
     if (!user) {

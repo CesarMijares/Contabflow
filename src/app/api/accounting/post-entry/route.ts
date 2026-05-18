@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb, adminAuth } from '@/lib/firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
+import { requireActiveSession } from '@/lib/session-guard';
 
 // Internal accounting error for clear logging
 function throwAccountingError(code: string, message: string, details?: object): never {
@@ -130,6 +131,7 @@ export async function POST(request: NextRequest) {
 
     const token = authHeader.split('Bearer ')[1];
     const decodedToken = await adminAuth.verifyIdToken(token);
+    await requireActiveSession(request, decodedToken.uid);
     const userId = decodedToken.uid;
 
     // 2. OBTENER DATOS

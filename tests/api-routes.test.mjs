@@ -830,7 +830,12 @@ describe('critical accounting API contracts', () => {
   it('tracks active sessions through secure API only', () => {
     const route = readFileSync('src/app/api/security/sessions/route.ts', 'utf8');
     const settingsRoute = readFileSync('src/app/api/security/settings/route.ts', 'utf8');
+    const sessionGuard = readFileSync('src/lib/session-guard.ts', 'utf8');
     const authContext = readFileSync('src/contexts/auth-context.tsx', 'utf8');
+    const purchaseCreate = readFileSync('src/app/api/compras/create/route.ts', 'utf8');
+    const payProvider = readFileSync('src/app/api/accounts-payable/pay/route.ts', 'utf8');
+    const invoiceCreate = readFileSync('src/app/api/facturacion/create/route.ts', 'utf8');
+    const postEntry = readFileSync('src/app/api/accounting/post-entry/route.ts', 'utf8');
     const settings = readFileSync('src/app/(authed)/settings/page.tsx', 'utf8');
     const rules = readFileSync('firestore.rules', 'utf8');
 
@@ -851,11 +856,20 @@ describe('critical accounting API contracts', () => {
     assert.match(settingsRoute, /notifyNewLogin/);
     assert.match(settingsRoute, /notifyDifferentLocation/);
     assert.match(settingsRoute, /mfaRequired/);
+    assert.match(sessionGuard, /x-contabflow-session-id/);
+    assert.match(sessionGuard, /Sesion no registrada/);
+    assert.match(sessionGuard, /Sesion revocada o expirada/);
+    assert.match(authContext, /installSessionFetchPatch/);
+    assert.match(authContext, /x-contabflow-session-id/);
     assert.match(authContext, /visibilitychange/);
     assert.match(authContext, /window\.addEventListener\('focus'/);
     assert.match(authContext, /navigator\.geolocation\.getCurrentPosition/);
     assert.match(authContext, /Ambato, Tungurahua, Ecuador/);
     assert.match(authContext, /\/api\/security\/sessions/);
+    assert.match(purchaseCreate, /requireActiveSession\(request, decoded\.uid\)/);
+    assert.match(payProvider, /requireActiveSession\(request, decoded\.uid\)/);
+    assert.match(invoiceCreate, /requireActiveSession\(request, decoded\.uid\)/);
+    assert.match(postEntry, /requireActiveSession\(request, decodedToken\.uid\)/);
     assert.match(settings, /Sesiones activas/);
     assert.match(settings, /Cerrar sesion en todos los demas dispositivos/);
     assert.match(settings, /Historial de seguridad/);

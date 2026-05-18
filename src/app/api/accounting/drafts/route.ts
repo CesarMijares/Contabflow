@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminDb } from '@/lib/firebase-admin';
+import { requireActiveSession } from '@/lib/session-guard';
 import {
   calculateDraftMetadata,
   getAuthContext,
@@ -13,6 +14,7 @@ import {
 export async function POST(request: NextRequest) {
   try {
     const { uid } = await getAuthContext(request);
+    await requireActiveSession(request, uid);
     const { companyId, date, description, reference, lines } = await request.json();
 
     if (!companyId || !date || !description) {

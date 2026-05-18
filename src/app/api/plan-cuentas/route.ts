@@ -7,6 +7,7 @@ import {
   normalizeFinancialGroup,
 } from '@/lib/chart-of-accounts-import';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
+import { requireActiveSession } from '@/lib/session-guard';
 
 async function requireMembership(companyId: string, uid: string) {
   const membershipRef = adminDb.collection('companies').doc(companyId).collection('users').doc(uid);
@@ -23,6 +24,7 @@ export async function POST(request: NextRequest) {
 
     const token = authHeader.split('Bearer ')[1];
     const decodedToken = await adminAuth.verifyIdToken(token);
+    await requireActiveSession(request, decodedToken.uid);
     const uid = decodedToken.uid;
 
     const body = await request.json();
@@ -151,6 +153,7 @@ export async function GET(request: NextRequest) {
 
     const token = authHeader.split('Bearer ')[1];
     const decodedToken = await adminAuth.verifyIdToken(token);
+    await requireActiveSession(request, decodedToken.uid);
     const uid = decodedToken.uid;
 
     const { searchParams } = new URL(request.url);

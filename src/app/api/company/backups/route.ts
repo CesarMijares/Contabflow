@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { requireActiveSession } from '@/lib/session-guard';
 
 const BACKUP_TYPE = 'contabflow-company-backup';
 const SCHEMA_VERSION = 1;
@@ -304,6 +305,7 @@ async function commitInChunks(writes: Array<(batch: FirebaseFirestore.WriteBatch
 export async function GET(request: NextRequest) {
   try {
     const decoded = await requireUser(request);
+    await requireActiveSession(request, decoded.uid);
     const companyId = clean(request.nextUrl.searchParams.get('companyId'));
 
     if (!companyId) {
@@ -359,6 +361,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const decoded = await requireUser(request);
+    await requireActiveSession(request, decoded.uid);
     const body = await request.json().catch(() => null);
     const companyId = clean(body?.companyId);
     const mode = clean(body?.mode);

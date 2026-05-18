@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { requireActiveSession } from '@/lib/session-guard';
 
 type AccountData = {
   id: string;
@@ -95,6 +96,7 @@ export async function POST(request: NextRequest) {
 
     const token = authHeader.split('Bearer ')[1];
     const decoded = await adminAuth.verifyIdToken(token);
+    await requireActiveSession(request, decoded.uid);
     const body = await request.json();
 
     const companyId = String(body.companyId || '').trim();

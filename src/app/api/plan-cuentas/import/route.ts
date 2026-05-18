@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import * as XLSX from 'xlsx';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { requireActiveSession } from '@/lib/session-guard';
 import {
   parseChartAccountRow,
   type ParsedChartAccount,
@@ -22,6 +23,7 @@ export async function POST(request: NextRequest) {
 
     const token = authHeader.split('Bearer ')[1];
     const decodedToken = await adminAuth.verifyIdToken(token);
+    await requireActiveSession(request, decodedToken.uid);
     const uid = decodedToken.uid;
 
     const formData = await request.formData();
