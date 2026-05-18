@@ -261,21 +261,21 @@ export default function SettingsPage() {
             <CardContent className="grid gap-4 md:grid-cols-2">
               <div>
                 <p className="text-sm text-muted-foreground">Nombre</p>
-                <p className="font-medium text-foreground">
+                <div className="font-medium text-foreground">
                   {isLoading ? <Skeleton className="h-5 w-36" /> : company?.name || 'No definido'}
-                </p>
+                </div>
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">RUC</p>
-                <p className="font-medium text-foreground">
+                <div className="font-medium text-foreground">
                   {isLoading ? <Skeleton className="h-5 w-28" /> : company?.ruc || 'No definido'}
-                </p>
+                </div>
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Moneda</p>
-                <p className="font-medium text-foreground">
+                <div className="font-medium text-foreground">
                   {isLoading ? <Skeleton className="h-5 w-20" /> : company?.currency || 'USD'}
-                </p>
+                </div>
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Empresa activa</p>
@@ -345,15 +345,15 @@ export default function SettingsPage() {
                 <div className="mt-4 grid gap-4 md:grid-cols-3">
                   <div>
                     <p className="text-sm text-muted-foreground">Activado</p>
-                    <p className="font-medium text-foreground">
+                    <div className="font-medium text-foreground">
                       {isLoading ? <Skeleton className="h-5 w-28" /> : formatPlanDate(company?.planActivatedAt)}
-                    </p>
+                    </div>
                   </div>
                   <div>
                     <p className="text-sm text-muted-foreground">Vence</p>
-                    <p className="font-medium text-foreground">
+                    <div className="font-medium text-foreground">
                       {isLoading ? <Skeleton className="h-5 w-28" /> : formatPlanDate(company?.planExpiresAt)}
-                    </p>
+                    </div>
                   </div>
                   <div>
                     <p className="text-sm text-muted-foreground">Días restantes</p>
