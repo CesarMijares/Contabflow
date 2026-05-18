@@ -6,9 +6,11 @@ import {
   AlertTriangle,
   Building,
   CalendarDays,
+  Clock,
   CreditCard,
   DatabaseBackup,
   Download,
+  RefreshCw,
   Save,
   ShieldCheck,
   Upload,
@@ -46,6 +48,18 @@ type BackupPreview = {
   summary: Record<string, number>;
 };
 
+type BackupHistoryRecord = {
+  id: string;
+  action: string;
+  description: string;
+  actorName: string;
+  actorEmail?: string;
+  createdAt?: string | null;
+  backupGeneratedAt?: string | null;
+  totalDocs: number;
+  summary: Record<string, number>;
+};
+
 const BACKUP_CONFIRMATION = 'RESTORE';
 
 function buildBackupFileName(company: Company | null) {
@@ -70,6 +84,8 @@ export default function SettingsPage() {
   const [backupError, setBackupError] = useState('');
   const [isBackupBusy, setIsBackupBusy] = useState(false);
   const [restoreConfirmation, setRestoreConfirmation] = useState('');
+  const [backupHistory, setBackupHistory] = useState<BackupHistoryRecord[]>([]);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
 
   const loadCompany = useCallback(async () => {
     if (!user || !userProfile?.activeCompanyId) {
@@ -112,6 +128,35 @@ export default function SettingsPage() {
     return user.getIdToken();
   }, [user]);
 
+  const loadBackupHistory = useCallback(async () => {
+    if (!activeCompanyId || !canManageBackups) {
+      setBackupHistory([]);
+      return;
+    }
+
+    try {
+      setIsHistoryLoading(true);
+      const token = await getToken();
+      const response = await fetch(
+        `/api/company/backups/history?companyId=${encodeURIComponent(activeCompanyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo cargar historial de backups.');
+      }
+      setBackupHistory((result.records ?? []) as BackupHistoryRecord[]);
+    } catch {
+      setBackupHistory([]);
+    } finally {
+      setIsHistoryLoading(false);
+    }
+  }, [activeCompanyId, canManageBackups, getToken]);
+
+  useEffect(() => {
+    void loadBackupHistory();
+  }, [loadBackupHistory]);
+
   const handleGenerateBackup = useCallback(async () => {
     if (!activeCompanyId) return;
 
@@ -138,12 +183,13 @@ export default function SettingsPage() {
       anchor.remove();
       URL.revokeObjectURL(url);
       setBackupMessage('Backup generado y descargado correctamente.');
+      void loadBackupHistory();
     } catch (error: any) {
       setBackupError(error.message || 'No se pudo generar el backup.');
     } finally {
       setIsBackupBusy(false);
     }
-  }, [activeCompanyId, company, getToken]);
+  }, [activeCompanyId, company, getToken, loadBackupHistory]);
 
   const handleBackupFile = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -192,12 +238,13 @@ export default function SettingsPage() {
 
       setBackupPreview(result.preview as BackupPreview);
       setBackupMessage('Backup validado. Revisa el resumen antes de restaurar.');
+      void loadBackupHistory();
     } catch (error: any) {
       setBackupError(error.message || 'No se pudo validar el backup.');
     } finally {
       setIsBackupBusy(false);
     }
-  }, [activeCompanyId, backupPayload, getToken]);
+  }, [activeCompanyId, backupPayload, getToken, loadBackupHistory]);
 
   const handleRestoreBackup = useCallback(async () => {
     if (!activeCompanyId || !backupPayload || !backupPreview) return;
@@ -227,12 +274,13 @@ export default function SettingsPage() {
 
       setBackupMessage(`Restore aplicado correctamente. Documentos procesados: ${result.restoredDocs ?? 0}.`);
       setRestoreConfirmation('');
+      void loadBackupHistory();
     } catch (error: any) {
       setBackupError(error.message || 'No se pudo restaurar el backup.');
     } finally {
       setIsBackupBusy(false);
     }
-  }, [activeCompanyId, backupPayload, backupPreview, getToken, restoreConfirmation]);
+  }, [activeCompanyId, backupPayload, backupPreview, getToken, loadBackupHistory, restoreConfirmation]);
 
   return (
     <div className="flex h-full flex-col bg-background">
@@ -504,6 +552,69 @@ export default function SettingsPage() {
                     Restaurar backup
                   </Button>
                 </div>
+              </div>
+
+              <div className="rounded-lg border bg-background p-4">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 font-medium">
+                      <Clock className="h-4 w-4" />
+                      Historial de backups y restores
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      Ultimas acciones registradas en auditoria interna.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void loadBackupHistory()}
+                    disabled={!canManageBackups || isHistoryLoading}
+                  >
+                    <RefreshCw className={`mr-2 h-4 w-4 ${isHistoryLoading ? 'animate-spin' : ''}`} />
+                    Actualizar
+                  </Button>
+                </div>
+
+                {!canManageBackups ? (
+                  <p className="text-sm text-muted-foreground">No tienes permisos para consultar este historial.</p>
+                ) : isHistoryLoading ? (
+                  <div className="space-y-2">
+                    <Skeleton className="h-16 w-full" />
+                    <Skeleton className="h-16 w-full" />
+                  </div>
+                ) : backupHistory.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Aun no hay backups o restores registrados.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {backupHistory.map((record) => (
+                      <div key={record.id} className="rounded-md border bg-muted/30 p-3">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge variant="outline">{record.action || 'BACKUP'}</Badge>
+                              <p className="font-medium">{record.actorName}</p>
+                            </div>
+                            {record.actorEmail ? (
+                              <p className="text-xs text-muted-foreground">{record.actorEmail}</p>
+                            ) : null}
+                          </div>
+                          <div className="text-right text-sm">
+                            <p className="font-medium">{formatPlanDate(record.createdAt)}</p>
+                            <p className="text-muted-foreground">{record.totalDocs} documentos</p>
+                          </div>
+                        </div>
+                        <p className="mt-2 text-sm text-muted-foreground">{record.description || 'Accion de backup.'}</p>
+                        {record.backupGeneratedAt ? (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Backup original: {formatPlanDate(record.backupGeneratedAt)}
+                          </p>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {backupMessage ? (

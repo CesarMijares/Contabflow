@@ -796,6 +796,7 @@ describe('critical accounting API contracts', () => {
 
   it('keeps company backup and restore behind controlled API safeguards', () => {
     const route = readFileSync('src/app/api/company/backups/route.ts', 'utf8');
+    const historyRoute = readFileSync('src/app/api/company/backups/history/route.ts', 'utf8');
     const settings = readFileSync('src/app/(authed)/settings/page.tsx', 'utf8');
 
     assert.match(route, /const BACKUP_TYPE = 'contabflow-company-backup'/);
@@ -809,8 +810,13 @@ describe('critical accounting API contracts', () => {
     assert.match(route, /confirmation !== 'RESTORE'/);
     assert.match(route, /BACKUP_EXPORTED/);
     assert.match(route, /BACKUP_RESTORED/);
+    assert.match(historyRoute, /where\('module', '==', 'backups'\)/);
+    assert.match(historyRoute, /requireCompanyRole\(/);
+    assert.match(historyRoute, /\['owner', 'admin'\]/);
     assert.match(settings, /Backups y restore controlado/);
     assert.match(settings, /Validar archivo/);
     assert.match(settings, /Restaurar backup/);
+    assert.match(settings, /Historial de backups y restores/);
+    assert.match(settings, /\/api\/company\/backups\/history/);
   });
 });
