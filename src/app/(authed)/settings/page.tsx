@@ -46,6 +46,23 @@ type BackupPreview = {
   generatedAt: string;
   totalDocs: number;
   summary: Record<string, number>;
+  impact?: BackupImpact;
+};
+
+type BackupImpact = {
+  totalDocs: number;
+  createCount: number;
+  updateCount: number;
+  conflictCount: number;
+  blocked: boolean;
+  blockReason?: string | null;
+  lastRestoredBackupAt?: string | null;
+  collections: Record<string, {
+    incoming: number;
+    create: number;
+    update: number;
+    conflicts: string[];
+  }>;
 };
 
 type BackupHistoryRecord = {
@@ -510,13 +527,53 @@ export default function SettingsPage() {
                       <p className="font-medium">{backupPreview.totalDocs}</p>
                     </div>
                   </div>
+                  {backupPreview.impact ? (
+                    <div className="mt-4 rounded-md bg-white/80 p-3">
+                      <div className="grid gap-3 md:grid-cols-4">
+                        <div>
+                          <p className="text-blue-700">Crear</p>
+                          <p className="font-semibold">{backupPreview.impact.createCount}</p>
+                        </div>
+                        <div>
+                          <p className="text-blue-700">Actualizar</p>
+                          <p className="font-semibold">{backupPreview.impact.updateCount}</p>
+                        </div>
+                        <div>
+                          <p className="text-blue-700">Conflictos</p>
+                          <p className="font-semibold">{backupPreview.impact.conflictCount}</p>
+                        </div>
+                        <div>
+                          <p className="text-blue-700">Estado</p>
+                          <p className={backupPreview.impact.blocked ? 'font-semibold text-red-700' : 'font-semibold text-emerald-700'}>
+                            {backupPreview.impact.blocked ? 'Bloqueado' : 'Listo'}
+                          </p>
+                        </div>
+                      </div>
+                      {backupPreview.impact.lastRestoredBackupAt ? (
+                        <p className="mt-2 text-xs text-blue-800">
+                          Ultimo restore aplicado: {formatPlanDate(backupPreview.impact.lastRestoredBackupAt)}
+                        </p>
+                      ) : null}
+                      {backupPreview.impact.blockReason ? (
+                        <div className="mt-3 rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">
+                          {backupPreview.impact.blockReason}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <div className="mt-4 grid gap-2 md:grid-cols-3">
-                    {Object.entries(backupPreview.summary)
-                      .filter(([, count]) => count > 0)
-                      .map(([collectionName, count]) => (
+                    {Object.entries(backupPreview.impact?.collections ?? backupPreview.summary)
+                      .filter(([, value]) => (typeof value === 'number' ? value : value.incoming) > 0)
+                      .map(([collectionName, value]) => (
                         <div key={collectionName} className="rounded-md bg-white/70 px-3 py-2">
                           <p className="font-medium">{collectionName}</p>
-                          <p className="text-blue-700">{count} docs</p>
+                          {typeof value === 'number' ? (
+                            <p className="text-blue-700">{value} docs</p>
+                          ) : (
+                            <p className="text-blue-700">
+                              {value.incoming} docs, {value.create} nuevos, {value.update} actualizan
+                            </p>
+                          )}
                         </div>
                       ))}
                   </div>
@@ -544,6 +601,7 @@ export default function SettingsPage() {
                     disabled={
                       !canManageBackups ||
                       !backupPreview ||
+                      backupPreview.impact?.blocked ||
                       restoreConfirmation !== BACKUP_CONFIRMATION ||
                       isBackupBusy
                     }

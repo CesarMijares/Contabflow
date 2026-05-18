@@ -810,6 +810,11 @@ describe('critical accounting API contracts', () => {
     assert.match(route, /confirmation !== 'RESTORE'/);
     assert.match(route, /BACKUP_EXPORTED/);
     assert.match(route, /BACKUP_RESTORED/);
+    assert.match(route, /buildRestoreImpact/);
+    assert.match(route, /createCount/);
+    assert.match(route, /updateCount/);
+    assert.match(route, /backup es mas viejo que el ultimo restore aplicado/);
+    assert.match(route, /IDs duplicados/);
     assert.match(historyRoute, /where\('module', '==', 'backups'\)/);
     assert.match(historyRoute, /requireCompanyRole\(/);
     assert.match(historyRoute, /\['owner', 'admin'\]/);
@@ -818,5 +823,7 @@ describe('critical accounting API contracts', () => {
     assert.match(settings, /Restaurar backup/);
     assert.match(settings, /Historial de backups y restores/);
     assert.match(settings, /\/api\/company\/backups\/history/);
+    assert.match(settings, /Actualizar/);
+    assert.match(settings, /Bloqueado/);
   });
 });

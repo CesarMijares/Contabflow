@@ -50,6 +50,22 @@ type CompanyBackup = {
   collections: Partial<Record<BackupCollection, BackupDocument[]>>;
 };
 
+type RestoreImpact = {
+  totalDocs: number;
+  createCount: number;
+  updateCount: number;
+  conflictCount: number;
+  blocked: boolean;
+  blockReason: string | null;
+  lastRestoredBackupAt: string | null;
+  collections: Partial<Record<BackupCollection, {
+    incoming: number;
+    create: number;
+    update: number;
+    conflicts: string[];
+  }>>;
+};
+
 const clean = (value: unknown) => String(value ?? '').trim();
 
 function jsonError(message: string, status = 400) {
@@ -165,6 +181,108 @@ function buildSummary(collections: CompanyBackup['collections']) {
   }, {});
 }
 
+function parseDateMillis(value: unknown) {
+  if (!value) return 0;
+  if (typeof (value as { toDate?: unknown }).toDate === 'function') {
+    return (value as { toDate: () => Date }).toDate().getTime();
+  }
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'string') {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? 0 : date.getTime();
+  }
+  return 0;
+}
+
+function serializeDate(value: unknown) {
+  const millis = parseDateMillis(value);
+  return millis > 0 ? new Date(millis).toISOString() : null;
+}
+
+async function getLastRestoredBackupAt(companyId: string) {
+  const snapshot = await adminDb
+    .collection('companies')
+    .doc(companyId)
+    .collection('auditoria')
+    .where('module', '==', 'backups')
+    .get();
+
+  return snapshot.docs
+    .filter((docSnap) => clean(docSnap.data().action) === 'BACKUP_RESTORED')
+    .map((docSnap) => serializeDate(docSnap.data().backupGeneratedAt))
+    .filter((value): value is string => Boolean(value))
+    .sort((a, b) => parseDateMillis(b) - parseDateMillis(a))[0] ?? null;
+}
+
+async function buildRestoreImpact(
+  companyRef: FirebaseFirestore.DocumentReference,
+  backup: CompanyBackup
+): Promise<RestoreImpact> {
+  const impact: RestoreImpact = {
+    totalDocs: 0,
+    createCount: 0,
+    updateCount: 0,
+    conflictCount: 0,
+    blocked: false,
+    blockReason: null,
+    lastRestoredBackupAt: await getLastRestoredBackupAt(companyRef.id),
+    collections: {},
+  };
+
+  if (
+    impact.lastRestoredBackupAt &&
+    parseDateMillis(backup.generatedAt) < parseDateMillis(impact.lastRestoredBackupAt)
+  ) {
+    impact.blocked = true;
+    impact.blockReason = 'El backup es mas viejo que el ultimo restore aplicado.';
+  }
+
+  for (const collectionName of BACKUP_COLLECTIONS) {
+    const documents = backup.collections[collectionName] ?? [];
+    if (documents.length === 0) continue;
+
+    const currentSnapshot = await companyRef.collection(collectionName).get();
+    const currentIds = new Set(currentSnapshot.docs.map((docSnap) => docSnap.id));
+    const seenIds = new Set<string>();
+    const conflicts: string[] = [];
+    let create = 0;
+    let update = 0;
+
+    for (const document of documents) {
+      const docId = clean(document.id);
+      if (seenIds.has(docId)) {
+        conflicts.push(docId);
+        continue;
+      }
+      seenIds.add(docId);
+
+      if (currentIds.has(docId)) {
+        update += 1;
+      } else {
+        create += 1;
+      }
+    }
+
+    impact.collections[collectionName] = {
+      incoming: documents.length,
+      create,
+      update,
+      conflicts,
+    };
+    impact.totalDocs += documents.length;
+    impact.createCount += create;
+    impact.updateCount += update;
+    impact.conflictCount += conflicts.length;
+  }
+
+  if (impact.conflictCount > 0) {
+    impact.blocked = true;
+    impact.blockReason = 'El backup contiene IDs duplicados dentro de una o mas colecciones.';
+  }
+
+  return impact;
+}
+
 async function writeAudit(companyId: string, payload: Record<string, unknown>) {
   await adminDb.collection('companies').doc(companyId).collection('auditoria').add({
     companyId,
@@ -257,8 +375,9 @@ export async function POST(request: NextRequest) {
       return jsonError('El backup pertenece a otra empresa. Restore cancelado.');
     }
 
+    const companyRef = adminDb.collection('companies').doc(companyId);
     const summary = buildSummary(backup.collections);
-    const totalDocs = Object.values(summary).reduce((total, count) => total + count, 0);
+    const impact = await buildRestoreImpact(companyRef, backup);
 
     if (mode === 'preview') {
       await writeAudit(companyId, {
@@ -267,14 +386,16 @@ export async function POST(request: NextRequest) {
         description: 'Valido un archivo de backup antes de restaurar.',
         backupGeneratedAt: backup.generatedAt,
         summary,
+        impact,
       });
 
       return NextResponse.json({
         preview: {
           company: backup.company,
           generatedAt: backup.generatedAt,
-          totalDocs,
+          totalDocs: impact.totalDocs,
           summary,
+          impact,
         },
       });
     }
@@ -287,7 +408,10 @@ export async function POST(request: NextRequest) {
       return jsonError('Debes confirmar el restore escribiendo RESTORE.');
     }
 
-    const companyRef = adminDb.collection('companies').doc(companyId);
+    if (impact.blocked) {
+      return jsonError(impact.blockReason || 'El restore fue bloqueado por la vista previa de impacto.');
+    }
+
     const writes: Array<(batch: FirebaseFirestore.WriteBatch) => void> = [];
 
     for (const collectionName of BACKUP_COLLECTIONS) {
@@ -306,14 +430,16 @@ export async function POST(request: NextRequest) {
       actorUid: decoded.uid,
       description: 'Restaura backup controlado por API segura.',
       backupGeneratedAt: backup.generatedAt,
-      restoredDocs: totalDocs,
+      restoredDocs: impact.totalDocs,
       summary,
+      impact,
     });
 
     return NextResponse.json({
       success: true,
-      restoredDocs: totalDocs,
+      restoredDocs: impact.totalDocs,
       summary,
+      impact,
     });
   } catch (error: any) {
     return jsonError(error.message || 'No se pudo restaurar el backup.', error.message === 'No autorizado.' ? 401 : 500);
