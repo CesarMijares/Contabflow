@@ -22,6 +22,8 @@ import { useFirebase, useUser } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 
 const USER_PROFILE_UPDATED_EVENT = 'contabflow:user-profile-updated';
+const SESSION_ID_KEY = 'contabflow:session-id';
+const SESSION_LOCATION_KEY = 'contabflow:session-location-requested';
 
 interface UserProfile {
   id: string;
@@ -89,6 +91,56 @@ async function postProfileAction(user: User, body: Record<string, unknown>) {
   return (result?.profile ?? null) as UserProfile | null;
 }
 
+function getClientSessionId() {
+  if (typeof window === 'undefined') return null;
+  const existing = window.localStorage.getItem(SESSION_ID_KEY);
+  if (existing) return existing;
+
+  const nextId =
+    typeof window.crypto?.randomUUID === 'function'
+      ? window.crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  window.localStorage.setItem(SESSION_ID_KEY, nextId);
+  return nextId;
+}
+
+async function getBrowserLocationOnce() {
+  if (typeof window === 'undefined' || !('geolocation' in navigator)) return null;
+  if (window.sessionStorage.getItem(SESSION_LOCATION_KEY) === 'done') return null;
+  window.sessionStorage.setItem(SESSION_LOCATION_KEY, 'done');
+
+  return new Promise<Record<string, unknown> | null>((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        resolve({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          accuracyMeters: position.coords.accuracy,
+          capturedAt: new Date().toISOString(),
+        });
+      },
+      () => resolve(null),
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 60000,
+      }
+    );
+  });
+}
+
+async function postSecuritySession(user: User, body: Record<string, unknown>) {
+  const token = await user.getIdToken();
+  return fetch('/api/security/sessions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+}
+
 export function notifyUserProfileUpdated() {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new Event(USER_PROFILE_UPDATED_EVENT));
@@ -140,6 +192,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.addEventListener(USER_PROFILE_UPDATED_EVENT, handler);
     return () => window.removeEventListener(USER_PROFILE_UPDATED_EVENT, handler);
   }, [refreshUserProfile]);
+
+  useEffect(() => {
+    if (!user) return;
+
+    let cancelled = false;
+    const heartbeat = async (requestLocation = false) => {
+      const sessionId = getClientSessionId();
+      if (!sessionId) return;
+
+      const location = requestLocation ? await getBrowserLocationOnce() : null;
+      const response = await postSecuritySession(user, {
+        action: 'heartbeat',
+        sessionId,
+        location,
+      }).catch(() => null);
+
+      if (!cancelled && response?.status === 403) {
+        await signOut(auth).catch(() => undefined);
+        setUserProfile(null);
+        router.replace('/login');
+      }
+    };
+
+    void heartbeat(true);
+    const intervalId = setInterval(() => {
+      void heartbeat(false);
+    }, 5 * 60 * 1000);
+
+    return () => {
+      cancelled = true;
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [auth, router, user]);
 
   const login = async (email: string, password: string): Promise<void> => {
     if (!auth) return;
@@ -207,6 +292,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = () => {
     if (!auth) return;
+    const sessionId = getClientSessionId();
+    if (user && sessionId) {
+      void postSecuritySession(user, { action: 'close', sessionId }).catch(() => undefined);
+    }
     signOut(auth).then(() => {
       setUserProfile(null);
       router.replace('/login');

@@ -10,9 +10,12 @@ import {
   CreditCard,
   DatabaseBackup,
   Download,
+  MapPin,
+  Monitor,
   RefreshCw,
   Save,
   ShieldCheck,
+  Smartphone,
   Upload,
   User,
 } from 'lucide-react';
@@ -77,7 +80,36 @@ type BackupHistoryRecord = {
   summary: Record<string, number>;
 };
 
+type SecuritySession = {
+  id: string;
+  status: string;
+  device?: {
+    type?: string;
+    os?: string;
+    browser?: string;
+  };
+  network?: {
+    ip?: string | null;
+    country?: string | null;
+    region?: string | null;
+    city?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+  };
+  preciseLocation?: {
+    latitude?: number;
+    longitude?: number;
+    accuracyMeters?: number | null;
+    isPreciseWithinFiveMeters?: boolean;
+  } | null;
+  firstSeenAt?: string | null;
+  lastSeenAt?: string | null;
+  closedAt?: string | null;
+  revokedAt?: string | null;
+};
+
 const BACKUP_CONFIRMATION = 'RESTORE';
+const SESSION_ID_KEY = 'contabflow:session-id';
 
 function buildBackupFileName(company: Company | null) {
   const safeName = (company?.name || company?.id || 'empresa')
@@ -88,6 +120,25 @@ function buildBackupFileName(company: Company | null) {
     .toLowerCase();
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   return `contabflow-backup-${safeName}-${stamp}.json`;
+}
+
+function getCurrentSessionId() {
+  if (typeof window === 'undefined') return '';
+  return window.localStorage.getItem(SESSION_ID_KEY) || '';
+}
+
+function formatLocation(session: SecuritySession) {
+  if (session.preciseLocation?.latitude && session.preciseLocation?.longitude) {
+    const accuracy = Number(session.preciseLocation.accuracyMeters ?? 0);
+    return `GPS navegador (${accuracy > 0 ? `${Math.round(accuracy)} m` : 'sin precision'})`;
+  }
+
+  const city = [session.network?.city, session.network?.region, session.network?.country].filter(Boolean).join(', ');
+  return city || 'Ubicacion no disponible';
+}
+
+function sessionDeviceIcon(type?: string) {
+  return type === 'mobile' || type === 'tablet' ? Smartphone : Monitor;
 }
 
 export default function SettingsPage() {
@@ -103,6 +154,9 @@ export default function SettingsPage() {
   const [restoreConfirmation, setRestoreConfirmation] = useState('');
   const [backupHistory, setBackupHistory] = useState<BackupHistoryRecord[]>([]);
   const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+  const [sessions, setSessions] = useState<SecuritySession[]>([]);
+  const [isSessionsLoading, setIsSessionsLoading] = useState(false);
+  const [sessionMessage, setSessionMessage] = useState('');
 
   const loadCompany = useCallback(async () => {
     if (!user || !userProfile?.activeCompanyId) {
@@ -173,6 +227,63 @@ export default function SettingsPage() {
   useEffect(() => {
     void loadBackupHistory();
   }, [loadBackupHistory]);
+
+  const loadSessions = useCallback(async () => {
+    if (!user) {
+      setSessions([]);
+      return;
+    }
+
+    try {
+      setIsSessionsLoading(true);
+      const token = await getToken();
+      const response = await fetch('/api/security/sessions', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo cargar sesiones activas.');
+      }
+      setSessions((result.sessions ?? []) as SecuritySession[]);
+    } catch {
+      setSessions([]);
+    } finally {
+      setIsSessionsLoading(false);
+    }
+  }, [getToken, user]);
+
+  useEffect(() => {
+    void loadSessions();
+  }, [loadSessions]);
+
+  const handleRevokeSession = useCallback(async (targetSessionId: string) => {
+    if (!user) return;
+
+    try {
+      setSessionMessage('');
+      const token = await getToken();
+      const response = await fetch('/api/security/sessions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'revoke',
+          sessionId: getCurrentSessionId(),
+          targetSessionId,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo revocar la sesion.');
+      }
+      setSessionMessage('Sesion revocada. Ese dispositivo saldra al enviar el siguiente heartbeat.');
+      void loadSessions();
+    } catch (error: any) {
+      setSessionMessage(error.message || 'No se pudo revocar la sesion.');
+    }
+  }, [getToken, loadSessions, user]);
 
   const handleGenerateBackup = useCallback(async () => {
     if (!activeCompanyId) return;
@@ -374,6 +485,97 @@ export default function SettingsPage() {
                 <p className="text-sm text-muted-foreground">Estado</p>
                 <p className="font-medium capitalize text-foreground">{userProfile?.status || 'No definido'}</p>
               </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex-row items-center gap-3 space-y-0">
+              <ShieldCheck className="h-6 w-6" />
+              <div>
+                <CardTitle className="font-headline text-xl">Sesiones activas</CardTitle>
+                <CardDescription>Dispositivos conectados, red usada y precision de ubicacion disponible.</CardDescription>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+                La ubicacion exacta depende del permiso de geolocalizacion del navegador. Por IP solo se muestra una ubicacion aproximada; ContabFlow no fuerza ni inventa precision de 5 metros.
+              </div>
+
+              <div className="flex justify-end">
+                <Button type="button" variant="outline" size="sm" onClick={() => void loadSessions()} disabled={isSessionsLoading}>
+                  <RefreshCw className={`mr-2 h-4 w-4 ${isSessionsLoading ? 'animate-spin' : ''}`} />
+                  Actualizar sesiones
+                </Button>
+              </div>
+
+              {isSessionsLoading ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-20 w-full" />
+                  <Skeleton className="h-20 w-full" />
+                </div>
+              ) : sessions.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No hay sesiones registradas todavia.</p>
+              ) : (
+                <div className="space-y-3">
+                  {sessions.map((session) => {
+                    const DeviceIcon = sessionDeviceIcon(session.device?.type);
+                    const isCurrent = session.id === getCurrentSessionId();
+                    const isRevoked = session.status === 'revoked';
+                    const isPrecise = session.preciseLocation?.isPreciseWithinFiveMeters === true;
+
+                    return (
+                      <div key={session.id} className="rounded-lg border bg-background p-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="flex gap-3">
+                            <DeviceIcon className="mt-1 h-5 w-5 text-blue-700" />
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="font-medium">
+                                  {session.device?.browser || 'Navegador'} en {session.device?.os || 'SO desconocido'}
+                                </p>
+                                {isCurrent ? <Badge>Actual</Badge> : null}
+                                <Badge variant={isRevoked ? 'destructive' : 'outline'}>{session.status || 'active'}</Badge>
+                              </div>
+                              <p className="text-sm text-muted-foreground">IP: {session.network?.ip || 'No disponible'}</p>
+                              <div className="mt-2 flex items-start gap-2 text-sm text-muted-foreground">
+                                <MapPin className="mt-0.5 h-4 w-4" />
+                                <div>
+                                  <p>{formatLocation(session)}</p>
+                                  {session.preciseLocation?.latitude && session.preciseLocation?.longitude ? (
+                                    <p>
+                                      {session.preciseLocation.latitude.toFixed(6)}, {session.preciseLocation.longitude.toFixed(6)}
+                                      {isPrecise ? ' - precision <= 5 m' : ''}
+                                    </p>
+                                  ) : null}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="text-right text-sm">
+                            <p className="font-medium">Ultima actividad</p>
+                            <p className="text-muted-foreground">{formatPlanDate(session.lastSeenAt)}</p>
+                            {!isCurrent && !isRevoked ? (
+                              <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                className="mt-3"
+                                onClick={() => void handleRevokeSession(session.id)}
+                              >
+                                Revocar
+                              </Button>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {sessionMessage ? (
+                <div className="rounded-lg border bg-muted/50 p-3 text-sm text-muted-foreground">{sessionMessage}</div>
+              ) : null}
             </CardContent>
           </Card>
 

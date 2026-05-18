@@ -826,4 +826,24 @@ describe('critical accounting API contracts', () => {
     assert.match(settings, /Actualizar/);
     assert.match(settings, /Bloqueado/);
   });
+
+  it('tracks active sessions through secure API only', () => {
+    const route = readFileSync('src/app/api/security/sessions/route.ts', 'utf8');
+    const authContext = readFileSync('src/contexts/auth-context.tsx', 'utf8');
+    const settings = readFileSync('src/app/(authed)/settings/page.tsx', 'utf8');
+    const rules = readFileSync('firestore.rules', 'utf8');
+
+    assert.match(route, /collection\('sessions'\)/);
+    assert.match(route, /parseDevice/);
+    assert.match(route, /normalizePreciseLocation/);
+    assert.match(route, /isPreciseWithinFiveMeters/);
+    assert.match(route, /x-vercel-ip-country/);
+    assert.match(route, /action === 'revoke'/);
+    assert.match(authContext, /navigator\.geolocation\.getCurrentPosition/);
+    assert.match(authContext, /\/api\/security\/sessions/);
+    assert.match(settings, /Sesiones activas/);
+    assert.match(settings, /precision <= 5 m/);
+    assert.match(rules, /match \/sessions\/\{sessionId\}/);
+    assert.match(rules, /allow read, write: if false/);
+  });
 });
