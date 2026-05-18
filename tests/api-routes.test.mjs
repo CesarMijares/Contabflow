@@ -793,4 +793,24 @@ describe('critical accounting API contracts', () => {
     assert.match(rules, /request\.resource\.data\.wizard == resource\.data\.wizard/);
     assert.match(rules, /wizardNotWrittenByClient\(\) &&/);
   });
+
+  it('keeps company backup and restore behind controlled API safeguards', () => {
+    const route = readFileSync('src/app/api/company/backups/route.ts', 'utf8');
+    const settings = readFileSync('src/app/(authed)/settings/page.tsx', 'utf8');
+
+    assert.match(route, /const BACKUP_TYPE = 'contabflow-company-backup'/);
+    assert.match(route, /const SCHEMA_VERSION = 1/);
+    assert.match(route, /const BACKUP_COLLECTIONS = \[/);
+    assert.match(route, /'journal_entries'/);
+    assert.match(route, /'compras'/);
+    assert.match(route, /'facturas'/);
+    assert.match(route, /'sri_forms'/);
+    assert.match(route, /requireCompanyRole\(companyId, decoded\.uid, \['owner', 'admin'\]/);
+    assert.match(route, /confirmation !== 'RESTORE'/);
+    assert.match(route, /BACKUP_EXPORTED/);
+    assert.match(route, /BACKUP_RESTORED/);
+    assert.match(settings, /Backups y restore controlado/);
+    assert.match(settings, /Validar archivo/);
+    assert.match(settings, /Restaurar backup/);
+  });
 });

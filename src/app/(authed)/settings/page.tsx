@@ -1,8 +1,19 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Building, CalendarDays, CreditCard, Save, User } from 'lucide-react';
+import { ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Building,
+  CalendarDays,
+  CreditCard,
+  DatabaseBackup,
+  Download,
+  Save,
+  ShieldCheck,
+  Upload,
+  User,
+} from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { formatPlanName } from '@/lib/access-control';
 import { formatPlanDate, getRemainingPlanDays, isPlanExpired } from '@/lib/billing';
@@ -10,6 +21,8 @@ import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 
 type Company = {
@@ -23,10 +36,40 @@ type Company = {
   subscriptionStatus?: string;
 };
 
+type BackupPreview = {
+  company: {
+    id: string;
+    name?: string;
+  };
+  generatedAt: string;
+  totalDocs: number;
+  summary: Record<string, number>;
+};
+
+const BACKUP_CONFIRMATION = 'RESTORE';
+
+function buildBackupFileName(company: Company | null) {
+  const safeName = (company?.name || company?.id || 'empresa')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .toLowerCase();
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  return `contabflow-backup-${safeName}-${stamp}.json`;
+}
+
 export default function SettingsPage() {
   const { user, userProfile } = useAuth();
   const [company, setCompany] = useState<Company | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [backupPayload, setBackupPayload] = useState<unknown>(null);
+  const [backupFileName, setBackupFileName] = useState('');
+  const [backupPreview, setBackupPreview] = useState<BackupPreview | null>(null);
+  const [backupMessage, setBackupMessage] = useState('');
+  const [backupError, setBackupError] = useState('');
+  const [isBackupBusy, setIsBackupBusy] = useState(false);
+  const [restoreConfirmation, setRestoreConfirmation] = useState('');
 
   const loadCompany = useCallback(async () => {
     if (!user || !userProfile?.activeCompanyId) {
@@ -58,6 +101,138 @@ export default function SettingsPage() {
 
   const remainingDays = getRemainingPlanDays(company?.planExpiresAt);
   const expired = isPlanExpired(company?.planExpiresAt);
+  const activeCompanyId = userProfile?.activeCompanyId || company?.id || '';
+  const canManageBackups = useMemo(
+    () => ['owner', 'admin'].includes(String(userProfile?.role || '').toLowerCase()),
+    [userProfile?.role]
+  );
+
+  const getToken = useCallback(async () => {
+    if (!user) throw new Error('Sesion no disponible.');
+    return user.getIdToken();
+  }, [user]);
+
+  const handleGenerateBackup = useCallback(async () => {
+    if (!activeCompanyId) return;
+
+    try {
+      setIsBackupBusy(true);
+      setBackupError('');
+      setBackupMessage('');
+      const token = await getToken();
+      const response = await fetch(`/api/company/backups?companyId=${encodeURIComponent(activeCompanyId)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo generar el backup.');
+      }
+
+      const blob = new Blob([JSON.stringify(result.backup, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = buildBackupFileName(company);
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setBackupMessage('Backup generado y descargado correctamente.');
+    } catch (error: any) {
+      setBackupError(error.message || 'No se pudo generar el backup.');
+    } finally {
+      setIsBackupBusy(false);
+    }
+  }, [activeCompanyId, company, getToken]);
+
+  const handleBackupFile = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    setBackupPayload(null);
+    setBackupPreview(null);
+    setBackupMessage('');
+    setBackupError('');
+    setRestoreConfirmation('');
+
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      setBackupPayload(JSON.parse(text));
+      setBackupFileName(file.name);
+      setBackupMessage('Archivo cargado. Valida el contenido antes de restaurar.');
+    } catch {
+      setBackupError('El archivo no es un JSON valido.');
+    }
+  }, []);
+
+  const handlePreviewBackup = useCallback(async () => {
+    if (!activeCompanyId || !backupPayload) return;
+
+    try {
+      setIsBackupBusy(true);
+      setBackupError('');
+      setBackupMessage('');
+      const token = await getToken();
+      const response = await fetch('/api/company/backups', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          companyId: activeCompanyId,
+          mode: 'preview',
+          backup: backupPayload,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo validar el backup.');
+      }
+
+      setBackupPreview(result.preview as BackupPreview);
+      setBackupMessage('Backup validado. Revisa el resumen antes de restaurar.');
+    } catch (error: any) {
+      setBackupError(error.message || 'No se pudo validar el backup.');
+    } finally {
+      setIsBackupBusy(false);
+    }
+  }, [activeCompanyId, backupPayload, getToken]);
+
+  const handleRestoreBackup = useCallback(async () => {
+    if (!activeCompanyId || !backupPayload || !backupPreview) return;
+
+    try {
+      setIsBackupBusy(true);
+      setBackupError('');
+      setBackupMessage('');
+      const token = await getToken();
+      const response = await fetch('/api/company/backups', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          companyId: activeCompanyId,
+          mode: 'restore',
+          confirmation: restoreConfirmation,
+          backup: backupPayload,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo restaurar el backup.');
+      }
+
+      setBackupMessage(`Restore aplicado correctamente. Documentos procesados: ${result.restoredDocs ?? 0}.`);
+      setRestoreConfirmation('');
+    } catch (error: any) {
+      setBackupError(error.message || 'No se pudo restaurar el backup.');
+    } finally {
+      setIsBackupBusy(false);
+    }
+  }, [activeCompanyId, backupPayload, backupPreview, getToken, restoreConfirmation]);
 
   return (
     <div className="flex h-full flex-col bg-background">
@@ -67,7 +242,7 @@ export default function SettingsPage() {
           <div className="flex flex-col">
             <h1 className="font-headline text-2xl font-semibold text-foreground">Configuración</h1>
             <p className="text-sm text-muted-foreground">
-              Gestiona la información principal de tu empresa, perfil y plan.
+              Gestiona la información principal de tu empresa, perfil, plan y respaldo de datos.
             </p>
           </div>
         </div>
@@ -104,7 +279,7 @@ export default function SettingsPage() {
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">Empresa activa</p>
-                <p className="font-medium text-foreground">{userProfile?.activeCompanyId || 'No definida'}</p>
+                <p className="font-medium text-foreground">{activeCompanyId || 'No definida'}</p>
               </div>
             </CardContent>
           </Card>
@@ -207,6 +382,141 @@ export default function SettingsPage() {
                 </Link>
               </Button>
             </CardFooter>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex-row items-center gap-3 space-y-0">
+              <DatabaseBackup className="h-6 w-6" />
+              <div>
+                <CardTitle className="font-headline text-xl">Backups y restore controlado</CardTitle>
+                <CardDescription>Exporta y restaura datos de la empresa desde API segura con auditoría.</CardDescription>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              {!canManageBackups ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                  Solo usuarios owner o admin pueden generar o restaurar backups.
+                </div>
+              ) : null}
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="rounded-lg border bg-background p-4">
+                  <div className="mb-3 flex items-center gap-2 font-medium">
+                    <Download className="h-4 w-4" />
+                    Exportar backup
+                  </div>
+                  <p className="mb-4 text-sm text-muted-foreground">
+                    Descarga un archivo JSON con las colecciones operativas permitidas de la empresa activa.
+                  </p>
+                  <Button onClick={handleGenerateBackup} disabled={!canManageBackups || !activeCompanyId || isBackupBusy}>
+                    Generar backup
+                  </Button>
+                </div>
+
+                <div className="rounded-lg border bg-background p-4">
+                  <div className="mb-3 flex items-center gap-2 font-medium">
+                    <Upload className="h-4 w-4" />
+                    Preparar restore
+                  </div>
+                  <div className="space-y-3">
+                    <div>
+                      <Label htmlFor="backup-file">Archivo JSON</Label>
+                      <Input
+                        id="backup-file"
+                        type="file"
+                        accept="application/json,.json"
+                        disabled={!canManageBackups || isBackupBusy}
+                        onChange={handleBackupFile}
+                      />
+                    </div>
+                    {backupFileName ? <p className="text-xs text-muted-foreground">Archivo: {backupFileName}</p> : null}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handlePreviewBackup}
+                      disabled={!canManageBackups || !backupPayload || isBackupBusy}
+                    >
+                      Validar archivo
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              {backupPreview ? (
+                <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
+                  <div className="mb-3 flex items-center gap-2 font-semibold">
+                    <ShieldCheck className="h-4 w-4" />
+                    Backup validado
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-3">
+                    <div>
+                      <p className="text-blue-700">Empresa</p>
+                      <p className="font-medium">{backupPreview.company.name || backupPreview.company.id}</p>
+                    </div>
+                    <div>
+                      <p className="text-blue-700">Generado</p>
+                      <p className="font-medium">{formatPlanDate(backupPreview.generatedAt)}</p>
+                    </div>
+                    <div>
+                      <p className="text-blue-700">Documentos</p>
+                      <p className="font-medium">{backupPreview.totalDocs}</p>
+                    </div>
+                  </div>
+                  <div className="mt-4 grid gap-2 md:grid-cols-3">
+                    {Object.entries(backupPreview.summary)
+                      .filter(([, count]) => count > 0)
+                      .map(([collectionName, count]) => (
+                        <div key={collectionName} className="rounded-md bg-white/70 px-3 py-2">
+                          <p className="font-medium">{collectionName}</p>
+                          <p className="text-blue-700">{count} docs</p>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="rounded-lg border border-red-200 bg-red-50 p-4">
+                <div className="mb-3 flex items-center gap-2 font-medium text-red-800">
+                  <AlertTriangle className="h-4 w-4" />
+                  Restauración
+                </div>
+                <p className="mb-3 text-sm text-red-700">
+                  El restore solo actualiza o crea documentos permitidos por ID. No borra datos existentes. Para aplicar el restore escribe RESTORE.
+                </p>
+                <div className="grid gap-3 md:grid-cols-[1fr_auto]">
+                  <Input
+                    value={restoreConfirmation}
+                    onChange={(event) => setRestoreConfirmation(event.target.value)}
+                    placeholder="Escribe RESTORE"
+                    disabled={!backupPreview || isBackupBusy}
+                  />
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    disabled={
+                      !canManageBackups ||
+                      !backupPreview ||
+                      restoreConfirmation !== BACKUP_CONFIRMATION ||
+                      isBackupBusy
+                    }
+                    onClick={handleRestoreBackup}
+                  >
+                    Restaurar backup
+                  </Button>
+                </div>
+              </div>
+
+              {backupMessage ? (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+                  {backupMessage}
+                </div>
+              ) : null}
+              {backupError ? (
+                <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                  {backupError}
+                </div>
+              ) : null}
+            </CardContent>
           </Card>
         </div>
       </main>
