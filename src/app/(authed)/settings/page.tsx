@@ -28,7 +28,9 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 
 type Company = {
   id: string;
@@ -119,8 +121,32 @@ type SecurityEvent = {
   createdAt?: string | null;
 };
 
+type SecurityAlerts = {
+  notifyNewLogin: boolean;
+  notifyDifferentLocation: boolean;
+  notifySessionRevoked: boolean;
+};
+
+type SecurityPolicy = {
+  inactivityHours: number;
+  maxActiveSessions: number;
+  blockSimultaneousSessions: boolean;
+  mfaRequired: boolean;
+};
+
 const BACKUP_CONFIRMATION = 'RESTORE';
 const SESSION_ID_KEY = 'contabflow:session-id';
+const DEFAULT_SECURITY_ALERTS: SecurityAlerts = {
+  notifyNewLogin: true,
+  notifyDifferentLocation: true,
+  notifySessionRevoked: true,
+};
+const DEFAULT_SECURITY_POLICY: SecurityPolicy = {
+  inactivityHours: 72,
+  maxActiveSessions: 5,
+  blockSimultaneousSessions: false,
+  mfaRequired: false,
+};
 
 function buildBackupFileName(company: Company | null) {
   const safeName = (company?.name || company?.id || 'empresa')
@@ -155,6 +181,23 @@ function sessionDeviceIcon(type?: string) {
   return type === 'mobile' || type === 'tablet' ? Smartphone : Monitor;
 }
 
+function csvCell(value: unknown) {
+  return `"${String(value ?? '').replace(/"/g, '""')}"`;
+}
+
+function downloadCsv(fileName: string, rows: unknown[][]) {
+  const csv = rows.map((row) => row.map(csvCell).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
 export default function SettingsPage() {
   const { user, userProfile } = useAuth();
   const [company, setCompany] = useState<Company | null>(null);
@@ -172,6 +215,10 @@ export default function SettingsPage() {
   const [securityEvents, setSecurityEvents] = useState<SecurityEvent[]>([]);
   const [isSessionsLoading, setIsSessionsLoading] = useState(false);
   const [sessionMessage, setSessionMessage] = useState('');
+  const [securityAlerts, setSecurityAlerts] = useState<SecurityAlerts>(DEFAULT_SECURITY_ALERTS);
+  const [securityPolicy, setSecurityPolicy] = useState<SecurityPolicy>(DEFAULT_SECURITY_POLICY);
+  const [canManageSecurityPolicy, setCanManageSecurityPolicy] = useState(false);
+  const [isSecuritySettingsSaving, setIsSecuritySettingsSaving] = useState(false);
 
   const loadCompany = useCallback(async () => {
     if (!user || !userProfile?.activeCompanyId) {
@@ -273,6 +320,86 @@ export default function SettingsPage() {
     void loadSessions();
   }, [loadSessions]);
 
+  const loadSecuritySettings = useCallback(async () => {
+    if (!user) return;
+
+    try {
+      const token = await getToken();
+      const response = await fetch(`/api/security/settings?companyId=${encodeURIComponent(activeCompanyId)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo cargar configuracion de seguridad.');
+      }
+      setSecurityAlerts((result.alerts ?? DEFAULT_SECURITY_ALERTS) as SecurityAlerts);
+      setSecurityPolicy((result.policy ?? DEFAULT_SECURITY_POLICY) as SecurityPolicy);
+      setCanManageSecurityPolicy(Boolean(result.canManagePolicy));
+    } catch {
+      setSecurityAlerts(DEFAULT_SECURITY_ALERTS);
+      setSecurityPolicy(DEFAULT_SECURITY_POLICY);
+      setCanManageSecurityPolicy(false);
+    }
+  }, [activeCompanyId, getToken, user]);
+
+  useEffect(() => {
+    void loadSecuritySettings();
+  }, [loadSecuritySettings]);
+
+  const saveSecurityAlerts = useCallback(async (nextAlerts: SecurityAlerts) => {
+    if (!user) return;
+
+    setSecurityAlerts(nextAlerts);
+    try {
+      setIsSecuritySettingsSaving(true);
+      const token = await getToken();
+      const response = await fetch('/api/security/settings', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'alerts',
+          alerts: nextAlerts,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudieron guardar alertas.');
+      setSecurityAlerts((result.alerts ?? nextAlerts) as SecurityAlerts);
+    } finally {
+      setIsSecuritySettingsSaving(false);
+    }
+  }, [getToken, user]);
+
+  const saveSecurityPolicy = useCallback(async (nextPolicy: SecurityPolicy) => {
+    if (!user || !activeCompanyId || !canManageSecurityPolicy) return;
+
+    setSecurityPolicy(nextPolicy);
+    try {
+      setIsSecuritySettingsSaving(true);
+      const token = await getToken();
+      const response = await fetch('/api/security/settings', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'policy',
+          companyId: activeCompanyId,
+          policy: nextPolicy,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudo guardar politica.');
+      setSecurityPolicy((result.policy ?? nextPolicy) as SecurityPolicy);
+      void loadSessions();
+    } finally {
+      setIsSecuritySettingsSaving(false);
+    }
+  }, [activeCompanyId, canManageSecurityPolicy, getToken, loadSessions, user]);
+
   const handleRevokeSession = useCallback(async (targetSessionId: string) => {
     if (!user) return;
 
@@ -329,6 +456,19 @@ export default function SettingsPage() {
       setSessionMessage(error.message || 'No se pudieron cerrar las demas sesiones.');
     }
   }, [getToken, loadSessions, user]);
+
+  const handleExportSecurityHistory = useCallback(() => {
+    const rows = [
+      ['Fecha', 'Evento', 'Descripcion', 'Sesion'],
+      ...securityEvents.map((event) => [
+        formatPlanDate(event.createdAt),
+        event.action,
+        event.description,
+        event.sessionId || '',
+      ]),
+    ];
+    downloadCsv(`contabflow-historial-seguridad-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+  }, [securityEvents]);
 
   const handleGenerateBackup = useCallback(async () => {
     if (!activeCompanyId) return;
@@ -546,6 +686,118 @@ export default function SettingsPage() {
                 La ubicacion visible usa Ambato, Tungurahua como etiqueta operativa. Las coordenadas y el margen de precision siguen dependiendo del permiso de geolocalizacion del navegador.
               </div>
 
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="rounded-lg border bg-background p-4">
+                  <p className="mb-3 font-medium">Alertas de seguridad</p>
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <Label htmlFor="notify-new-login">Nuevo inicio de sesion</Label>
+                      <Switch
+                        id="notify-new-login"
+                        checked={securityAlerts.notifyNewLogin}
+                        disabled={isSecuritySettingsSaving}
+                        onCheckedChange={(checked) =>
+                          void saveSecurityAlerts({ ...securityAlerts, notifyNewLogin: checked })
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <Label htmlFor="notify-location">Ubicacion distinta</Label>
+                      <Switch
+                        id="notify-location"
+                        checked={securityAlerts.notifyDifferentLocation}
+                        disabled={isSecuritySettingsSaving}
+                        onCheckedChange={(checked) =>
+                          void saveSecurityAlerts({ ...securityAlerts, notifyDifferentLocation: checked })
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <Label htmlFor="notify-revoke">Revocacion de sesion</Label>
+                      <Switch
+                        id="notify-revoke"
+                        checked={securityAlerts.notifySessionRevoked}
+                        disabled={isSecuritySettingsSaving}
+                        onCheckedChange={(checked) =>
+                          void saveSecurityAlerts({ ...securityAlerts, notifySessionRevoked: checked })
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-lg border bg-background p-4">
+                  <p className="mb-3 font-medium">Politica por empresa</p>
+                  <div className="space-y-3">
+                    <div>
+                      <Label>Inactividad maxima</Label>
+                      <Select
+                        value={String(securityPolicy.inactivityHours)}
+                        disabled={!canManageSecurityPolicy || isSecuritySettingsSaving}
+                        onValueChange={(value) =>
+                          void saveSecurityPolicy({ ...securityPolicy, inactivityHours: Number(value) })
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Seleccionar tiempo" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="24">24 horas</SelectItem>
+                          <SelectItem value="72">72 horas</SelectItem>
+                          <SelectItem value="168">7 dias</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label>Maximo de dispositivos activos</Label>
+                      <Select
+                        value={String(securityPolicy.maxActiveSessions)}
+                        disabled={!canManageSecurityPolicy || isSecuritySettingsSaving}
+                        onValueChange={(value) =>
+                          void saveSecurityPolicy({ ...securityPolicy, maxActiveSessions: Number(value) })
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Seleccionar limite" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {[1, 2, 3, 5, 10].map((count) => (
+                            <SelectItem key={count} value={String(count)}>
+                              {count} dispositivos
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <Label htmlFor="block-simultaneous">Bloquear sesiones simultaneas</Label>
+                      <Switch
+                        id="block-simultaneous"
+                        checked={securityPolicy.blockSimultaneousSessions}
+                        disabled={!canManageSecurityPolicy || isSecuritySettingsSaving}
+                        onCheckedChange={(checked) =>
+                          void saveSecurityPolicy({ ...securityPolicy, blockSimultaneousSessions: checked })
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <Label htmlFor="mfa-required">Requerir MFA</Label>
+                        <p className="text-xs text-muted-foreground">Base de politica lista; requiere habilitar MFA en Firebase Auth.</p>
+                      </div>
+                      <Switch
+                        id="mfa-required"
+                        checked={securityPolicy.mfaRequired}
+                        disabled={!canManageSecurityPolicy || isSecuritySettingsSaving}
+                        onCheckedChange={(checked) =>
+                          void saveSecurityPolicy({ ...securityPolicy, mfaRequired: checked })
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <div className="flex justify-end">
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" variant="outline" size="sm" onClick={() => void loadSessions()} disabled={isSessionsLoading}>
@@ -628,7 +880,18 @@ export default function SettingsPage() {
               ) : null}
 
               <div className="rounded-lg border bg-muted/30 p-4">
-                <p className="mb-3 font-medium">Historial de seguridad</p>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-medium">Historial de seguridad</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleExportSecurityHistory}
+                    disabled={securityEvents.length === 0}
+                  >
+                    Exportar CSV
+                  </Button>
+                </div>
                 {securityEvents.length === 0 ? (
                   <p className="text-sm text-muted-foreground">Aun no hay eventos de seguridad registrados.</p>
                 ) : (

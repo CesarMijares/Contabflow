@@ -829,6 +829,7 @@ describe('critical accounting API contracts', () => {
 
   it('tracks active sessions through secure API only', () => {
     const route = readFileSync('src/app/api/security/sessions/route.ts', 'utf8');
+    const settingsRoute = readFileSync('src/app/api/security/settings/route.ts', 'utf8');
     const authContext = readFileSync('src/contexts/auth-context.tsx', 'utf8');
     const settings = readFileSync('src/app/(authed)/settings/page.tsx', 'utf8');
     const rules = readFileSync('firestore.rules', 'utf8');
@@ -840,10 +841,16 @@ describe('critical accounting API contracts', () => {
     assert.match(route, /displayLocation/);
     assert.match(route, /x-vercel-ip-country/);
     assert.match(route, /action === 'revoke'/);
-    assert.match(route, /SESSION_MAX_INACTIVE_MS/);
+    assert.match(route, /DEFAULT_SESSION_POLICY/);
+    assert.match(route, /inactivityHours/);
     assert.match(route, /createLoginNotification/);
     assert.match(route, /security_events/);
     assert.match(route, /action === 'revoke-others'/);
+    assert.match(route, /maxActiveSessions/);
+    assert.match(route, /blockSimultaneousSessions/);
+    assert.match(settingsRoute, /notifyNewLogin/);
+    assert.match(settingsRoute, /notifyDifferentLocation/);
+    assert.match(settingsRoute, /mfaRequired/);
     assert.match(authContext, /visibilitychange/);
     assert.match(authContext, /window\.addEventListener\('focus'/);
     assert.match(authContext, /navigator\.geolocation\.getCurrentPosition/);
@@ -852,9 +859,13 @@ describe('critical accounting API contracts', () => {
     assert.match(settings, /Sesiones activas/);
     assert.match(settings, /Cerrar sesion en todos los demas dispositivos/);
     assert.match(settings, /Historial de seguridad/);
+    assert.match(settings, /Exportar CSV/);
+    assert.match(settings, /Requerir MFA/);
+    assert.match(settings, /Politica por empresa/);
     assert.match(settings, /precision <= 5 m/);
     assert.match(rules, /match \/sessions\/\{sessionId\}/);
     assert.match(rules, /match \/security_events\/\{eventId\}/);
+    assert.match(rules, /configId != 'security'/);
     assert.match(rules, /allow read, write: if false/);
   });
 });

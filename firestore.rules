@@ -480,7 +480,8 @@ service cloud.firestore {
 
       match /config/{configId} {
         allow read: if canUseBasicModule(companyId);
-        allow create, update: if canUseBasicModule(companyId) &&
+        allow create, update: if configId != 'security' &&
+          canUseBasicModule(companyId) &&
           hasRole(companyId, ['owner', 'admin', 'accountant']);
         allow delete: if false;
       }

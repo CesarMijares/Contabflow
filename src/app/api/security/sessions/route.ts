@@ -2,7 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 
-const SESSION_MAX_INACTIVE_MS = 72 * 60 * 60 * 1000;
+const DEFAULT_SECURITY_ALERTS = {
+  notifyNewLogin: true,
+  notifyDifferentLocation: true,
+  notifySessionRevoked: true,
+};
+
+const DEFAULT_SESSION_POLICY = {
+  inactivityHours: 72,
+  maxActiveSessions: 5,
+  blockSimultaneousSessions: false,
+};
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -165,9 +175,63 @@ async function createLoginNotification(uid: string, payload: { title: string; de
   });
 }
 
-async function expireInactiveSessions(uid: string) {
+function normalizeAlerts(value: any) {
+  return {
+    notifyNewLogin: typeof value?.notifyNewLogin === 'boolean' ? value.notifyNewLogin : DEFAULT_SECURITY_ALERTS.notifyNewLogin,
+    notifyDifferentLocation:
+      typeof value?.notifyDifferentLocation === 'boolean'
+        ? value.notifyDifferentLocation
+        : DEFAULT_SECURITY_ALERTS.notifyDifferentLocation,
+    notifySessionRevoked:
+      typeof value?.notifySessionRevoked === 'boolean'
+        ? value.notifySessionRevoked
+        : DEFAULT_SECURITY_ALERTS.notifySessionRevoked,
+  };
+}
+
+function normalizePolicy(value: any) {
+  const inactivityHours = Number(value?.inactivityHours ?? DEFAULT_SESSION_POLICY.inactivityHours);
+  const maxActiveSessions = Number(value?.maxActiveSessions ?? DEFAULT_SESSION_POLICY.maxActiveSessions);
+  return {
+    inactivityHours: [24, 72, 168].includes(inactivityHours) ? inactivityHours : DEFAULT_SESSION_POLICY.inactivityHours,
+    maxActiveSessions:
+      Number.isInteger(maxActiveSessions) && maxActiveSessions >= 1 && maxActiveSessions <= 10
+        ? maxActiveSessions
+        : DEFAULT_SESSION_POLICY.maxActiveSessions,
+    blockSimultaneousSessions:
+      typeof value?.blockSimultaneousSessions === 'boolean'
+        ? value.blockSimultaneousSessions
+        : DEFAULT_SESSION_POLICY.blockSimultaneousSessions,
+  };
+}
+
+async function getSecurityContext(uid: string) {
+  const userSnap = await adminDb.collection('users').doc(uid).get();
+  const userData = userSnap.data() ?? {};
+  const activeCompanyId = clean(userData.activeCompanyId);
+  let policy = DEFAULT_SESSION_POLICY;
+
+  if (activeCompanyId) {
+    const policySnap = await adminDb
+      .collection('companies')
+      .doc(activeCompanyId)
+      .collection('config')
+      .doc('security')
+      .get();
+    policy = normalizePolicy(policySnap.data());
+  }
+
+  return {
+    activeCompanyId,
+    alerts: normalizeAlerts(userData.securityAlerts),
+    policy,
+  };
+}
+
+async function expireInactiveSessions(uid: string, inactivityHours: number) {
   const snapshot = await adminDb.collection('users').doc(uid).collection('sessions').get();
   const now = Date.now();
+  const maxInactiveMs = inactivityHours * 60 * 60 * 1000;
   const batch = adminDb.batch();
   let expiredCount = 0;
 
@@ -175,7 +239,7 @@ async function expireInactiveSessions(uid: string) {
     const data = docSnap.data();
     const status = clean(data.status) || 'active';
     const lastSeenAt = toMillis(data.lastSeenAt);
-    if (status === 'active' && lastSeenAt > 0 && now - lastSeenAt > SESSION_MAX_INACTIVE_MS) {
+    if (status === 'active' && lastSeenAt > 0 && now - lastSeenAt > maxInactiveMs) {
       batch.set(
         docSnap.ref,
         {
@@ -199,10 +263,68 @@ async function expireInactiveSessions(uid: string) {
   }
 }
 
+async function enforceActiveSessionLimit(uid: string, currentSessionId: string, policy: typeof DEFAULT_SESSION_POLICY) {
+  const snapshot = await adminDb.collection('users').doc(uid).collection('sessions').get();
+  const activeSessions = snapshot.docs
+    .filter((docSnap) => {
+      const status = clean(docSnap.data().status) || 'active';
+      return status === 'active';
+    })
+    .sort((a, b) => toMillis(b.data().lastSeenAt) - toMillis(a.data().lastSeenAt));
+
+  if (policy.blockSimultaneousSessions) {
+    const hasOtherActive = activeSessions.some((docSnap) => docSnap.id !== currentSessionId);
+    if (hasOtherActive) {
+      await adminDb.collection('users').doc(uid).collection('sessions').doc(currentSessionId).set(
+        {
+          uid,
+          status: 'revoked',
+          revokedAt: FieldValue.serverTimestamp(),
+          revokedReason: 'simultaneous_sessions_blocked',
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      await logSecurityEvent(uid, {
+        action: 'SESSION_BLOCKED',
+        sessionId: currentSessionId,
+        description: 'Sesion bloqueada por politica de sesiones simultaneas.',
+      });
+      return { blocked: true };
+    }
+  }
+
+  const overflow = activeSessions.slice(policy.maxActiveSessions);
+  if (overflow.length > 0) {
+    const batch = adminDb.batch();
+    overflow.forEach((docSnap) => {
+      batch.set(
+        docSnap.ref,
+        {
+          status: 'revoked',
+          revokedAt: FieldValue.serverTimestamp(),
+          revokedReason: 'max_active_sessions_exceeded',
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    });
+    await batch.commit();
+    await logSecurityEvent(uid, {
+      action: 'SESSION_LIMIT_ENFORCED',
+      count: overflow.length,
+      description: `Se revocaron ${overflow.length} sesiones por limite de dispositivos activos.`,
+    });
+  }
+
+  return { blocked: false };
+}
+
 export async function GET(request: NextRequest) {
   try {
     const decoded = await requireUser(request);
-    await expireInactiveSessions(decoded.uid);
+    const securityContext = await getSecurityContext(decoded.uid);
+    await expireInactiveSessions(decoded.uid, securityContext.policy.inactivityHours);
 
     const snapshot = await adminDb
       .collection('users')
@@ -269,6 +391,7 @@ export async function POST(request: NextRequest) {
 
     const sessionRef = adminDb.collection('users').doc(decoded.uid).collection('sessions').doc(sessionId);
     const sessionSnap = await sessionRef.get();
+    const securityContext = await getSecurityContext(decoded.uid);
 
     if (action === 'heartbeat') {
       const existingStatus = clean(sessionSnap.data()?.status);
@@ -276,7 +399,7 @@ export async function POST(request: NextRequest) {
       if (existingStatus === 'revoked' || existingStatus === 'expired') {
         return NextResponse.json({ revoked: true, session: { id: sessionId, status: existingStatus } }, { status: 403 });
       }
-      if (lastSeenAt > 0 && Date.now() - lastSeenAt > SESSION_MAX_INACTIVE_MS) {
+      if (lastSeenAt > 0 && Date.now() - lastSeenAt > securityContext.policy.inactivityHours * 60 * 60 * 1000) {
         await sessionRef.set(
           {
             status: 'expired',
@@ -308,17 +431,37 @@ export async function POST(request: NextRequest) {
 
       if (isNewSession) {
         const description = `${sessionPayload.device.browser} en ${sessionPayload.device.os} desde ${sessionPayload.displayLocation || sessionPayload.network.city || 'ubicacion no disponible'}.`;
+        const activeSessionsSnap = await adminDb.collection('users').doc(decoded.uid).collection('sessions').get();
+        const previousLocations = activeSessionsSnap.docs
+          .filter((docSnap) => docSnap.id !== sessionId)
+          .map((docSnap) => clean(docSnap.data().displayLocation))
+          .filter(Boolean);
+        const isDifferentLocation =
+          previousLocations.length > 0 &&
+          Boolean(sessionPayload.displayLocation) &&
+          !previousLocations.includes(String(sessionPayload.displayLocation));
+        const notifications = [];
+        if (securityContext.alerts.notifyNewLogin || (isDifferentLocation && securityContext.alerts.notifyDifferentLocation)) {
+          notifications.push(
+            createLoginNotification(decoded.uid, {
+              title: isDifferentLocation ? 'Inicio de sesion desde ubicacion distinta' : 'Nuevo inicio de sesion',
+              description,
+            })
+          );
+        }
         await Promise.all([
           logSecurityEvent(decoded.uid, {
             action: 'SESSION_CREATED',
             sessionId,
             description,
           }),
-          createLoginNotification(decoded.uid, {
-            title: 'Nuevo inicio de sesion',
-            description,
-          }),
+          ...notifications,
         ]);
+      }
+
+      const enforcement = await enforceActiveSessionLimit(decoded.uid, sessionId, securityContext.policy);
+      if (enforcement.blocked) {
+        return NextResponse.json({ revoked: true, session: { id: sessionId, status: 'revoked' } }, { status: 403 });
       }
 
       return NextResponse.json({ success: true, session: { id: sessionId, status: 'active' } });
@@ -363,6 +506,12 @@ export async function POST(request: NextRequest) {
         sessionId: targetSessionId,
         description: 'Sesion revocada desde configuracion.',
       });
+      if (securityContext.alerts.notifySessionRevoked) {
+        await createLoginNotification(decoded.uid, {
+          title: 'Sesion revocada',
+          description: 'Se revoco una sesion desde configuracion de seguridad.',
+        });
+      }
       return NextResponse.json({ success: true });
     }
 
@@ -398,6 +547,12 @@ export async function POST(request: NextRequest) {
         count: revokedCount,
         description: `Se revocaron ${revokedCount} sesiones en otros dispositivos.`,
       });
+      if (revokedCount > 0 && securityContext.alerts.notifySessionRevoked) {
+        await createLoginNotification(decoded.uid, {
+          title: 'Sesiones revocadas',
+          description: `Se revocaron ${revokedCount} sesiones en otros dispositivos.`,
+        });
+      }
       return NextResponse.json({ success: true });
     }
 
