@@ -11,6 +11,9 @@ export type ScannerHealth = {
   ok: boolean;
   version?: string;
   platform?: string;
+  scannerProvider?: string;
+  wiaAvailable?: boolean;
+  listenUrl?: string;
 };
 
 const SCANNER_STATUS_TIMEOUT_MS = 8000;
@@ -87,7 +90,7 @@ export async function scanDocumentFromLocalAgent(options?: {
     );
   } catch (error: any) {
     if (error?.name === 'AbortError') {
-      throw new Error('El scanner tardó demasiado en devolver el documento. Revisa el alimentador o intenta con menor resolucion.');
+      throw new Error('El scanner tardo demasiado en devolver el documento. Revisa el alimentador o intenta con menor resolucion.');
     }
     throw error;
   }

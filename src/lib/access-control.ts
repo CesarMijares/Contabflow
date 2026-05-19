@@ -73,6 +73,7 @@ const ROUTE_RULES: RouteRule[] = [
   { prefix: '/seguridad', minPlan: 'pro', roles: ['owner', 'admin'], label: 'Seguridad' },
   { prefix: '/usuarios-roles', minPlan: 'basic', roles: ['owner', 'admin'], label: 'Usuarios y Roles' },
   { prefix: '/empresas', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Empresas' },
+  { prefix: '/scanner-diagnostico', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Scanner Local' },
   { prefix: '/settings', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Configuracion General' },
   { prefix: '/pricing', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Planes' },
   { prefix: '/payment-success', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Pago' },

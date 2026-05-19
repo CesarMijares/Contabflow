@@ -22,6 +22,7 @@ Endpoints:
 - `POST /scan`
 
 El contrato completo esta en `docs/local-scanner-agent-contract.md`.
+La guia para instalacion de clientes esta en `docs/guia-instalacion-agente-scanner-contabflow.md`.
 
 ## Publicar paquete Windows
 
@@ -50,6 +51,8 @@ Para verificar:
 ```text
 http://127.0.0.1:4567/health
 ```
+
+Tambien puedes verificar desde ContabFlow en `Configuracion > Scanner Local`, donde se valida agente activo, scanner detectado, ultima prueba y CORS del origen actual.
 
 ## Desinstalar
 

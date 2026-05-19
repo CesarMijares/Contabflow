@@ -31,6 +31,7 @@ import {
   HandCoins,
   Lock,
   Bell,
+  ScanLine,
   type LucideIcon,
 } from 'lucide-react';
 import { useCompanyAccess } from '@/hooks/use-company-access';
@@ -70,6 +71,7 @@ const configuracionMenu = [
   { href: '/empresas', label: 'Empresas', icon: Building },
   { href: '/usuarios-roles', label: 'Usuarios y Roles', icon: Users },
   { href: '/configuracion-fiscal', label: 'Configuración Fiscal', icon: ReceiptText },
+  { href: '/scanner-diagnostico', label: 'Scanner Local', icon: ScanLine },
   { href: '/tributos-sri', label: 'Módulos Tributarios', icon: ClipboardList },
   { href: '/seguridad', label: 'Seguridad', icon: Shield },
   { href: '/auditoria', label: 'Auditoría', icon: History },
