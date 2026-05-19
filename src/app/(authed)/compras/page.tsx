@@ -60,6 +60,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { LocalScannerButton } from '@/components/documents/local-scanner-button';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
 import { evaluateAccess } from '@/lib/access-control';
@@ -224,6 +225,9 @@ const numberValue = (value: unknown) => {
 };
 
 const normalizeDocumentNumber = (value: string) => value.trim().slice(0, 18);
+const isSupportedInvoiceDocument = (file: File) =>
+  file.type.startsWith('image/') || file.type === 'application/pdf';
+const isImageDocument = (file: File) => file.type.startsWith('image/');
 
 const getCurrentMonthRange = () => {
   const now = new Date();
@@ -631,11 +635,11 @@ export default function ComprasPage() {
       return;
     }
 
-    if (!file.type.startsWith('image/')) {
+    if (!isSupportedInvoiceDocument(file)) {
       toast({
         variant: 'destructive',
         title: 'Archivo no valido',
-        description: 'Adjunta una imagen JPG, PNG o WebP de la factura.',
+        description: 'Adjunta una imagen JPG, PNG, WebP o PDF de la factura.',
       });
       setFacturaImageFile(null);
       setFacturaImagePreview(null);
@@ -643,11 +647,11 @@ export default function ComprasPage() {
       return;
     }
 
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size > 10 * 1024 * 1024) {
       toast({
         variant: 'destructive',
-        title: 'Imagen demasiado pesada',
-        description: 'La imagen de la factura no debe superar 5 MB.',
+        title: 'Documento demasiado pesado',
+        description: 'El documento de la factura no debe superar 10 MB.',
       });
       setFacturaImageFile(null);
       setFacturaImagePreview(null);
@@ -656,8 +660,16 @@ export default function ComprasPage() {
     }
 
     setFacturaImageFile(file);
-    setFacturaImagePreview(URL.createObjectURL(file));
-    void analyzeInvoiceImage(file);
+    setFacturaImagePreview(isImageDocument(file) ? URL.createObjectURL(file) : null);
+    if (isImageDocument(file)) {
+      void analyzeInvoiceImage(file);
+    } else {
+      setOcrSuggestion(null);
+      toast({
+        title: 'PDF adjunto',
+        description: 'El PDF quedara vinculado a la compra. El OCR automatico se ejecuta por ahora solo sobre imagenes.',
+      });
+    }
   };
 
   const productosDelProveedor = useMemo(() => {
@@ -868,7 +880,7 @@ export default function ComprasPage() {
 
         const uploadResult = await uploadResponse.json().catch(() => null);
         if (!uploadResponse.ok) {
-          throw new Error(uploadResult?.error || 'No se pudo subir la imagen de la factura.');
+          throw new Error(uploadResult?.error || 'No se pudo subir el documento de la factura.');
         }
 
         facturaImageData = {
@@ -953,20 +965,20 @@ export default function ComprasPage() {
   const replaceCompraImage = async (compra: CompraHistorica, file: File | null) => {
     if (!file || !companyId || !user || !canWritePurchases) return;
 
-    if (!file.type.startsWith('image/')) {
+    if (!isSupportedInvoiceDocument(file)) {
       toast({
         variant: 'destructive',
         title: 'Archivo no valido',
-        description: 'Adjunta una imagen JPG, PNG o WebP de la factura.',
+        description: 'Adjunta una imagen JPG, PNG, WebP o PDF de la factura.',
       });
       return;
     }
 
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size > 10 * 1024 * 1024) {
       toast({
         variant: 'destructive',
-        title: 'Imagen demasiado pesada',
-        description: 'La imagen de la factura no debe superar 5 MB.',
+        title: 'Documento demasiado pesado',
+        description: 'El documento de la factura no debe superar 10 MB.',
       });
       return;
     }
@@ -989,7 +1001,7 @@ export default function ComprasPage() {
 
       const uploadResult = await uploadResponse.json().catch(() => null);
       if (!uploadResponse.ok) {
-        throw new Error(uploadResult?.error || 'No se pudo subir la imagen de la factura.');
+        throw new Error(uploadResult?.error || 'No se pudo subir el documento de la factura.');
       }
 
       const response = await fetch(`/api/compras/${compra.id}/image/replace`, {
@@ -1020,8 +1032,8 @@ export default function ComprasPage() {
       });
 
       toast({
-        title: 'Imagen actualizada',
-        description: 'La nueva imagen quedo vinculada a la factura.',
+        title: 'Documento actualizado',
+        description: 'El nuevo documento quedo vinculado a la factura.',
       });
     } catch (error: any) {
       toast({
@@ -1165,19 +1177,24 @@ export default function ComprasPage() {
                   </p>
                 </div>
                 <div className="space-y-2 xl:col-span-4">
-                  <Label>Imagen de la factura de compra</Label>
+                  <Label>Documento de la factura de compra</Label>
                   <div className="flex flex-col gap-3 rounded-md border border-dashed p-3 sm:flex-row sm:items-center">
                     <label className="inline-flex w-fit cursor-pointer items-center rounded-[3px] border bg-background px-3 py-2 text-sm font-medium transition-colors hover:border-[#1e61f0] hover:bg-blue-50 hover:text-[#1e61f0]">
                       <FileImage className="mr-2 h-4 w-4" />
-                      Adjuntar imagen
+                      Adjuntar imagen/PDF
                       <input
                         type="file"
-                        accept="image/png,image/jpeg,image/webp"
+                        accept="image/png,image/jpeg,image/webp,application/pdf"
                         className="sr-only"
                         disabled={!canWritePurchases}
                         onChange={(event) => handleFacturaImageChange(event.target.files?.[0] ?? null)}
                       />
                     </label>
+                    <LocalScannerButton
+                      documentType="purchase-invoice"
+                      disabled={!canWritePurchases}
+                      onScanned={handleFacturaImageChange}
+                    />
                     {facturaImagePreview ? (
                       <div className="flex min-w-0 flex-1 items-center gap-3">
                         <Image
@@ -1202,9 +1219,26 @@ export default function ComprasPage() {
                           <X className="h-4 w-4" />
                         </Button>
                       </div>
+                    ) : facturaImageFile ? (
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <FileCheck2 className="h-10 w-10 text-[#1e61f0]" />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">{facturaImageFile.name}</p>
+                          <p className="text-xs text-muted-foreground">PDF listo para vincular con la compra.</p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="ml-auto h-8 w-8"
+                          onClick={() => handleFacturaImageChange(null)}
+                        >
+                          <X className="h-4 w-4" />
+                        </Button>
+                      </div>
                     ) : (
                       <p className="text-sm text-muted-foreground">
-                        JPG, PNG o WebP hasta 5 MB. La imagen quedará vinculada a la factura.
+                        Imagen o PDF hasta 10 MB. Las imagenes ejecutan OCR automatico; el PDF queda vinculado como respaldo.
                       </p>
                     )}
                   </div>

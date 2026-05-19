@@ -104,6 +104,7 @@ export async function POST(request: NextRequest) {
     const fechaEmision = String(body.fechaEmision || '').trim();
     const formaPago = String(body.formaPago || '').trim();
     const observaciones = String(body.observaciones || '').trim();
+    const documentoFuente = body.documentoFuente ?? {};
     const items = Array.isArray(body.items) ? body.items : [];
 
     const validItems: InvoiceLine[] = items
@@ -274,6 +275,10 @@ export async function POST(request: NextRequest) {
         estado: 'Borrador',
         estadoPago: 'Pendiente',
         estadoSRI: 'No enviado',
+        documentoFuenteUrl: documentoFuente.url || null,
+        documentoFuentePathname: documentoFuente.pathname || null,
+        documentoFuenteNombre: documentoFuente.nombre || null,
+        documentoFuenteContentType: documentoFuente.contentType || null,
         accountingStatus: 'contabilizado',
         journalEntryId: entryRef.id,
         items: validItems.map((item: InvoiceLine) => ({

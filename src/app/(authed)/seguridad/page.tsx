@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
 import {
   AlertTriangle,
   Bell,
@@ -200,6 +201,10 @@ export default function SeguridadPage() {
   const [isLoadingSettings, setIsLoadingSettings] = useState(true);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [isSessionActionBusy, setIsSessionActionBusy] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [isPasswordSaving, setIsPasswordSaving] = useState(false);
 
   const activeCompanyId = userProfile?.activeCompanyId || '';
   const currentSessionId = useMemo(() => getCurrentSessionId(), []);
@@ -423,6 +428,74 @@ export default function SeguridadPage() {
     ]);
   }, [events]);
 
+  const handlePasswordChange = useCallback(async () => {
+    if (!user) return;
+
+    if (!user.email) {
+      toast({
+        title: 'No se puede cambiar la contrasena',
+        description: 'Tu cuenta no tiene correo disponible para reautenticacion.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      toast({
+        title: 'Campos incompletos',
+        description: 'Ingresa la contrasena actual, la nueva contrasena y su confirmacion.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (newPassword.length < 8) {
+      toast({
+        title: 'Contrasena muy corta',
+        description: 'Usa al menos 8 caracteres para la nueva contrasena.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      toast({
+        title: 'Las contrasenas no coinciden',
+        description: 'La confirmacion debe ser igual a la nueva contrasena.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    try {
+      setIsPasswordSaving(true);
+      const credential = EmailAuthProvider.credential(user.email, currentPassword);
+      await reauthenticateWithCredential(user, credential);
+      await updatePassword(user, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      toast({
+        title: 'Contrasena actualizada',
+        description: 'Tu contrasena fue cambiada correctamente.',
+      });
+    } catch (error: any) {
+      const code = String(error?.code || '');
+      const message = code.includes('wrong-password') || code.includes('invalid-credential')
+        ? 'La contrasena actual no es correcta.'
+        : code.includes('weak-password')
+          ? 'La nueva contrasena es demasiado debil.'
+          : 'No se pudo actualizar la contrasena. Vuelve a iniciar sesion si Firebase solicita reautenticacion.';
+      toast({
+        title: 'No se pudo actualizar',
+        description: message,
+        variant: 'destructive',
+      });
+    } finally {
+      setIsPasswordSaving(false);
+    }
+  }, [confirmPassword, currentPassword, newPassword, toast, user]);
+
   const activeSessions = sessions.filter((session) => session.status === 'active');
   const inactiveSessions = sessions.filter((session) => session.status !== 'active');
 
@@ -471,30 +544,53 @@ export default function SeguridadPage() {
             <CardHeader className="flex-row items-center gap-3 space-y-0">
               <KeyRound className="h-6 w-6 text-primary" />
               <div>
-                <CardTitle className="font-headline text-xl">Contraseña</CardTitle>
+                <CardTitle className="font-headline text-xl">Contrasena</CardTitle>
                 <CardDescription>
-                  El cambio de contraseña se gestiona desde Firebase Auth. Mantén una clave única para ContabFlow.
+                  Cambia tu contrasena con reautenticacion segura de Firebase Auth.
                 </CardDescription>
               </div>
             </CardHeader>
             <CardContent className="grid gap-4 md:grid-cols-3">
               <div className="space-y-2">
-                <Label htmlFor="current-password">Contraseña actual</Label>
-                <Input id="current-password" type="password" disabled placeholder="Gestionado por Auth" />
+                <Label htmlFor="current-password">Contrasena actual</Label>
+                <Input
+                  id="current-password"
+                  type="password"
+                  value={currentPassword}
+                  onChange={(event) => setCurrentPassword(event.target.value)}
+                  autoComplete="current-password"
+                />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="new-password">Nueva contraseña</Label>
-                <Input id="new-password" type="password" disabled placeholder="Próxima iteración" />
+                <Label htmlFor="new-password">Nueva contrasena</Label>
+                <Input
+                  id="new-password"
+                  type="password"
+                  value={newPassword}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                  autoComplete="new-password"
+                  placeholder="Minimo 8 caracteres"
+                />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="confirm-password">Confirmar nueva contraseña</Label>
-                <Input id="confirm-password" type="password" disabled placeholder="Próxima iteración" />
+                <Label htmlFor="confirm-password">Confirmar nueva contrasena</Label>
+                <Input
+                  id="confirm-password"
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(event) => setConfirmPassword(event.target.value)}
+                  autoComplete="new-password"
+                />
               </div>
             </CardContent>
             <CardFooter className="border-t px-6 py-4">
-              <Button disabled className="ml-auto rounded-[3px]">
+              <Button
+                className="ml-auto rounded-[3px]"
+                disabled={isPasswordSaving || !currentPassword || !newPassword || !confirmPassword}
+                onClick={() => void handlePasswordChange()}
+              >
                 <Save className="mr-2 h-4 w-4" />
-                Pendiente de flujo dedicado
+                {isPasswordSaving ? 'Actualizando...' : 'Actualizar contrasena'}
               </Button>
             </CardFooter>
           </Card>
@@ -560,7 +656,7 @@ export default function SeguridadPage() {
               <div className="flex items-center justify-between rounded-lg border p-4">
                 <div>
                   <p className="font-medium">Requerir MFA</p>
-                  <p className="text-sm text-muted-foreground">Marca la empresa como obligatoria para MFA.</p>
+                  <p className="text-sm text-muted-foreground">Politica preparatoria. No bloquea login en Firebase Spark.</p>
                 </div>
                 <Switch
                   checked={policy.mfaRequired}

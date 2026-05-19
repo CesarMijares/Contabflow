@@ -38,6 +38,11 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# local tool builds
+.tmp/
+**/bin/
+**/obj/
+
 # Firebase
 serviceAccountKey.json
 functions/lib/

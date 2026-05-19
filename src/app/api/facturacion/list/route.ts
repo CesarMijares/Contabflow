@@ -83,6 +83,8 @@ export async function GET(request: NextRequest) {
         estado: data.estado ?? 'Borrador',
         estadoPago: data.estadoPago ?? 'Pendiente',
         estadoSRI: data.estadoSRI ?? 'No enviado',
+        documentoFuenteNombre: data.documentoFuenteNombre ?? null,
+        documentoFuentePathname: data.documentoFuentePathname ?? null,
       };
     });
 

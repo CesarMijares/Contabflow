@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { put } from '@vercel/blob';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { requireActiveSession } from '@/lib/session-guard';
 
 type UploadScope =
   | 'billing-proof'
   | 'company-logo'
   | 'fiscal-certificate'
   | 'product-image'
-  | 'purchase-invoice';
+  | 'purchase-invoice'
+  | 'sales-invoice'
+  | 'scanned-document';
 
 async function requireAuth(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
@@ -53,6 +56,10 @@ function getPathname(scope: UploadScope, companyId: string, fileName: string) {
       return `company-assets/${companyId}/productos/${timestamp}-${safeName}`;
     case 'purchase-invoice':
       return `company-assets/${companyId}/facturas-compras/${timestamp}-${safeName}`;
+    case 'sales-invoice':
+      return `company-assets/${companyId}/facturas-ventas/${timestamp}-${safeName}`;
+    case 'scanned-document':
+      return `company-assets/${companyId}/documentos-escaneados/${timestamp}-${safeName}`;
     default:
       return `uploads/${companyId}/${timestamp}-${safeName}`;
   }
@@ -61,6 +68,7 @@ function getPathname(scope: UploadScope, companyId: string, fileName: string) {
 export async function POST(request: NextRequest) {
   try {
     const decoded = await requireAuth(request);
+    await requireActiveSession(request, decoded.uid);
     const formData = await request.formData();
     const file = formData.get('file');
     const companyId = String(formData.get('companyId') || '').trim();
@@ -74,20 +82,27 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'companyId es obligatorio.' }, { status: 400 });
     }
 
-    if (!['billing-proof', 'company-logo', 'fiscal-certificate', 'product-image', 'purchase-invoice'].includes(scope)) {
-      return NextResponse.json({ error: 'Scope inválido.' }, { status: 400 });
+    if (!['billing-proof', 'company-logo', 'fiscal-certificate', 'product-image', 'purchase-invoice', 'sales-invoice', 'scanned-document'].includes(scope)) {
+      return NextResponse.json({ error: 'Scope invalido.' }, { status: 400 });
     }
 
-    if ((scope === 'product-image' || scope === 'purchase-invoice') && !file.type.startsWith('image/')) {
+    const isDocumentScope = ['purchase-invoice', 'sales-invoice', 'scanned-document'].includes(scope);
+    const isSupportedDocument = file.type.startsWith('image/') || file.type === 'application/pdf';
+
+    if (scope === 'product-image' && !file.type.startsWith('image/')) {
       return NextResponse.json({ error: 'La imagen del producto debe ser JPG, PNG o WebP.' }, { status: 400 });
+    }
+
+    if (isDocumentScope && !isSupportedDocument) {
+      return NextResponse.json({ error: 'El documento debe ser imagen o PDF.' }, { status: 400 });
     }
 
     if (scope === 'product-image' && file.size > 2 * 1024 * 1024) {
       return NextResponse.json({ error: 'La imagen del producto no debe superar 2 MB.' }, { status: 400 });
     }
 
-    if (scope === 'purchase-invoice' && file.size > 5 * 1024 * 1024) {
-      return NextResponse.json({ error: 'La imagen de la factura no debe superar 5 MB.' }, { status: 400 });
+    if (isDocumentScope && file.size > 10 * 1024 * 1024) {
+      return NextResponse.json({ error: 'El documento no debe superar 10 MB.' }, { status: 400 });
     }
 
     const membership = await requireMembership(companyId, decoded.uid);

@@ -10,6 +10,7 @@ import {
   Send,
   MoreVertical,
   FileText,
+  FileUp,
   Loader2,
   Trash2,
   Eye,
@@ -52,6 +53,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { LocalScannerButton } from '@/components/documents/local-scanner-button';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
 import {
@@ -108,6 +110,8 @@ type Factura = {
   estado: 'Borrador' | 'Emitida';
   estadoPago: 'Pendiente' | 'Pagada' | 'Anulada';
   estadoSRI: 'No enviado' | 'Pendiente' | 'Autorizado' | 'Anulado';
+  documentoFuenteNombre?: string | null;
+  documentoFuentePathname?: string | null;
 };
 
 type FacturaItem = {
@@ -137,6 +141,13 @@ const EMPTY_ITEM = (): FacturaItem => ({
   descuento: 0,
   tarifaIva: 15,
 });
+
+type SourceDocumentData = {
+  url: string | null;
+  pathname: string | null;
+  nombre: string | null;
+  contentType: string | null;
+};
 
 const formatCurrency = (value: number) =>
   new Intl.NumberFormat('es-EC', {
@@ -187,6 +198,7 @@ export default function FacturacionPage() {
   const [formaPago, setFormaPago] = useState<(typeof FORMAS_PAGO)[number]>(FORMAS_PAGO[1]);
   const [observaciones, setObservaciones] = useState('');
   const [items, setItems] = useState<FacturaItem[]>([EMPTY_ITEM()]);
+  const [sourceDocumentFile, setSourceDocumentFile] = useState<File | null>(null);
 
   const selectedClient = useMemo(
     () => clientes.find((cliente) => cliente.id === clienteId) ?? null,
@@ -334,6 +346,7 @@ export default function FacturacionPage() {
     setFormaPago(FORMAS_PAGO[1]);
     setObservaciones('');
     setItems([EMPTY_ITEM()]);
+    setSourceDocumentFile(null);
   };
 
   const openCreateModal = () => {
@@ -378,6 +391,64 @@ export default function FacturacionPage() {
     setItems((current) => (current.length > 1 ? current.filter((item) => item.id !== itemId) : current));
   };
 
+  const handleSourceDocumentChange = (file: File | null) => {
+    if (!file) {
+      setSourceDocumentFile(null);
+      return;
+    }
+
+    const isSupported = file.type.startsWith('image/') || file.type === 'application/pdf';
+    if (!isSupported) {
+      toast({
+        variant: 'destructive',
+        title: 'Archivo no valido',
+        description: 'Adjunta una imagen JPG, PNG, WebP o PDF.',
+      });
+      return;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      toast({
+        variant: 'destructive',
+        title: 'Documento demasiado pesado',
+        description: 'El documento no debe superar 10 MB.',
+      });
+      return;
+    }
+
+    setSourceDocumentFile(file);
+  };
+
+  const uploadSourceDocument = async (token: string): Promise<SourceDocumentData> => {
+    if (!sourceDocumentFile || !activeCompanyId) {
+      return { url: null, pathname: null, nombre: null, contentType: null };
+    }
+
+    const uploadForm = new FormData();
+    uploadForm.append('file', sourceDocumentFile);
+    uploadForm.append('companyId', activeCompanyId);
+    uploadForm.append('scope', 'sales-invoice');
+
+    const uploadResponse = await fetch('/api/blob/upload', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      body: uploadForm,
+    });
+    const uploadResult = await uploadResponse.json().catch(() => null);
+    if (!uploadResponse.ok) {
+      throw new Error(uploadResult?.error || 'No se pudo subir el documento de respaldo.');
+    }
+
+    return {
+      url: String(uploadResult.downloadPath || ''),
+      pathname: String(uploadResult.pathname || ''),
+      nombre: sourceDocumentFile.name,
+      contentType: String(uploadResult.contentType || sourceDocumentFile.type || ''),
+    };
+  };
+
   const handleSave = async () => {
     if (!activeCompanyId || !user) {
       return;
@@ -411,6 +482,7 @@ export default function FacturacionPage() {
     setIsSaving(true);
     try {
       const token = await user.getIdToken();
+      const documentoFuente = await uploadSourceDocument(token);
       const response = await fetch('/api/facturacion/create', {
         method: 'POST',
         headers: {
@@ -433,6 +505,7 @@ export default function FacturacionPage() {
           descuentoTotal: totals.totalDescuento,
           ivaTotal: totals.iva,
           total: totals.total,
+          documentoFuente,
           items: validItems.map((item) => ({
             productoId: item.productoId === '__manual__' ? null : item.productoId,
             codigo: item.codigo.trim(),
@@ -931,6 +1004,38 @@ export default function FacturacionPage() {
                         placeholder="Observaciones internas o información complementaria"
                         rows={4}
                       />
+                    </div>
+                    <div className="mt-4 space-y-2">
+                      <Label>Documento fuente</Label>
+                      <div className="flex flex-col gap-3 rounded-md border border-dashed p-3 sm:flex-row sm:items-center">
+                        <label className="inline-flex w-fit cursor-pointer items-center rounded-[3px] border bg-background px-3 py-2 text-sm font-medium transition-colors hover:border-[#1e61f0] hover:bg-blue-50 hover:text-[#1e61f0]">
+                          <FileUp className="mr-2 h-4 w-4" />
+                          Adjuntar imagen/PDF
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,application/pdf"
+                            className="sr-only"
+                            onChange={(event) => handleSourceDocumentChange(event.target.files?.[0] ?? null)}
+                          />
+                        </label>
+                        <LocalScannerButton
+                          documentType="sales-invoice"
+                          disabled={isSaving}
+                          onScanned={handleSourceDocumentChange}
+                        />
+                        {sourceDocumentFile ? (
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium">{sourceDocumentFile.name}</p>
+                            <p className="text-xs text-muted-foreground">
+                              Se guardara como respaldo de la factura.
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="text-sm text-muted-foreground">
+                            Recibe imagen o PDF hasta 10 MB. Queda preparado para documentos escaneados.
+                          </p>
+                        )}
+                      </div>
                     </div>
                   </CardContent>
                 </Card>
