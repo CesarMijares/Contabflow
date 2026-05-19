@@ -23,12 +23,54 @@ Endpoints:
 
 El contrato completo esta en `docs/local-scanner-agent-contract.md`.
 
+## Publicar paquete Windows
+
+```powershell
+cd tools\contabflow-scanner-agent
+.\publish-win-x64.ps1
+```
+
+El ejecutable queda en:
+
+```text
+tools\contabflow-scanner-agent\dist\win-x64
+```
+
+## Instalar para el usuario actual
+
+No requiere permisos de administrador. Intenta crear una tarea programada para iniciar el agente cuando el usuario inicia sesion. Si Windows lo bloquea, usa el registro `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` como fallback.
+
+```powershell
+cd tools\contabflow-scanner-agent
+.\install-current-user.ps1 -AllowedOrigins "https://TU-DOMINIO.com,http://localhost:3000"
+```
+
+Para verificar:
+
+```text
+http://127.0.0.1:4567/health
+```
+
+## Desinstalar
+
+```powershell
+cd tools\contabflow-scanner-agent
+.\uninstall-current-user.ps1
+```
+
+Para borrar tambien los archivos instalados:
+
+```powershell
+.\uninstall-current-user.ps1 -RemoveFiles
+```
+
 ## Configuracion
 
 Variables opcionales:
 
 - `CONTABFLOW_SCANNER_URL`: URL local del agente. Por defecto `http://127.0.0.1:4567`.
 - `CONTABFLOW_ALLOWED_ORIGINS`: lista separada por comas. Por defecto `http://localhost:3000,http://127.0.0.1:3000`.
+- `scanner-agent.settings.json`: archivo junto al ejecutable con `listenUrl` y `allowedOrigins`.
 
 ## Seguridad
 

@@ -129,6 +129,18 @@ export function LocalScannerButton({ documentType, disabled, onScanned }: LocalS
                 </p>
               </div>
             </div>
+
+            {isScanning && (
+              <div className="mt-4">
+                <div className="mb-2 flex items-center justify-between text-xs font-medium text-emerald-700">
+                  <span>Escaneando documento</span>
+                  <span>Procesando...</span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-emerald-100">
+                  <div className="h-full w-1/2 animate-[scanner-progress_1.4s_ease-in-out_infinite] rounded-full bg-emerald-500" />
+                </div>
+              </div>
+            )}
           </div>
 
           <DialogFooter>

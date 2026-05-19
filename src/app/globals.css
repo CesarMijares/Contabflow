@@ -8,6 +8,9 @@ body {
 
 @layer base {
   :root {
+    --font-body: Arial, Helvetica, sans-serif;
+    --font-headline: Arial, Helvetica, sans-serif;
+    --font-mono: "Courier New", Consolas, monospace;
     --background: 240 5% 96%;
     --foreground: 222 84% 5%;
     --card: 255 100% 100%;
@@ -80,6 +83,18 @@ body {
 }
 
 @layer components {
+  @keyframes scanner-progress {
+    0% {
+      transform: translateX(-110%);
+    }
+    50% {
+      transform: translateX(35%);
+    }
+    100% {
+      transform: translateX(210%);
+    }
+  }
+
   .form-ribbon {
     position: relative;
     overflow: hidden;

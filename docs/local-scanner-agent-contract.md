@@ -85,6 +85,15 @@ cd tools\contabflow-scanner-agent
 dotnet run
 ```
 
+Instalacion para usuario final:
+
+```powershell
+cd tools\contabflow-scanner-agent
+.\install-current-user.ps1 -AllowedOrigins "https://TU-DOMINIO.com,http://localhost:3000"
+```
+
+Esto publica el agente, lo copia a `%LOCALAPPDATA%\ContabFlow\ScannerAgent` y crea una tarea programada de inicio de sesion.
+
 ## Seguridad
 
 Fase actual:

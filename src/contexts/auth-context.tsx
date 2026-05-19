@@ -186,8 +186,41 @@ export function notifyUserProfileUpdated() {
   window.dispatchEvent(new Event(USER_PROFILE_UPDATED_EVENT));
 }
 
+function FirebaseConnectionError({ error }: { error: Error }) {
+  const message = error.message || 'No se pudo conectar con Firebase Auth.';
+  const isNetworkError = message.includes('auth/network-request-failed');
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+      <div className="w-full max-w-lg rounded-[6px] border border-red-200 bg-white p-6 shadow-sm">
+        <div className="mb-3 inline-flex rounded-[6px] bg-red-50 px-3 py-1 text-sm font-semibold text-red-700">
+          Firebase Auth no disponible
+        </div>
+        <h1 className="text-2xl font-bold text-slate-950">
+          No se pudo validar la sesion
+        </h1>
+        <p className="mt-2 text-sm leading-6 text-slate-600">
+          {isNetworkError
+            ? 'Tu navegador no pudo comunicarse con Firebase. Revisa la conexion a internet, firewall, DNS o bloqueo hacia Google/Firebase.'
+            : message}
+        </p>
+        <div className="mt-4 rounded-[6px] border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+          Detalle tecnico: {message}
+        </div>
+        <button
+          type="button"
+          className="mt-5 rounded-[3px] bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+          onClick={() => window.location.reload()}
+        >
+          Reintentar conexion
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const { user, isUserLoading } = useUser();
+  const { user, isUserLoading, userError } = useUser();
   const { auth } = useFirebase();
   const router = useRouter();
   const { toast } = useToast();
@@ -376,6 +409,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const isAuthenticated = !!user;
   const isLoading = isUserLoading || (!!user && isProfileLoading);
+
+  if (userError) {
+    return <FirebaseConnectionError error={userError} />;
+  }
 
   return (
     <AuthContext.Provider

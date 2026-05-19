@@ -1,12 +1,17 @@
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 const string Version = "0.1.0";
 const string DefaultUrl = "http://127.0.0.1:4567";
 
 var builder = WebApplication.CreateBuilder(args);
-var listenUrl = Environment.GetEnvironmentVariable("CONTABFLOW_SCANNER_URL") ?? DefaultUrl;
-var allowedOrigins = (Environment.GetEnvironmentVariable("CONTABFLOW_ALLOWED_ORIGINS") ??
-                      "http://localhost:3000,http://127.0.0.1:3000")
+var localSettings = LocalAgentSettings.Load(AppContext.BaseDirectory);
+var listenUrl = Environment.GetEnvironmentVariable("CONTABFLOW_SCANNER_URL")
+                ?? localSettings.ListenUrl
+                ?? DefaultUrl;
+var allowedOrigins = (Environment.GetEnvironmentVariable("CONTABFLOW_ALLOWED_ORIGINS")
+                      ?? localSettings.AllowedOrigins
+                      ?? "http://localhost:3000,http://127.0.0.1:3000")
   .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
 builder.WebHost.UseUrls(listenUrl);
@@ -92,6 +97,31 @@ internal sealed record ScanResult(
   string? Error = null,
   int StatusCode = StatusCodes.Status200OK
 );
+
+internal sealed record LocalAgentSettings(string? ListenUrl, string? AllowedOrigins)
+{
+  public static LocalAgentSettings Load(string baseDirectory)
+  {
+    var path = Path.Combine(baseDirectory, "scanner-agent.settings.json");
+    if (!File.Exists(path))
+    {
+      return new LocalAgentSettings(null, null);
+    }
+
+    try
+    {
+      var settings = JsonSerializer.Deserialize<LocalAgentSettings>(
+        File.ReadAllText(path),
+        new JsonSerializerOptions { PropertyNameCaseInsensitive = true }
+      );
+      return settings ?? new LocalAgentSettings(null, null);
+    }
+    catch
+    {
+      return new LocalAgentSettings(null, null);
+    }
+  }
+}
 
 internal static class WiaScanner
 {
