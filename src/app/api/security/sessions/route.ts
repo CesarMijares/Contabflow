@@ -273,24 +273,28 @@ async function enforceActiveSessionLimit(uid: string, currentSessionId: string, 
     .sort((a, b) => toMillis(b.data().lastSeenAt) - toMillis(a.data().lastSeenAt));
 
   if (policy.blockSimultaneousSessions) {
-    const hasOtherActive = activeSessions.some((docSnap) => docSnap.id !== currentSessionId);
-    if (hasOtherActive) {
-      await adminDb.collection('users').doc(uid).collection('sessions').doc(currentSessionId).set(
-        {
-          uid,
-          status: 'revoked',
-          revokedAt: FieldValue.serverTimestamp(),
-          revokedReason: 'simultaneous_sessions_blocked',
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
-      await logSecurityEvent(uid, {
-        action: 'SESSION_BLOCKED',
-        sessionId: currentSessionId,
-        description: 'Sesion bloqueada por politica de sesiones simultaneas.',
+    const otherActiveSessions = activeSessions.filter((docSnap) => docSnap.id !== currentSessionId);
+    if (otherActiveSessions.length > 0) {
+      const batch = adminDb.batch();
+      otherActiveSessions.forEach((docSnap) => {
+        batch.set(
+          docSnap.ref,
+          {
+            status: 'revoked',
+            revokedAt: FieldValue.serverTimestamp(),
+            revokedReason: 'simultaneous_sessions_blocked',
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
       });
-      return { blocked: true };
+      await batch.commit();
+      await logSecurityEvent(uid, {
+        action: 'SIMULTANEOUS_SESSIONS_REVOKED',
+        sessionId: currentSessionId,
+        count: otherActiveSessions.length,
+        description: `Se revocaron ${otherActiveSessions.length} sesiones previas por politica de sesion unica.`,
+      });
     }
   }
 

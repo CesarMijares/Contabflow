@@ -97,6 +97,11 @@ function getClientSessionId() {
   const existing = window.localStorage.getItem(SESSION_ID_KEY);
   if (existing) return existing;
 
+  return rotateClientSessionId();
+}
+
+function rotateClientSessionId() {
+  if (typeof window === 'undefined') return null;
   const nextId =
     typeof window.crypto?.randomUUID === 'function'
       ? window.crypto.randomUUID()
@@ -237,16 +242,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     let cancelled = false;
     const heartbeat = async (requestLocation = false) => {
-      const sessionId = getClientSessionId();
+      let sessionId = getClientSessionId();
       if (!sessionId) return;
 
       const location = requestLocation ? await getBrowserLocationOnce() : null;
-      const response = await postSecuritySession(user, {
+      let response = await postSecuritySession(user, {
         action: 'heartbeat',
         sessionId,
         locationLabel: SESSION_LOCATION_LABEL,
         location,
       }).catch(() => null);
+
+      if (!cancelled && response?.status === 403) {
+        sessionId = rotateClientSessionId();
+        if (!sessionId) return;
+        response = await postSecuritySession(user, {
+          action: 'heartbeat',
+          sessionId,
+          locationLabel: SESSION_LOCATION_LABEL,
+          location,
+        }).catch(() => null);
+      }
 
       if (!cancelled && response?.status === 403) {
         await signOut(auth).catch(() => undefined);
@@ -282,6 +298,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = async (email: string, password: string): Promise<void> => {
     if (!auth) return;
     const result = await signInWithEmailAndPassword(auth, email, password);
+    rotateClientSessionId();
     const profile = await postProfileAction(result.user, {
       action: 'mark-login',
       requireActiveCompany: false,
@@ -297,6 +314,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       provider.setCustomParameters({ prompt: 'select_account' });
 
       const result = await signInWithPopup(auth, provider);
+      rotateClientSessionId();
       const profile = await postProfileAction(result.user, {
         action: 'mark-login',
         requireActiveCompany: true,
@@ -326,6 +344,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const newUser = userCredential.user;
 
       await updateProfile(newUser, { displayName: name });
+      rotateClientSessionId();
 
       const profile = await postProfileAction(newUser, {
         action: 'create',

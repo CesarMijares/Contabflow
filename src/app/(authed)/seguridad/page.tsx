@@ -1,15 +1,32 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Bell,
+  Clock,
+  Download,
+  KeyRound,
+  Laptop,
+  LogOut,
+  MapPin,
+  Monitor,
+  RefreshCw,
+  Save,
+  ShieldCheck,
+  Smartphone,
+} from 'lucide-react';
+import { useAuth } from '@/contexts/auth-context';
 import { SidebarTrigger } from '@/components/ui/sidebar';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
-  CardFooter,
 } from '@/components/ui/card';
 import {
   Dialog,
@@ -22,87 +39,392 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
-import {
-  KeyRound,
-  Smartphone,
-  ShieldCheck,
-  LogOut,
-  Save,
-  Laptop,
-  Monitor,
-} from 'lucide-react';
-import Image from 'next/image';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
 
-const initialSessions = [
-  {
-    id: 'session_1',
-    device: 'Este dispositivo',
-    type: 'Laptop',
-    os: 'macOS Sonoma',
-    browser: 'Chrome',
-    location: 'Guayaquil, Ecuador',
-    lastSeen: 'Ahora mismo',
-    ip: '190.158.12.34',
-    icon: Laptop,
-  },
-  {
-    id: 'session_2',
-    device: 'Oficina',
-    type: 'Desktop',
-    os: 'Windows 11',
-    browser: 'Edge',
-    location: 'Quito, Ecuador',
-    lastSeen: 'Hace 2 horas',
-    ip: '181.199.45.67',
-    icon: Monitor,
-  },
-  {
-    id: 'session_3',
-    device: 'iPhone de John',
-    type: 'Mobile',
-    os: 'iOS 17.2',
-    browser: 'Safari',
-    location: 'Cuenca, Ecuador',
-    lastSeen: 'Ayer',
-    ip: '200.10.5.89',
-    icon: Smartphone,
-  },
-];
+type SecuritySession = {
+  id: string;
+  status: string;
+  device?: {
+    type?: string;
+    os?: string;
+    browser?: string;
+    userAgent?: string;
+  };
+  network?: {
+    ip?: string | null;
+    country?: string | null;
+    region?: string | null;
+    city?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+  };
+  displayLocation?: string | null;
+  preciseLocation?: {
+    label?: string | null;
+    latitude?: number;
+    longitude?: number;
+    accuracyMeters?: number | null;
+    isPreciseWithinFiveMeters?: boolean;
+  } | null;
+  firstSeenAt?: string | null;
+  lastSeenAt?: string | null;
+  closedAt?: string | null;
+  revokedAt?: string | null;
+  expiredAt?: string | null;
+};
 
-type Session = typeof initialSessions[0];
+type SecurityEvent = {
+  id: string;
+  action: string;
+  description: string;
+  sessionId?: string;
+  createdAt?: string | null;
+};
+
+type SecurityAlerts = {
+  notifyNewLogin: boolean;
+  notifyDifferentLocation: boolean;
+  notifySessionRevoked: boolean;
+};
+
+type SecurityPolicy = {
+  inactivityHours: number;
+  maxActiveSessions: number;
+  blockSimultaneousSessions: boolean;
+  mfaRequired: boolean;
+};
+
+const SESSION_ID_KEY = 'contabflow:session-id';
+const DEFAULT_ALERTS: SecurityAlerts = {
+  notifyNewLogin: true,
+  notifyDifferentLocation: true,
+  notifySessionRevoked: true,
+};
+const DEFAULT_POLICY: SecurityPolicy = {
+  inactivityHours: 72,
+  maxActiveSessions: 5,
+  blockSimultaneousSessions: false,
+  mfaRequired: false,
+};
+
+function getCurrentSessionId() {
+  if (typeof window === 'undefined') return '';
+  return window.localStorage.getItem(SESSION_ID_KEY) || '';
+}
+
+function formatDate(value?: string | null) {
+  if (!value) return 'Sin fecha';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Sin fecha';
+  return new Intl.DateTimeFormat('es-EC', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(date);
+}
+
+function formatRelative(value?: string | null) {
+  if (!value) return 'Sin actividad';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Sin actividad';
+  const minutes = Math.max(0, Math.round((Date.now() - date.getTime()) / 60000));
+  if (minutes < 1) return 'Ahora mismo';
+  if (minutes < 60) return `Hace ${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `Hace ${hours} h`;
+  const days = Math.round(hours / 24);
+  return `Hace ${days} d`;
+}
+
+function formatLocation(session: SecuritySession) {
+  if (session.displayLocation) return session.displayLocation;
+  if (session.preciseLocation?.label) return session.preciseLocation.label;
+  if (session.preciseLocation?.latitude && session.preciseLocation?.longitude) {
+    const accuracy = Number(session.preciseLocation.accuracyMeters ?? 0);
+    return `GPS navegador (${accuracy > 0 ? `${Math.round(accuracy)} m` : 'sin precisión'})`;
+  }
+  const city = [session.network?.city, session.network?.region, session.network?.country].filter(Boolean).join(', ');
+  return city || 'Ubicación no disponible';
+}
+
+function deviceTitle(session: SecuritySession, currentSessionId: string) {
+  if (session.id === currentSessionId) return 'Este dispositivo';
+  const browser = session.device?.browser || 'Navegador';
+  const os = session.device?.os || 'Sistema desconocido';
+  return `${browser} en ${os}`;
+}
+
+function sessionDeviceIcon(type?: string) {
+  return type === 'mobile' || type === 'tablet' ? Smartphone : Monitor;
+}
+
+function statusBadge(session: SecuritySession) {
+  const status = session.status || 'active';
+  if (status === 'active') return <Badge className="bg-emerald-600">Activa</Badge>;
+  if (status === 'revoked') return <Badge variant="destructive">Revocada</Badge>;
+  if (status === 'expired') return <Badge variant="secondary">Expirada</Badge>;
+  if (status === 'closed') return <Badge variant="outline">Cerrada</Badge>;
+  return <Badge variant="outline">{status}</Badge>;
+}
+
+function csvCell(value: unknown) {
+  return `"${String(value ?? '').replace(/"/g, '""')}"`;
+}
+
+function downloadCsv(fileName: string, rows: unknown[][]) {
+  const csv = rows.map((row) => row.map(csvCell).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
 
 export default function SeguridadPage() {
+  const { user, userProfile } = useAuth();
   const { toast } = useToast();
-  const [is2faEnabled, setIs2faEnabled] = useState(false);
-  const [is2faDialogOpen, setIs2faDialogOpen] = useState(false);
-  const [activeSessions, setActiveSessions] = useState<Session[]>(initialSessions);
-  const [selectedSession, setSelectedSession] = useState<Session | null>(null);
+  const [sessions, setSessions] = useState<SecuritySession[]>([]);
+  const [events, setEvents] = useState<SecurityEvent[]>([]);
+  const [alerts, setAlerts] = useState<SecurityAlerts>(DEFAULT_ALERTS);
+  const [policy, setPolicy] = useState<SecurityPolicy>(DEFAULT_POLICY);
+  const [canManagePolicy, setCanManagePolicy] = useState(false);
+  const [selectedSession, setSelectedSession] = useState<SecuritySession | null>(null);
+  const [isLoadingSessions, setIsLoadingSessions] = useState(true);
+  const [isLoadingSettings, setIsLoadingSettings] = useState(true);
+  const [isSavingSettings, setIsSavingSettings] = useState(false);
+  const [isSessionActionBusy, setIsSessionActionBusy] = useState(false);
 
-  const handleSessionDetailClick = (session: Session) => {
-    setSelectedSession(session);
-  };
-  
-  const handleEnable2fa = () => {
-    // Here you would typically verify the code from the authenticator app
-    setIs2faEnabled(true);
-    setIs2faDialogOpen(false);
-    toast({
-      title: 'Éxito',
-      description: 'La autenticación de dos factores ha sido habilitada.',
-    });
-  };
+  const activeCompanyId = userProfile?.activeCompanyId || '';
+  const currentSessionId = useMemo(() => getCurrentSessionId(), []);
 
-  const handleSignOutSession = (sessionId: string) => {
-    setActiveSessions(sessions => sessions.filter(s => s.id !== sessionId));
-    setSelectedSession(null);
-    toast({
-        title: 'Sesión cerrada',
-        description: 'La sesión ha sido cerrada exitosamente.',
-    });
-  };
+  const getToken = useCallback(async () => {
+    if (!user) throw new Error('No autorizado.');
+    return user.getIdToken();
+  }, [user]);
+
+  const loadSessions = useCallback(async () => {
+    if (!user) {
+      setSessions([]);
+      setEvents([]);
+      setIsLoadingSessions(false);
+      return;
+    }
+
+    try {
+      setIsLoadingSessions(true);
+      const token = await getToken();
+      const response = await fetch('/api/security/sessions', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudieron cargar las sesiones.');
+      }
+      setSessions((result.sessions ?? []) as SecuritySession[]);
+      setEvents((result.events ?? []) as SecurityEvent[]);
+    } catch (error: any) {
+      setSessions([]);
+      setEvents([]);
+      toast({
+        title: 'Seguridad',
+        description: error.message || 'No se pudieron cargar las sesiones.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsLoadingSessions(false);
+    }
+  }, [getToken, toast, user]);
+
+  const loadSettings = useCallback(async () => {
+    if (!user) {
+      setIsLoadingSettings(false);
+      return;
+    }
+
+    try {
+      setIsLoadingSettings(true);
+      const token = await getToken();
+      const query = activeCompanyId ? `?companyId=${encodeURIComponent(activeCompanyId)}` : '';
+      const response = await fetch(`/api/security/settings${query}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo cargar la configuración.');
+      }
+      setAlerts((result.alerts ?? DEFAULT_ALERTS) as SecurityAlerts);
+      setPolicy((result.policy ?? DEFAULT_POLICY) as SecurityPolicy);
+      setCanManagePolicy(Boolean(result.canManagePolicy));
+    } catch (error: any) {
+      setAlerts(DEFAULT_ALERTS);
+      setPolicy(DEFAULT_POLICY);
+      setCanManagePolicy(false);
+      toast({
+        title: 'Configuración de seguridad',
+        description: error.message || 'No se pudo cargar la configuración.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsLoadingSettings(false);
+    }
+  }, [activeCompanyId, getToken, toast, user]);
+
+  useEffect(() => {
+    void loadSessions();
+  }, [loadSessions]);
+
+  useEffect(() => {
+    void loadSettings();
+  }, [loadSettings]);
+
+  const saveAlerts = useCallback(async (nextAlerts: SecurityAlerts) => {
+    if (!user) return;
+    setAlerts(nextAlerts);
+    setIsSavingSettings(true);
+    try {
+      const token = await getToken();
+      const response = await fetch('/api/security/settings', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ action: 'alerts', alerts: nextAlerts }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudieron guardar las alertas.');
+      setAlerts((result.alerts ?? nextAlerts) as SecurityAlerts);
+    } catch (error: any) {
+      toast({
+        title: 'Alertas no guardadas',
+        description: error.message || 'No se pudieron guardar las alertas.',
+        variant: 'destructive',
+      });
+      void loadSettings();
+    } finally {
+      setIsSavingSettings(false);
+    }
+  }, [getToken, loadSettings, toast, user]);
+
+  const savePolicy = useCallback(async (nextPolicy: SecurityPolicy) => {
+    if (!user || !activeCompanyId || !canManagePolicy) return;
+    setPolicy(nextPolicy);
+    setIsSavingSettings(true);
+    try {
+      const token = await getToken();
+      const response = await fetch('/api/security/settings', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'policy',
+          companyId: activeCompanyId,
+          policy: nextPolicy,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudo guardar la política.');
+      setPolicy((result.policy ?? nextPolicy) as SecurityPolicy);
+      void loadSessions();
+    } catch (error: any) {
+      toast({
+        title: 'Política no guardada',
+        description: error.message || 'No se pudo guardar la política.',
+        variant: 'destructive',
+      });
+      void loadSettings();
+    } finally {
+      setIsSavingSettings(false);
+    }
+  }, [activeCompanyId, canManagePolicy, getToken, loadSessions, loadSettings, toast, user]);
+
+  const revokeSession = useCallback(async (targetSessionId: string) => {
+    if (!user || !currentSessionId) return;
+    setIsSessionActionBusy(true);
+    try {
+      const token = await getToken();
+      const response = await fetch('/api/security/sessions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'revoke',
+          sessionId: currentSessionId,
+          targetSessionId,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudo revocar la sesión.');
+      setSelectedSession(null);
+      toast({ title: 'Sesión revocada', description: 'Ese dispositivo saldrá al enviar el siguiente heartbeat.' });
+      void loadSessions();
+    } catch (error: any) {
+      toast({
+        title: 'No se pudo revocar',
+        description: error.message || 'No se pudo revocar la sesión.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSessionActionBusy(false);
+    }
+  }, [currentSessionId, getToken, loadSessions, toast, user]);
+
+  const revokeOtherSessions = useCallback(async () => {
+    if (!user || !currentSessionId) return;
+    setIsSessionActionBusy(true);
+    try {
+      const token = await getToken();
+      const response = await fetch('/api/security/sessions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'revoke-others',
+          sessionId: currentSessionId,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudieron cerrar las demás sesiones.');
+      toast({ title: 'Sesiones revocadas', description: 'Todas las demás sesiones fueron revocadas.' });
+      void loadSessions();
+    } catch (error: any) {
+      toast({
+        title: 'No se pudo cerrar sesiones',
+        description: error.message || 'No se pudieron cerrar las demás sesiones.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSessionActionBusy(false);
+    }
+  }, [currentSessionId, getToken, loadSessions, toast, user]);
+
+  const exportSecurityHistory = useCallback(() => {
+    downloadCsv(`contabflow-seguridad-${new Date().toISOString().slice(0, 10)}.csv`, [
+      ['Fecha', 'Evento', 'Descripción', 'Sesión'],
+      ...events.map((event) => [
+        formatDate(event.createdAt),
+        event.action,
+        event.description,
+        event.sessionId || '',
+      ]),
+    ]);
+  }, [events]);
+
+  const activeSessions = sessions.filter((session) => session.status === 'active');
+  const inactiveSessions = sessions.filter((session) => session.status !== 'active');
 
   return (
     <div className="flex h-full flex-col bg-background">
@@ -110,221 +432,372 @@ export default function SeguridadPage() {
         <div className="flex items-center gap-4">
           <SidebarTrigger className="md:hidden" />
           <div className="flex flex-col">
-            <h1 className="font-headline text-2xl font-semibold text-foreground">
-              Seguridad
-            </h1>
+            <h1 className="font-headline text-2xl font-semibold text-foreground">Seguridad</h1>
             <p className="text-sm text-muted-foreground">
-              Gestiona la seguridad de tu cuenta.
+              Controla sesiones, alertas y políticas de acceso.
             </p>
           </div>
         </div>
+        <Button variant="outline" onClick={() => void loadSessions()} disabled={isLoadingSessions}>
+          <RefreshCw className="mr-2 h-4 w-4" />
+          Actualizar
+        </Button>
       </header>
+
       <main className="flex-1 overflow-y-auto p-6">
-        <div className="mx-auto max-w-2xl space-y-8">
+        <div className="mx-auto max-w-5xl space-y-6">
+          <div className="grid gap-4 md:grid-cols-3">
+            <Card className="rounded-[5px]">
+              <CardHeader className="pb-2">
+                <CardDescription>Sesiones activas</CardDescription>
+                <CardTitle className="text-3xl">{isLoadingSessions ? <Skeleton className="h-9 w-16" /> : activeSessions.length}</CardTitle>
+              </CardHeader>
+            </Card>
+            <Card className="rounded-[5px]">
+              <CardHeader className="pb-2">
+                <CardDescription>Expiración por inactividad</CardDescription>
+                <CardTitle className="text-3xl">{isLoadingSettings ? <Skeleton className="h-9 w-24" /> : `${policy.inactivityHours} h`}</CardTitle>
+              </CardHeader>
+            </Card>
+            <Card className="rounded-[5px]">
+              <CardHeader className="pb-2">
+                <CardDescription>Límite de dispositivos</CardDescription>
+                <CardTitle className="text-3xl">{isLoadingSettings ? <Skeleton className="h-9 w-16" /> : policy.maxActiveSessions}</CardTitle>
+              </CardHeader>
+            </Card>
+          </div>
+
           <Card className="rounded-[5px]">
             <CardHeader className="flex-row items-center gap-3 space-y-0">
-              <KeyRound className="h-6 w-6" />
+              <KeyRound className="h-6 w-6 text-primary" />
               <div>
-                <CardTitle className="font-headline text-xl">
-                  Cambiar Contraseña
-                </CardTitle>
+                <CardTitle className="font-headline text-xl">Contraseña</CardTitle>
                 <CardDescription>
-                  Se recomienda usar una contraseña segura que no estés usando
-                  en otro sitio.
+                  El cambio de contraseña se gestiona desde Firebase Auth. Mantén una clave única para ContabFlow.
                 </CardDescription>
               </div>
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className="grid gap-4 md:grid-cols-3">
               <div className="space-y-2">
-                <Label htmlFor="current-password">Contraseña Actual</Label>
-                <Input id="current-password" type="password" />
+                <Label htmlFor="current-password">Contraseña actual</Label>
+                <Input id="current-password" type="password" disabled placeholder="Gestionado por Auth" />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="new-password">Nueva Contraseña</Label>
-                <Input id="new-password" type="password" />
+                <Label htmlFor="new-password">Nueva contraseña</Label>
+                <Input id="new-password" type="password" disabled placeholder="Próxima iteración" />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="confirm-password">
-                  Confirmar Nueva Contraseña
-                </Label>
-                <Input id="confirm-password" type="password" />
+                <Label htmlFor="confirm-password">Confirmar nueva contraseña</Label>
+                <Input id="confirm-password" type="password" disabled placeholder="Próxima iteración" />
               </div>
             </CardContent>
             <CardFooter className="border-t px-6 py-4">
-              <Button className="ml-auto rounded-[3px]">
+              <Button disabled className="ml-auto rounded-[3px]">
                 <Save className="mr-2 h-4 w-4" />
-                Actualizar Contraseña
+                Pendiente de flujo dedicado
               </Button>
             </CardFooter>
           </Card>
 
           <Card className="rounded-[5px]">
             <CardHeader className="flex-row items-center gap-3 space-y-0">
-              <ShieldCheck className="h-6 w-6" />
+              <ShieldCheck className="h-6 w-6 text-primary" />
               <div>
-                <CardTitle className="font-headline text-xl">
-                  Autenticación de Dos Factores (2FA)
-                </CardTitle>
+                <CardTitle className="font-headline text-xl">Política de acceso</CardTitle>
                 <CardDescription>
-                  Añade una capa extra de seguridad a tu cuenta.
+                  Parámetros de seguridad aplicados a la empresa activa.
                 </CardDescription>
               </div>
             </CardHeader>
-            <CardContent>
-              <Dialog open={is2faDialogOpen} onOpenChange={setIs2faDialogOpen}>
-                <div className="flex items-center justify-between rounded-lg border p-4">
-                  <Label
-                    htmlFor="2fa-switch"
-                    className="flex flex-col gap-1 pr-4"
-                  >
-                    <span className="font-semibold">Habilitar 2FA</span>
-                    <span className="font-normal leading-snug text-muted-foreground">
-                      {is2faEnabled
-                        ? 'La autenticación de dos factores está activa.'
-                        : 'Se te pedirá un código de verificación al iniciar sesión.'}
-                    </span>
-                  </Label>
-                  <Switch
-                    id="2fa-switch"
-                    checked={is2faEnabled}
-                    onCheckedChange={(checked) => {
-                      if (checked) {
-                        setIs2faDialogOpen(true);
-                      } else {
-                        setIs2faEnabled(false);
-                      }
-                    }}
-                  />
+            <CardContent className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label>Expirar sesiones inactivas</Label>
+                <Select
+                  value={String(policy.inactivityHours)}
+                  disabled={!canManagePolicy || isSavingSettings}
+                  onValueChange={(value) => void savePolicy({ ...policy, inactivityHours: Number(value) })}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="24">24 horas</SelectItem>
+                    <SelectItem value="72">72 horas</SelectItem>
+                    <SelectItem value="168">7 días</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Máximo de sesiones activas</Label>
+                <Select
+                  value={String(policy.maxActiveSessions)}
+                  disabled={!canManagePolicy || isSavingSettings}
+                  onValueChange={(value) => void savePolicy({ ...policy, maxActiveSessions: Number(value) })}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {[1, 2, 3, 5, 10].map((value) => (
+                      <SelectItem key={value} value={String(value)}>
+                        {value} dispositivos
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex items-center justify-between rounded-lg border p-4">
+                <div>
+                  <p className="font-medium">Bloquear sesiones simultáneas</p>
+                  <p className="text-sm text-muted-foreground">Solo permite una sesión activa por usuario.</p>
                 </div>
+                <Switch
+                  checked={policy.blockSimultaneousSessions}
+                  disabled={!canManagePolicy || isSavingSettings}
+                  onCheckedChange={(checked) => void savePolicy({ ...policy, blockSimultaneousSessions: checked })}
+                />
+              </div>
+              <div className="flex items-center justify-between rounded-lg border p-4">
+                <div>
+                  <p className="font-medium">Requerir MFA</p>
+                  <p className="text-sm text-muted-foreground">Marca la empresa como obligatoria para MFA.</p>
+                </div>
+                <Switch
+                  checked={policy.mfaRequired}
+                  disabled={!canManagePolicy || isSavingSettings}
+                  onCheckedChange={(checked) => void savePolicy({ ...policy, mfaRequired: checked })}
+                />
+              </div>
+            </CardContent>
+            {!canManagePolicy && (
+              <CardFooter className="border-t px-6 py-4 text-sm text-muted-foreground">
+                Solo owner o admin puede modificar la política de seguridad.
+              </CardFooter>
+            )}
+          </Card>
 
-                <DialogContent>
-                  <DialogHeader>
-                    <DialogTitle>Configurar Autenticación de Dos Factores</DialogTitle>
-                    <DialogDescription>
-                      Escanea este código QR con tu app de autenticación (ej. Google Authenticator)
-                    </DialogDescription>
-                  </DialogHeader>
-                  <div className="flex flex-col items-center gap-4 py-4">
-                    <div className="rounded-lg border bg-white p-2">
-                      <Image
-                        src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=otpauth://totp/Contabflow:john.doe@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Contabflow"
-                        alt="Código QR de ejemplo"
-                        width={200}
-                        height={200}
-                      />
-                    </div>
-                    <div className="w-full space-y-2">
-                        <Label htmlFor="verification-code">Código de Verificación</Label>
-                        <Input id="verification-code" placeholder="Ingresa el código de 6 dígitos" />
-                    </div>
-                  </div>
-                  <DialogFooter>
-                    <Button onClick={handleEnable2fa}>
-                      Habilitar
-                    </Button>
-                  </DialogFooter>
-                </DialogContent>
-              </Dialog>
+          <Card className="rounded-[5px]">
+            <CardHeader className="flex-row items-center gap-3 space-y-0">
+              <Bell className="h-6 w-6 text-primary" />
+              <div>
+                <CardTitle className="font-headline text-xl">Alertas de seguridad</CardTitle>
+                <CardDescription>
+                  Notificaciones para inicios de sesión y revocaciones.
+                </CardDescription>
+              </div>
+            </CardHeader>
+            <CardContent className="grid gap-3 md:grid-cols-3">
+              <div className="flex items-center justify-between rounded-lg border p-4">
+                <Label htmlFor="notify-new-login">Nuevo inicio</Label>
+                <Switch
+                  id="notify-new-login"
+                  checked={alerts.notifyNewLogin}
+                  disabled={isSavingSettings}
+                  onCheckedChange={(checked) => void saveAlerts({ ...alerts, notifyNewLogin: checked })}
+                />
+              </div>
+              <div className="flex items-center justify-between rounded-lg border p-4">
+                <Label htmlFor="notify-different-location">Ubicación distinta</Label>
+                <Switch
+                  id="notify-different-location"
+                  checked={alerts.notifyDifferentLocation}
+                  disabled={isSavingSettings}
+                  onCheckedChange={(checked) => void saveAlerts({ ...alerts, notifyDifferentLocation: checked })}
+                />
+              </div>
+              <div className="flex items-center justify-between rounded-lg border p-4">
+                <Label htmlFor="notify-revoked">Sesión revocada</Label>
+                <Switch
+                  id="notify-revoked"
+                  checked={alerts.notifySessionRevoked}
+                  disabled={isSavingSettings}
+                  onCheckedChange={(checked) => void saveAlerts({ ...alerts, notifySessionRevoked: checked })}
+                />
+              </div>
             </CardContent>
           </Card>
 
           <Card className="rounded-[5px]">
             <CardHeader className="flex-row items-center gap-3 space-y-0">
-              <Laptop className="h-6 w-6" />
+              <Laptop className="h-6 w-6 text-primary" />
               <div>
-                <CardTitle className="font-headline text-xl">
-                  Sesiones Activas
-                </CardTitle>
+                <CardTitle className="font-headline text-xl">Sesiones activas</CardTitle>
                 <CardDescription>
-                  Dispositivos que han iniciado sesión en tu cuenta.
+                  Dispositivos registrados por la API segura de sesiones.
                 </CardDescription>
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              <Dialog>
-                {activeSessions.map((session, index) => (
-                  <div key={session.id}>
-                    <div className="flex items-center gap-4">
-                      <session.icon className="h-8 w-8 text-muted-foreground" />
-                      <div className="flex-grow">
-                        <p className="font-semibold">
-                          {session.device}{' '}
-                          {session.id === 'session_1' && (
-                            <span className="text-sm font-normal text-green-600">
-                              (este dispositivo)
-                            </span>
+              {isLoadingSessions ? (
+                Array.from({ length: 3 }).map((_, index) => (
+                  <Skeleton key={index} className="h-16 w-full" />
+                ))
+              ) : sessions.length === 0 ? (
+                <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+                  No hay sesiones registradas.
+                </div>
+              ) : (
+                <Dialog>
+                  {sessions.map((session, index) => {
+                    const Icon = sessionDeviceIcon(session.device?.type);
+                    const isCurrent = session.id === currentSessionId;
+                    return (
+                      <div key={session.id}>
+                        <div className="flex items-center gap-4">
+                          <Icon className="h-8 w-8 text-muted-foreground" />
+                          <div className="min-w-0 flex-grow">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-semibold">{deviceTitle(session, currentSessionId)}</p>
+                              {isCurrent && <span className="text-sm text-emerald-600">(este dispositivo)</span>}
+                              {statusBadge(session)}
+                            </div>
+                            <p className="text-sm text-muted-foreground">
+                              {formatLocation(session)} • {formatRelative(session.lastSeenAt)}
+                            </p>
+                          </div>
+                          <DialogTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-muted-foreground"
+                              onClick={() => setSelectedSession(session)}
+                            >
+                              Ver detalle
+                            </Button>
+                          </DialogTrigger>
+                        </div>
+                        {index < sessions.length - 1 && <Separator className="my-4" />}
+                      </div>
+                    );
+                  })}
+                  {selectedSession && (
+                    <DialogContent className="max-w-xl">
+                      <DialogHeader>
+                        <DialogTitle>Detalle de la sesión</DialogTitle>
+                        <DialogDescription>
+                          Información registrada por el navegador y la red.
+                        </DialogDescription>
+                      </DialogHeader>
+                      <div className="grid gap-3 py-2 text-sm md:grid-cols-2">
+                        <div className="rounded-lg bg-muted/50 p-3">
+                          <p className="text-muted-foreground">Dispositivo</p>
+                          <p className="font-semibold">{deviceTitle(selectedSession, currentSessionId)}</p>
+                        </div>
+                        <div className="rounded-lg bg-muted/50 p-3">
+                          <p className="text-muted-foreground">Estado</p>
+                          <div className="mt-1">{statusBadge(selectedSession)}</div>
+                        </div>
+                        <div className="rounded-lg bg-muted/50 p-3">
+                          <p className="text-muted-foreground">Sistema</p>
+                          <p className="font-semibold">{selectedSession.device?.os || 'Desconocido'}</p>
+                        </div>
+                        <div className="rounded-lg bg-muted/50 p-3">
+                          <p className="text-muted-foreground">Navegador</p>
+                          <p className="font-semibold">{selectedSession.device?.browser || 'Desconocido'}</p>
+                        </div>
+                        <div className="rounded-lg bg-muted/50 p-3 md:col-span-2">
+                          <p className="text-muted-foreground">Ubicación</p>
+                          <p className="font-semibold">{formatLocation(selectedSession)}</p>
+                          {selectedSession.preciseLocation?.accuracyMeters != null && (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Precisión: {Math.round(selectedSession.preciseLocation.accuracyMeters)} m
+                              {selectedSession.preciseLocation.isPreciseWithinFiveMeters ? ' dentro del margen de 5 m' : ''}
+                            </p>
                           )}
-                        </p>
-                        <p className="text-sm text-muted-foreground">
-                          {session.location} • {session.lastSeen}
-                        </p>
+                        </div>
+                        <div className="rounded-lg bg-muted/50 p-3">
+                          <p className="text-muted-foreground">Dirección IP</p>
+                          <p className="font-mono font-semibold">{selectedSession.network?.ip || 'No disponible'}</p>
+                        </div>
+                        <div className="rounded-lg bg-muted/50 p-3">
+                          <p className="text-muted-foreground">Última actividad</p>
+                          <p className="font-semibold">{formatDate(selectedSession.lastSeenAt)}</p>
+                        </div>
                       </div>
-                      <DialogTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="hidden text-muted-foreground md:inline-flex"
-                          onClick={() => handleSessionDetailClick(session)}
-                        >
-                          Ver detalle
-                        </Button>
-                      </DialogTrigger>
-                    </div>
-                    {index < activeSessions.length - 1 && (
-                      <Separator className="my-4" />
-                    )}
-                  </div>
-                ))}
-                {selectedSession && (
-                  <DialogContent>
-                    <DialogHeader>
-                      <DialogTitle>Detalle de la Sesión</DialogTitle>
-                      <DialogDescription>
-                        Información sobre el dispositivo y la conexión.
-                      </DialogDescription>
-                    </DialogHeader>
-                    <div className="space-y-2 py-4 text-sm">
-                      <div className="flex justify-between rounded-lg bg-muted/50 p-3">
-                        <span className="font-medium text-muted-foreground">Dispositivo</span>
-                        <span className="font-bold text-primary">{selectedSession.device}</span>
-                      </div>
-                      <div className="flex justify-between rounded-lg bg-muted/50 p-3">
-                        <span className="font-medium text-muted-foreground">Sistema Operativo</span>
-                        <span className="font-bold text-foreground">{selectedSession.os}</span>
-                      </div>
-                      <div className="flex justify-between rounded-lg bg-muted/50 p-3">
-                        <span className="font-medium text-muted-foreground">Navegador</span>
-                        <span className="font-bold text-foreground">{selectedSession.browser}</span>
-                      </div>
-                      <div className="flex justify-between rounded-lg bg-muted/50 p-3">
-                        <span className="font-medium text-muted-foreground">Ubicación</span>
-                        <span className="font-bold text-foreground">{selectedSession.location}</span>
-                      </div>
-                      <div className="flex justify-between rounded-lg bg-muted/50 p-3">
-                        <span className="font-medium text-muted-foreground">Dirección IP</span>
-                        <span className="font-bold font-mono text-green-600">{selectedSession.ip}</span>
-                      </div>
-                      <div className="flex justify-between rounded-lg bg-muted/50 p-3">
-                        <span className="font-medium text-muted-foreground">Última actividad</span>
-                        <span className="font-bold text-foreground">{selectedSession.lastSeen}</span>
-                      </div>
-                    </div>
-                    <DialogFooter>
-                        {selectedSession.id !== 'session_1' && (
-                            <Button variant="destructive" onClick={() => handleSignOutSession(selectedSession.id)}>Cerrar Sesión en este dispositivo</Button>
+                      <DialogFooter>
+                        {selectedSession.id !== currentSessionId && selectedSession.status === 'active' && (
+                          <Button
+                            variant="destructive"
+                            disabled={isSessionActionBusy}
+                            onClick={() => void revokeSession(selectedSession.id)}
+                          >
+                            Cerrar sesión en este dispositivo
+                          </Button>
                         )}
-                    </DialogFooter>
-                  </DialogContent>
-                )}
-              </Dialog>
+                      </DialogFooter>
+                    </DialogContent>
+                  )}
+                </Dialog>
+              )}
             </CardContent>
-            <CardFooter className="border-t px-6 py-4">
-              <Button variant="destructive" className="ml-auto rounded-[3px]">
+            <CardFooter className="flex flex-col gap-3 border-t px-6 py-4 md:flex-row md:justify-between">
+              <p className="text-sm text-muted-foreground">
+                {inactiveSessions.length > 0
+                  ? `${inactiveSessions.length} sesiones cerradas, expiradas o revocadas permanecen en historial.`
+                  : 'No hay sesiones históricas pendientes de revisar.'}
+              </p>
+              <Button
+                variant="destructive"
+                className="rounded-[3px]"
+                disabled={isSessionActionBusy || activeSessions.length <= 1}
+                onClick={() => void revokeOtherSessions()}
+              >
                 <LogOut className="mr-2 h-4 w-4" />
                 Cerrar sesión en todos los demás dispositivos
               </Button>
             </CardFooter>
           </Card>
+
+          <Card className="rounded-[5px]">
+            <CardHeader className="flex-row items-center gap-3 space-y-0">
+              <Clock className="h-6 w-6 text-primary" />
+              <div>
+                <CardTitle className="font-headline text-xl">Historial de seguridad</CardTitle>
+                <CardDescription>
+                  Eventos recientes de sesiones y políticas.
+                </CardDescription>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {events.length === 0 ? (
+                <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+                  No hay eventos de seguridad registrados.
+                </div>
+              ) : (
+                events.slice(0, 10).map((event) => (
+                  <div key={event.id} className="flex gap-3 rounded-md border p-3">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 text-amber-600" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-medium">{event.action || 'Evento'}</p>
+                        <span className="text-xs text-muted-foreground">{formatDate(event.createdAt)}</span>
+                      </div>
+                      <p className="text-sm text-muted-foreground">{event.description || 'Sin descripción'}</p>
+                      {event.sessionId && (
+                        <p className="mt-1 font-mono text-xs text-muted-foreground">Sesión: {event.sessionId}</p>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </CardContent>
+            <CardFooter className="border-t px-6 py-4">
+              <Button variant="outline" className="ml-auto rounded-[3px]" onClick={exportSecurityHistory} disabled={events.length === 0}>
+                <Download className="mr-2 h-4 w-4" />
+                Exportar CSV
+              </Button>
+            </CardFooter>
+          </Card>
+
+          {policy.mfaRequired && (
+            <div className="flex gap-3 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+              <MapPin className="h-5 w-5 shrink-0" />
+              <p>
+                MFA está marcado como obligatorio para esta empresa. El siguiente paso técnico es integrar el
+                proveedor MFA real de Firebase/Auth antes de bloquear inicios de sesión.
+              </p>
+            </div>
+          )}
         </div>
       </main>
     </div>

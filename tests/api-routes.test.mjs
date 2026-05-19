@@ -832,6 +832,7 @@ describe('critical accounting API contracts', () => {
     const settingsRoute = readFileSync('src/app/api/security/settings/route.ts', 'utf8');
     const sessionGuard = readFileSync('src/lib/session-guard.ts', 'utf8');
     const authContext = readFileSync('src/contexts/auth-context.tsx', 'utf8');
+    const securityPage = readFileSync('src/app/(authed)/seguridad/page.tsx', 'utf8');
     const purchaseCreate = readFileSync('src/app/api/compras/create/route.ts', 'utf8');
     const payProvider = readFileSync('src/app/api/accounts-payable/pay/route.ts', 'utf8');
     const invoiceCreate = readFileSync('src/app/api/facturacion/create/route.ts', 'utf8');
@@ -848,6 +849,8 @@ describe('critical accounting API contracts', () => {
     assert.match(route, /action === 'revoke'/);
     assert.match(route, /DEFAULT_SESSION_POLICY/);
     assert.match(route, /inactivityHours/);
+    assert.match(route, /SIMULTANEOUS_SESSIONS_REVOKED/);
+    assert.doesNotMatch(route, /SESSION_BLOCKED/);
     assert.match(route, /createLoginNotification/);
     assert.match(route, /security_events/);
     assert.match(route, /action === 'revoke-others'/);
@@ -861,11 +864,18 @@ describe('critical accounting API contracts', () => {
     assert.match(sessionGuard, /Sesion revocada o expirada/);
     assert.match(authContext, /installSessionFetchPatch/);
     assert.match(authContext, /x-contabflow-session-id/);
+    assert.match(authContext, /rotateClientSessionId/);
+    assert.match(authContext, /response\?\.status === 403/);
     assert.match(authContext, /visibilitychange/);
     assert.match(authContext, /window\.addEventListener\('focus'/);
     assert.match(authContext, /navigator\.geolocation\.getCurrentPosition/);
     assert.match(authContext, /Ambato, Tungurahua, Ecuador/);
     assert.match(authContext, /\/api\/security\/sessions/);
+    assert.match(securityPage, /\/api\/security\/sessions/);
+    assert.match(securityPage, /\/api\/security\/settings/);
+    assert.match(securityPage, /Cerrar sesión en todos los demás dispositivos/);
+    assert.doesNotMatch(securityPage, /initialSessions/);
+    assert.doesNotMatch(securityPage, /qrserver/);
     assert.match(purchaseCreate, /requireActiveSession\(request, decoded\.uid\)/);
     assert.match(payProvider, /requireActiveSession\(request, decoded\.uid\)/);
     assert.match(invoiceCreate, /requireActiveSession\(request, decoded\.uid\)/);
