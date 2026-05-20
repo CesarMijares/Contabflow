@@ -37,6 +37,28 @@ El ejecutable queda en:
 tools\contabflow-scanner-agent\dist\win-x64
 ```
 
+## Crear instalador para cliente
+
+Genera un instalador `.exe` autoextraible con IExpress y un `.zip` de respaldo. No requiere permisos de administrador.
+
+```powershell
+cd tools\contabflow-scanner-agent
+.\package-client-installer.ps1 -AllowedOrigins "http://localhost:3000,http://127.0.0.1:3000"
+```
+
+Salida:
+
+```text
+tools\contabflow-scanner-agent\dist\client\ContabFlowScannerAgentSetup.exe
+tools\contabflow-scanner-agent\dist\client\ContabFlowScannerAgentSetup.zip
+```
+
+Cuando exista el dominio real de produccion, generar el instalador asi:
+
+```powershell
+.\package-client-installer.ps1 -AllowedOrigins "https://app.contabflow.com"
+```
+
 ## Instalar para el usuario actual
 
 No requiere permisos de administrador. Intenta crear una tarea programada para iniciar el agente cuando el usuario inicia sesion. Si Windows lo bloquea, usa el registro `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` como fallback.

@@ -19,7 +19,26 @@ ContabFlow no controla el hardware directamente desde internet. El navegador del
 - El scanner debe aparecer en los dispositivos de Windows y ser compatible con WIA.
 - Usuario con sesion iniciada en ContabFlow.
 
-## Instalacion para el usuario actual
+## Instalacion recomendada para clientes
+
+El cliente no tecnico debe recibir este archivo:
+
+```text
+ContabFlowScannerAgentSetup.exe
+```
+
+Pasos:
+
+1. Descargar el instalador.
+2. Dar doble clic en `ContabFlowScannerAgentSetup.exe`.
+3. Esperar el mensaje de instalacion completada.
+4. Abrir ContabFlow.
+5. Entrar en `Configuracion > Scanner Local`.
+6. Presionar `Probar conexion`.
+
+El instalador configura el agente para el usuario actual y no necesita permisos de administrador.
+
+## Instalacion manual para desarrollo
 
 1. Cerrar ContabFlow en el navegador.
 2. Abrir PowerShell en la carpeta del agente.
@@ -97,10 +116,28 @@ En produccion el servidor de Vercel no se conecta al scanner del cliente. El flu
 
 Por eso el dominio real de produccion debe estar permitido en el agente local.
 
+## Crear paquete distribuible
+
+Desde el proyecto:
+
+```powershell
+cd tools\contabflow-scanner-agent
+.\package-client-installer.ps1 -AllowedOrigins "http://localhost:3000,http://127.0.0.1:3000"
+```
+
+El instalador queda en:
+
+```text
+tools\contabflow-scanner-agent\dist\client\ContabFlowScannerAgentSetup.exe
+```
+
+Tambien se genera un `.zip` de respaldo con los mismos archivos.
+
 ## Pendiente para produccion
 
 - Definir el dominio real de ContabFlow.
 - Configurar `CONTABFLOW_ALLOWED_ORIGINS` o `scanner-agent.settings.json` con el dominio real.
+- Regenerar `ContabFlowScannerAgentSetup.exe` con el dominio real.
 
 Ejemplo futuro:
 

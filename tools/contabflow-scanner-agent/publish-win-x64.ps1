@@ -14,6 +14,10 @@ dotnet publish ".\ContabFlow.ScannerAgent.csproj" `
   -p:EnableCompressionInSingleFile=true `
   --output $outputDir
 
+if ($LASTEXITCODE -ne 0) {
+  throw "dotnet publish fallo con codigo $LASTEXITCODE"
+}
+
 Copy-Item -LiteralPath (Join-Path $projectDir "scanner-agent.settings.example.json") `
   -Destination (Join-Path $outputDir "scanner-agent.settings.example.json") `
   -Force
