@@ -11,6 +11,7 @@
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
     "typecheck": "tsc --noEmit",
     "test:accounting": "node --test tests/*.test.mjs",
+    "performance:inventory": "node Scripts/performance-inventory.mjs",
     "release:check": "node Scripts/release-check.mjs",
     "release:check:full": "node Scripts/release-check.mjs --with-tests --with-build"
   },

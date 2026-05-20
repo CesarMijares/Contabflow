@@ -4,6 +4,7 @@ Este bloque aplica antes de comprar dominio y se repite cuando exista dominio fi
 
 ## Performance SaaS
 
+- [ ] Ejecutar `npm run performance:inventory`.
 - [ ] Revisar rutas con mas JS cliente.
 - [ ] Evitar `use client` innecesario en pantallas informativas.
 - [ ] Validar modales grandes en 1366x768 y mobile.
@@ -11,6 +12,7 @@ Este bloque aplica antes de comprar dominio y se repite cuando exista dominio fi
 - [ ] Probar reportes grandes con datos demo.
 - [ ] Verificar que imagenes de producto usen miniatura y no original pesado.
 - [ ] Revisar duracion de funciones OCR, backups, Form 104, Form 102.
+- [ ] Revisar `reports/performance-inventory.json`.
 
 ## Performance landing
 
@@ -20,6 +22,7 @@ Este bloque aplica antes de comprar dominio y se repite cuando exista dominio fi
 - [ ] Imagen hero optimizada.
 - [ ] Sin layout shift visible.
 - [ ] Precios y CTA visibles en mobile.
+- [ ] Revisar guia `docs/performance-local-audit.md`.
 
 ## SEO landing
 

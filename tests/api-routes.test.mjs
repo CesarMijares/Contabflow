@@ -1030,7 +1030,9 @@ describe('production security and observability contracts', () => {
     const evidenceLog = readFileSync('docs/e2e-evidence-log.md', 'utf8');
     const backupHistoryRoute = readFileSync('src/app/api/company/backups/history/route.ts', 'utf8');
     const userManual = readFileSync('docs/manual-usuario-contabflow.md', 'utf8');
+    const performanceAudit = readFileSync('docs/performance-local-audit.md', 'utf8');
     const packageJson = readFileSync('package.json', 'utf8');
+    const performanceInventory = readFileSync('Scripts/performance-inventory.mjs', 'utf8');
     const releaseCheck = readFileSync('Scripts/release-check.mjs', 'utf8');
     const rootVercelConfig = readFileSync('vercel.json', 'utf8');
     const landingVercelConfig = readFileSync('landing/vercel.json', 'utf8');
@@ -1086,7 +1088,12 @@ describe('production security and observability contracts', () => {
     assert.match(e2eChecklist, /Datafast puede quedar como pendiente/);
     assert.match(e2eChecklist, /docs\/e2e-evidence-log\.md/);
     assert.match(performanceChecklist, /Lighthouse Performance/);
+    assert.match(performanceChecklist, /npm run performance:inventory/);
+    assert.match(performanceChecklist, /reports\/performance-inventory\.json/);
     assert.match(performanceChecklist, /Search Console pendiente hasta tener dominio final/);
+    assert.match(performanceAudit, /Auditoria local de performance/);
+    assert.match(performanceAudit, /Lighthouse local/);
+    assert.match(performanceAudit, /Client components muy grandes/);
     assert.match(supportPlaybook, /Playbook de soporte operativo/);
     assert.match(supportPlaybook, /npm run release:check/);
     assert.match(datafastTracker, /Datafast queda como integracion en pruebas/);
@@ -1104,6 +1111,10 @@ describe('production security and observability contracts', () => {
 
     assert.match(packageJson, /release:check/);
     assert.match(packageJson, /release:check:full/);
+    assert.match(packageJson, /performance:inventory/);
+    assert.match(performanceInventory, /performance-inventory\.json/);
+    assert.match(performanceInventory, /largestClientComponents/);
+    assert.match(performanceInventory, /directFirebaseImports/);
     assert.match(releaseCheck, /--with-build/);
     assert.match(releaseCheck, /npmCommand/);
     assert.match(releaseCheck, /test:accounting/);
