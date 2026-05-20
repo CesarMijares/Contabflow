@@ -1,5 +1,11 @@
 import Stripe from 'stripe';
+
 let stripeClient: Stripe | null = null;
+
+const STRIPE_PRICE_IDS = {
+  basic: process.env.STRIPE_PRICE_BASIC_MONTHLY || 'price_basic_monthly',
+  pro: process.env.STRIPE_PRICE_PRO_MONTHLY || 'price_pro_monthly',
+};
 
 export const getStripe = () => {
   if (!stripeClient) {
@@ -15,26 +21,24 @@ export const getStripe = () => {
   return stripeClient;
 };
 
-
-// Planes de ContabFlow
 export const PLANS = {
   trial: {
     name: 'Trial',
     price: 0,
-    priceId: null, // No tiene precio en Stripe
+    priceId: null,
     features: [
-      '14 días de prueba',
-      'Funciones básicas',
+      '14 dias de prueba',
+      'Funciones basicas',
       '1 empresa',
       'Hasta 50 asientos',
     ],
   },
   basic: {
-    name: 'Básico',
-    price: 1999, // $19.99 en centavos
-    priceId: 'price_basic_monthly', // Crear en Stripe Dashboard
+    name: 'Basico',
+    price: 1999,
+    priceId: STRIPE_PRICE_IDS.basic,
     features: [
-      'Funciones básicas completas',
+      'Funciones basicas completas',
       'Hasta 3 empresas',
       'Asientos ilimitados',
       'Soporte por email',
@@ -42,8 +46,8 @@ export const PLANS = {
   },
   pro: {
     name: 'Profesional',
-    price: 4999, // $49.99 en centavos
-    priceId: 'price_pro_monthly', // Crear en Stripe Dashboard
+    price: 4999,
+    priceId: STRIPE_PRICE_IDS.pro,
     features: [
       'Todas las funciones',
       'Empresas ilimitadas',

@@ -17,15 +17,15 @@ export async function POST(request: NextRequest) {
 
     if (!plan || !['basic', 'pro'].includes(plan)) {
       return NextResponse.json(
-        { error: 'Plan inválido' },
+        { error: 'Plan invalido' },
         { status: 400 }
       );
     }
 
     const selectedPlan = PLANS[plan as 'basic' | 'pro'];
 
-    // Obtener la instancia de Stripe
     const stripe = getStripe();
+    const origin = request.headers.get('origin') || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
 
     const session = await stripe.checkout.sessions.create({
       payment_method_types: ['card'],
@@ -36,8 +36,8 @@ export async function POST(request: NextRequest) {
           quantity: 1,
         },
       ],
-      success_url: `${request.headers.get('origin')}/payment-success?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${request.headers.get('origin')}/empresas`,
+      success_url: `${origin}/payment-success?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/empresas`,
       client_reference_id: userId,
       metadata: {
         userId,
@@ -48,10 +48,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ sessionId: session.id, url: session.url });
 
   } catch (error: any) {
-    console.error('Error creando sesión de checkout:', error);
+    console.error('Error creando sesion de checkout:', error);
     return NextResponse.json(
-      { error: error.message || 'Error al crear sesión de pago' },
+      { error: error.message || 'Error al crear sesion de pago' },
       { status: 500 }
     );
   }
-} // ← Esta es la llave que faltaba para cerrar la función POST
+}
