@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { requireActiveSession } from '@/lib/session-guard';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -54,6 +55,7 @@ async function getUserMap(uids: string[]) {
 export async function GET(request: NextRequest) {
   try {
     const decoded = await requireUser(request);
+    await requireActiveSession(request, decoded.uid);
     const companyId = clean(request.nextUrl.searchParams.get('companyId'));
 
     if (!companyId) {

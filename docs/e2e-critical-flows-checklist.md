@@ -40,6 +40,12 @@ Evidencia minima por prueba:
 - Resultado esperado marcado como aprobado o fallido.
 - Observacion si hubo error.
 
+Bitacora sugerida:
+
+```text
+docs/e2e-evidence-log.md
+```
+
 ## Billing
 
 - [ ] Stripe crea checkout para upgrade.
