@@ -49,3 +49,29 @@ Este documento define como responder problemas comunes sin depender del dominio 
 3. Restaurar solo en empresa objetivo.
 4. Revisar historial.
 5. Revisar auditoria.
+
+## Verificacion antes de release
+
+Comando rapido sin build ni pruebas:
+
+```powershell
+npm run release:check
+```
+
+Pruebas contables/API:
+
+```powershell
+npm run test:accounting
+```
+
+Comando completo con build SaaS y landing:
+
+```powershell
+npm run release:check:full
+```
+
+Si falla:
+
+1. Corregir el primer error.
+2. Repetir el comando.
+3. No publicar hasta que pase completo.

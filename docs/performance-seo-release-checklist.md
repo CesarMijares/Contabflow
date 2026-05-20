@@ -45,6 +45,9 @@ Pendiente hasta dominio final:
 - [ ] Typecheck SaaS y landing sin errores.
 - [ ] Lint sin errores.
 - [ ] Tests contables/API sin fallos.
+- [ ] `npm run release:check` sin fallos.
+- [ ] `npm run test:accounting` sin fallos.
+- [ ] `npm run release:check:full` sin fallos antes de publicar fuera del sandbox.
 - [ ] Firestore rules desplegadas.
 - [ ] Vercel envs revisadas.
 - [ ] Stripe/Datafast/manual billing probados.

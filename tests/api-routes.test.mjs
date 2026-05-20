@@ -1027,6 +1027,9 @@ describe('production security and observability contracts', () => {
     const supportPlaybook = readFileSync('docs/support-operations-playbook.md', 'utf8');
     const datafastTracker = readFileSync('docs/datafast-certification-tracker.md', 'utf8');
     const backupRestorePlan = readFileSync('docs/backup-restore-production-test.md', 'utf8');
+    const userManual = readFileSync('docs/manual-usuario-contabflow.md', 'utf8');
+    const packageJson = readFileSync('package.json', 'utf8');
+    const releaseCheck = readFileSync('Scripts/release-check.mjs', 'utf8');
     const rootVercelConfig = readFileSync('vercel.json', 'utf8');
     const landingVercelConfig = readFileSync('landing/vercel.json', 'utf8');
     const rootLayout = readFileSync('src/app/layout.tsx', 'utf8');
@@ -1078,8 +1081,19 @@ describe('production security and observability contracts', () => {
     assert.match(performanceChecklist, /Lighthouse Performance/);
     assert.match(performanceChecklist, /Search Console pendiente hasta tener dominio final/);
     assert.match(supportPlaybook, /Playbook de soporte operativo/);
+    assert.match(supportPlaybook, /npm run release:check/);
     assert.match(datafastTracker, /Datafast queda como integracion en pruebas/);
     assert.match(backupRestorePlan, /Prueba controlada de backup y restore/);
+    assert.match(userManual, /Manual operativo de usuario ContabFlow/);
+    assert.match(userManual, /Compras/);
+    assert.match(userManual, /Formulario 104 IVA mensual/);
+
+    assert.match(packageJson, /release:check/);
+    assert.match(packageJson, /release:check:full/);
+    assert.match(releaseCheck, /--with-build/);
+    assert.match(releaseCheck, /npmCommand/);
+    assert.match(releaseCheck, /test:accounting/);
+    assert.match(releaseCheck, /--prefix', 'landing'/);
 
     assert.match(rootVercelConfig, /src\/app\/api\/compras\/ocr\/route\.ts/);
     assert.match(rootVercelConfig, /maxDuration/);
