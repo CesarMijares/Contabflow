@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { Lock } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -10,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
+import { reauthenticateWithPassword } from '@/lib/firebase-auth-client';
 
 interface LockScreenProps {
   onUnlock: () => void;
@@ -35,8 +35,7 @@ export function LockScreen({ onUnlock }: LockScreenProps) {
 
     try {
       setIsUnlocking(true);
-      const credential = EmailAuthProvider.credential(user.email, password);
-      await reauthenticateWithCredential(user, credential);
+      await reauthenticateWithPassword(user, password);
       setError('');
       toast({
         title: 'Sesión desbloqueada',

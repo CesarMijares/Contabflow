@@ -833,6 +833,7 @@ describe('critical accounting API contracts', () => {
     const sessionGuard = readFileSync('src/lib/session-guard.ts', 'utf8');
     const authContext = readFileSync('src/contexts/auth-context.tsx', 'utf8');
     const securityPage = readFileSync('src/app/(authed)/seguridad/page.tsx', 'utf8');
+    const firebaseAuthClient = readFileSync('src/lib/firebase-auth-client.ts', 'utf8');
     const blobUpload = readFileSync('src/app/api/blob/upload/route.ts', 'utf8');
     const purchasesPage = readFileSync('src/app/(authed)/compras/page.tsx', 'utf8');
     const invoicePage = readFileSync('src/app/(authed)/facturacion/page.tsx', 'utf8');
@@ -900,8 +901,11 @@ describe('critical accounting API contracts', () => {
     assert.match(authContext, /auth\/network-request-failed/);
     assert.match(securityPage, /\/api\/security\/sessions/);
     assert.match(securityPage, /\/api\/security\/settings/);
-    assert.match(securityPage, /reauthenticateWithCredential/);
-    assert.match(securityPage, /updatePassword/);
+    assert.match(securityPage, /updateCurrentUserPassword/);
+    assert.doesNotMatch(securityPage, /from 'firebase\/auth'/);
+    assert.match(firebaseAuthClient, /reauthenticateWithCredential/);
+    assert.match(firebaseAuthClient, /updatePassword/);
+    assert.match(firebaseAuthClient, /sendPasswordResetEmail/);
     assert.match(securityPage, /Politica preparatoria/);
     assert.match(securityPage, /Cerrar sesión en todos los demás dispositivos/);
     assert.doesNotMatch(securityPage, /initialSessions/);

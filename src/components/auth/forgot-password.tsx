@@ -3,8 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, ArrowLeft, CheckCircle2, Loader2, Mail } from 'lucide-react';
-import { sendPasswordResetEmail } from 'firebase/auth';
-import { auth } from '@/lib/firebase';
+import { sendResetPasswordEmail } from '@/lib/firebase-auth-client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -32,7 +31,7 @@ export function ForgotPasswordForm() {
         throw new Error('Por favor, ingresa un correo válido');
       }
 
-      await sendPasswordResetEmail(auth, email);
+      await sendResetPasswordEmail(email);
       setSuccess(true);
     } catch (error: any) {
       if (error.code === 'auth/invalid-email') {
