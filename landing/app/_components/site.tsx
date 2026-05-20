@@ -66,7 +66,7 @@ export function CtaBand() {
           <h2>Tu operacion contable puede trabajar con mas control.</h2>
           <p>Activa ContabFlow y centraliza compras, ventas, impuestos, inventario y reportes en un flujo automatico.</p>
         </div>
-        <a className="btn btn-green" href={`${APP_URL}/pricing`}>
+        <a className="btn btn-green" href="/precios">
           Ver planes
         </a>
       </div>

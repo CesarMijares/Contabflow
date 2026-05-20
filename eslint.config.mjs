@@ -13,12 +13,16 @@ const eslintConfig = [
   {
     ignores: [
       ".next/**",
+      "**/.next/**",
       "node_modules/**",
+      "**/node_modules/**",
       "functions/lib/**",
       "functions/node_modules/**",
       "coverage/**",
       "out/**",
+      "**/out/**",
       "build/**",
+      "**/build/**",
     ],
   },
   ...compat.extends("next/core-web-vitals", "next/typescript"),
@@ -31,7 +35,7 @@ const eslintConfig = [
     },
   },
   {
-    files: ["next-env.d.ts"],
+    files: ["next-env.d.ts", "**/next-env.d.ts"],
     rules: {
       "@typescript-eslint/triple-slash-reference": "off",
     },

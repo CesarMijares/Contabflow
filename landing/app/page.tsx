@@ -1,4 +1,4 @@
-import { APP_URL, CtaBand, PublicShell } from './_components/site';
+import { CtaBand, PublicShell } from './_components/site';
 
 const modules = [
   {
@@ -30,7 +30,7 @@ export default function HomePage() {
               ContabFlow conecta compras, ventas, inventario, cuentas por pagar, cuentas por cobrar, impuestos y reportes en un solo sistema.
             </p>
             <div className="hero-actions">
-              <a className="btn btn-primary" href={`${APP_URL}/pricing`}>
+              <a className="btn btn-primary" href="/precios">
                 Ver planes
               </a>
               <a className="btn btn-secondary" href="#modulos">
