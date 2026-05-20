@@ -249,6 +249,7 @@ Debe mostrar:
 - [ ] Borrador de Vercel Firewall revisado en `docs/vercel-firewall/contabflow-draft-rules.json`.
 - [ ] Checklist de observabilidad revisado en `docs/production-security-observability.md`.
 - [ ] Checklist E2E revisado en `docs/e2e-critical-flows-checklist.md`.
+- [ ] Matriz E2E ejecutada con evidencia para flujos criticos.
 - [ ] Checklist performance/SEO revisado en `docs/performance-seo-release-checklist.md`.
 - [ ] Playbook de soporte revisado en `docs/support-operations-playbook.md`.
 - [ ] Login, dashboard, compras, facturacion, billing y reportes probados en produccion.

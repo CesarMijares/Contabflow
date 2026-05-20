@@ -1078,6 +1078,10 @@ describe('production security and observability contracts', () => {
     assert.match(e2eChecklist, /Compras y CxP/);
     assert.match(e2eChecklist, /Facturacion y CxC/);
     assert.match(e2eChecklist, /Backup y restore/);
+    assert.match(e2eChecklist, /Matriz ejecutable/);
+    assert.match(e2eChecklist, /E2E-008/);
+    assert.match(e2eChecklist, /Criterio de cierre/);
+    assert.match(e2eChecklist, /Datafast puede quedar como pendiente/);
     assert.match(performanceChecklist, /Lighthouse Performance/);
     assert.match(performanceChecklist, /Search Console pendiente hasta tener dominio final/);
     assert.match(supportPlaybook, /Playbook de soporte operativo/);
