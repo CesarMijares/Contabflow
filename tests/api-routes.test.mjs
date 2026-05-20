@@ -1012,3 +1012,42 @@ describe('critical accounting API contracts', () => {
     assert.match(rules, /allow read, write: if false/);
   });
 });
+
+describe('production security and observability contracts', () => {
+  it('keeps global security headers and health endpoints configured', () => {
+    const nextConfig = readFileSync('next.config.ts', 'utf8');
+    const landingNextConfig = readFileSync('landing/next.config.ts', 'utf8');
+    const healthRoute = readFileSync('src/app/api/health/route.ts', 'utf8');
+    const landingHealthRoute = readFileSync('landing/app/api/health/route.ts', 'utf8');
+    const observabilityDoc = readFileSync('docs/production-security-observability.md', 'utf8');
+
+    assert.match(nextConfig, /async headers\(\)/);
+    assert.match(nextConfig, /X-Frame-Options/);
+    assert.match(nextConfig, /X-Content-Type-Options/);
+    assert.match(nextConfig, /Referrer-Policy/);
+    assert.match(nextConfig, /Permissions-Policy/);
+    assert.match(nextConfig, /Strict-Transport-Security/);
+    assert.match(nextConfig, /NODE_ENV === 'production'/);
+    assert.doesNotMatch(nextConfig, /Content-Security-Policy/);
+
+    assert.match(landingNextConfig, /async headers\(\)/);
+    assert.match(landingNextConfig, /X-Frame-Options/);
+    assert.match(landingNextConfig, /Permissions-Policy/);
+    assert.match(landingNextConfig, /Strict-Transport-Security/);
+
+    assert.match(healthRoute, /contabflow-saas/);
+    assert.match(healthRoute, /VERCEL_GIT_COMMIT_SHA/);
+    assert.match(healthRoute, /Cache-Control/);
+    assert.doesNotMatch(healthRoute, /FIREBASE_SERVICE_ACCOUNT|STRIPE_SECRET_KEY|DATAFAST_BEARER_TOKEN/);
+
+    assert.match(landingHealthRoute, /contabflow-landing/);
+    assert.match(landingHealthRoute, /VERCEL_GIT_COMMIT_SHA/);
+    assert.match(landingHealthRoute, /Cache-Control/);
+
+    assert.match(observabilityDoc, /Vercel Firewall/);
+    assert.match(observabilityDoc, /Rate limiting recomendado/);
+    assert.match(observabilityDoc, /\/api\/health/);
+    assert.match(observabilityDoc, /Revision de secretos/);
+    assert.match(observabilityDoc, /Content-Security-Policy-Report-Only/);
+  });
+});

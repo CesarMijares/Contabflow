@@ -243,4 +243,7 @@ Debe mostrar:
 - [ ] Datafast certificado o pendiente marcado como prueba.
 - [ ] Instalador scanner generado con dominio real.
 - [ ] `/scanner-diagnostico` validado desde dominio real.
+- [ ] `/api/health` validado en SaaS y landing.
+- [ ] Headers de seguridad verificados en respuesta HTTP.
+- [ ] Checklist de observabilidad revisado en `docs/production-security-observability.md`.
 - [ ] Login, dashboard, compras, facturacion, billing y reportes probados en produccion.
