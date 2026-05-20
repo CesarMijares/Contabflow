@@ -245,5 +245,10 @@ Debe mostrar:
 - [ ] `/scanner-diagnostico` validado desde dominio real.
 - [ ] `/api/health` validado en SaaS y landing.
 - [ ] Headers de seguridad verificados en respuesta HTTP.
+- [ ] CSP report-only revisada sin violaciones criticas.
+- [ ] Borrador de Vercel Firewall revisado en `docs/vercel-firewall/contabflow-draft-rules.json`.
 - [ ] Checklist de observabilidad revisado en `docs/production-security-observability.md`.
+- [ ] Checklist E2E revisado en `docs/e2e-critical-flows-checklist.md`.
+- [ ] Checklist performance/SEO revisado en `docs/performance-seo-release-checklist.md`.
+- [ ] Playbook de soporte revisado en `docs/support-operations-playbook.md`.
 - [ ] Login, dashboard, compras, facturacion, billing y reportes probados en produccion.

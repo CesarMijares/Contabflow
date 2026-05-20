@@ -1,0 +1,20 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "src/app/api/compras/ocr/route.ts": {
+      "maxDuration": 60
+    },
+    "src/app/api/company/backups/route.ts": {
+      "maxDuration": 60
+    },
+    "src/app/api/tributos-sri/form104/generate/route.ts": {
+      "maxDuration": 60
+    },
+    "src/app/api/tributos-sri/form102/generate/route.ts": {
+      "maxDuration": 60
+    },
+    "src/app/api/tributos-sri/form102/export/route.ts": {
+      "maxDuration": 60
+    }
+  }
+}

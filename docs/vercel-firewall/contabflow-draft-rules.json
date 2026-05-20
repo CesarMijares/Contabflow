@@ -1,0 +1,89 @@
+{
+  "notes": "Borrador no aplicado. Configurar desde Vercel Firewall cuando el proyecto SaaS este enlazado y el dominio final exista.",
+  "rules": [
+    {
+      "name": "Rate limit sesiones",
+      "description": "Protege bootstrap y actualizacion de sesiones activas.",
+      "active": false,
+      "conditionGroup": [
+        {
+          "conditions": [
+            { "type": "path", "op": "eq", "value": "/api/security/sessions" },
+            { "type": "method", "op": "eq", "value": "POST" }
+          ]
+        }
+      ],
+      "action": {
+        "mitigate": {
+          "action": "rate_limit",
+          "rateLimit": {
+            "algo": "fixed_window",
+            "window": 60,
+            "limit": 20,
+            "keys": ["ip"],
+            "action": "deny"
+          }
+        }
+      }
+    },
+    {
+      "name": "Rate limit OCR y uploads",
+      "description": "Controla endpoints costosos o sensibles por IP.",
+      "active": false,
+      "conditionGroup": [
+        {
+          "conditions": [
+            { "type": "path", "op": "inc", "value": ["/api/compras/ocr", "/api/blob/upload"] },
+            { "type": "method", "op": "eq", "value": "POST" }
+          ]
+        }
+      ],
+      "action": {
+        "mitigate": {
+          "action": "rate_limit",
+          "rateLimit": {
+            "algo": "fixed_window",
+            "window": 60,
+            "limit": 12,
+            "keys": ["ip"],
+            "action": "deny"
+          }
+        }
+      }
+    },
+    {
+      "name": "Rate limit billing checkout",
+      "description": "Evita abuso en Stripe/Datafast checkout sin bloquear webhooks firmados.",
+      "active": false,
+      "conditionGroup": [
+        {
+          "conditions": [
+            {
+              "type": "path",
+              "op": "inc",
+              "value": ["/api/stripe/create-checkout-session", "/api/billing/datafast/checkout"]
+            },
+            { "type": "method", "op": "eq", "value": "POST" }
+          ]
+        }
+      ],
+      "action": {
+        "mitigate": {
+          "action": "rate_limit",
+          "rateLimit": {
+            "algo": "fixed_window",
+            "window": 60,
+            "limit": 10,
+            "keys": ["ip"],
+            "action": "deny"
+          }
+        }
+      }
+    }
+  ],
+  "managedRulesRecommendation": {
+    "bot_protection": { "active": true, "action": "challenge" },
+    "ai_bots": { "active": true, "action": "deny" },
+    "owasp": { "active": true, "action": "log" }
+  }
+}

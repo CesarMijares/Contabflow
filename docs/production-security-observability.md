@@ -11,8 +11,9 @@ El SaaS y la landing aplican headers globales desde `next.config.ts`:
 - `Referrer-Policy: strict-origin-when-cross-origin`
 - `Permissions-Policy`
 - `Strict-Transport-Security` solo en produccion
+- `Content-Security-Policy-Report-Only`
 
-No se activo CSP estricta todavia porque ContabFlow usa Datafast, Stripe, Google Analytics, Firebase y Vercel Blob. CSP debe activarse en una iteracion controlada con `Content-Security-Policy-Report-Only` primero.
+La CSP esta activa en modo report-only. No bloquea todavia; permite observar violaciones antes de pasar a modo estricto porque ContabFlow usa Datafast, Stripe, Google Analytics, Firebase, Vercel Blob y el agente local del scanner.
 
 ## Health checks
 
@@ -47,6 +48,7 @@ Checklist por despliegue:
 - Revisar errores 4xx/5xx por ruta critica.
 - Revisar `Function Duration` para OCR, reportes, backup/restore y tributos.
 - Activar Web Analytics y Speed Insights si el plan de Vercel lo permite.
+- Revisar violaciones CSP report-only despues de usar billing, scanner, OCR y formularios tributarios.
 
 Rutas criticas:
 
@@ -77,6 +79,13 @@ Prioridad alta:
 - Stripe checkout
 - Backup/restore
 - Search global
+
+El borrador de reglas esta documentado en:
+
+```text
+docs/vercel-firewall/contabflow-draft-rules.json
+docs/vercel-firewall-rate-limit-plan.md
+```
 
 Reglas sugeridas:
 
@@ -110,7 +119,7 @@ Antes de produccion:
 
 ## Pendiente de endurecimiento posterior
 
-- CSP en modo `Report-Only`.
+- Pasar CSP de `Report-Only` a enforcement cuando no existan violaciones reales.
 - Vercel Firewall con reglas reales por ruta.
 - Monitoreo externo con ping a `/api/health`.
 - Alertas por Slack/email cuando exista correo corporativo.

@@ -5,7 +5,7 @@ import { AuthProvider } from '@/contexts/auth-context';
 import { Toaster } from '@/components/ui/toaster';
 import { FirebaseClientProvider } from '@/firebase';
 
-const GA_MEASUREMENT_ID = 'G-SKKGPMKXLK';
+const GA_MEASUREMENT_ID = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || 'G-SKKGPMKXLK';
 
 export const metadata: Metadata = {
   title: 'Contabflow',

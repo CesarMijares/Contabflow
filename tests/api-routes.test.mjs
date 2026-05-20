@@ -1020,6 +1020,17 @@ describe('production security and observability contracts', () => {
     const healthRoute = readFileSync('src/app/api/health/route.ts', 'utf8');
     const landingHealthRoute = readFileSync('landing/app/api/health/route.ts', 'utf8');
     const observabilityDoc = readFileSync('docs/production-security-observability.md', 'utf8');
+    const firewallPlan = readFileSync('docs/vercel-firewall-rate-limit-plan.md', 'utf8');
+    const firewallDraft = readFileSync('docs/vercel-firewall/contabflow-draft-rules.json', 'utf8');
+    const e2eChecklist = readFileSync('docs/e2e-critical-flows-checklist.md', 'utf8');
+    const performanceChecklist = readFileSync('docs/performance-seo-release-checklist.md', 'utf8');
+    const supportPlaybook = readFileSync('docs/support-operations-playbook.md', 'utf8');
+    const datafastTracker = readFileSync('docs/datafast-certification-tracker.md', 'utf8');
+    const backupRestorePlan = readFileSync('docs/backup-restore-production-test.md', 'utf8');
+    const rootVercelConfig = readFileSync('vercel.json', 'utf8');
+    const landingVercelConfig = readFileSync('landing/vercel.json', 'utf8');
+    const rootLayout = readFileSync('src/app/layout.tsx', 'utf8');
+    const landingLayout = readFileSync('landing/app/layout.tsx', 'utf8');
 
     assert.match(nextConfig, /async headers\(\)/);
     assert.match(nextConfig, /X-Frame-Options/);
@@ -1028,12 +1039,15 @@ describe('production security and observability contracts', () => {
     assert.match(nextConfig, /Permissions-Policy/);
     assert.match(nextConfig, /Strict-Transport-Security/);
     assert.match(nextConfig, /NODE_ENV === 'production'/);
-    assert.doesNotMatch(nextConfig, /Content-Security-Policy/);
+    assert.match(nextConfig, /Content-Security-Policy-Report-Only/);
+    assert.match(nextConfig, /http:\/\/127\.0\.0\.1:4567/);
+    assert.match(nextConfig, /eu-test\.oppwa\.com/);
 
     assert.match(landingNextConfig, /async headers\(\)/);
     assert.match(landingNextConfig, /X-Frame-Options/);
     assert.match(landingNextConfig, /Permissions-Policy/);
     assert.match(landingNextConfig, /Strict-Transport-Security/);
+    assert.match(landingNextConfig, /Content-Security-Policy-Report-Only/);
 
     assert.match(healthRoute, /contabflow-saas/);
     assert.match(healthRoute, /VERCEL_GIT_COMMIT_SHA/);
@@ -1049,5 +1063,30 @@ describe('production security and observability contracts', () => {
     assert.match(observabilityDoc, /\/api\/health/);
     assert.match(observabilityDoc, /Revision de secretos/);
     assert.match(observabilityDoc, /Content-Security-Policy-Report-Only/);
+    assert.match(observabilityDoc, /docs\/vercel-firewall\/contabflow-draft-rules\.json/);
+
+    assert.match(firewallPlan, /POST \/api\/security\/sessions/);
+    assert.match(firewallPlan, /POST \/api\/compras\/ocr/);
+    assert.match(firewallPlan, /POST \/api\/stripe\/create-checkout-session/);
+    assert.match(firewallDraft, /Rate limit sesiones/);
+    assert.match(firewallDraft, /bot_protection/);
+    assert.match(firewallDraft, /rate_limit/);
+
+    assert.match(e2eChecklist, /Compras y CxP/);
+    assert.match(e2eChecklist, /Facturacion y CxC/);
+    assert.match(e2eChecklist, /Backup y restore/);
+    assert.match(performanceChecklist, /Lighthouse Performance/);
+    assert.match(performanceChecklist, /Search Console pendiente hasta tener dominio final/);
+    assert.match(supportPlaybook, /Playbook de soporte operativo/);
+    assert.match(datafastTracker, /Datafast queda como integracion en pruebas/);
+    assert.match(backupRestorePlan, /Prueba controlada de backup y restore/);
+
+    assert.match(rootVercelConfig, /src\/app\/api\/compras\/ocr\/route\.ts/);
+    assert.match(rootVercelConfig, /maxDuration/);
+    assert.match(landingVercelConfig, /openapi\.vercel\.sh/);
+
+    assert.match(rootLayout, /NEXT_PUBLIC_GA_MEASUREMENT_ID/);
+    assert.match(landingLayout, /NEXT_PUBLIC_GA_MEASUREMENT_ID/);
+    assert.match(landingLayout, /googletagmanager\.com/);
   });
 });
