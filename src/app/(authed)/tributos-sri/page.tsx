@@ -2,23 +2,14 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookCheck, Download, Landmark, Plus } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Badge } from '@/components/ui/badge';
+import { AnticipoIRSection } from './_components/anticipo-ir-section';
+import { AtsSection } from './_components/ats-section';
 import { Form104Section } from './_components/form104-section';
 import { Form102Section } from './_components/form102-section';
 import { SriFormCenter } from './_components/sri-form-center';
-import { FieldNumber, FieldText, MetricCard, RowValue } from './_components/tributos-fields';
+import { TaxWorkbenchOverview } from './_components/tax-workbench-overview';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { calcularFormulario104 } from '@/lib/form104';
@@ -34,7 +25,6 @@ import {
   findAccount,
   findHierarchyGroupAccount,
   findRootAccountForType,
-  formatMoney,
   hierarchySuggestionMap,
   monthOptions,
   nextAvailableChildCode,
@@ -1068,67 +1058,14 @@ export default function TributosSriPage() {
       frequency: 'Anual',
       category: 'Módulos operativos' as const,
       content: (
-        <Card className="overflow-hidden border-blue-100">
-          <CardContent className="space-y-4 px-0 pt-0">
-            <div className="grid gap-4 md:grid-cols-4">
-              <FieldNumber label="Año fiscal" value={anticipoForm.anio} onChange={(value) => setAnticipoForm((c) => ({ ...c, anio: value }))} />
-              <FieldNumber label="Activos" value={anticipoForm.activos} onChange={(value) => setAnticipoForm((c) => ({ ...c, activos: value }))} />
-              <FieldNumber label="Patrimonio" value={anticipoForm.patrimonio} onChange={(value) => setAnticipoForm((c) => ({ ...c, patrimonio: value }))} />
-              <FieldNumber label="Ingresos" value={anticipoForm.ingresos} onChange={(value) => setAnticipoForm((c) => ({ ...c, ingresos: value }))} />
-              <FieldNumber label="Costos y gastos" value={anticipoForm.costos} onChange={(value) => setAnticipoForm((c) => ({ ...c, costos: value }))} />
-              <FieldNumber label="Retenciones año anterior" value={anticipoForm.retencionesAnteriores} onChange={(value) => setAnticipoForm((c) => ({ ...c, retencionesAnteriores: value }))} />
-              <FieldNumber label="Exoneraciones" value={anticipoForm.exoneraciones} onChange={(value) => setAnticipoForm((c) => ({ ...c, exoneraciones: value }))} />
-              <FieldNumber label="Utilidad antes IR" value={anticipoForm.utilidadAntesIr} onChange={(value) => setAnticipoForm((c) => ({ ...c, utilidadAntesIr: value }))} />
-              <FieldNumber label="Tasa IR %" value={anticipoForm.tasaIr} onChange={(value) => setAnticipoForm((c) => ({ ...c, tasaIr: value }))} />
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-5">
-              <MetricCard label="Anticipo bruto" value={formatMoney(anticipoResult.anticipoBruto)} />
-              <MetricCard label="Anticipo neto" value={formatMoney(anticipoResult.anticipoNeto)} />
-              <MetricCard label="Cuota julio" value={formatMoney(anticipoResult.cuota)} />
-              <MetricCard label="Cuota septiembre" value={formatMoney(anticipoResult.cuota)} />
-              <MetricCard label="IR causado" value={formatMoney(anticipoResult.impuestoCausado)} />
-            </div>
-
-            <div className="grid gap-4 lg:grid-cols-2">
-              <Card className="border-blue-100">
-                <CardHeader className="border-b border-blue-100 bg-blue-50/70 pb-3">
-                  <CardTitle className="text-base">Desglose de la fórmula</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2 text-sm">
-                  <RowValue label="0.2% Activos" value={formatMoney(anticipoResult.componenteActivos)} />
-                  <RowValue label="0.2% Patrimonio" value={formatMoney(anticipoResult.componentePatrimonio)} />
-                  <RowValue label="0.4% Ingresos" value={formatMoney(anticipoResult.componenteIngresos)} />
-                  <RowValue label="0.4% Costos" value={formatMoney(anticipoResult.componenteCostos)} />
-                  <RowValue label="(-) Retenciones anteriores" value={formatMoney(anticipoForm.retencionesAnteriores)} />
-                  <RowValue label="(-) Exoneraciones" value={formatMoney(anticipoForm.exoneraciones)} />
-                </CardContent>
-              </Card>
-
-              <Card className="border-blue-100">
-                <CardHeader className="border-b border-blue-100 bg-blue-50/70 pb-3">
-                  <CardTitle className="text-base">Liquidación final en abril</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2 text-sm">
-                  <RowValue label="Impuesto causado" value={formatMoney(anticipoResult.impuestoCausado)} />
-                  <RowValue label="Anticipo acumulado" value={formatMoney(anticipoResult.anticipoNeto)} />
-                  <RowValue label="Retenciones aplicadas" value={formatMoney(anticipoForm.retencionesAnteriores)} />
-                  <RowValue label={anticipoResult.saldoFinal >= 0 ? 'Saldo a pagar' : 'Saldo a favor'} value={formatMoney(Math.abs(anticipoResult.saldoFinal))} />
-                </CardContent>
-              </Card>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={handleSaveAnticipoDrafts} disabled={savingAnticipo || !companyId}>
-                <Landmark className="mr-2 h-4 w-4" />
-                {savingAnticipo ? 'Guardando...' : 'Guardar ciclo contable'}
-              </Button>
-              <Button variant="outline" asChild>
-                <Link href="/asientos">Revisar borradores</Link>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+        <AnticipoIRSection
+          anticipoForm={anticipoForm}
+          setAnticipoForm={setAnticipoForm}
+          anticipoResult={anticipoResult}
+          savingAnticipo={savingAnticipo}
+          companyId={companyId ?? undefined}
+          onSaveDrafts={handleSaveAnticipoDrafts}
+        />
       ),
     },
     {
@@ -1140,109 +1077,17 @@ export default function TributosSriPage() {
       frequency: 'Mensual',
       category: 'Módulos operativos' as const,
       content: (
-        <Card className="overflow-hidden border-blue-100">
-          <CardContent className="space-y-4 px-0 pt-0">
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
-              <div className="space-y-2">
-                <Label>Tipo</Label>
-                <Select
-                  value={atsDraft.tipo}
-                  onValueChange={(value: 'compra' | 'venta') =>
-                    setAtsDraft((current) => ({ ...current, tipo: value }))
-                  }
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="compra">Compra</SelectItem>
-                    <SelectItem value="venta">Venta</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <FieldText label="RUC / CI" value={atsDraft.ruc} onChange={(value) => setAtsDraft((c) => ({ ...c, ruc: value }))} />
-              <FieldText label="N.º comprobante" value={atsDraft.numero} onChange={(value) => setAtsDraft((c) => ({ ...c, numero: value }))} />
-              <FieldNumber label="Base 15%" value={atsDraft.base15} onChange={(value) => setAtsDraft((c) => ({ ...c, base15: value }))} />
-              <FieldNumber label="Base 0%" value={atsDraft.base0} onChange={(value) => setAtsDraft((c) => ({ ...c, base0: value }))} />
-              <FieldNumber label="IVA" value={atsDraft.iva} onChange={(value) => setAtsDraft((c) => ({ ...c, iva: value }))} />
-              <FieldNumber label="Ret. IR %" value={atsDraft.retIrPct} onChange={(value) => setAtsDraft((c) => ({ ...c, retIrPct: value }))} />
-              <FieldNumber label="Ret. IVA %" value={atsDraft.retIvaPct} onChange={(value) => setAtsDraft((c) => ({ ...c, retIvaPct: value }))} />
-              <FieldText label="Comprobante" value={atsDraft.comprobante} onChange={(value) => setAtsDraft((c) => ({ ...c, comprobante: value }))} />
-              <FieldText label="Sustento tributario" value={atsDraft.sustento} onChange={(value) => setAtsDraft((c) => ({ ...c, sustento: value }))} />
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={addAtsRow}>
-                <Plus className="mr-2 h-4 w-4" />
-                Agregar transacción
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={loadAtsData}
-                disabled={loadingAtsData || !companyId}
-              >
-                <BookCheck className="mr-2 h-4 w-4" />
-                {loadingAtsData ? 'Cargando...' : 'Cargar desde sistema'}
-              </Button>
-              <Button variant="outline" onClick={() => exportAts('csv')}>
-                <Download className="mr-2 h-4 w-4" />
-                Exportar CSV
-              </Button>
-              <Button variant="outline" onClick={() => exportAts('txt')}>
-                <Download className="mr-2 h-4 w-4" />
-                Exportar TXT
-              </Button>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-5">
-              <MetricCard label="Compras" value={formatMoney(atsSummary.compras)} />
-              <MetricCard label="Ventas" value={formatMoney(atsSummary.ventas)} />
-              <MetricCard label="IVA" value={formatMoney(atsSummary.iva)} />
-              <MetricCard label="Ret. IR" value={formatMoney(atsSummary.retIr)} />
-              <MetricCard label="Ret. IVA" value={formatMoney(atsSummary.retIva)} />
-            </div>
-
-            <div className="overflow-x-auto rounded-md border">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/50 text-left">
-                  <tr>
-                    <th className="px-3 py-2 font-semibold">Tipo</th>
-                    <th className="px-3 py-2 font-semibold">RUC</th>
-                    <th className="px-3 py-2 font-semibold">Comprobante</th>
-                    <th className="px-3 py-2 font-semibold">Base 15%</th>
-                    <th className="px-3 py-2 font-semibold">IVA</th>
-                    <th className="px-3 py-2 font-semibold">Ret. IR %</th>
-                    <th className="px-3 py-2 font-semibold">Ret. IVA %</th>
-                    <th className="px-3 py-2 font-semibold">Sustento</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {atsRows.length > 0 ? (
-                    atsRows.map((row) => (
-                      <tr key={row.id} className="border-t">
-                        <td className="px-3 py-2 capitalize">{row.tipo}</td>
-                        <td className="px-3 py-2 font-mono">{row.ruc}</td>
-                        <td className="px-3 py-2">{row.numero}</td>
-                        <td className="px-3 py-2">{formatMoney(row.base15)}</td>
-                        <td className="px-3 py-2">{formatMoney(row.iva)}</td>
-                        <td className="px-3 py-2">{row.retIrPct.toFixed(2)}%</td>
-                        <td className="px-3 py-2">{row.retIvaPct.toFixed(2)}%</td>
-                        <td className="px-3 py-2">{row.sustento}</td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={8} className="px-3 py-10 text-center text-muted-foreground">
-                        Aún no has registrado transacciones ATS en este módulo.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
+        <AtsSection
+          atsDraft={atsDraft}
+          setAtsDraft={setAtsDraft}
+          atsRows={atsRows}
+          atsSummary={atsSummary}
+          loadingAtsData={loadingAtsData}
+          companyId={companyId ?? undefined}
+          onAddRow={addAtsRow}
+          onLoadData={loadAtsData}
+          onExport={exportAts}
+        />
       ),
     },
   ];
@@ -1273,104 +1118,13 @@ export default function TributosSriPage() {
 
       <main className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto max-w-7xl space-y-6">
-          <Card className={missingTaxAccounts.length > 0 ? 'border-amber-200' : 'border-green-200'}>
-            <CardHeader>
-              <CardTitle className="text-base">Validación del plan de cuentas tributario</CardTitle>
-              <CardDescription>
-                Verifica si el plan actual ya tiene las cuentas mínimas para IVA, retenciones, renta, ISD e ICE.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {missingTaxAccounts.length > 0 ? (
-                <>
-                  <div className="flex flex-wrap items-center gap-2 text-sm text-amber-700">
-                    <Badge variant="outline" className="border-amber-300 text-amber-700">
-                      {missingTaxAccounts.length} cuentas faltantes
-                    </Badge>
-                    <span>
-                      Si no las creas, los módulos tributarios seguirán calculando pero no podrán generar todos
-                      los borradores contables.
-                    </span>
-                  </div>
-                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                    {missingTaxAccounts.map((account) => (
-                      <div key={account.key} className="rounded-md border border-amber-200 bg-amber-50/60 p-3">
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <p className="font-medium text-foreground">
-                              {account.code} - {account.name}
-                            </p>
-                            <p className="mt-1 text-sm text-muted-foreground">{account.description}</p>
-                          </div>
-                          <Badge variant="outline">{account.type}</Badge>
-                        </div>
-                        <p className="mt-2 text-xs text-muted-foreground">
-                          Naturaleza {account.naturaleza}
-                        </p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          Grupo sugerido: {hierarchySuggestionMap[account.group].label}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button onClick={createSuggestedTaxAccounts} disabled={creatingAccounts}>
-                      <Plus className="mr-2 h-4 w-4" />
-                      {creatingAccounts ? 'Creando cuentas...' : 'Crear cuentas sugeridas'}
-                    </Button>
-                    <Button variant="outline" asChild>
-                      <Link href="/plan-de-cuentas">Abrir Plan de Cuentas</Link>
-                    </Button>
-                  </div>
-                </>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2 text-sm text-green-700">
-                  <Badge variant="outline" className="border-green-300 text-green-700">
-                    Plan tributario completo
-                  </Badge>
-                  <span>El plan de cuentas ya tiene la base mínima para operar los módulos tributarios.</span>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <div className="grid gap-4 md:grid-cols-3">
-            <Card className="border-blue-100 bg-blue-50/30">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium">Dónde quedó integrado</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm text-muted-foreground">
-                <p>- Formulario 104: módulo fiscal con salida a borradores contables.</p>
-                <p>- Anticipo IR: módulo fiscal con ciclo completo de 4 asientos.</p>
-                <p>- ATS: registro transaccional y exportación lista para SRI.</p>
-              </CardContent>
-            </Card>
-            <Card className="border-blue-100 bg-blue-50/30">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium">Parámetros activos</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm">
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">IVA</span>
-                  <Badge variant="outline">{ivaRate}%</Badge>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-muted-foreground">IR sociedades</span>
-                  <Badge variant="outline">{tasaIrBase}%</Badge>
-                </div>
-              </CardContent>
-            </Card>
-            <Card className="border-blue-100 bg-blue-50/30">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium">Salida contable</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm text-muted-foreground">
-                <p>Los módulos 104 y Anticipo IR guardan borradores reales en `Asientos`.</p>
-                <p>ATS exporta TXT o CSV y deja resumen operativo del período.</p>
-              </CardContent>
-            </Card>
-          </div>
-
+          <TaxWorkbenchOverview
+            missingTaxAccounts={missingTaxAccounts}
+            creatingAccounts={creatingAccounts}
+            ivaRate={ivaRate}
+            tasaIrBase={tasaIrBase}
+            onCreateSuggestedTaxAccounts={createSuggestedTaxAccounts}
+          />
           <SriFormCenter companyId={companyId} operationalForms={operationalForms} />
         </div>
       </main>
@@ -1381,6 +1135,9 @@ export default function TributosSriPage() {
 function ivaSafe(value: number) {
   return Number.isFinite(value) ? value : 0;
 }
+
+
+
 
 
 
