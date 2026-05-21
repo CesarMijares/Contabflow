@@ -1,4 +1,4 @@
-'use client'
+﻿'use client'
 // src/app/(authed)/configuracion-fiscal/page.tsx
 
 import { useState, useEffect, useRef } from 'react'
@@ -12,91 +12,23 @@ import {
   ShoppingCart,
 } from 'lucide-react'
 
-// ─── Tipos ───────────────────────────────────────────────────────
-type PerfilFirma = {
-  tipo_firma:               'archivo' | 'token'
-  certificado_url?:         string
-  certificado_pathname?:    string
-  certificado_nombre?:      string
-  certificado_password?:    string
-  fecha_vigencia?:          string
-  propietario?:             string
-  logo_url?:                string
-  logo_pathname?:           string
-  nombre_comercial?:        string
-  ruc?:                     string
-  razon_social?:            string
-  direccion_matriz?:        string
-  direccion_establecimiento?: string
-  codigo_establecimiento?:  string
-  punto_emision?:           string
-  secuencial_actual?:       number
-  ambiente:                 'pruebas' | 'produccion'
-  updated_at?:              string
-}
 
-type Impuestos = {
-  iva:                      number
-  retencion_bienes:         number
-  retencion_servicios:      number
-  retencion_honorarios:     number
-  impuesto_renta_sociedades:number
-  isd:                      number
-  ice_referencial:          number
-  updated_at?:              string
-}
+import {
+  DEFAULT_FACTURACION_FISICA,
+  DEFAULT_FIRMA,
+  DEFAULT_IMPUESTOS,
+  DEFAULT_OBLIGACIONES,
+  OBLIGATION_FIELDS,
+  SRI_FORMS,
+  SUGGESTED_TAX_ENTRIES,
+  TAX_ACCOUNT_GROUPS,
+  TAX_FIELDS,
+  type FacturacionFisicaConfig,
+  type Impuestos,
+  type Obligaciones,
+  type PerfilFirma,
+} from './_lib/fiscal-config'
 
-type Obligaciones = {
-  agente_retencion:         boolean
-  contribuyente_especial:   boolean
-  contribuyente_rimpe:      boolean
-  negocio_popular:          boolean
-  obligado_contabilidad:    boolean
-  updated_at?:              string
-}
-
-type FacturacionFisicaConfig = {
-  prefijo:                  string
-  secuencial_actual:        number
-  iva_porcentaje:           number
-  descontar_inventario:     boolean
-  consumidor_final_nombre:  string
-  updated_at?:              string
-}
-
-const DEFAULT_FIRMA: PerfilFirma = {
-  tipo_firma: 'archivo',
-  ambiente: 'pruebas',
-  nombre_comercial: '',
-  direccion_matriz: '',
-  direccion_establecimiento: '',
-  codigo_establecimiento: '001',
-  punto_emision: '001',
-  secuencial_actual: 0,
-}
-const DEFAULT_IMPUESTOS: Impuestos = {
-  iva: 15,
-  retencion_bienes: 1.75,
-  retencion_servicios: 2,
-  retencion_honorarios: 10,
-  impuesto_renta_sociedades: 25,
-  isd: 5,
-  ice_referencial: 0,
-}
-const DEFAULT_OBLIGACIONES: Obligaciones = {
-  agente_retencion: false, contribuyente_especial: false,
-  contribuyente_rimpe: false, negocio_popular: false,
-  obligado_contabilidad: false,
-}
-const DEFAULT_FACTURACION_FISICA: FacturacionFisicaConfig = {
-  prefijo: 'POS-001-001',
-  secuencial_actual: 0,
-  iva_porcentaje: 15,
-  descontar_inventario: true,
-  consumidor_final_nombre: 'Consumidor Final',
-}
-
-// ─── Componente principal ─────────────────────────────────────────
 export default function ConfiguracionFiscalPage() {
   const { userProfile, user }  = useAuth()
   const companyId              = userProfile?.activeCompanyId
@@ -117,7 +49,7 @@ export default function ConfiguracionFiscalPage() {
   const p12Ref  = useRef<HTMLInputElement>(null)
   const logoRef = useRef<HTMLInputElement>(null)
 
-  // ── Cargar desde Firestore ──
+  
   useEffect(() => {
     if (!companyId || !user) {
       setLoading(false)
@@ -207,7 +139,7 @@ export default function ConfiguracionFiscalPage() {
     setTimeout(() => setMsg(null), 4000)
   }
 
-  // ── Subir .p12 ──
+  
   async function subirP12(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file || !companyId || !user) return
@@ -274,7 +206,7 @@ export default function ConfiguracionFiscalPage() {
     finally { setUploadingP12(false) }
   }
 
-  // ── Subir logo ──
+  
   async function subirLogo(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file || !companyId || !user) return
@@ -319,7 +251,7 @@ export default function ConfiguracionFiscalPage() {
     finally { setUploadingLogo(false) }
   }
 
-  // ── Guardar ──
+  
   async function guardar() {
     if (!companyId || !user) return
     setGuardando(true)
@@ -415,7 +347,7 @@ export default function ConfiguracionFiscalPage() {
       ) : (
         <div className="space-y-5">
 
-          {/* ══ TAB: FIRMA ══ */}
+          
           {tab === 'firma' && <>
 
             {/* Ambiente */}
@@ -441,7 +373,7 @@ export default function ConfiguracionFiscalPage() {
                         ? amb === 'produccion' ? 'text-green-800' : 'text-blue-800'
                         : 'text-gray-700'
                     }`}>
-                      {amb === 'pruebas' ? '🧪 Pruebas' : '🚀 Producción'}
+                      {amb === 'pruebas' ? 'ðŸ§ª Pruebas' : 'ðŸš€ Producción'}
                     </p>
                     <p className="text-xs text-gray-500 mt-0.5">
                       {amb === 'pruebas' ? 'Sin validez fiscal · desarrollo' : 'Comprobantes válidos SRI'}
@@ -627,7 +559,7 @@ export default function ConfiguracionFiscalPage() {
                           ? 'border-blue-500 bg-blue-50 text-blue-700'
                           : 'border-gray-200 text-gray-500 hover:border-gray-300'
                       }`}>
-                      {t === 'archivo' ? '📁 Archivo (.p12)' : '🔑 Token'}
+                      {t === 'archivo' ? 'ðŸ“ Archivo (.p12)' : 'ðŸ”‘ Token'}
                     </button>
                   ))}
                 </div>
@@ -721,7 +653,7 @@ export default function ConfiguracionFiscalPage() {
             </div>
           </>}
 
-          {/* ══ TAB: IMPUESTOS ══ */}
+          
           {tab === 'impuestos' && (
             <div className="rounded-xl border border-gray-200 bg-white p-5">
               <div className="flex items-start gap-3 mb-5">
@@ -735,15 +667,7 @@ export default function ConfiguracionFiscalPage() {
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
-                {[
-                  { key: 'iva', label: 'IVA', hint: 'Tarifa general vigente.', step: '1' },
-                  { key: 'retencion_bienes', label: 'Retención IR bienes', hint: 'Referencial para compra de bienes.', step: '0.01' },
-                  { key: 'retencion_servicios', label: 'Retención IR servicios', hint: 'Servicios generales o mano de obra.', step: '0.01' },
-                  { key: 'retencion_honorarios', label: 'Retención IR honorarios', hint: 'Honorarios profesionales.', step: '0.01' },
-                  { key: 'impuesto_renta_sociedades', label: 'Impuesto a la renta sociedades', hint: 'Tasa anual referencial.', step: '0.01' },
-                  { key: 'isd', label: 'ISD', hint: 'Impuesto a la salida de divisas.', step: '0.01' },
-                  { key: 'ice_referencial', label: 'ICE referencial', hint: 'Solo si tu giro usa bienes gravados.', step: '0.01' },
-                ].map(({ key, label, hint, step }) => (
+                {TAX_FIELDS.map(({ key, label, hint, step }) => (
                   <div key={key} className="rounded-xl border border-gray-200 p-4">
                     <div className="flex items-center justify-between gap-3">
                       <div>
@@ -756,7 +680,7 @@ export default function ConfiguracionFiscalPage() {
                           min="0"
                           max="100"
                           step={step}
-                          value={Number((impuestos as any)[key] ?? 0)}
+                          value={Number(impuestos[key] ?? 0)}
                           onChange={e => setImpuestos(p => ({ ...p, [key]: Number(e.target.value) || 0 }))}
                           className="w-24 rounded-lg border border-gray-300 px-3 py-2 text-sm text-center font-mono font-bold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
                         />
@@ -774,7 +698,7 @@ export default function ConfiguracionFiscalPage() {
             </div>
           )}
 
-          {/* ══ TAB: OBLIGACIONES ══ */}
+          
           {tab === 'obligaciones' && (
             <div className="rounded-xl border border-gray-200 bg-white p-5">
               <div className="flex items-start gap-3 mb-5">
@@ -790,13 +714,7 @@ export default function ConfiguracionFiscalPage() {
               </div>
 
               <div className="space-y-3">
-                {[
-                  { key: 'agente_retencion',       label: 'Agente de retención',         desc: 'Estás designado como agente de retención por el SRI' },
-                  { key: 'contribuyente_especial',  label: 'Contribuyente especial',      desc: 'Estás calificado como contribuyente especial' },
-                  { key: 'contribuyente_rimpe',     label: 'Contribuyente RIMPE',         desc: 'Régimen Simplificado para Microempresas y Emprendedores' },
-                  { key: 'negocio_popular',         label: 'Negocio popular',             desc: 'Categoría dentro del régimen RIMPE' },
-                  { key: 'obligado_contabilidad',   label: 'Obligado a llevar contabilidad', desc: 'Estás obligado a llevar contabilidad completa' },
-                ].map(({ key, label, desc }) => (
+                {OBLIGATION_FIELDS.map(({ key, label, desc }) => (
                   <label key={key}
                     className="flex items-center justify-between p-4 rounded-xl border border-gray-200 hover:bg-gray-50 transition-colors cursor-pointer">
                     <div>
@@ -807,7 +725,7 @@ export default function ConfiguracionFiscalPage() {
                       <input
                         type="checkbox"
                         className="sr-only peer"
-                        checked={Boolean((obligaciones as any)[key])}
+                        checked={Boolean(obligaciones[key])}
                         onChange={e => setObligaciones(p => ({ ...p, [key]: e.target.checked }))}
                       />
                       <div className="w-11 h-6 bg-gray-200 peer-focus:ring-2 peer-focus:ring-blue-500 rounded-full peer peer-checked:bg-blue-600 transition-all" />
@@ -927,14 +845,7 @@ export default function ConfiguracionFiscalPage() {
                 </div>
 
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                  {[
-                    { form: '104', title: 'Declaración IVA', freq: 'Mensual', note: 'Compensa IVA compras vs IVA ventas.' },
-                    { form: '103', title: 'Retenciones', freq: 'Mensual', note: 'IR e IVA retenidos a terceros.' },
-                    { form: '101 / 102', title: 'Impuesto a la renta', freq: 'Anual', note: 'Sociedades y personas naturales.' },
-                    { form: 'ATS', title: 'Anexo transaccional', freq: 'Mensual', note: 'Ventas, compras y comprobantes.' },
-                    { form: 'RDEP', title: 'Relación dependencia', freq: 'Anual', note: 'Información laboral y retenciones.' },
-                    { form: 'Anticipo IR', title: 'Cuotas de anticipo', freq: 'Julio / Septiembre', note: 'Si aplica para el contribuyente.' },
-                  ].map((item) => (
+                  {SRI_FORMS.map((item) => (
                     <div key={item.form} className="rounded-xl border border-gray-200 p-4">
                       <div className="flex items-center justify-between gap-3">
                         <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
@@ -954,28 +865,7 @@ export default function ConfiguracionFiscalPage() {
               <div className="rounded-xl border border-gray-200 bg-white p-5">
                 <h2 className="text-base font-bold text-gray-900 mb-4">Mapa de cuentas tributarias</h2>
                 <div className="grid gap-4 md:grid-cols-2">
-                  {[
-                    {
-                      title: 'Naturaleza deudora',
-                      items: [
-                        'IVA en compras / crédito tributario',
-                        'Retención IR por cobrar',
-                        'Retención IVA por cobrar',
-                        'Anticipo IR pagado',
-                        'Gasto ISD',
-                      ],
-                    },
-                    {
-                      title: 'Naturaleza acreedora',
-                      items: [
-                        'IVA en ventas / IVA cobrado',
-                        'IVA por pagar al SRI',
-                        'Retención IR por pagar',
-                        'Retención IVA por pagar',
-                        'Impuesto a la renta por pagar',
-                      ],
-                    },
-                  ].map((group) => (
+                  {TAX_ACCOUNT_GROUPS.map((group) => (
                     <div key={group.title} className="rounded-xl border border-gray-200 p-4">
                       <p className="text-sm font-semibold text-gray-900">{group.title}</p>
                       <ul className="mt-3 space-y-1.5 text-sm text-gray-600">
@@ -991,40 +881,7 @@ export default function ConfiguracionFiscalPage() {
               <div className="rounded-xl border border-gray-200 bg-white p-5">
                 <h2 className="text-base font-bold text-gray-900 mb-4">Asientos sugeridos</h2>
                 <div className="grid gap-4 md:grid-cols-2">
-                  {[
-                    {
-                      title: 'Compra gravada con IVA',
-                      lines: [
-                        'Debe: Inventario',
-                        'Debe: IVA en compras / crédito tributario',
-                        'Haber: Cuentas por pagar o bancos',
-                      ],
-                    },
-                    {
-                      title: 'Venta gravada con IVA',
-                      lines: [
-                        'Debe: Caja o cuentas por cobrar',
-                        'Haber: Ventas',
-                        'Haber: IVA en ventas',
-                      ],
-                    },
-                    {
-                      title: 'Retención IR',
-                      lines: [
-                        'Debe: Gasto o inventario base',
-                        'Haber: Retención IR por pagar',
-                        'Haber: Bancos por el neto',
-                      ],
-                    },
-                    {
-                      title: 'Liquidación IVA 104',
-                      lines: [
-                        'Debe: IVA en ventas',
-                        'Haber: IVA en compras',
-                        'Haber: IVA por pagar al SRI',
-                      ],
-                    },
-                  ].map((entry) => (
+                  {SUGGESTED_TAX_ENTRIES.map((entry) => (
                     <div key={entry.title} className="rounded-xl border border-dashed border-gray-300 p-4">
                       <p className="text-sm font-semibold text-gray-900">{entry.title}</p>
                       <ul className="mt-2 space-y-1 text-sm text-gray-600">
@@ -1063,3 +920,4 @@ export default function ConfiguracionFiscalPage() {
     </div>
   )
 }
+
