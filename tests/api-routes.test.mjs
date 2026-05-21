@@ -836,7 +836,7 @@ describe('critical accounting API contracts', () => {
     const firebaseAuthClient = readFileSync('src/lib/firebase-auth-client.ts', 'utf8');
     const blobUpload = readFileSync('src/app/api/blob/upload/route.ts', 'utf8');
     const purchasesPage = readFileSync('src/app/(authed)/compras/page.tsx', 'utf8');
-    const invoicePage = readFileSync('src/app/(authed)/facturacion/page.tsx', 'utf8');
+    const invoiceDialog = readFileSync('src/app/(authed)/facturacion/_components/create-invoice-dialog.tsx', 'utf8');
     const scannerClient = readFileSync('src/lib/local-scanner-agent.ts', 'utf8');
     const scannerButton = readFileSync('src/components/documents/local-scanner-button.tsx', 'utf8');
     const scannerDiagnosticPage = readFileSync('src/app/(authed)/scanner-diagnostico/page.tsx', 'utf8');
@@ -917,9 +917,9 @@ describe('critical accounting API contracts', () => {
     assert.match(purchasesPage, /application\/pdf/);
     assert.match(purchasesPage, /PDF adjunto/);
     assert.match(purchasesPage, /LocalScannerButton/);
-    assert.match(invoicePage, /Documento fuente/);
-    assert.match(invoicePage, /scope', 'sales-invoice'/);
-    assert.match(invoicePage, /LocalScannerButton/);
+    assert.match(invoiceDialog, /Documento fuente/);
+    assert.match(invoiceDialog, /documentType="sales-invoice"/);
+    assert.match(invoiceDialog, /LocalScannerButton/);
     assert.match(scannerClient, /http:\/\/127\.0\.0\.1:4567/);
     assert.match(scannerClient, /SCANNER_SCAN_TIMEOUT_MS = 120000/);
     assert.match(scannerClient, /format: 'jpeg'/);

@@ -10,9 +10,7 @@ import {
   Send,
   MoreVertical,
   FileText,
-  FileUp,
   Loader2,
-  Trash2,
   Eye,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -33,17 +31,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
@@ -51,9 +39,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
-import { SearchableSelect } from '@/components/ui/searchable-select';
-import { LocalScannerButton } from '@/components/documents/local-scanner-button';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
 import {
@@ -68,112 +53,21 @@ import {
 } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
 
-type Cliente = {
-  id: string;
-  nombre: string;
-  ruc: string;
-  email: string;
-  telefono?: string;
-  direccion?: string;
-};
-
-type Producto = {
-  id: string;
-  codigo_principal: string;
-  nombre: string;
-  precio_unitario: number;
-  tarifa_iva?: string;
-  info_adicional?: string;
-};
-
-type Empresa = {
-  name?: string;
-  legalName?: string;
-  ruc?: string;
-  direccion?: string;
-  sriIssuer?: {
-    razon_social?: string;
-    nombre_comercial?: string;
-    direccion_matriz?: string;
-  };
-  country?: string;
-  currency?: string;
-};
-
-type Factura = {
-  id: string;
-  numero: string;
-  clienteNombre: string;
-  clienteIdentificacion: string;
-  fechaEmision: string;
-  total: number;
-  estado: 'Borrador' | 'Emitida';
-  estadoPago: 'Pendiente' | 'Pagada' | 'Anulada';
-  estadoSRI: 'No enviado' | 'Pendiente' | 'Autorizado' | 'Anulado';
-  documentoFuenteNombre?: string | null;
-  documentoFuentePathname?: string | null;
-};
-
-type FacturaItem = {
-  id: string;
-  productoId: string;
-  codigo: string;
-  descripcion: string;
-  cantidad: number;
-  precioUnitario: number;
-  descuento: number;
-  tarifaIva: number;
-};
-
-const FORMAS_PAGO = [
-  'SIN UTILIZACION DEL SISTEMA FINANCIERO',
-  'CON UTILIZACION DEL SISTEMA FINANCIERO',
-  'OTROS CON UTILIZACION DE TERCEROS',
-] as const;
-
-const EMPTY_ITEM = (): FacturaItem => ({
-  id: crypto.randomUUID(),
-  productoId: '__manual__',
-  codigo: '',
-  descripcion: '',
-  cantidad: 1,
-  precioUnitario: 0,
-  descuento: 0,
-  tarifaIva: 15,
-});
-
-type SourceDocumentData = {
-  url: string | null;
-  pathname: string | null;
-  nombre: string | null;
-  contentType: string | null;
-};
-
-const formatCurrency = (value: number) =>
-  new Intl.NumberFormat('es-EC', {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
-
-const formatDate = (value: string) =>
-  new Intl.DateTimeFormat('es-EC', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).format(new Date(`${value}T00:00:00`));
-
-const normalizeIva = (tarifa?: string) => {
-  const parsed = Number.parseFloat(tarifa ?? '');
-  if (Number.isFinite(parsed)) {
-    return parsed;
-  }
-
-  return 0;
-};
-
-type PeriodFilter = 'ALL' | 'TODAY' | 'THIS_MONTH' | 'THIS_YEAR' | 'CUSTOM';
+import {
+  EMPTY_ITEM,
+  FORMAS_PAGO,
+  formatCurrency,
+  formatDate,
+  normalizeIva,
+  type Cliente,
+  type Empresa,
+  type Factura,
+  type FacturaItem,
+  type PeriodFilter,
+  type Producto,
+  type SourceDocumentData,
+} from './_lib/invoice-utils';
+import { CreateInvoiceDialog } from './_components/create-invoice-dialog';
 
 export default function FacturacionPage() {
   const { userProfile, user } = useAuth();
@@ -822,334 +716,32 @@ export default function FacturacionPage() {
         </main>
       </div>
 
-      <Dialog open={isCreateModalOpen} onOpenChange={setIsCreateModalOpen}>
-        <DialogContent className="flex max-h-[calc(100vh-16px)] w-[calc(100vw-16px)] max-w-7xl flex-col overflow-hidden p-0 sm:max-h-[calc(100vh-48px)] sm:w-[calc(100vw-48px)]">
-          <DialogHeader className="shrink-0 px-4 pb-4 pt-5 sm:px-6 sm:pt-6">
-            <DialogTitle className="font-headline text-2xl">Nueva Factura</DialogTitle>
-            <DialogDescription>
-              Guarda una factura real en la base de datos. La emisión al SRI queda fuera de esta pantalla hasta tener backend dedicado.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="flex-1 overflow-y-auto px-4 pb-4 sm:px-6 sm:pb-6">
-            <div className="grid grid-cols-1 gap-8 md:grid-cols-5">
-              <div className="space-y-4 md:col-span-3">
-                <Card className="overflow-hidden border-blue-100">
-                  <CardHeader className="border-b border-blue-100 bg-blue-50/70">
-                    <CardTitle>Detalle de la Factura</CardTitle>
-                    <CardDescription>
-                      Puedes seleccionar productos reales o escribir una línea manual.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div className="overflow-x-auto rounded-md border">
-                      <Table className="min-w-[1050px]">
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead className="w-[240px]">Producto</TableHead>
-                            <TableHead>Descripción</TableHead>
-                            <TableHead className="w-[130px]">Cant.</TableHead>
-                            <TableHead className="w-[150px]">P. Unit.</TableHead>
-                            <TableHead className="w-[120px]">IVA %</TableHead>
-                            <TableHead className="w-[130px]">Desc. %</TableHead>
-                            <TableHead className="w-[56px]" />
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {items.map((item) => (
-                            <TableRow key={item.id}>
-                              <TableCell className="w-[240px] min-w-[240px]">
-                                <SearchableSelect
-                                  value={item.productoId}
-                                  onValueChange={(value) => updateItem(item.id, { productoId: value })}
-                                  placeholder="Seleccionar producto..."
-                                  searchPlaceholder="Buscar producto..."
-                                  emptyMessage="No se encontraron productos."
-                                  items={[
-                                    { value: '__manual__', label: 'Línea manual', keywords: 'manual' },
-                                    ...productos.map((producto) => ({
-                                      value: producto.id,
-                                      label: `${producto.codigo_principal} - ${producto.nombre}`,
-                                      description: formatCurrency(producto.precio_unitario),
-                                      keywords: `${producto.codigo_principal} ${producto.nombre}`,
-                                    })),
-                                  ]}
-                                />
-                              </TableCell>
-                              <TableCell className="w-[280px] min-w-[280px]">
-                                <Input
-                                  value={item.descripcion}
-                                  onChange={(event) =>
-                                    updateItem(item.id, { descripcion: event.target.value })
-                                  }
-                                  placeholder="Descripción de la línea"
-                                />
-                              </TableCell>
-                              <TableCell className="w-[130px] min-w-[130px]">
-                                <Input
-                                  className="min-w-[110px] text-right"
-                                  type="number"
-                                  min="1"
-                                  step="1"
-                                  value={item.cantidad}
-                                  onChange={(event) =>
-                                    updateItem(item.id, {
-                                      cantidad: Number.parseFloat(event.target.value) || 0,
-                                    })
-                                  }
-                                />
-                              </TableCell>
-                              <TableCell className="w-[150px] min-w-[150px]">
-                                <Input
-                                  className="min-w-[130px] text-right"
-                                  type="number"
-                                  min="0"
-                                  step="0.01"
-                                  value={item.precioUnitario}
-                                  onChange={(event) =>
-                                    updateItem(item.id, {
-                                      precioUnitario: Number.parseFloat(event.target.value) || 0,
-                                    })
-                                  }
-                                />
-                              </TableCell>
-                              <TableCell className="w-[120px] min-w-[120px]">
-                                <Input
-                                  className="min-w-[100px] text-right"
-                                  type="number"
-                                  min="0"
-                                  step="0.01"
-                                  value={item.tarifaIva}
-                                  onChange={(event) =>
-                                    updateItem(item.id, {
-                                      tarifaIva: Number.parseFloat(event.target.value) || 0,
-                                    })
-                                  }
-                                />
-                              </TableCell>
-                              <TableCell className="w-[130px] min-w-[130px]">
-                                <Input
-                                  className="min-w-[110px] text-right"
-                                  type="number"
-                                  min="0"
-                                  max="100"
-                                  step="0.01"
-                                  value={item.descuento}
-                                  onChange={(event) =>
-                                    updateItem(item.id, {
-                                      descuento: Number.parseFloat(event.target.value) || 0,
-                                    })
-                                  }
-                                />
-                              </TableCell>
-                              <TableCell>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => removeItem(item.id)}
-                                  disabled={items.length === 1}
-                                >
-                                  <Trash2 className="h-4 w-4 text-red-600" />
-                                </Button>
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                    <Button variant="link" className="p-0" onClick={addItem}>
-                      <Plus className="mr-2 h-4 w-4" />
-                      Añadir línea
-                    </Button>
-                  </CardContent>
-                </Card>
-
-                <Card className="overflow-hidden border-blue-100">
-                  <CardHeader className="border-b border-blue-100 bg-blue-50/70">
-                    <CardTitle>Información Adicional</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="grid gap-4 md:grid-cols-2">
-                      <div className="space-y-2">
-                        <Label htmlFor="fecha-emision">Fecha de emisión</Label>
-                        <Input
-                          id="fecha-emision"
-                          type="date"
-                          value={fechaEmision}
-                          onChange={(event) => setFechaEmision(event.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="forma-pago">Forma de pago</Label>
-                        <Select value={formaPago} onValueChange={(value) => setFormaPago(value as (typeof FORMAS_PAGO)[number])}>
-                          <SelectTrigger id="forma-pago">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {FORMAS_PAGO.map((option) => (
-                              <SelectItem key={option} value={option}>
-                                {option}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                    <div className="mt-4 space-y-2">
-                      <Label htmlFor="observaciones">Observaciones</Label>
-                      <Textarea
-                        id="observaciones"
-                        value={observaciones}
-                        onChange={(event) => setObservaciones(event.target.value)}
-                        placeholder="Observaciones internas o información complementaria"
-                        rows={4}
-                      />
-                    </div>
-                    <div className="mt-4 space-y-2">
-                      <Label>Documento fuente</Label>
-                      <div className="flex flex-col gap-3 rounded-md border border-dashed p-3 sm:flex-row sm:items-center">
-                        <label className="inline-flex w-fit cursor-pointer items-center rounded-[3px] border bg-background px-3 py-2 text-sm font-medium transition-colors hover:border-[#1e61f0] hover:bg-blue-50 hover:text-[#1e61f0]">
-                          <FileUp className="mr-2 h-4 w-4" />
-                          Adjuntar imagen/PDF
-                          <input
-                            type="file"
-                            accept="image/png,image/jpeg,image/webp,application/pdf"
-                            className="sr-only"
-                            onChange={(event) => handleSourceDocumentChange(event.target.files?.[0] ?? null)}
-                          />
-                        </label>
-                        <LocalScannerButton
-                          documentType="sales-invoice"
-                          disabled={isSaving}
-                          onScanned={handleSourceDocumentChange}
-                        />
-                        {sourceDocumentFile ? (
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium">{sourceDocumentFile.name}</p>
-                            <p className="text-xs text-muted-foreground">
-                              Se guardara como respaldo de la factura.
-                            </p>
-                          </div>
-                        ) : (
-                          <p className="text-sm text-muted-foreground">
-                            Recibe imagen o PDF hasta 10 MB. Queda preparado para documentos escaneados.
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
-
-              <div className="space-y-4 md:col-span-2">
-                <Card className="overflow-hidden border-blue-100">
-                  <CardHeader className="border-b border-blue-100 bg-blue-50/70">
-                    <CardTitle className="text-lg">Datos del Emisor</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3 text-sm">
-                    <p><strong>Razón Social:</strong> {empresa?.sriIssuer?.razon_social || empresa?.legalName || empresa?.name || 'No configurada'}</p>
-                    <p><strong>RUC:</strong> {empresa?.ruc || 'No configurado'}</p>
-                    <p><strong>Dirección:</strong> {empresa?.sriIssuer?.direccion_matriz || empresa?.direccion || 'No configurada'}</p>
-                    <p><strong>Moneda:</strong> {empresa?.currency || 'USD'}</p>
-                    <p><strong>País:</strong> {empresa?.country || 'EC'}</p>
-                  </CardContent>
-                </Card>
-
-                <Card className="overflow-hidden border-blue-100">
-                  <CardHeader className="border-b border-blue-100 bg-blue-50/70">
-                    <CardTitle className="text-lg">Datos del Cliente</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="cliente-select">Cliente</Label>
-                      <SearchableSelect
-                        value={clienteId}
-                        onValueChange={setClienteId}
-                        placeholder="Seleccionar cliente..."
-                        searchPlaceholder="Buscar cliente..."
-                        emptyMessage="No se encontraron clientes."
-                        items={clientes.map((cliente) => ({
-                          value: cliente.id,
-                          label: cliente.nombre,
-                          description: cliente.ruc || 'Sin identificación',
-                          keywords: `${cliente.nombre} ${cliente.ruc ?? ''} ${cliente.email ?? ''}`,
-                        }))}
-                      />
-                      {clientes.length === 0 && (
-                        <p className="text-xs text-muted-foreground">
-                          No hay clientes registrados. Crea clientes antes de facturar.
-                        </p>
-                      )}
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Identificación</Label>
-                      <Input value={selectedClient?.ruc ?? ''} readOnly placeholder="Sin identificar" />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Dirección</Label>
-                      <Input value={selectedClient?.direccion ?? ''} readOnly placeholder="Sin dirección" />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>Correo electrónico</Label>
-                      <Input value={selectedClient?.email ?? ''} readOnly placeholder="Sin correo" />
-                    </div>
-                  </CardContent>
-                </Card>
-
-                <Card className="overflow-hidden border-blue-100">
-                  <CardHeader className="border-b border-blue-100 bg-blue-50/70">
-                    <CardTitle className="text-lg">Totales</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2 text-sm">
-                    <div className="flex justify-between">
-                      <span>Subtotal</span>
-                      <span className="font-medium">{formatCurrency(totals.subtotal)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Total descuento</span>
-                      <span className="font-medium text-red-500">
-                        {formatCurrency(totals.totalDescuento)}
-                      </span>
-                    </div>
-                    <Separator />
-                    <div className="flex justify-between">
-                      <span>IVA</span>
-                      <span className="font-medium">{formatCurrency(totals.iva)}</span>
-                    </div>
-                    <div className="flex justify-between text-base font-bold">
-                      <span>Valor total</span>
-                      <span className="text-primary">{formatCurrency(totals.total)}</span>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
-            </div>
-          </div>
-
-          <DialogFooter className="shrink-0 border-t bg-background px-4 py-4 sm:px-6">
-            <Button variant="outline" onClick={() => setIsCreateModalOpen(false)}>
-              Cancelar
-            </Button>
-            <Button
-              onClick={handleSave}
-              disabled={isSaving || !activeCompanyId}
-              className="bg-[#1e61f0] hover:bg-[#1e61f0]/90"
-            >
-              {isSaving ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Guardando...
-                </>
-              ) : (
-                <>
-                  <Send className="mr-2 h-4 w-4" />
-                  Guardar borrador
-                </>
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <CreateInvoiceDialog
+        open={isCreateModalOpen}
+        onOpenChange={setIsCreateModalOpen}
+        empresa={empresa}
+        selectedClient={selectedClient}
+        clientes={clientes}
+        clienteId={clienteId}
+        setClienteId={setClienteId}
+        fechaEmision={fechaEmision}
+        setFechaEmision={setFechaEmision}
+        formaPago={formaPago}
+        setFormaPago={setFormaPago}
+        observaciones={observaciones}
+        setObservaciones={setObservaciones}
+        items={items}
+        productos={productos}
+        updateItem={updateItem}
+        addItem={addItem}
+        removeItem={removeItem}
+        sourceDocumentFile={sourceDocumentFile}
+        handleSourceDocumentChange={handleSourceDocumentChange}
+        totals={totals}
+        isSaving={isSaving}
+        activeCompanyId={activeCompanyId}
+        handleSave={handleSave}
+      />
     </>
   );
 }
