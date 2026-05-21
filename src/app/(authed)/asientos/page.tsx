@@ -11,10 +11,8 @@ import {
   Download,
   FileCheck2,
   FileSpreadsheet,
-  Layers3,
   Pencil,
   Plus,
-  Repeat,
   Save,
   Trash2,
   Undo2,
@@ -33,24 +31,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
@@ -80,6 +60,8 @@ import {
   type TemplateSeed,
   type ValidatedDraft,
 } from './_lib/journal-utils';
+import { JournalSummaryCards } from './_components/journal-summary-cards';
+import { RecurringDialog, TemplateDialog, ValidationDialog } from './_components/journal-dialogs';
 
 export default function AsientosPage() {
   const { userProfile, user } = useAuth();
@@ -895,53 +877,14 @@ export default function AsientosPage() {
 
       <main className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto max-w-7xl space-y-6">
-          <div className="grid gap-4 md:grid-cols-5">
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium">Borradores</CardTitle>
-              </CardHeader>
-              <CardContent className="flex items-center justify-between">
-                <span className="text-2xl font-bold">{drafts.length}</span>
-                <Badge variant="secondary">{formatMoney(totalDraftAmount)}</Badge>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium">Plantillas</CardTitle>
-              </CardHeader>
-              <CardContent className="flex items-center justify-between">
-                <span className="text-2xl font-bold">{templates.length}</span>
-                <Layers3 className="h-5 w-5 text-muted-foreground" />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium">Recurrentes</CardTitle>
-              </CardHeader>
-              <CardContent className="flex items-center justify-between">
-                <span className="text-2xl font-bold">{recurringEntries.length}</span>
-                <Repeat className="h-5 w-5 text-muted-foreground" />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium">Automáticos</CardTitle>
-              </CardHeader>
-              <CardContent className="flex items-center justify-between">
-                <span className="text-2xl font-bold">{automaticEntries.length}</span>
-                <Bot className="h-5 w-5 text-muted-foreground" />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium">Errores detectados</CardTitle>
-              </CardHeader>
-              <CardContent className="flex items-center justify-between">
-                <span className="text-2xl font-bold text-red-600">{errorEntries.length}</span>
-                <AlertTriangle className="h-5 w-5 text-red-600" />
-              </CardContent>
-            </Card>
-          </div>
+          <JournalSummaryCards
+            draftsCount={drafts.length}
+            totalDraftAmount={totalDraftAmount}
+            templatesCount={templates.length}
+            recurringCount={recurringEntries.length}
+            automaticCount={automaticEntries.length}
+            errorCount={errorEntries.length}
+          />
 
           <Tabs defaultValue="drafts" className="space-y-4">
             <TabsList className="grid w-full grid-cols-5">
@@ -1472,173 +1415,40 @@ export default function AsientosPage() {
         </div>
       </main>
 
-      <Dialog open={templateDialogOpen} onOpenChange={setTemplateDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {editingTemplate ? 'Editar plantilla contable' : 'Guardar como plantilla'}
-            </DialogTitle>
-            <DialogDescription>
-              Define un nombre reutilizable para este asiento.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="space-y-2">
-              <Label htmlFor="template-name">Nombre</Label>
-              <Input
-                id="template-name"
-                value={templateName}
-                onChange={(event) => setTemplateName(event.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="template-description">Descripción</Label>
-              <Textarea
-                id="template-description"
-                rows={4}
-                value={templateDescription}
-                onChange={(event) => setTemplateDescription(event.target.value)}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setTemplateDialogOpen(false)}>
-              Cancelar
-            </Button>
-            <Button onClick={() => void saveTemplate()}>Guardar plantilla</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <TemplateDialog
+        open={templateDialogOpen}
+        onOpenChange={setTemplateDialogOpen}
+        editingTemplate={editingTemplate}
+        templateName={templateName}
+        setTemplateName={setTemplateName}
+        templateDescription={templateDescription}
+        setTemplateDescription={setTemplateDescription}
+        saveTemplate={saveTemplate}
+      />
 
-      <Dialog open={recurringDialogOpen} onOpenChange={setRecurringDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {editingRecurring ? 'Editar asiento recurrente' : 'Nuevo asiento recurrente'}
-            </DialogTitle>
-            <DialogDescription>
-              Programa una estructura contable basada en una plantilla existente.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="space-y-2">
-              <Label htmlFor="recurring-name">Nombre</Label>
-              <Input
-                id="recurring-name"
-                value={recurringName}
-                onChange={(event) => setRecurringName(event.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="recurring-description">Descripción</Label>
-              <Textarea
-                id="recurring-description"
-                rows={3}
-                value={recurringDescription}
-                onChange={(event) => setRecurringDescription(event.target.value)}
-              />
-            </div>
-            {!editingRecurring && (
-              <div className="space-y-2">
-                <Label>Plantilla base</Label>
-                <Select value={recurringTemplateId} onValueChange={setRecurringTemplateId}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Selecciona una plantilla" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {templates.map((template) => (
-                      <SelectItem key={template.id} value={template.id}>
-                        {template.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label>Frecuencia</Label>
-                <Select
-                  value={recurringFrequency}
-                  onValueChange={(value) => setRecurringFrequency(value as RecurringFrequency)}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="BIWEEKLY">Quincenal</SelectItem>
-                    <SelectItem value="MONTHLY">Mensual</SelectItem>
-                    <SelectItem value="QUARTERLY">Trimestral</SelectItem>
-                    <SelectItem value="YEARLY">Anual</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Próxima ejecución</Label>
-                <Input
-                  type="date"
-                  value={recurringNextRunDate}
-                  onChange={(event) => setRecurringNextRunDate(event.target.value)}
-                />
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRecurringDialogOpen(false)}>
-              Cancelar
-            </Button>
-            <Button onClick={() => void saveRecurring()}>Guardar recurrente</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RecurringDialog
+        open={recurringDialogOpen}
+        onOpenChange={setRecurringDialogOpen}
+        editingRecurring={editingRecurring}
+        recurringName={recurringName}
+        setRecurringName={setRecurringName}
+        recurringDescription={recurringDescription}
+        setRecurringDescription={setRecurringDescription}
+        recurringTemplateId={recurringTemplateId}
+        setRecurringTemplateId={setRecurringTemplateId}
+        recurringFrequency={recurringFrequency}
+        setRecurringFrequency={setRecurringFrequency}
+        recurringNextRunDate={recurringNextRunDate}
+        setRecurringNextRunDate={setRecurringNextRunDate}
+        templates={templates}
+        saveRecurring={saveRecurring}
+      />
 
-      <Dialog open={validationDialogOpen} onOpenChange={setValidationDialogOpen}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Validación del borrador</DialogTitle>
-            <DialogDescription>
-              {validationTarget?.entry.description || 'Sin borrador seleccionado'}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 py-2">
-            {validationTarget?.issues.length ? (
-              validationTarget.issues.map((issue) => (
-                <div
-                  key={`${issue.code}-${issue.detail}`}
-                  className="flex items-start gap-3 rounded-md border p-3"
-                >
-                  {issue.severity === 'error' ? (
-                    <XCircle className="mt-0.5 h-4 w-4 text-red-600" />
-                  ) : (
-                    <AlertTriangle className="mt-0.5 h-4 w-4 text-amber-600" />
-                  )}
-                  <div>
-                    <p className="text-sm font-medium">{issue.label}</p>
-                    <p className="text-sm text-muted-foreground">{issue.detail}</p>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <div className="rounded-md border bg-green-50 p-4 text-sm text-green-800">
-                El borrador no tiene observaciones y está listo para publicarse.
-              </div>
-            )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setValidationDialogOpen(false)}>
-              Cerrar
-            </Button>
-            {validationTarget ? (
-              <Button asChild>
-                <Link href={`/libro-diario/nuevo?draft=${validationTarget.entry.id}`}>
-                  <Pencil className="mr-2 h-4 w-4" />
-                  Editar borrador
-                </Link>
-              </Button>
-            ) : null}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ValidationDialog
+        open={validationDialogOpen}
+        onOpenChange={setValidationDialogOpen}
+        validationTarget={validationTarget}
+      />
     </div>
   );
 }
