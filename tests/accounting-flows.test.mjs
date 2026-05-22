@@ -67,6 +67,54 @@ const combinedPaymentEntryLines = (payments) => {
 
 const pendingBalance = (total, paid) => Math.max(fromCents(toCents(total) - toCents(paid)), 0);
 
+const salesEntryLines = ({ subtotal, iva }) => [
+  { accountId: 'cxc', debe: subtotal + iva, haber: 0 },
+  { accountId: 'sales', debe: 0, haber: subtotal },
+  { accountId: 'iva-ventas', debe: 0, haber: iva },
+];
+
+const receivableCollectionEntryLines = (amount, accountId = 'bank') => [
+  { accountId, debe: amount, haber: 0 },
+  { accountId: 'cxc', debe: 0, haber: amount },
+];
+
+const buildTrialBalance = (entries, lines) => {
+  const report = new Map();
+  postedOnly(entries, lines).forEach((line) => {
+    const current = report.get(line.accountId) ?? { debe: 0, haber: 0 };
+    report.set(line.accountId, {
+      debe: fromCents(toCents(current.debe) + toCents(line.debe)),
+      haber: fromCents(toCents(current.haber) + toCents(line.haber)),
+    });
+  });
+  return report;
+};
+
+const accountNature = {
+  bank: 'asset',
+  cash: 'asset',
+  cxc: 'asset',
+  inventory: 'asset',
+  'iva-compras': 'asset',
+  cxp: 'liability',
+  'iva-ventas': 'liability',
+  sales: 'income',
+  expenses: 'expense',
+};
+
+const financialStatementTotals = (trialBalance) => {
+  const summary = { assets: 0, liabilities: 0, income: 0, expenses: 0 };
+  for (const [accountId, balance] of trialBalance.entries()) {
+    const nature = accountNature[accountId];
+    const signed = fromCents(toCents(balance.debe) - toCents(balance.haber));
+    if (nature === 'asset') summary.assets += signed;
+    if (nature === 'liability') summary.liabilities += signed * -1;
+    if (nature === 'income') summary.income += signed * -1;
+    if (nature === 'expense') summary.expenses += signed;
+  }
+  return Object.fromEntries(Object.entries(summary).map(([key, value]) => [key, fromCents(toCents(value))]));
+};
+
 const canVoidPurchase = ({ estado, activePayments, stock, quantity }) => {
   if (String(estado || '').toLowerCase().includes('anulad')) return false;
   if (toCents(activePayments) > 0) return false;
@@ -225,6 +273,58 @@ describe('purchase automation flow', () => {
       }
     );
   });
+
+  it('runs the full purchase cycle with image, OCR, entry, payable, payment reversal, void and inventory', () => {
+    const initialStock = { prod1: 10 };
+    const ocr = {
+      numeroDocumento: '001-001-000000123',
+      proveedorRuc: '1790012345001',
+      proveedorNombre: 'Proveedor Demo',
+      items: [{ productId: 'prod1', cantidad: 3, precioCompra: 20, ivaPorcentaje: 15 }],
+      facturaImagenPathname: 'company-assets/demo/purchase-invoice/scan.webp',
+    };
+
+    const calculated = purchaseTotals(ocr.items);
+    const entryLines = purchaseEntryLines(calculated);
+    const purchasedQuantities = aggregateProductQuantities(ocr.items);
+    const stockAfterPurchase = initialStock.prod1 + purchasedQuantities.get('prod1');
+    const payable = {
+      total: calculated.total,
+      pagosTotal: 0,
+      saldoPendiente: pendingBalance(calculated.total, 0),
+    };
+
+    const paymentLines = combinedPaymentEntryLines([
+      { method: 'efectivo', amount: 30 },
+      { method: 'transferencia', amount: 39 },
+    ]);
+    const paidTotal = 69;
+    const payableAfterPayment = {
+      total: payable.total,
+      pagosTotal: paidTotal,
+      saldoPendiente: pendingBalance(payable.total, paidTotal),
+    };
+    const reversedPaymentLines = reverseLines(paymentLines);
+    const payableAfterPaymentReverse = {
+      total: payable.total,
+      pagosTotal: 0,
+      saldoPendiente: pendingBalance(payable.total, 0),
+    };
+    const reversePurchaseLines = reverseLines(entryLines);
+    const stockAfterVoid = stockAfterPurchase - purchasedQuantities.get('prod1');
+
+    assert.equal(ocr.facturaImagenPathname.endsWith('.webp'), true);
+    assert.deepEqual(totals(entryLines), { debe: calculated.total, haber: calculated.total });
+    assert.equal(stockAfterPurchase, 13);
+    assert.equal(payable.saldoPendiente, 69);
+    assert.deepEqual(totals(paymentLines), { debe: 69, haber: 69 });
+    assert.deepEqual(payableAfterPayment, { total: 69, pagosTotal: 69, saldoPendiente: 0 });
+    assert.deepEqual(totals(reversedPaymentLines), { debe: 69, haber: 69 });
+    assert.deepEqual(payableAfterPaymentReverse, { total: 69, pagosTotal: 0, saldoPendiente: 69 });
+    assert.equal(canVoidPurchase({ estado: 'Pendiente', activePayments: 0, stock: stockAfterPurchase, quantity: 3 }), true);
+    assert.deepEqual(totals(reversePurchaseLines), { debe: 69, haber: 69 });
+    assert.equal(stockAfterVoid, initialStock.prod1);
+  });
 });
 
 describe('sales, receivables and form 104 traces', () => {
@@ -275,6 +375,53 @@ describe('sales, receivables and form 104 traces', () => {
     assert.equal(isCancelledDocument({ accountingStatus: 'cancelled' }), true);
     assert.equal(isCancelledDocument({ estado: 'Emitida' }), false);
   });
+
+  it('runs the full sales cycle with invoice, entry, receivable, collection reversal and form 104 impact', () => {
+    const invoice = {
+      id: 'factura1',
+      numeroFactura: '001-002-000000001',
+      clienteNombre: 'Cliente Demo',
+      subtotal: 200,
+      iva: 30,
+      estado: 'Emitida',
+    };
+    const entryLines = salesEntryLines(invoice);
+    const receivable = {
+      total: invoice.subtotal + invoice.iva,
+      cobrosTotal: 0,
+      saldoPendiente: pendingBalance(invoice.subtotal + invoice.iva, 0),
+    };
+    const collectionLines = receivableCollectionEntryLines(230, 'bank');
+    const receivableAfterCollection = {
+      total: receivable.total,
+      cobrosTotal: 230,
+      saldoPendiente: pendingBalance(receivable.total, 230),
+    };
+    const reversedCollection = reverseLines(collectionLines);
+    const form104Sources = [
+      {
+        type: 'factura',
+        href: `/facturacion/${invoice.id}`,
+        base15: invoice.subtotal,
+        iva: invoice.iva,
+        excluded: isCancelledDocument(invoice),
+      },
+      {
+        type: 'factura',
+        href: '/facturacion/anulada',
+        base15: 999,
+        iva: 149.85,
+        excluded: isCancelledDocument({ estadoSRI: 'Anulado' }),
+      },
+    ].filter((source) => !source.excluded);
+
+    assert.deepEqual(totals(entryLines), { debe: 230, haber: 230 });
+    assert.deepEqual(receivable, { total: 230, cobrosTotal: 0, saldoPendiente: 230 });
+    assert.deepEqual(totals(collectionLines), { debe: 230, haber: 230 });
+    assert.deepEqual(receivableAfterCollection, { total: 230, cobrosTotal: 230, saldoPendiente: 0 });
+    assert.deepEqual(totals(reversedCollection), { debe: 230, haber: 230 });
+    assert.deepEqual(form104Sources, [{ type: 'factura', href: '/facturacion/factura1', base15: 200, iva: 30, excluded: false }]);
+  });
 });
 
 describe('financial reports', () => {
@@ -289,6 +436,46 @@ describe('financial reports', () => {
     ];
 
     assert.deepEqual(postedOnly(entries, lines), [{ entryId: 'posted', debe: 100, haber: 0 }]);
+  });
+
+  it('keeps journal, ledger, trial balance, income statement and balance sheet aligned after flows and reversals', () => {
+    const entries = [
+      { id: 'purchase', status: 'POSTED' },
+      { id: 'payable-payment', status: 'POSTED' },
+      { id: 'payable-payment-reversal', status: 'POSTED' },
+      { id: 'sale', status: 'POSTED' },
+      { id: 'receivable-collection', status: 'POSTED' },
+      { id: 'receivable-collection-reversal', status: 'POSTED' },
+      { id: 'draft', status: 'DRAFT' },
+    ];
+    const purchase = purchaseEntryLines({ subtotal: 60, iva: 9, total: 69 }).map((line) => ({ ...line, entryId: 'purchase' }));
+    const payablePayment = combinedPaymentEntryLines([{ method: 'transferencia', amount: 69 }]).map((line) => ({
+      ...line,
+      entryId: 'payable-payment',
+    }));
+    const payablePaymentReversal = reverseLines(payablePayment).map((line) => ({
+      ...line,
+      entryId: 'payable-payment-reversal',
+    }));
+    const sale = salesEntryLines({ subtotal: 200, iva: 30 }).map((line) => ({ ...line, entryId: 'sale' }));
+    const collection = receivableCollectionEntryLines(230).map((line) => ({ ...line, entryId: 'receivable-collection' }));
+    const collectionReversal = reverseLines(collection).map((line) => ({
+      ...line,
+      entryId: 'receivable-collection-reversal',
+    }));
+    const draft = [{ entryId: 'draft', accountId: 'sales', debe: 0, haber: 10000 }];
+    const journalLines = [...purchase, ...payablePayment, ...payablePaymentReversal, ...sale, ...collection, ...collectionReversal, ...draft];
+    const postedLines = postedOnly(entries, journalLines);
+    const trialBalance = buildTrialBalance(entries, journalLines);
+    const statements = financialStatementTotals(trialBalance);
+
+    assert.equal(postedLines.length, journalLines.length - draft.length);
+    assert.deepEqual(totals(postedLines), { debe: 897, haber: 897 });
+    assert.deepEqual(trialBalance.get('cxp'), { debe: 69, haber: 138 });
+    assert.deepEqual(trialBalance.get('cxc'), { debe: 460, haber: 230 });
+    assert.equal(trialBalance.get('sales').haber, 200);
+    assert.equal(statements.income - statements.expenses, 200);
+    assert.equal(fromCents(toCents(statements.assets - statements.liabilities)), 200);
   });
 });
 

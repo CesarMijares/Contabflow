@@ -43,6 +43,23 @@ Version/commit:
 | E2E-021 | Pendiente |  |  |  |  |
 | E2E-022 | Pendiente |  |  |  |  |
 
+## Evidencia automatizada
+
+Fecha: 2026-05-21
+Comando: `npm run test:accounting`
+Resultado: 40 pruebas aprobadas, 0 fallidas.
+
+Cobertura agregada para el punto 2:
+
+- Compra con imagen/OCR/asiento/CxP/pago combinado/reverso/anulacion/inventario.
+- Venta/factura/asiento/CxC/cobro/reverso/impacto Formulario 104.
+- Reportes contables: diario, mayor por cuenta, balance de comprobacion, estado de resultados y balance general sobre movimientos publicados, excluyendo borradores.
+
+Pendiente manual:
+
+- Ejecutar los mismos flujos con datos reales desde la UI y adjuntar capturas/documentos en la tabla superior.
+- Confirmar que los IDs de documentos creados en Firebase coincidan con los asientos generados y las fichas CxP/CxC.
+
 ## Cierre
 
 - [ ] Todos los flujos criticos aprobados o documentados como pendiente aceptado.
