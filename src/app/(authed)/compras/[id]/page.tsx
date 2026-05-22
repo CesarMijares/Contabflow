@@ -17,21 +17,11 @@ import {
 } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import {
   Table,
   TableBody,
@@ -43,6 +33,10 @@ import {
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { evaluateAccess } from '@/lib/access-control';
+import {
+  PurchaseCorrectionDialog,
+  type PurchaseCorrectionForm,
+} from './_components/purchase-correction-dialog';
 
 type Cuenta = {
   id: string;
@@ -131,8 +125,6 @@ const numberValue = (value: unknown) => {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
 };
-
-const normalizeDocumentNumber = (value: string) => value.trim().slice(0, 18);
 
 const purchaseItemSubtotal = (item: NonNullable<Compra['items']>[number]) => {
   const directSubtotal = numberValue(item.subtotal);
@@ -320,7 +312,7 @@ export default function CompraDetallePage() {
   const [reversingPaymentId, setReversingPaymentId] = useState<string | null>(null);
   const [isCorrectionOpen, setIsCorrectionOpen] = useState(false);
   const [savingCorrection, setSavingCorrection] = useState(false);
-  const [correctionForm, setCorrectionForm] = useState({
+  const [correctionForm, setCorrectionForm] = useState<PurchaseCorrectionForm>({
     numeroDocumento: '',
     proveedorNombre: '',
     proveedorRuc: '',
@@ -971,105 +963,14 @@ export default function CompraDetallePage() {
           )}
         </div>
       </main>
-      <Dialog open={isCorrectionOpen} onOpenChange={setIsCorrectionOpen}>
-        <DialogContent className="max-h-[calc(100vh-16px)] w-[calc(100vw-16px)] max-w-2xl overflow-y-auto sm:max-h-[90vh]">
-          <DialogHeader>
-            <DialogTitle>Corregir documento de compra</DialogTitle>
-            <DialogDescription>
-              Usa este flujo cuando el proveedor reemplazó una factura emitida como consumidor final o con datos incorrectos. No genera nota de débito.
-            </DialogDescription>
-          </DialogHeader>
-
-          <Alert className="border-amber-200 bg-amber-50 text-amber-900">
-            <AlertTitle>Regla tributaria</AlertTitle>
-            <AlertDescription>
-              La nota de débito solo aplica para intereses, recargos o recuperación de costos. Para cambio de cliente/RUC se reemplaza el documento soporte.
-            </AlertDescription>
-          </Alert>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Nro. factura corregida</Label>
-              <Input
-                value={correctionForm.numeroDocumento}
-                maxLength={18}
-                onChange={(event) =>
-                  setCorrectionForm((current) => ({
-                    ...current,
-                    numeroDocumento: normalizeDocumentNumber(event.target.value),
-                  }))
-                }
-                placeholder="001-001-000000123"
-              />
-              <p className="text-xs text-muted-foreground">{correctionForm.numeroDocumento.length}/18 caracteres</p>
-            </div>
-            <div className="space-y-2">
-              <Label>Fecha del comprobante</Label>
-              <Input
-                type="date"
-                value={correctionForm.fecha}
-                onChange={(event) =>
-                  setCorrectionForm((current) => ({ ...current, fecha: event.target.value }))
-                }
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Proveedor / razón social</Label>
-              <Input
-                value={correctionForm.proveedorNombre}
-                onChange={(event) =>
-                  setCorrectionForm((current) => ({ ...current, proveedorNombre: event.target.value }))
-                }
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>RUC del proveedor</Label>
-              <Input
-                value={correctionForm.proveedorRuc}
-                maxLength={13}
-                onChange={(event) =>
-                  setCorrectionForm((current) => ({
-                    ...current,
-                    proveedorRuc: event.target.value.replace(/\D/g, '').slice(0, 13),
-                  }))
-                }
-                placeholder="13 dígitos"
-              />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label>Motivo interno</Label>
-              <Input
-                value={correctionForm.reason}
-                onChange={(event) =>
-                  setCorrectionForm((current) => ({ ...current, reason: event.target.value }))
-                }
-                placeholder="Ej. proveedor reemplazó factura consumidor final"
-              />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              className="rounded-[3px]"
-              disabled={savingCorrection}
-              onClick={() => setIsCorrectionOpen(false)}
-            >
-              Cancelar
-            </Button>
-            <Button
-              type="button"
-              className="rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90"
-              disabled={savingCorrection}
-              onClick={() => void saveDocumentCorrection()}
-            >
-              {savingCorrection && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Guardar corrección
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <PurchaseCorrectionDialog
+        open={isCorrectionOpen}
+        onOpenChange={setIsCorrectionOpen}
+        correctionForm={correctionForm}
+        setCorrectionForm={setCorrectionForm}
+        savingCorrection={savingCorrection}
+        saveDocumentCorrection={saveDocumentCorrection}
+      />
     </div>
   );
 }
