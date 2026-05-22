@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 const makeDoc = (id, data) => ({
@@ -15,6 +15,22 @@ const normalize = (value) =>
     .replace(/[\u0300-\u036f]/g, '');
 
 const includesTerm = (term, values) => values.some((value) => normalize(value).includes(term));
+
+const walkSourceFiles = (dir, extensions = new Set(['.ts', '.tsx'])) => {
+  const files = [];
+  for (const entry of readdirSync(dir)) {
+    const path = `${dir}/${entry}`;
+    const stat = statSync(path);
+    if (stat.isDirectory()) {
+      files.push(...walkSourceFiles(path, extensions));
+      continue;
+    }
+    if ([...extensions].some((extension) => path.endsWith(extension))) {
+      files.push(path);
+    }
+  }
+  return files;
+};
 
 const isCancelledDocument = (data) => {
   const status = [data.estado, data.estadoPago, data.estadoSRI, data.status, data.accountingStatus]
@@ -1178,5 +1194,64 @@ describe('production security and observability contracts', () => {
     assert.match(scannerButton, /max-h-\[calc\(100vh-16px\)\]/);
     assert.match(scannerButton, /flex-col-reverse/);
     assert.match(scannerButton, /sm:w-auto/);
+  });
+
+  it('keeps critical write APIs behind session, company role and server-side accounting safeguards', () => {
+    const guardedRoutes = [
+      'src/app/api/compras/create/route.ts',
+      'src/app/api/compras/[compraId]/void/route.ts',
+      'src/app/api/compras/[compraId]/replace-document/route.ts',
+      'src/app/api/compras/[compraId]/image/replace/route.ts',
+      'src/app/api/compras/[compraId]/image/delete/route.ts',
+      'src/app/api/compras/ocr/route.ts',
+      'src/app/api/facturacion/create/route.ts',
+      'src/app/api/accounts-payable/pay/route.ts',
+      'src/app/api/accounts-payable/payments/[paymentId]/reverse/route.ts',
+      'src/app/api/accounts-receivable/collect/route.ts',
+      'src/app/api/accounts-receivable/payments/[paymentId]/reverse/route.ts',
+      'src/app/api/inventario/products/upsert/route.ts',
+      'src/app/api/inventario/products/delete/route.ts',
+      'src/app/api/inventario/import/route.ts',
+      'src/app/api/inventario/categories/upsert/route.ts',
+      'src/app/api/inventario/categories/delete/route.ts',
+      'src/app/api/produccion/orders/create/route.ts',
+    ];
+
+    for (const route of guardedRoutes) {
+      const source = readFileSync(route, 'utf8');
+      assert.match(source, /adminAuth\.verifyIdToken/, `${route} debe validar el token con Admin SDK.`);
+      assert.match(source, /requireCompanyRole\(/, `${route} debe validar rol dentro de la empresa.`);
+      assert.match(source, /requireActiveSession\(request,\s*decoded(?:Token)?\.uid\)/, `${route} debe validar sesion activa.`);
+      assert.match(source, /NextResponse\.json/, `${route} debe responder con contrato JSON controlado.`);
+    }
+
+    const transactionalRoutes = [
+      'src/app/api/compras/create/route.ts',
+      'src/app/api/compras/[compraId]/void/route.ts',
+      'src/app/api/facturacion/create/route.ts',
+      'src/app/api/accounts-payable/pay/route.ts',
+      'src/app/api/accounts-payable/payments/[paymentId]/reverse/route.ts',
+      'src/app/api/accounts-receivable/collect/route.ts',
+      'src/app/api/accounts-receivable/payments/[paymentId]/reverse/route.ts',
+      'src/app/api/produccion/orders/create/route.ts',
+    ];
+
+    for (const route of transactionalRoutes) {
+      const source = readFileSync(route, 'utf8');
+      assert.match(source, /adminDb\.runTransaction|adminDb\.batch\(|tx\./, `${route} debe aplicar cambios atomicos.`);
+      assert.match(source, /auditoria|createAuditRecordAdmin|auditRef/, `${route} debe dejar trazabilidad administrativa.`);
+    }
+  });
+
+  it('keeps authenticated screens as API clients instead of direct Firestore writers', () => {
+    const sourceRoots = ['src/app/(authed)', 'src/components', 'src/contexts'];
+    const files = sourceRoots.flatMap((root) => walkSourceFiles(root));
+    const firestoreWritePattern = /from ['"]firebase\/firestore['"]|addDoc\(|setDoc\(|updateDoc\(|deleteDoc\(/;
+    const violations = files
+      .map((file) => ({ file, source: readFileSync(file, 'utf8') }))
+      .filter(({ source }) => firestoreWritePattern.test(source))
+      .map(({ file }) => file);
+
+    assert.deepEqual(violations, [], `Estas pantallas deben usar APIs seguras, no Firestore cliente: ${violations.join(', ')}`);
   });
 });

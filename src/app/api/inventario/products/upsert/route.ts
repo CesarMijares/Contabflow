@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { requireActiveSession } from '@/lib/session-guard';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 const numberValue = (value: unknown) => {
@@ -33,6 +34,7 @@ export async function POST(request: NextRequest) {
       ['owner', 'admin', 'accountant', 'contador'],
       'Tu rol no permite gestionar inventario.'
     );
+    await requireActiveSession(request, decoded.uid);
     await requireCompanyPlan(companyId, 'basic', 'Inventario', 'gestionar inventario');
 
     const codigoPrincipal = clean(product.codigo_principal).toUpperCase().slice(0, 25);

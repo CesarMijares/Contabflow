@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { requireActiveSession } from '@/lib/session-guard';
 
 type AccountData = {
   id: string;
@@ -114,6 +115,7 @@ export async function POST(request: NextRequest) {
       ['owner', 'admin', 'accountant', 'contador'],
       'Tu rol no permite registrar produccion.'
     );
+    await requireActiveSession(request, decoded.uid);
     await requireCompanyPlan(companyId, 'pro', 'Produccion', 'registrar ordenes de produccion');
 
     const companyRef = adminDb.collection('companies').doc(companyId);

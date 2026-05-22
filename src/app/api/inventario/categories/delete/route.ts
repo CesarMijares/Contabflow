@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { requireActiveSession } from '@/lib/session-guard';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -28,6 +29,7 @@ export async function POST(request: NextRequest) {
       ['owner', 'admin', 'accountant', 'contador'],
       'Tu rol no permite eliminar categorias.'
     );
+    await requireActiveSession(request, decoded.uid);
     await requireCompanyPlan(companyId, 'basic', 'Inventario', 'eliminar categorias');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
