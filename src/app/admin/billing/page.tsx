@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CalendarClock, FileSpreadsheet, Loader2, ShieldCheck, ShieldX, Wallet } from 'lucide-react';
+import { FileSpreadsheet, Loader2, ShieldCheck, ShieldX } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
+import { BillingSummaryCards } from './_components/billing-summary-cards';
+import { PlanEventsCard } from './_components/plan-events-card';
 
 type ManualRequest = Record<string, any> & { id: string };
 type StripeTransaction = Record<string, any> & { id: string };
@@ -22,36 +24,6 @@ function normalizeText(value: unknown) {
   return String(value || '')
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
-}
-
-function formatAuditDate(value: any) {
-  if (!value) return '-';
-  const seconds = value.seconds ?? value._seconds;
-  const date =
-    typeof seconds === 'number'
-      ? new Date(seconds * 1000)
-      : new Date(String(value));
-
-  if (Number.isNaN(date.getTime())) return '-';
-
-  return date.toLocaleString('es-EC', {
-    year: 'numeric',
-    month: 'short',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function formatPlanEventAction(action: string) {
-  switch (action) {
-    case 'PLAN_EXPIRATION_REMINDER':
-      return 'Aviso de vencimiento';
-    case 'PLAN_EXPIRED':
-      return 'Plan vencido';
-    default:
-      return action;
-  }
 }
 
 export default function AdminBillingPage() {
@@ -411,35 +383,11 @@ export default function AdminBillingPage() {
           </p>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-3">
-          <Card>
-            <CardContent className="flex items-center justify-between p-6">
-              <div>
-                <p className="text-sm text-muted-foreground">Solicitudes manuales</p>
-                <p className="text-2xl font-bold">{manualRequests.length}</p>
-              </div>
-              <Wallet className="h-8 w-8 text-primary" />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="flex items-center justify-between p-6">
-              <div>
-                <p className="text-sm text-muted-foreground">Eventos Stripe</p>
-                <p className="text-2xl font-bold">{stripeTransactions.length}</p>
-              </div>
-              <ShieldCheck className="h-8 w-8 text-emerald-500" />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="flex items-center justify-between p-6">
-              <div>
-                <p className="text-sm text-muted-foreground">Movimientos banco</p>
-                <p className="text-2xl font-bold">{bankMovements.length}</p>
-              </div>
-              <FileSpreadsheet className="h-8 w-8 text-amber-500" />
-            </CardContent>
-          </Card>
-        </div>
+        <BillingSummaryCards
+          manualRequestsCount={manualRequests.length}
+          stripeTransactionsCount={stripeTransactions.length}
+          bankMovementsCount={bankMovements.length}
+        />
 
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList>
@@ -890,53 +838,7 @@ export default function AdminBillingPage() {
           </TabsContent>
 
           <TabsContent value="plan-events">
-            <Card>
-              <CardHeader>
-                <CardTitle>Eventos automaticos de plan</CardTitle>
-                <CardDescription>
-                  Avisos de vencimiento y expiraciones generadas por las funciones programadas.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {planEvents.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed p-10 text-center text-muted-foreground">
-                    <CalendarClock className="h-8 w-8" />
-                    <p>No hay eventos automaticos de plan registrados.</p>
-                  </div>
-                ) : (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Fecha</TableHead>
-                        <TableHead>Evento</TableHead>
-                        <TableHead>Empresa</TableHead>
-                        <TableHead>Plan</TableHead>
-                        <TableHead>Dias</TableHead>
-                        <TableHead>Estado</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {planEvents.map((entry) => (
-                        <TableRow key={entry.id}>
-                          <TableCell>{formatAuditDate(entry.createdAt)}</TableCell>
-                          <TableCell className="font-medium">
-                            {formatPlanEventAction(String(entry.action || ''))}
-                          </TableCell>
-                          <TableCell>{entry.companyName || entry.companyId || '-'}</TableCell>
-                          <TableCell>{entry.plan || '-'}</TableCell>
-                          <TableCell>
-                            {entry.remainingDays !== undefined && entry.remainingDays !== null
-                              ? `${entry.remainingDays} dias`
-                              : '-'}
-                          </TableCell>
-                          <TableCell>{entry.subscriptionStatus || '-'}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                )}
-              </CardContent>
-            </Card>
+            <PlanEventsCard planEvents={planEvents} />
           </TabsContent>
         </Tabs>
       </div>

@@ -1,16 +1,17 @@
-﻿'use client'
+'use client'
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import Image from 'next/image'
 import * as XLSX from 'xlsx'
 import { useAuth } from '@/contexts/auth-context'
 import { Button } from '@/components/ui/button'
 import {
-  Plus, Trash2, Download, Pencil,
-  Package, AlertCircle, CheckCircle2, X, RefreshCw, FolderTree, Upload,
+  Plus, Trash2, Download,
+  Package, AlertCircle, CheckCircle2, X, FolderTree, Upload,
 } from 'lucide-react'
-import { ProductImageThumbnail } from '@/components/product-image-thumbnail'
 import { InventoryList } from './_components/inventory-list'
+import { InventoryImportDialog } from './_components/inventory-import-dialog'
+import { InventoryCategoryDialog } from './_components/inventory-category-dialog'
+import { InventoryProductDialog } from './_components/inventory-product-dialog'
 
 import {
   ALLOWED_PRODUCT_IMAGE_TYPES,
@@ -20,8 +21,6 @@ import {
   MAX_PRODUCT_IMAGE_SIZE,
   MAX_PRODUCT_IMAGE_SIZE_MB,
   PER_PAGE,
-  TARIFAS_IVA,
-  UNIT_OPTIONS,
   type Categoria,
   type Producto,
   type Proveedor,
@@ -570,453 +569,49 @@ export default function ProductosServiciosPage() {
         setPage={setPage}
       />
 
-      {modalImportar && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">
-          <div className="flex max-h-[calc(100vh-16px)] w-full max-w-2xl flex-col rounded-2xl bg-white shadow-xl sm:max-h-[90vh]">
-            <div className="shrink-0 border-b border-gray-100 px-4 py-4 sm:px-6">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-gray-900">Carga masiva de productos y servicios</h2>
-                <button onClick={() => setModalImportar(false)}
-                  className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100">
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-              <p className="mt-1 text-sm text-gray-500">
-                Sube un Excel o XML. Si el proveedor no existe, se crea como proveedor activo con los datos del archivo.
-              </p>
-            </div>
+      <InventoryImportDialog
+        open={modalImportar}
+        importFile={importFile}
+        importando={importando}
+        onClose={() => setModalImportar(false)}
+        onImport={importarLote}
+        setImportFile={setImportFile}
+      />
 
-            <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
-              <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
-                <p className="font-semibold">Formato esperado</p>
-                <p className="mt-1">
-                  Columnas Excel o etiquetas XML: codigo_principal, codigo_auxiliar, nombre, categoria,
-                  unidad_medida, cantidad, precio_unitario, tarifa_iva, proveedor_ruc, proveedor_nombre,
-                  proveedor_email, proveedor_telefono, info_adicional.
-                </p>
-                <div className="mt-3 overflow-x-auto rounded-lg border border-blue-100 bg-white">
-                  <table className="w-full text-xs">
-                    <thead className="bg-blue-100 text-blue-900">
-                      <tr>
-                        <th className="px-3 py-2 text-left">Campo</th>
-                        <th className="px-3 py-2 text-left">Obligatorio</th>
-                        <th className="px-3 py-2 text-left">Ejemplo</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-blue-50">
-                      {[
-                        ['codigo_principal', 'Si', 'JAM-001'],
-                        ['nombre', 'Si', 'Flor de jamaica'],
-                        ['categoria', 'No', 'Insumos'],
-                        ['unidad_medida', 'No', 'gramos'],
-                        ['cantidad', 'No', '25'],
-                        ['precio_unitario', 'No', '5.00'],
-                        ['tarifa_iva', 'No', '15'],
-                        ['proveedor_ruc', 'No', '1790012345001'],
-                        ['proveedor_nombre', 'No', 'Proveedor Andino'],
-                      ].map(([campo, obligatorio, ejemplo]) => (
-                        <tr key={campo}>
-                          <td className="px-3 py-2 font-mono">{campo}</td>
-                          <td className="px-3 py-2">{obligatorio}</td>
-                          <td className="px-3 py-2">{ejemplo}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+      <InventoryProductDialog
+        open={modal}
+        editando={editando}
+        form={form}
+        categorias={categorias}
+        proveedores={proveedores}
+        companyId={companyId}
+        productImagePreview={productImagePreview}
+        productImageFile={productImageFile}
+        iceSearch={iceSearch}
+        iceFiltered={iceFiltered}
+        guardando={guardando}
+        f={f}
+        getProductImageToken={getProductImageToken}
+        seleccionarImagenProducto={seleccionarImagenProducto}
+        abrirNuevaCategoria={abrirNuevaCategoria}
+        setIceSearch={setIceSearch}
+        onClose={() => setModal(false)}
+        onSave={guardar}
+      />
 
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                  Archivo Excel o XML
-                </label>
-                <input
-                  type="file"
-                  accept=".xlsx,.xls,.xml"
-                  onChange={e => setImportFile(e.target.files?.[0] || null)}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm file:mr-4 file:rounded-md file:border-0 file:bg-green-600 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-white hover:file:bg-green-700"
-                />
-                {importFile && (
-                  <p className="mt-2 text-xs text-gray-500">
-                    Archivo seleccionado: <span className="font-medium">{importFile.name}</span>
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="shrink-0 border-t border-gray-100 px-4 py-4 sm:px-6">
-              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                <Button variant="outline" onClick={() => setModalImportar(false)}>Cancelar</Button>
-                <Button onClick={importarLote} disabled={!importFile || importando}
-                  className="w-full bg-blue-600 text-white hover:bg-blue-700 sm:w-auto sm:min-w-[150px]">
-                  {importando
-                    ? <><RefreshCw className="mr-2 h-4 w-4 animate-spin" />Importando...</>
-                    : <><Upload className="mr-2 h-4 w-4" />Importar</>}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {modal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">
-          <div className="flex max-h-[calc(100vh-16px)] w-full max-w-lg flex-col rounded-2xl bg-white shadow-xl sm:max-h-[90vh]">
-            <div className="shrink-0 border-b border-gray-100 px-4 py-4 sm:px-6">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-gray-900">
-                  {editando ? '✏️ Editar producto' : '+ Nuevo producto'}
-                </h2>
-                <button onClick={() => setModal(false)}
-                  className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100">
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                    Código principal <span className="text-red-500">*</span>
-                  </label>
-                  <input value={form.codigo_principal} maxLength={25} autoFocus
-                    onChange={e => f('codigo_principal', e.target.value)}
-                    placeholder="MÁX. 25 CARACTERES"
-                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs font-mono uppercase outline-none placeholder:normal-case placeholder:text-gray-400 focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                    Código auxiliar
-                  </label>
-                  <input value={form.codigo_auxiliar} maxLength={25}
-                    onChange={e => f('codigo_auxiliar', e.target.value)}
-                    placeholder="MÁX. 25 CARACTERES"
-                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs font-mono uppercase outline-none placeholder:normal-case placeholder:text-gray-400 focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                  Nombre <span className="text-red-500">*</span>
-                </label>
-                <input value={form.nombre} onChange={e => f('nombre', e.target.value)}
-                  placeholder="Nombre del producto o servicio"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
-              </div>
-
-              <div className="rounded-xl border border-gray-200 p-3">
-                <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                  Foto del producto
-                </label>
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-                  {productImagePreview ? (
-                    <Image
-                      src={productImagePreview}
-                      alt="Vista previa del producto"
-                      width={80}
-                      height={80}
-                      unoptimized
-                      className="h-20 w-20 rounded-lg border object-cover shadow-sm"
-                    />
-                  ) : (
-                    <ProductImageThumbnail
-                      companyId={companyId}
-                      pathname={form.image_pathname || null}
-                      alt={form.nombre || 'Producto'}
-                      getToken={getProductImageToken}
-                      className="h-20 w-20 rounded-lg"
-                      placeholderClassName="h-20 w-20 rounded-lg"
-                    />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      onChange={e => {
-                        seleccionarImagenProducto(e.target.files?.[0] || null)
-                        e.currentTarget.value = ''
-                      }}
-                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-blue-600 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-white hover:file:bg-blue-700"
-                    />
-                    <p className="mt-1 text-xs text-gray-500">
-                      PNG, JPG o WebP. Máximo {MAX_PRODUCT_IMAGE_SIZE_MB} MB. Se usará como miniatura en Inventario y POS.
-                    </p>
-                    {(productImageFile || form.image_name) && (
-                      <p className="mt-1 truncate text-xs font-medium text-gray-600">
-                        {productImageFile?.name || form.image_name}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-1.5 flex items-center justify-between gap-3">
-                  <label className="block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                    Categoría <span className="text-red-500">*</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={abrirNuevaCategoria}
-                    className="text-xs font-semibold text-blue-600 hover:text-blue-700"
-                  >
-                    + Nueva categoría
-                  </button>
-                </div>
-                <select
-                  value={form.categoria_id}
-                  onChange={e => f('categoria_id', e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                >
-                  <option value="">Seleccione</option>
-                  {categorias.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                  Proveedor principal
-                </label>
-                <select
-                  value={form.proveedor_principal_id}
-                  onChange={e => f('proveedor_principal_id', e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                >
-                  <option value="">Sin proveedor asociado</option>
-                  {proveedores.map(p => (
-                    <option key={p.id} value={p.id}>
-                      {p.nombre}{p.ruc ? ` - ${p.ruc}` : ''}
-                    </option>
-                  ))}
-                </select>
-                <p className="mt-1 text-xs text-gray-500">
-                  Esta relación permite encontrar a qué proveedor pedir este producto.
-                </p>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                  Unidad de medida base <span className="text-red-500">*</span>
-                </label>
-                <select
-                  value={form.unidad_medida}
-                  onChange={e => f('unidad_medida', e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                >
-                  {UNIT_OPTIONS.map(unit => <option key={unit} value={unit}>{unit}</option>)}
-                </select>
-                <p className="mt-1 text-xs text-gray-500">
-                  El precio unitario del producto se interpretará en esta unidad.
-                </p>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                  Cantidad en inventario
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.0001"
-                  value={form.cantidad}
-                  onChange={e => f('cantidad', e.target.value)}
-                  placeholder="0"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                />
-                <p className="mt-1 text-xs text-gray-500">
-                  Stock disponible medido en la unidad base seleccionada.
-                </p>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                  Precio unitario <span className="text-red-500">*</span>
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-gray-400">$</span>
-                  <input type="number" min="0" step="0.01" value={form.precio_unitario}
-                    onChange={e => f('precio_unitario', e.target.value)}
-                    placeholder="0.00"
-                    className="w-full rounded-lg border border-gray-300 py-2 pl-7 pr-3 text-sm font-mono outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                  Información adicional
-                </label>
-                <input value={form.info_adicional} onChange={e => f('info_adicional', e.target.value)}
-                  placeholder="Descripción adicional opcional"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                  Tarifa IVA <span className="text-red-500">*</span>
-                </label>
-                <select value={form.tarifa_iva} onChange={e => f('tarifa_iva', e.target.value)}
-                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500">
-                  <option value="">Seleccione</option>
-                  {TARIFAS_IVA.map(t => <option key={t.v} value={t.v}>{t.l}</option>)}
-                </select>
-              </div>
-
-              <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-gray-200 p-3 transition-colors hover:bg-gray-50">
-                <input type="checkbox" checked={form.aplica_iva_turismo}
-                  onChange={e => f('aplica_iva_turismo', e.target.checked)}
-                  className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
-                <span className="text-sm font-medium text-gray-700">Aplica tarifa IVA turismo</span>
-              </label>
-
-              <div className="overflow-hidden rounded-xl border border-gray-200">
-                <label className="flex cursor-pointer items-center gap-3 p-3 transition-colors hover:bg-gray-50">
-                  <input type="checkbox" checked={form.aplica_ice}
-                    onChange={e => f('aplica_ice', e.target.checked)}
-                    className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
-                  <span className="text-sm font-medium text-gray-700">Aplica ICE</span>
-                </label>
-
-                {form.aplica_ice && (
-                  <div className="space-y-2 border-t border-gray-200 p-3">
-                    <label className="block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                      Código y descripción ICE
-                    </label>
-                    <input value={iceSearch} onChange={e => setIceSearch(e.target.value)}
-                      placeholder="Buscar código ICE..."
-                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-xs outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" />
-                    <select value={form.codigo_ice} onChange={e => f('codigo_ice', e.target.value)}
-                      size={5}
-                      className="w-full rounded-lg border border-gray-300 bg-white px-2 py-1 text-xs outline-none focus:border-blue-500">
-                      {iceFiltered.map(c => (
-                        <option key={c.v} value={c.v}>{c.l}</option>
-                      ))}
-                    </select>
-                    {form.codigo_ice && (
-                      <p className="text-xs font-medium text-blue-600">
-                        Seleccionado: {CODIGOS_ICE.find(c => c.v === form.codigo_ice)?.l}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="shrink-0 border-t border-gray-100 px-4 py-4 sm:px-6">
-              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                <Button variant="outline" onClick={() => setModal(false)}>Cancelar</Button>
-                <Button onClick={guardar} disabled={guardando}
-                  className="w-full bg-blue-600 text-white hover:bg-blue-700 sm:w-auto sm:min-w-[120px]">
-                  {guardando
-                    ? <><RefreshCw className="mr-2 h-4 w-4 animate-spin" />Guardando...</>
-                    : editando ? '✓ Actualizar' : '✓ Guardar'}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {modalCategoria && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">
-          <div className="flex max-h-[calc(100vh-16px)] w-full max-w-md flex-col rounded-2xl bg-white shadow-xl sm:max-h-[90vh]">
-            <div className="shrink-0 border-b border-gray-100 px-4 py-4 sm:px-6">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-gray-900">
-                  {categoriaEditando ? 'Editar categoría' : '+ Nueva categoría'}
-                </h2>
-                <button onClick={() => { setModalCategoria(false); setCategoriaEditando(null) }}
-                  className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100">
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                  Nombre <span className="text-red-500">*</span>
-                </label>
-                <input
-                  value={categoryForm.nombre}
-                  onChange={e => setCategoryForm(p => ({ ...p, nombre: e.target.value }))}
-                  placeholder="Ej. Bebidas, Insumos, Servicios"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
-                  Descripción
-                </label>
-                <textarea
-                  value={categoryForm.descripcion}
-                  onChange={e => setCategoryForm(p => ({ ...p, descripcion: e.target.value }))}
-                  placeholder="Descripción opcional"
-                  rows={4}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                />
-              </div>
-            </div>
-
-            <div className="shrink-0 border-t border-gray-100 px-4 py-4 sm:px-6">
-              <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                <Button variant="outline" onClick={() => { setModalCategoria(false); setCategoriaEditando(null) }}>Cancelar</Button>
-                <Button
-                  onClick={guardarCategoria}
-                  disabled={guardandoCategoria}
-                  className="w-full bg-blue-600 text-white hover:bg-blue-700 sm:w-auto sm:min-w-[140px]"
-                >
-                  {guardandoCategoria
-                    ? <><RefreshCw className="mr-2 h-4 w-4 animate-spin" />Guardando...</>
-                    : categoriaEditando ? '✓ Actualizar categoría' : '✓ Guardar categoría'}
-                </Button>
-              </div>
-            </div>
-
-            <div className="shrink-0 border-t border-gray-100 px-4 py-4 sm:px-6">
-              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
-                Categorías existentes
-              </h3>
-              <div className="max-h-52 space-y-2 overflow-y-auto">
-                {categorias.length === 0 ? (
-                  <p className="text-sm text-gray-500">No hay categorías registradas.</p>
-                ) : (
-                  categorias.map(categoria => {
-                    const usos = productos.filter(p => p.categoria_id === categoria.id).length
-                    return (
-                      <div key={categoria.id} className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 px-3 py-2">
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-gray-800">{categoria.nombre}</p>
-                          <p className="text-xs text-gray-500">{usos} producto{usos !== 1 ? 's' : ''}</p>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => abrirEditarCategoria(categoria)}
-                            className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50"
-                            title="Editar categoría"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmCategoriaElim(categoria)}
-                            className="rounded-lg p-1.5 text-red-500 hover:bg-red-50"
-                            title="Eliminar categoría"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </div>
-                    )
-                  })
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <InventoryCategoryDialog
+        open={modalCategoria}
+        categoriaEditando={categoriaEditando}
+        categoryForm={categoryForm}
+        categorias={categorias}
+        productos={productos}
+        guardandoCategoria={guardandoCategoria}
+        setCategoryForm={setCategoryForm}
+        onClose={() => { setModalCategoria(false); setCategoriaEditando(null) }}
+        onSave={guardarCategoria}
+        onEdit={abrirEditarCategoria}
+        onAskDelete={setConfirmCategoriaElim}
+      />
 
       {confirmCategoriaElim && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
