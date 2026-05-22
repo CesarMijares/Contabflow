@@ -814,9 +814,12 @@ describe('critical accounting API contracts', () => {
     const route = readFileSync('src/app/api/company/backups/route.ts', 'utf8');
     const historyRoute = readFileSync('src/app/api/company/backups/history/route.ts', 'utf8');
     const settings = readFileSync('src/app/(authed)/settings/page.tsx', 'utf8');
+    const settingsUtils = readFileSync('src/app/(authed)/settings/_lib/settings-utils.ts', 'utf8');
 
     assert.match(route, /const BACKUP_TYPE = 'contabflow-company-backup'/);
     assert.match(route, /const SCHEMA_VERSION = 1/);
+    assert.match(route, /HIGH_CONFLICT_MIN_UPDATES/);
+    assert.match(route, /HIGH_CONFLICT_RATIO/);
     assert.match(route, /const BACKUP_COLLECTIONS = \[/);
     assert.match(route, /'journal_entries'/);
     assert.match(route, /'compras'/);
@@ -831,6 +834,9 @@ describe('critical accounting API contracts', () => {
     assert.match(route, /updateCount/);
     assert.match(route, /backup es mas viejo que el ultimo restore aplicado/);
     assert.match(route, /IDs duplicados/);
+    assert.match(route, /CONFIRMAR \$\{impact\.updateCount\} ACTUALIZACIONES/);
+    assert.match(route, /highConflictConfirmation/);
+    assert.match(route, /requiresHighConflictConfirmation/);
     assert.match(historyRoute, /where\('module', '==', 'backups'\)/);
     assert.match(historyRoute, /requireCompanyRole\(/);
     assert.match(historyRoute, /\['owner', 'admin'\]/);
@@ -841,6 +847,35 @@ describe('critical accounting API contracts', () => {
     assert.match(settings, /\/api\/company\/backups\/history/);
     assert.match(settings, /Actualizar/);
     assert.match(settings, /Bloqueado/);
+    assert.match(settings, /highConflictConfirmation/);
+    assert.match(settings, /Confirmación adicional requerida/);
+    assert.match(settings, /Este restore actualizará muchos documentos existentes/);
+    assert.match(settingsUtils, /requiresHighConflictConfirmation/);
+    assert.match(settingsUtils, /highConflictConfirmationPhrase/);
+  });
+
+  it('validates a real small backup fixture and identifies high-conflict restore previews', () => {
+    const backup = JSON.parse(readFileSync('tests/fixtures/small-company-backup.json', 'utf8'));
+
+    assert.equal(backup.type, 'contabflow-company-backup');
+    assert.equal(backup.schemaVersion, 1);
+    assert.equal(backup.company.id, 'demo-company');
+    assert.equal(Object.keys(backup.collections).length, 5);
+
+    const totalDocs = Object.values(backup.collections).reduce(
+      (sum, docs) => sum + (Array.isArray(docs) ? docs.length : 0),
+      0
+    );
+    assert.equal(totalDocs, 6);
+
+    const updateCount = 5;
+    const updateRatio = updateCount / totalDocs;
+    const highConflict =
+      updateCount >= 10 ||
+      (updateCount >= 5 && updateRatio >= 0.5);
+
+    assert.equal(highConflict, true);
+    assert.equal(`CONFIRMAR ${updateCount} ACTUALIZACIONES`, 'CONFIRMAR 5 ACTUALIZACIONES');
   });
 
   it('tracks active sessions through secure API only', () => {

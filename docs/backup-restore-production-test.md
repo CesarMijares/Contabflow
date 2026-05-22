@@ -21,6 +21,8 @@ Controles obligatorios:
 - `schemaVersion: 1`.
 - Restore solo en la misma `company.id`.
 - Confirmacion exacta: `RESTORE`.
+- Si la vista previa detecta muchas actualizaciones sobre documentos existentes, exige una segunda confirmacion:
+  `CONFIRMAR {N} ACTUALIZACIONES`.
 
 Colecciones incluidas:
 
@@ -71,6 +73,7 @@ notifications
 - [ ] Cargar archivo JSON.
 - [ ] Ejecutar vista previa.
 - [ ] Revisar `createCount`, `updateCount`, `conflictCount` y `blocked`.
+- [ ] Si `requiresHighConflictConfirmation` es `true`, validar que el restore no se habilite sin la frase adicional.
 - [ ] Restaurar en empresa de prueba.
 - [ ] Confirmar que no afecta otra empresa.
 - [ ] Confirmar conteos por coleccion.
@@ -85,6 +88,7 @@ notifications
 - [ ] Intentar restaurar backup con coleccion no permitida.
 - [ ] Intentar restaurar backup con IDs duplicados dentro de una coleccion.
 - [ ] Intentar restaurar backup mas viejo que el ultimo restore aplicado.
+- [ ] Intentar restaurar backup con alto volumen de actualizaciones sin escribir `CONFIRMAR {N} ACTUALIZACIONES`.
 - [ ] Intentar consultar historial sin sesion activa.
 
 ## Resultado esperado
@@ -95,6 +99,24 @@ notifications
 - Sin documentos duplicados no esperados.
 - Historial visible con usuario, fecha, accion y total de documentos.
 - Preview bloquea restores inseguros antes de escribir datos.
+- Preview marca restores de alto impacto y exige confirmacion adicional antes de escribir datos.
+
+## Archivo real pequeño de prueba
+
+Fixture local:
+
+```text
+tests/fixtures/small-company-backup.json
+```
+
+Uso recomendado:
+
+1. Crear una empresa de prueba con `companyId = demo-company`.
+2. Cargar el archivo desde Configuracion > Backups y restore controlado.
+3. Ejecutar `Validar archivo`.
+4. Confirmar que la vista previa muestra 6 documentos.
+5. Si esos IDs ya existen, la API debe marcar confirmacion adicional por alto volumen de actualizaciones.
+6. Escribir `RESTORE` y, si aplica, `CONFIRMAR 5 ACTUALIZACIONES`.
 
 ## Registro de evidencia
 

@@ -1,0 +1,82 @@
+{
+  "type": "contabflow-company-backup",
+  "schemaVersion": 1,
+  "generatedAt": "2026-05-22T00:00:00.000Z",
+  "generatedBy": "fixture-owner",
+  "company": {
+    "id": "demo-company",
+    "name": "Empresa Demo Restore"
+  },
+  "summary": {
+    "chart_of_accounts": 2,
+    "clientes": 1,
+    "proveedores": 1,
+    "productos": 1,
+    "config": 1
+  },
+  "collections": {
+    "chart_of_accounts": [
+      {
+        "id": "1100",
+        "data": {
+          "code": "1100",
+          "name": "Bancos",
+          "type": "asset",
+          "isActive": true,
+          "acceptsEntries": true
+        }
+      },
+      {
+        "id": "2100",
+        "data": {
+          "code": "2100",
+          "name": "Cuentas por pagar",
+          "type": "liability",
+          "isActive": true,
+          "acceptsEntries": true
+        }
+      }
+    ],
+    "clientes": [
+      {
+        "id": "cliente-demo",
+        "data": {
+          "nombre": "Cliente Demo",
+          "identificacion": "1790012345001",
+          "estado": "Activo"
+        }
+      }
+    ],
+    "proveedores": [
+      {
+        "id": "proveedor-demo",
+        "data": {
+          "nombre": "Proveedor Demo",
+          "ruc": "1790098765001",
+          "estado": "Activo"
+        }
+      }
+    ],
+    "productos": [
+      {
+        "id": "producto-demo",
+        "data": {
+          "codigo_principal": "PROD-001",
+          "nombre": "Producto Demo",
+          "cantidad": 5,
+          "precio_unitario": 10,
+          "tarifa_iva": "15"
+        }
+      }
+    ],
+    "config": [
+      {
+        "id": "fiscal",
+        "data": {
+          "currency": "USD",
+          "country": "EC"
+        }
+      }
+    ]
+  }
+}

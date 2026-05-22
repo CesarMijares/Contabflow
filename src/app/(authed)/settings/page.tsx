@@ -53,6 +53,7 @@ export default function SettingsPage() {
   const [backupError, setBackupError] = useState('');
   const [isBackupBusy, setIsBackupBusy] = useState(false);
   const [restoreConfirmation, setRestoreConfirmation] = useState('');
+  const [highConflictConfirmation, setHighConflictConfirmation] = useState('');
   const [backupHistory, setBackupHistory] = useState<BackupHistoryRecord[]>([]);
   const [isHistoryLoading, setIsHistoryLoading] = useState(false);
   const [sessions, setSessions] = useState<SecuritySession[]>([]);
@@ -355,6 +356,7 @@ export default function SettingsPage() {
     setBackupMessage('');
     setBackupError('');
     setRestoreConfirmation('');
+    setHighConflictConfirmation('');
 
     if (!file) return;
 
@@ -421,6 +423,7 @@ export default function SettingsPage() {
           companyId: activeCompanyId,
           mode: 'restore',
           confirmation: restoreConfirmation,
+          highConflictConfirmation,
           backup: backupPayload,
         }),
       });
@@ -431,13 +434,14 @@ export default function SettingsPage() {
 
       setBackupMessage(`Restore aplicado correctamente. Documentos procesados: ${result.restoredDocs ?? 0}.`);
       setRestoreConfirmation('');
+      setHighConflictConfirmation('');
       void loadBackupHistory();
     } catch (error: any) {
       setBackupError(error.message || 'No se pudo restaurar el backup.');
     } finally {
       setIsBackupBusy(false);
     }
-  }, [activeCompanyId, backupPayload, backupPreview, getToken, loadBackupHistory, restoreConfirmation]);
+  }, [activeCompanyId, backupPayload, backupPreview, getToken, highConflictConfirmation, loadBackupHistory, restoreConfirmation]);
 
   return (
     <div className="flex h-full flex-col bg-background">
@@ -812,6 +816,17 @@ export default function SettingsPage() {
                           {backupPreview.impact.blockReason}
                         </div>
                       ) : null}
+                      {backupPreview.impact.requiresHighConflictConfirmation ? (
+                        <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                          <p className="font-semibold">Confirmación adicional requerida</p>
+                          <p className="mt-1">
+                            Este restore actualizará muchos documentos existentes. Para desbloquearlo escribe:
+                          </p>
+                          <code className="mt-2 block rounded bg-white px-2 py-1 font-mono text-xs">
+                            {backupPreview.impact.highConflictConfirmationPhrase}
+                          </code>
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
                   <div className="mt-4 grid gap-2 md:grid-cols-3">
@@ -841,21 +856,31 @@ export default function SettingsPage() {
                 <p className="mb-3 text-sm text-red-700">
                   El restore solo actualiza o crea documentos permitidos por ID. No borra datos existentes. Para aplicar el restore escribe RESTORE.
                 </p>
-                <div className="grid gap-3 md:grid-cols-[1fr_auto]">
+                <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto]">
                   <Input
                     value={restoreConfirmation}
                     onChange={(event) => setRestoreConfirmation(event.target.value)}
                     placeholder="Escribe RESTORE"
                     disabled={!backupPreview || isBackupBusy}
                   />
+                  {backupPreview?.impact?.requiresHighConflictConfirmation ? (
+                    <Input
+                      value={highConflictConfirmation}
+                      onChange={(event) => setHighConflictConfirmation(event.target.value)}
+                      placeholder={backupPreview.impact.highConflictConfirmationPhrase || 'Confirmación adicional'}
+                      disabled={!backupPreview || isBackupBusy}
+                    />
+                  ) : null}
                   <Button
                     type="button"
                     variant="destructive"
                     disabled={
                       !canManageBackups ||
                       !backupPreview ||
-                      backupPreview.impact?.blocked ||
+                      (backupPreview.impact?.blocked && !backupPreview.impact?.requiresHighConflictConfirmation) ||
                       restoreConfirmation !== BACKUP_CONFIRMATION ||
+                      (backupPreview.impact?.requiresHighConflictConfirmation &&
+                        highConflictConfirmation !== backupPreview.impact.highConflictConfirmationPhrase) ||
                       isBackupBusy
                     }
                     onClick={handleRestoreBackup}

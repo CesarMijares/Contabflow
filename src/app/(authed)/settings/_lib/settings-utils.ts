@@ -27,6 +27,8 @@ export type BackupImpact = {
   conflictCount: number;
   blocked: boolean;
   blockReason?: string | null;
+  requiresHighConflictConfirmation?: boolean;
+  highConflictConfirmationPhrase?: string | null;
   lastRestoredBackupAt?: string | null;
   collections: Record<string, {
     incoming: number;

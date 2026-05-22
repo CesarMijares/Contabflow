@@ -6,6 +6,8 @@ import { requireActiveSession } from '@/lib/session-guard';
 
 const BACKUP_TYPE = 'contabflow-company-backup';
 const SCHEMA_VERSION = 1;
+const HIGH_CONFLICT_MIN_UPDATES = 10;
+const HIGH_CONFLICT_RATIO = 0.5;
 
 const BACKUP_COLLECTIONS = [
   'chart_of_accounts',
@@ -58,6 +60,8 @@ type RestoreImpact = {
   conflictCount: number;
   blocked: boolean;
   blockReason: string | null;
+  requiresHighConflictConfirmation: boolean;
+  highConflictConfirmationPhrase: string | null;
   lastRestoredBackupAt: string | null;
   collections: Partial<Record<BackupCollection, {
     incoming: number;
@@ -217,7 +221,8 @@ async function getLastRestoredBackupAt(companyId: string) {
 
 async function buildRestoreImpact(
   companyRef: FirebaseFirestore.DocumentReference,
-  backup: CompanyBackup
+  backup: CompanyBackup,
+  options: { allowHighConflictRestore?: boolean } = {}
 ): Promise<RestoreImpact> {
   const impact: RestoreImpact = {
     totalDocs: 0,
@@ -226,6 +231,8 @@ async function buildRestoreImpact(
     conflictCount: 0,
     blocked: false,
     blockReason: null,
+    requiresHighConflictConfirmation: false,
+    highConflictConfirmationPhrase: null,
     lastRestoredBackupAt: await getLastRestoredBackupAt(companyRef.id),
     collections: {},
   };
@@ -279,6 +286,23 @@ async function buildRestoreImpact(
   if (impact.conflictCount > 0) {
     impact.blocked = true;
     impact.blockReason = 'El backup contiene IDs duplicados dentro de una o mas colecciones.';
+  }
+
+  const updateRatio = impact.totalDocs > 0 ? impact.updateCount / impact.totalDocs : 0;
+  const hasHighConflictRisk =
+    impact.updateCount >= HIGH_CONFLICT_MIN_UPDATES ||
+    (impact.updateCount >= 5 && updateRatio >= HIGH_CONFLICT_RATIO);
+
+  if (hasHighConflictRisk) {
+    impact.requiresHighConflictConfirmation = true;
+    impact.highConflictConfirmationPhrase = `CONFIRMAR ${impact.updateCount} ACTUALIZACIONES`;
+
+    if (!options.allowHighConflictRestore && !impact.blocked) {
+      impact.blocked = true;
+      impact.blockReason =
+        `Restore con ${impact.updateCount} actualizaciones detectadas. ` +
+        `Ejecuta preview y confirma escribiendo ${impact.highConflictConfirmationPhrase}.`;
+    }
   }
 
   return impact;
@@ -366,6 +390,7 @@ export async function POST(request: NextRequest) {
     const companyId = clean(body?.companyId);
     const mode = clean(body?.mode);
     const confirmation = clean(body?.confirmation);
+    const highConflictConfirmation = clean(body?.highConflictConfirmation);
 
     if (!companyId) {
       return jsonError('Empresa obligatoria.');
@@ -380,7 +405,7 @@ export async function POST(request: NextRequest) {
 
     const companyRef = adminDb.collection('companies').doc(companyId);
     const summary = buildSummary(backup.collections);
-    const impact = await buildRestoreImpact(companyRef, backup);
+    const previewImpact = await buildRestoreImpact(companyRef, backup);
 
     if (mode === 'preview') {
       await writeAudit(companyId, {
@@ -389,16 +414,16 @@ export async function POST(request: NextRequest) {
         description: 'Valido un archivo de backup antes de restaurar.',
         backupGeneratedAt: backup.generatedAt,
         summary,
-        impact,
+        impact: previewImpact,
       });
 
       return NextResponse.json({
         preview: {
           company: backup.company,
           generatedAt: backup.generatedAt,
-          totalDocs: impact.totalDocs,
+          totalDocs: previewImpact.totalDocs,
           summary,
-          impact,
+          impact: previewImpact,
         },
       });
     }
@@ -409,6 +434,17 @@ export async function POST(request: NextRequest) {
 
     if (confirmation !== 'RESTORE') {
       return jsonError('Debes confirmar el restore escribiendo RESTORE.');
+    }
+
+    const allowHighConflictRestore =
+      previewImpact.requiresHighConflictConfirmation &&
+      highConflictConfirmation === previewImpact.highConflictConfirmationPhrase;
+    const impact = await buildRestoreImpact(companyRef, backup, { allowHighConflictRestore });
+
+    if (impact.requiresHighConflictConfirmation && !allowHighConflictRestore) {
+      return jsonError(
+        `Restore bloqueado por alto nivel de actualizaciones. Confirma escribiendo ${impact.highConflictConfirmationPhrase}.`
+      );
     }
 
     if (impact.blocked) {
