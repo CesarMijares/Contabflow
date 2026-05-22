@@ -6,9 +6,9 @@ import {
   AUTHORIZED_BANK_ACCOUNTS,
   AuthorizedBankAccount,
   BILLING_PLANS,
-  computePlanWindow,
   normalizeBillingPlan,
 } from '@/lib/billing';
+import { applyBillingPlanToUserAndCompanies } from '@/lib/billing-admin';
 
 async function requireAdmin(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
@@ -103,52 +103,6 @@ async function loadAuthorizedBankAccounts() {
   await batch.commit();
 
   return seeded;
-}
-
-async function applyPlanToUserAndCompanies(
-  userId: string,
-  requestedPlan: ReturnType<typeof normalizeBillingPlan>,
-  subscriptionStatus: string,
-  billingSource: string,
-  targetCompanyId?: string | null
-) {
-  const planWindow = computePlanWindow(requestedPlan);
-  const updatePayload = {
-    plan: requestedPlan,
-    subscriptionStatus,
-    billingSource,
-    planActivatedAt: admin.firestore.Timestamp.fromDate(planWindow.activatedAt),
-    planExpiresAt: admin.firestore.Timestamp.fromDate(planWindow.expiresAt),
-    planDurationDays: planWindow.validityDays,
-    updatedAt: new Date().toISOString(),
-  };
-
-  await adminDb.collection('users').doc(userId).set(updatePayload, { merge: true });
-
-  const companiesQuery = await adminDb
-    .collection('companies')
-    .where('ownerId', '==', userId)
-    .get();
-
-  if (!companiesQuery.empty) {
-    const batch = adminDb.batch();
-    const touchedCompanies = new Set<string>();
-
-    companiesQuery.docs.forEach((companyDoc) => {
-      touchedCompanies.add(companyDoc.id);
-      batch.set(companyDoc.ref, updatePayload, { merge: true });
-    });
-
-    if (targetCompanyId && !touchedCompanies.has(targetCompanyId)) {
-      batch.set(adminDb.collection('companies').doc(targetCompanyId), updatePayload, { merge: true });
-    }
-
-    await batch.commit();
-  } else if (targetCompanyId) {
-    await adminDb.collection('companies').doc(targetCompanyId).set(updatePayload, { merge: true });
-  }
-
-  return planWindow;
 }
 
 export async function GET(request: NextRequest) {
@@ -266,13 +220,13 @@ export async function PUT(request: NextRequest) {
 
     if (action === 'APPROVE') {
       const requestedPlan = normalizeBillingPlan(manualRequest.requestedPlan);
-      const planWindow = await applyPlanToUserAndCompanies(
-        String(manualRequest.userId),
+      const planWindow = await applyBillingPlanToUserAndCompanies({
+        userId: String(manualRequest.userId),
         requestedPlan,
-        'active',
-        'manual',
-        manualRequest.companyId ? String(manualRequest.companyId) : null
-      );
+        subscriptionStatus: 'active',
+        billingSource: 'manual',
+        targetCompanyId: manualRequest.companyId ? String(manualRequest.companyId) : null,
+      });
 
       await manualRequestRef.set(
         {

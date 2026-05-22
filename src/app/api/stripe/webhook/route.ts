@@ -3,24 +3,8 @@ import { headers } from 'next/headers';
 import admin from 'firebase-admin';
 import { adminDb } from '@/lib/firebase-admin';
 import { getStripe } from '@/lib/stripe';
-import { computePlanWindow, normalizeBillingPlan } from '@/lib/billing';
-
-async function syncOwnedCompanies(userId: string, data: Record<string, unknown>) {
-  const companiesQuery = await adminDb
-    .collection('companies')
-    .where('ownerId', '==', userId)
-    .get();
-
-  if (companiesQuery.empty) {
-    return;
-  }
-
-  const batch = adminDb.batch();
-  companiesQuery.docs.forEach((companyDoc) => {
-    batch.update(companyDoc.ref, data);
-  });
-  await batch.commit();
-}
+import { normalizeBillingPlan } from '@/lib/billing';
+import { applyBillingPlanToUserAndCompanies } from '@/lib/billing-admin';
 
 async function registerStripeTransaction(data: Record<string, unknown>) {
   await adminDb.collection('billing_transactions').add({
@@ -60,28 +44,17 @@ export async function POST(request: NextRequest) {
         const session = event.data.object;
         const userId = session.client_reference_id;
         const plan = normalizeBillingPlan(session.metadata?.plan);
-        const planWindow = computePlanWindow(plan);
 
         if (userId) {
-          await adminDb.collection('users').doc(userId).update({
-            plan,
-            stripeCustomerId: session.customer,
-            stripeSubscriptionId: session.subscription,
+          await applyBillingPlanToUserAndCompanies({
+            userId,
+            requestedPlan: plan,
             subscriptionStatus: 'active',
             billingSource: 'stripe',
-            planActivatedAt: admin.firestore.Timestamp.fromDate(planWindow.activatedAt),
-            planExpiresAt: admin.firestore.Timestamp.fromDate(planWindow.expiresAt),
-            planDurationDays: planWindow.validityDays,
-            updatedAt: new Date().toISOString(),
-          });
-
-          await syncOwnedCompanies(userId, {
-            plan,
-            subscriptionStatus: 'active',
-            billingSource: 'stripe',
-            planActivatedAt: admin.firestore.Timestamp.fromDate(planWindow.activatedAt),
-            planExpiresAt: admin.firestore.Timestamp.fromDate(planWindow.expiresAt),
-            planDurationDays: planWindow.validityDays,
+            extraUserPayload: {
+              stripeCustomerId: session.customer,
+              stripeSubscriptionId: session.subscription,
+            },
           });
 
           await registerStripeTransaction({
@@ -110,13 +83,11 @@ export async function POST(request: NextRequest) {
 
         if (!userQuery.empty) {
           const userDoc = userQuery.docs[0];
-          await userDoc.ref.update({
-            subscriptionStatus: subscription.status,
-            billingSource: 'stripe',
-            updatedAt: new Date().toISOString(),
-          });
-
-          await syncOwnedCompanies(userDoc.id, {
+          const currentUser = userDoc.data() as Record<string, unknown>;
+          const currentPlan = normalizeBillingPlan(String(currentUser.plan || subscription.metadata?.plan || 'trial'));
+          await applyBillingPlanToUserAndCompanies({
+            userId: userDoc.id,
+            requestedPlan: currentPlan,
             subscriptionStatus: subscription.status,
             billingSource: 'stripe',
           });
@@ -146,24 +117,11 @@ export async function POST(request: NextRequest) {
 
         if (!userQuery.empty) {
           const userDoc = userQuery.docs[0];
-          const planWindow = computePlanWindow('trial');
-          await userDoc.ref.update({
-            plan: 'trial',
+          await applyBillingPlanToUserAndCompanies({
+            userId: userDoc.id,
+            requestedPlan: 'trial',
             subscriptionStatus: 'canceled',
             billingSource: 'stripe',
-            planActivatedAt: admin.firestore.Timestamp.fromDate(planWindow.activatedAt),
-            planExpiresAt: admin.firestore.Timestamp.fromDate(planWindow.expiresAt),
-            planDurationDays: planWindow.validityDays,
-            updatedAt: new Date().toISOString(),
-          });
-
-          await syncOwnedCompanies(userDoc.id, {
-            plan: 'trial',
-            subscriptionStatus: 'canceled',
-            billingSource: 'stripe',
-            planActivatedAt: admin.firestore.Timestamp.fromDate(planWindow.activatedAt),
-            planExpiresAt: admin.firestore.Timestamp.fromDate(planWindow.expiresAt),
-            planDurationDays: planWindow.validityDays,
           });
 
           await registerStripeTransaction({

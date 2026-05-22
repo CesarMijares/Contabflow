@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import admin from 'firebase-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
-import { computePlanWindow, normalizeBillingPlan } from '@/lib/billing';
+import { normalizeBillingPlan } from '@/lib/billing';
+import { applyBillingPlanToUserAndCompanies } from '@/lib/billing-admin';
 import {
   getDatafastDiagnostics,
   getDatafastPaymentStatus,
@@ -44,43 +45,15 @@ async function requireMembership(companyId: string, uid: string) {
 
 async function applyDatafastPlan(transaction: Record<string, any>) {
   const requestedPlan = normalizeBillingPlan(transaction.requestedPlan);
-  const planWindow = computePlanWindow(requestedPlan);
-  const planPayload = {
-    plan: requestedPlan,
-    subscriptionStatus: 'active',
-    billingSource: 'datafast',
-    planActivatedAt: admin.firestore.Timestamp.fromDate(planWindow.activatedAt),
-    planExpiresAt: admin.firestore.Timestamp.fromDate(planWindow.expiresAt),
-    planDurationDays: planWindow.validityDays,
-    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-  };
-
-  const batch = adminDb.batch();
   const userId = String(transaction.userId || '');
   const companyId = String(transaction.companyId || '');
-  const touchedCompanies = new Set<string>();
-
-  if (userId) {
-    batch.set(adminDb.collection('users').doc(userId), planPayload, { merge: true });
-
-    const ownedCompanies = await adminDb
-      .collection('companies')
-      .where('ownerId', '==', userId)
-      .get();
-
-    ownedCompanies.docs.forEach((doc) => {
-      touchedCompanies.add(doc.id);
-      batch.set(doc.ref, planPayload, { merge: true });
-    });
-  }
-
-  if (companyId && !touchedCompanies.has(companyId)) {
-    batch.set(adminDb.collection('companies').doc(companyId), planPayload, { merge: true });
-  }
-
-  await batch.commit();
-
-  return planWindow;
+  return applyBillingPlanToUserAndCompanies({
+    userId,
+    requestedPlan,
+    subscriptionStatus: 'active',
+    billingSource: 'datafast',
+    targetCompanyId: companyId || null,
+  });
 }
 
 function extractCheckoutIdFromResourcePath(resourcePath: string) {
@@ -168,7 +141,7 @@ export async function POST(request: NextRequest) {
     const approved = isDatafastApproved(resultCode);
     const pending = isDatafastPending(resultCode);
     const alreadyApplied = Boolean(transaction.planAppliedAt);
-    let planWindow: ReturnType<typeof computePlanWindow> | null = null;
+    let planWindow: Awaited<ReturnType<typeof applyDatafastPlan>> | null = null;
 
     if (approved && !alreadyApplied) {
       planWindow = await applyDatafastPlan(transaction);

@@ -183,6 +183,12 @@ export function getDatafastDiagnostics() {
     hasMid: Boolean(config.mid),
     hasTid: Boolean(config.tid),
     missing: config.missing,
+    checklist: [
+      'DATAFAST_ENTITY_ID y token deben pertenecer al mismo ambiente.',
+      'DATAFAST_BASE_URL debe coincidir con test o producción.',
+      'DATAFAST_AUTH_FORMAT puede requerir compact o standard según el set entregado.',
+      'En fase 2 se requieren DATAFAST_MID y DATAFAST_TID.',
+    ],
   };
 }
 

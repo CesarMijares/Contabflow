@@ -651,6 +651,35 @@ describe('critical accounting API contracts', () => {
     );
   });
 
+  it('keeps manual, Stripe and Datafast billing aligned on the same plan fields', () => {
+    const billingAdmin = readFileSync('src/lib/billing-admin.ts', 'utf8');
+    const adminBilling = readFileSync('src/app/api/admin/billing/route.ts', 'utf8');
+    const stripeWebhook = readFileSync('src/app/api/stripe/webhook/route.ts', 'utf8');
+    const datafastStatus = readFileSync('src/app/api/billing/datafast/status/route.ts', 'utf8');
+    const datafastDiagnostics = readFileSync('src/lib/datafast.ts', 'utf8');
+
+    for (const field of ['plan', 'subscriptionStatus', 'billingSource', 'planActivatedAt', 'planExpiresAt', 'planDurationDays']) {
+      assert.match(billingAdmin, new RegExp(field));
+    }
+
+    assert.match(billingAdmin, /buildBillingPlanPayload/);
+    assert.match(billingAdmin, /applyBillingPlanToUserAndCompanies/);
+    assert.match(billingAdmin, /where\('ownerId', '==', userId\)/);
+    assert.match(billingAdmin, /targetCompanyId/);
+
+    assert.match(adminBilling, /applyBillingPlanToUserAndCompanies/);
+    assert.match(adminBilling, /billingSource: 'manual'/);
+    assert.match(stripeWebhook, /applyBillingPlanToUserAndCompanies/);
+    assert.match(stripeWebhook, /billingSource: 'stripe'/);
+    assert.match(datafastStatus, /applyBillingPlanToUserAndCompanies/);
+    assert.match(datafastStatus, /billingSource: 'datafast'/);
+
+    assert.match(datafastDiagnostics, /checklist/);
+    assert.match(datafastDiagnostics, /DATAFAST_AUTH_FORMAT/);
+    assert.match(datafastDiagnostics, /DATAFAST_MID/);
+    assert.match(datafastDiagnostics, /DATAFAST_TID/);
+  });
+
   it('builds Form 104 trace details excluding cancelled documents and classifying debit notes', () => {
     const details = buildForm104SourceContract({
       compras: [
