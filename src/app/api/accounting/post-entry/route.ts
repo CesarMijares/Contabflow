@@ -120,8 +120,6 @@ async function validateFiscalRules(companyId: string, entryDate: string, lines: 
 }
 
 export async function POST(request: NextRequest) {
-  console.log("=== INICIO postJournalEntry API ===");
-  
   try {
     // 1. VERIFICAR AUTENTICACIÓN
     const authHeader = request.headers.get('authorization');
@@ -201,7 +199,6 @@ export async function POST(request: NextRequest) {
       }
     });
 
-    console.log("Asiento creado:", entryRef.id);
     return NextResponse.json({ success: true, entryId: entryRef.id });
 
   } catch (error: any) {

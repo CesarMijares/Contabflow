@@ -46,7 +46,7 @@ export function FiscalSignatureSection({ firma, setFirma, logoPreviewUrl, logoRe
                         ? amb === 'produccion' ? 'text-green-800' : 'text-blue-800'
                         : 'text-gray-700'
                     }`}>
-                      {amb === 'pruebas' ? 'ðŸ§ª Pruebas' : 'ðŸš€ Producción'}
+                      {amb === 'pruebas' ? 'Pruebas' : 'Producción'}
                     </p>
                     <p className="text-xs text-gray-500 mt-0.5">
                       {amb === 'pruebas' ? 'Sin validez fiscal · desarrollo' : 'Comprobantes válidos SRI'}
@@ -232,7 +232,7 @@ export function FiscalSignatureSection({ firma, setFirma, logoPreviewUrl, logoRe
                           ? 'border-blue-500 bg-blue-50 text-blue-700'
                           : 'border-gray-200 text-gray-500 hover:border-gray-300'
                       }`}>
-                      {t === 'archivo' ? 'ðŸ“ Archivo (.p12)' : 'ðŸ”‘ Token'}
+                      {t === 'archivo' ? 'Archivo (.p12)' : 'Token'}
                     </button>
                   ))}
                 </div>

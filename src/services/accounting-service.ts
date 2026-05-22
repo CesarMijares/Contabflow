@@ -37,33 +37,22 @@ export async function postJournalEntry(data: JournalEntryData) {
   }
   
   const token = await user.getIdToken();
-  
-  try {
-    console.log('🔵 Llamando a API /api/accounting/post-entry con:', data);
-    
-    const response = await fetch('/api/accounting/post-entry', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`,
-      },
-      body: JSON.stringify(data),
-    });
-    
-    if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.error || 'Error al registrar el asiento contable');
-    }
-    
-    const result = await response.json();
-    console.log('✅ Asiento contable creado:', result);
-    
-    return result;
-    
-  } catch (error: any) {
-    console.error("❌ Error al registrar asiento:", error);
-    throw error;
+
+  const response = await fetch('/api/accounting/post-entry', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json();
+    throw new Error(errorData.error || 'Error al registrar el asiento contable');
   }
+
+  return response.json();
 }
 
 /**
@@ -78,33 +67,22 @@ export async function reverseJournalEntry(data: ReverseEntryData) {
   }
   
   const token = await user.getIdToken();
-  
-  try {
-    console.log('🔵 Llamando a API /api/accounting/reverse-entry con:', data);
-    
-    const response = await fetch('/api/accounting/reverse-entry', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`,
-      },
-      body: JSON.stringify(data),
-    });
-    
-    if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.error || 'Error al revertir el asiento');
-    }
-    
-    const result = await response.json();
-    console.log('✅ Asiento revertido:', result);
-    
-    return result;
-    
-  } catch (error: any) {
-    console.error("❌ Error al revertir asiento:", error);
-    throw error;
+
+  const response = await fetch('/api/accounting/reverse-entry', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json();
+    throw new Error(errorData.error || 'Error al revertir el asiento');
   }
+
+  return response.json();
 }
 
 export async function saveJournalDraft(data: JournalEntryData, draftId?: string) {

@@ -68,8 +68,6 @@ export async function POST(request: NextRequest) {
             amount: typeof session.amount_total === 'number' ? session.amount_total / 100 : 0,
             currency: session.currency || 'usd',
           });
-
-          console.log(`Usuario ${userId} actualizado al plan ${plan}`);
         }
         break;
       }
