@@ -6,4 +6,8 @@
     <AssemblyName>ContabFlow.ScannerAgent</AssemblyName>
     <RootNamespace>ContabFlow.ScannerAgent</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <Content Remove="dist\**" />
+    <None Remove="dist\**" />
+  </ItemGroup>
 </Project>

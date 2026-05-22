@@ -47,6 +47,7 @@ next-env.d.ts
 **/bin/
 **/obj/
 tools/contabflow-scanner-agent/dist/
+tools/contabflow-scanner-agent/CAB*.TMP
 
 # Firebase
 serviceAccountKey.json

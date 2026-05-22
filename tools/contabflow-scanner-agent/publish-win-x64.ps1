@@ -1,9 +1,31 @@
+param(
+  [string]$OutputDir
+)
+
 $ErrorActionPreference = "Stop"
 
 $projectDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$outputDir = Join-Path $projectDir "dist\win-x64"
+$outputDir = if ($OutputDir) { $OutputDir } else { Join-Path $projectDir "dist\publish\win-x64" }
 
 Set-Location $projectDir
+
+if (Test-Path -LiteralPath $outputDir) {
+  Get-ChildItem -LiteralPath $outputDir -Recurse -Force -ErrorAction SilentlyContinue |
+    ForEach-Object {
+      try {
+        $_.Attributes = [System.IO.FileAttributes]::Normal
+      } catch {
+        Write-Warning "No se pudo limpiar atributos en $($_.FullName): $($_.Exception.Message)"
+      }
+    }
+  try {
+    (Get-Item -LiteralPath $outputDir -Force).Attributes = [System.IO.FileAttributes]::Normal
+  } catch {
+    Write-Warning "No se pudo limpiar atributos en ${outputDir}: $($_.Exception.Message)"
+  }
+  Remove-Item -LiteralPath $outputDir -Recurse -Force
+}
+New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
 
 dotnet publish ".\ContabFlow.ScannerAgent.csproj" `
   --configuration Release `

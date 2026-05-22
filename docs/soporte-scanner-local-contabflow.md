@@ -8,8 +8,9 @@ El agente local permite que el navegador escanee documentos desde Windows usando
 
 ## Archivos de entrega
 
-- `ContabFlowScannerAgentSetup.exe`: instalador recomendado para cliente no tecnico.
-- `ContabFlowScannerAgentSetup.zip`: respaldo para soporte tecnico.
+- `ContabFlowScannerAgentSetup-YYYYMMDD-HHMMSS.exe`: instalador recomendado para cliente no tecnico.
+- `ContabFlowScannerAgentSetup-YYYYMMDD-HHMMSS.zip`: respaldo para soporte tecnico.
+- `ContabFlowScannerAgentSetup-YYYYMMDD-HHMMSS.manifest.json`: evidencia del paquete generado, origenes permitidos y fecha de generacion.
 - `docs/guia-instalacion-agente-scanner-contabflow.md`: guia de instalacion.
 
 ## Instalacion asistida
@@ -38,6 +39,7 @@ http://127.0.0.1:4567/devices
 - agente activo
 - scanner detectado
 - CORS valido
+- ultima prueba tecnica con fecha, origen probado y endpoint local
 
 ## Prueba desde produccion
 
@@ -69,6 +71,24 @@ Si CORS falla, el instalador fue generado con un origen incorrecto o el usuario 
 | CORS invalido | Dominio no permitido | Regenerar instalador con `AllowedOrigins` correcto |
 | Escanea pero no sube | Archivo muy grande o sesion vencida | Reducir resolucion o iniciar sesion otra vez |
 | Windows bloquea tarea programada | Restriccion del equipo | El instalador usa fallback `HKCU Run` |
+
+## Prueba funcional en formularios
+
+Compras:
+
+1. Entrar en `Compras`.
+2. En `Proveedor y documento`, usar `Adjuntar imagen/PDF` para validar un PDF manual.
+3. Usar `Escanear desde equipo` para generar una imagen desde el scanner.
+4. Confirmar que la imagen queda en vista previa y que el OCR se ejecuta para imagenes.
+5. Guardar la compra y abrir el detalle para confirmar que el documento queda vinculado.
+
+Facturacion:
+
+1. Entrar en `Fact. Electronica`.
+2. Crear una factura nueva.
+3. En `Documento fuente`, validar carga manual de imagen/PDF.
+4. Usar `Escanear desde equipo` y confirmar que el documento escaneado queda como respaldo.
+5. Guardar borrador o factura y verificar que el documento fuente queda enviado por API segura.
 
 ## Pendientes operativos
 

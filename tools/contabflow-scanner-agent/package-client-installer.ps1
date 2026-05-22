@@ -8,19 +8,19 @@ $ErrorActionPreference = "Stop"
 
 $projectDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $publishScript = Join-Path $projectDir "publish-win-x64.ps1"
-$publishDir = Join-Path $projectDir "dist\win-x64"
 $clientDistDir = Join-Path $projectDir "dist\client"
-$stagingDir = Join-Path $clientDistDir "staging"
-$installerPath = Join-Path $clientDistDir "$OutputName.exe"
-$zipPath = Join-Path $clientDistDir "$OutputName.zip"
-$sedPath = Join-Path $clientDistDir "$OutputName.sed"
+$packageStamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$publishDir = Join-Path $projectDir "dist\publish\win-x64-$packageStamp"
+$stagingDir = Join-Path $clientDistDir "staging-$packageStamp"
+$packageFileBase = "$OutputName-$packageStamp"
+$installerPath = Join-Path $clientDistDir "$packageFileBase.exe"
+$zipPath = Join-Path $clientDistDir "$packageFileBase.zip"
+$sedPath = Join-Path $clientDistDir "$packageFileBase.sed"
+$manifestPath = Join-Path $clientDistDir "$packageFileBase.manifest.json"
 $iexpressPath = Join-Path $env:WINDIR "System32\iexpress.exe"
 
-& $publishScript
+& $publishScript -OutputDir $publishDir
 
-if (Test-Path -LiteralPath $stagingDir) {
-  Remove-Item -LiteralPath $stagingDir -Recurse -Force
-}
 Get-ChildItem -LiteralPath $projectDir -Filter "CAB*.TMP" -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 Get-ChildItem -LiteralPath $clientDistDir -Filter "*.TMP" -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 Get-ChildItem -LiteralPath $clientDistDir -Filter "~$OutputName.*" -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
@@ -29,6 +29,18 @@ New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
 New-Item -ItemType Directory -Path $clientDistDir -Force | Out-Null
 
 Get-ChildItem -LiteralPath $publishDir -File | Copy-Item -Destination $stagingDir -Force
+
+$packageManifest = [ordered]@{
+  packageName = $OutputName
+  generatedAt = (Get-Date).ToUniversalTime().ToString("o")
+  listenUrl = $ListenUrl
+  allowedOrigins = $AllowedOrigins
+  outputs = @(
+    "$packageFileBase.exe",
+    "$packageFileBase.zip"
+  )
+}
+$packageManifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
 
 $installerScript = @'
 $ErrorActionPreference = "Stop"
@@ -190,10 +202,20 @@ if (Test-Path -LiteralPath $installerPath) {
   Remove-Item -LiteralPath $installerPath -Force
 }
 
-& $iexpressPath /N /Q $sedPath
+$iexpressProcess = Start-Process -FilePath $iexpressPath -ArgumentList @("/N", "/Q", $sedPath) -PassThru -WindowStyle Hidden
+$iexpressCompleted = $iexpressProcess.WaitForExit(120000)
 
-if ($LASTEXITCODE -ne 0) {
-  throw "IExpress fallo con codigo $LASTEXITCODE"
+if (-not $iexpressCompleted) {
+  try {
+    $iexpressProcess.Kill()
+  } catch {
+    Write-Warning "No se pudo detener IExpress despues del timeout: $($_.Exception.Message)"
+  }
+  throw "IExpress no termino en 120 segundos. Se genero ZIP de respaldo en: $zipPath"
+}
+
+if ($iexpressProcess.ExitCode -ne 0) {
+  throw "IExpress fallo con codigo $($iexpressProcess.ExitCode)"
 }
 
 if (!(Test-Path -LiteralPath $installerPath)) {
@@ -202,4 +224,5 @@ if (!(Test-Path -LiteralPath $installerPath)) {
 
 Write-Host "Instalador EXE: $installerPath"
 Write-Host "Paquete ZIP: $zipPath"
+Write-Host "Manifest: $manifestPath"
 Write-Host "AllowedOrigins: $AllowedOrigins"

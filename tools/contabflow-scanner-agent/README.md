@@ -34,7 +34,7 @@ cd tools\contabflow-scanner-agent
 El ejecutable queda en:
 
 ```text
-tools\contabflow-scanner-agent\dist\win-x64
+tools\contabflow-scanner-agent\dist\publish\win-x64
 ```
 
 ## Crear instalador para cliente
@@ -49,8 +49,9 @@ cd tools\contabflow-scanner-agent
 Salida:
 
 ```text
-tools\contabflow-scanner-agent\dist\client\ContabFlowScannerAgentSetup.exe
-tools\contabflow-scanner-agent\dist\client\ContabFlowScannerAgentSetup.zip
+tools\contabflow-scanner-agent\dist\client\ContabFlowScannerAgentSetup-YYYYMMDD-HHMMSS.exe
+tools\contabflow-scanner-agent\dist\client\ContabFlowScannerAgentSetup-YYYYMMDD-HHMMSS.zip
+tools\contabflow-scanner-agent\dist\client\ContabFlowScannerAgentSetup-YYYYMMDD-HHMMSS.manifest.json
 ```
 
 Cuando exista el dominio real de produccion, generar el instalador asi:
