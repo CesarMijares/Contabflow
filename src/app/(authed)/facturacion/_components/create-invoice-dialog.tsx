@@ -50,14 +50,14 @@ export function CreateInvoiceDialog({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="flex max-h-[calc(100vh-16px)] w-[calc(100vw-16px)] max-w-7xl flex-col overflow-hidden p-0 sm:max-h-[calc(100vh-48px)] sm:w-[calc(100vw-48px)]">
           <DialogHeader className="shrink-0 px-4 pb-4 pt-5 sm:px-6 sm:pt-6">
-            <DialogTitle className="font-headline text-2xl">Nueva Factura</DialogTitle>
+            <DialogTitle className="font-headline text-xl sm:text-2xl">Nueva Factura</DialogTitle>
             <DialogDescription>
               Guarda una factura real en la base de datos. La emisión al SRI queda fuera de esta pantalla hasta tener backend dedicado.
             </DialogDescription>
           </DialogHeader>
 
           <div className="flex-1 overflow-y-auto px-4 pb-4 sm:px-6 sm:pb-6">
-            <div className="grid grid-cols-1 gap-8 md:grid-cols-5">
+            <div className="grid grid-cols-1 gap-4 lg:gap-8 md:grid-cols-5">
               <div className="space-y-4 md:col-span-3">
                 <Card className="overflow-hidden border-blue-100">
                   <CardHeader className="border-b border-blue-100 bg-blue-50/70">
@@ -68,7 +68,7 @@ export function CreateInvoiceDialog({
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="overflow-x-auto rounded-md border">
-                      <Table className="min-w-[1050px]">
+                      <Table className="min-w-[980px]">
                         <TableHeader>
                           <TableRow>
                             <TableHead className="w-[240px]">Producto</TableHead>
@@ -351,14 +351,14 @@ export function CreateInvoiceDialog({
             </div>
           </div>
 
-          <DialogFooter className="shrink-0 border-t bg-background px-4 py-4 sm:px-6">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <DialogFooter className="shrink-0 flex-col-reverse gap-2 border-t bg-background px-4 py-4 sm:flex-row sm:px-6">
+            <Button variant="outline" className="w-full sm:w-auto" onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>
             <Button
               onClick={handleSave}
               disabled={isSaving || !activeCompanyId}
-              className="bg-[#1e61f0] hover:bg-[#1e61f0]/90"
+              className="w-full bg-[#1e61f0] hover:bg-[#1e61f0]/90 sm:w-auto"
             >
               {isSaving ? (
                 <>

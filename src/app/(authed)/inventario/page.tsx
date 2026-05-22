@@ -615,7 +615,7 @@ export default function ProductosServiciosPage() {
 
       {confirmCategoriaElim && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-xl">
+          <div className="max-h-[calc(100vh-16px)] w-[calc(100vw-16px)] max-w-sm overflow-y-auto rounded-2xl bg-white p-6 text-center shadow-xl">
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-100">
               <Trash2 className="h-6 w-6 text-red-600" />
             </div>
@@ -640,7 +640,7 @@ export default function ProductosServiciosPage() {
 
       {confirmElim && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-xl">
+          <div className="max-h-[calc(100vh-16px)] w-[calc(100vw-16px)] max-w-sm overflow-y-auto rounded-2xl bg-white p-6 text-center shadow-xl">
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-100">
               <Trash2 className="h-6 w-6 text-red-600" />
             </div>

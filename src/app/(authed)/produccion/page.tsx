@@ -489,21 +489,21 @@ export default function ProduccionPage() {
 
   return (
     <div className="flex h-full flex-col bg-background">
-      <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-6">
+      <header className="flex min-h-16 shrink-0 items-center justify-between border-b bg-card px-4 py-3 sm:px-6">
         <div className="flex items-center gap-4">
           <SidebarTrigger className="md:hidden" />
           <div className="flex flex-col">
             <h1 className="font-headline text-2xl font-semibold text-foreground">
               Produccion
             </h1>
-            <p className="text-sm text-muted-foreground">
+            <p className="max-w-4xl text-sm text-muted-foreground">
               Registra ordenes reales, calcula costos por conversion de unidades y contabiliza solo cuando el plan de cuentas lo permite.
             </p>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto p-6">
+      <main className="flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="mx-auto max-w-7xl space-y-6">
           <div className="grid gap-4 md:grid-cols-4">
             <Card>
@@ -670,7 +670,7 @@ export default function ProduccionPage() {
                   </div>
 
                   <div className="overflow-x-auto rounded-md border">
-                    <Table>
+                    <Table className="min-w-[920px]">
                       <TableHeader>
                         <TableRow>
                           <TableHead className="min-w-[280px]">Material</TableHead>
@@ -912,7 +912,7 @@ export default function ProduccionPage() {
                 <div className="py-10 text-center text-muted-foreground">Cargando ordenes...</div>
               ) : orders.length > 0 ? (
                 <div className="overflow-x-auto rounded-md border">
-                  <Table>
+                  <Table className="min-w-[1080px]">
                     <TableHeader>
                       <TableRow>
                         <TableHead>Orden</TableHead>

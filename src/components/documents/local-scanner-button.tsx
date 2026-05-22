@@ -103,7 +103,7 @@ export function LocalScannerButton({ documentType, disabled, onScanned }: LocalS
       </Button>
 
       <Dialog open={isScannerDialogOpen} onOpenChange={setIsScannerDialogOpen}>
-        <DialogContent className="max-w-md rounded-[6px]">
+        <DialogContent className="max-h-[calc(100vh-16px)] w-[calc(100vw-16px)] max-w-md overflow-y-auto rounded-[6px]">
           <DialogHeader>
             <DialogTitle>Scanner detectado</DialogTitle>
             <DialogDescription>
@@ -143,11 +143,11 @@ export function LocalScannerButton({ documentType, disabled, onScanned }: LocalS
             )}
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button
               type="button"
               variant="outline"
-              className="rounded-[3px]"
+              className="w-full rounded-[3px] sm:w-auto"
               disabled={isScanning}
               onClick={() => setIsScannerDialogOpen(false)}
             >
@@ -155,7 +155,7 @@ export function LocalScannerButton({ documentType, disabled, onScanned }: LocalS
             </Button>
             <Button
               type="button"
-              className="rounded-[3px] bg-blue-600 hover:bg-blue-700"
+              className="w-full rounded-[3px] bg-blue-600 hover:bg-blue-700 sm:w-auto"
               disabled={isScanning}
               onClick={() => void handleScan()}
             >

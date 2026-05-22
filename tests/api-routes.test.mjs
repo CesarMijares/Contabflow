@@ -1133,4 +1133,50 @@ describe('production security and observability contracts', () => {
     assert.match(landingLayout, /NEXT_PUBLIC_GA_MEASUREMENT_ID/);
     assert.match(landingLayout, /googletagmanager\.com/);
   });
+
+  it('keeps large operational dialogs responsive on laptop and mobile viewports', () => {
+    const invoiceDialog = readFileSync('src/app/(authed)/facturacion/_components/create-invoice-dialog.tsx', 'utf8');
+    const purchaseDetailDialog = readFileSync('src/app/(authed)/compras/_components/purchase-detail-dialog.tsx', 'utf8');
+    const inventoryProductDialog = readFileSync('src/app/(authed)/inventario/_components/inventory-product-dialog.tsx', 'utf8');
+    const inventoryImportDialog = readFileSync('src/app/(authed)/inventario/_components/inventory-import-dialog.tsx', 'utf8');
+    const inventoryCategoryDialog = readFileSync('src/app/(authed)/inventario/_components/inventory-category-dialog.tsx', 'utf8');
+    const inventoryPage = readFileSync('src/app/(authed)/inventario/page.tsx', 'utf8');
+    const productionPage = readFileSync('src/app/(authed)/produccion/page.tsx', 'utf8');
+    const datafastCheckout = readFileSync('src/components/billing/datafast-test-checkout.tsx', 'utf8');
+    const datafastResult = readFileSync('src/components/billing/datafast-result.tsx', 'utf8');
+    const scannerButton = readFileSync('src/components/documents/local-scanner-button.tsx', 'utf8');
+
+    assert.match(invoiceDialog, /w-\[calc\(100vw-16px\)\]/);
+    assert.match(invoiceDialog, /max-h-\[calc\(100vh-16px\)\]/);
+    assert.match(invoiceDialog, /overflow-hidden/);
+    assert.match(invoiceDialog, /overflow-y-auto/);
+    assert.match(invoiceDialog, /min-w-\[980px\]/);
+    assert.match(invoiceDialog, /flex-col-reverse/);
+
+    assert.match(purchaseDetailDialog, /w-\[calc\(100vw-16px\)\]/);
+    assert.match(purchaseDetailDialog, /overflow-y-auto/);
+    assert.match(purchaseDetailDialog, /min-w-\[760px\]/);
+    assert.match(purchaseDetailDialog, /min-w-\[560px\]/);
+
+    for (const source of [inventoryProductDialog, inventoryImportDialog, inventoryCategoryDialog]) {
+      assert.match(source, /max-h-\[calc\(100vh-16px\)\]/);
+      assert.match(source, /w-full/);
+      assert.match(source, /overflow-y-auto/);
+    }
+    assert.match(inventoryPage, /w-\[calc\(100vw-16px\)\]/);
+
+    assert.match(productionPage, /min-h-16/);
+    assert.match(productionPage, /p-4 sm:p-6/);
+    assert.match(productionPage, /min-w-\[920px\]/);
+    assert.match(productionPage, /min-w-\[1080px\]/);
+
+    assert.match(datafastCheckout, /grid-cols-\[minmax\(0,1fr\)_320px\]/);
+    assert.match(datafastCheckout, /overflow-x-auto/);
+    assert.match(datafastResult, /sm:grid-cols-2/);
+
+    assert.match(scannerButton, /w-\[calc\(100vw-16px\)\]/);
+    assert.match(scannerButton, /max-h-\[calc\(100vh-16px\)\]/);
+    assert.match(scannerButton, /flex-col-reverse/);
+    assert.match(scannerButton, /sm:w-auto/);
+  });
 });

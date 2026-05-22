@@ -264,7 +264,7 @@ export function DatafastTestCheckout() {
             </AlertDescription>
           </Alert>
         ) : checkout ? (
-          <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
             <Card>
               <CardHeader>
                 <div className="flex items-start justify-between gap-4">
@@ -278,14 +278,14 @@ export function DatafastTestCheckout() {
                 </div>
               </CardHeader>
               <CardContent>
-                <div className="rounded-lg border bg-white p-4">
+                <div className="overflow-x-auto rounded-lg border bg-white p-3 sm:p-4">
                   <form
                     action={checkout.shopperResultUrl}
                     className="paymentWidgets"
                     data-brands="VISA MASTER DINERS DISCOVER AMEX"
                   />
                 </div>
-                <div className="mt-4 rounded-md bg-slate-50 p-3 text-xs text-slate-600">
+                <div className="mt-4 break-words rounded-md bg-slate-50 p-3 text-xs text-slate-600">
                   Al continuar aceptas las condiciones comerciales de ContabFlow. Revisa{' '}
                   <Link href="/terminos" className="font-medium text-blue-700 hover:underline">
                     terminos

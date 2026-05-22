@@ -203,7 +203,7 @@ export function PurchaseDetailDialog({
 
         {compra && taxImpact && (
           <div className="space-y-6">
-            <div className="grid gap-6 lg:grid-cols-[340px_1fr]">
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
               <div className="space-y-4">
                 <div className="rounded-md border p-4">
                   <p className="text-sm text-muted-foreground">Factura / referencia</p>
@@ -332,8 +332,8 @@ export function PurchaseDetailDialog({
               </div>
 
               <div className="space-y-4">
-                <div className="rounded-md border">
-                  <Table>
+                <div className="overflow-x-auto rounded-md border">
+                  <Table className="min-w-[760px]">
                     <TableHeader>
                       <TableRow>
                         <TableHead>Producto</TableHead>
@@ -419,8 +419,8 @@ export function PurchaseDetailDialog({
                     {compra.accountingStatus || 'pendiente'}
                   </Badge>
                 </div>
-                <div className="mt-4 overflow-hidden rounded-md border">
-                  <Table>
+                <div className="mt-4 overflow-x-auto rounded-md border">
+                  <Table className="min-w-[560px]">
                     <TableHeader>
                       <TableRow>
                         <TableHead>Cuenta</TableHead>

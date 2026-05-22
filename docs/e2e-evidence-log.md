@@ -55,10 +55,21 @@ Cobertura agregada para el punto 2:
 - Venta/factura/asiento/CxC/cobro/reverso/impacto Formulario 104.
 - Reportes contables: diario, mayor por cuenta, balance de comprobacion, estado de resultados y balance general sobre movimientos publicados, excluyendo borradores.
 
+Fecha: 2026-05-21
+Comando: `npm run test:accounting`
+Resultado: 41 pruebas aprobadas, 0 fallidas.
+
+Cobertura agregada para el punto 3:
+
+- Verificacion estatica de clases responsive en modales grandes: compras, facturacion, inventario, Datafast y scanner.
+- Verificacion estatica de tablas anchas en produccion con scroll horizontal controlado.
+- Confirmacion de alto maximo de viewport, scroll interno y botones apilados en mobile donde aplica.
+
 Pendiente manual:
 
 - Ejecutar los mismos flujos con datos reales desde la UI y adjuntar capturas/documentos en la tabla superior.
 - Confirmar que los IDs de documentos creados en Firebase coincidan con los asientos generados y las fichas CxP/CxC.
+- Revisar visualmente modales grandes en navegador con viewport laptop y movil antes de cerrar release.
 
 ## Cierre
 

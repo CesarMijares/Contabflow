@@ -240,7 +240,7 @@ export function DatafastResult() {
                 <p className="font-medium">{status.resultDescription || 'Sin descripción del gateway.'}</p>
               </div>
 
-              <div className="grid gap-3 text-sm md:grid-cols-2">
+              <div className="grid gap-3 text-sm sm:grid-cols-2">
                 <div className="rounded-md bg-muted/60 p-3">
                   <p className="text-muted-foreground">Monto</p>
                   <p className="font-semibold">{formatMoney(status.amount)}</p>
