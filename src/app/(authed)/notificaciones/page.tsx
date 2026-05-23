@@ -46,6 +46,14 @@ function severityClasses(severity?: string) {
   }
 }
 
+function notifyHeaderRead(notificationIds: string[]) {
+  window.dispatchEvent(
+    new CustomEvent('contabflow:notifications-read', {
+      detail: { notificationIds },
+    })
+  );
+}
+
 export default function NotificacionesPage() {
   const { user, userProfile } = useAuth();
   const [notifications, setNotifications] = useState<CompanyNotification[]>([]);
@@ -96,7 +104,7 @@ export default function NotificacionesPage() {
     if (!userProfile?.activeCompanyId || !user) return;
 
     const token = await user.getIdToken();
-    await fetch('/api/notificaciones/read', {
+    const response = await fetch('/api/notificaciones/read', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -107,6 +115,8 @@ export default function NotificacionesPage() {
         notificationId,
       }),
     });
+    if (!response.ok) return;
+
     setNotifications((current) =>
       current.map((notification) =>
         notification.id === notificationId
@@ -117,13 +127,15 @@ export default function NotificacionesPage() {
           : notification
       )
     );
+    notifyHeaderRead([notificationId]);
   };
 
   const markAllRead = async () => {
     if (!userProfile?.activeCompanyId || !user || unreadNotifications.length === 0) return;
 
     const token = await user.getIdToken();
-    await fetch('/api/notificaciones/read', {
+    const notificationIds = unreadNotifications.map((notification) => notification.id);
+    const response = await fetch('/api/notificaciones/read', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -131,10 +143,12 @@ export default function NotificacionesPage() {
       },
       body: JSON.stringify({
         companyId: userProfile.activeCompanyId,
-        notificationIds: unreadNotifications.map((notification) => notification.id),
+        notificationIds,
       }),
     });
-    const unreadIds = new Set(unreadNotifications.map((notification) => notification.id));
+    if (!response.ok) return;
+
+    const unreadIds = new Set(notificationIds);
     setNotifications((current) =>
       current.map((notification) =>
         unreadIds.has(notification.id)
@@ -145,6 +159,7 @@ export default function NotificacionesPage() {
           : notification
       )
     );
+    notifyHeaderRead(notificationIds);
   };
 
   return (

@@ -92,34 +92,6 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
 
   const remainingPlanDays = getRemainingPlanDays(company?.planExpiresAt);
   const planExpired = isPlanExpired(company?.planExpiresAt);
-  const fallbackPlanNotifications = useMemo(() => {
-    if (isCompanyLoading || !company?.planExpiresAt) return [];
-
-    if (planExpired) {
-      return [
-        {
-          title: 'Plan vencido',
-          description: `Tu plan vencio el ${formatPlanDate(company.planExpiresAt)}.`,
-          href: '/pricing',
-        },
-      ];
-    }
-
-    if (remainingPlanDays !== null && [7, 3, 1].includes(remainingPlanDays)) {
-      return [
-        {
-          title: 'Tu plan está por vencer',
-          description:
-            remainingPlanDays === 1
-              ? 'Tu plan vence manana.'
-              : `Tu plan vence en ${remainingPlanDays} días.`,
-          href: '/pricing',
-        },
-      ];
-    }
-
-    return [];
-  }, [company?.planExpiresAt, isCompanyLoading, planExpired, remainingPlanDays]);
   const unreadStoredNotifications = useMemo(
     () =>
       (storedNotifications ?? []).filter(
@@ -129,8 +101,33 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
       ),
     [storedNotifications, user?.uid]
   );
-  const notificationItems =
-    unreadStoredNotifications.length > 0 ? unreadStoredNotifications : fallbackPlanNotifications;
+  const notificationItems = unreadStoredNotifications;
+
+  useEffect(() => {
+    const handleNotificationsRead = (event: Event) => {
+      if (!user?.uid) return;
+
+      const detail = (event as CustomEvent<{ notificationIds?: string[] }>).detail;
+      const notificationIds = new Set((detail?.notificationIds ?? []).filter(Boolean));
+      if (notificationIds.size === 0) return;
+
+      setStoredNotifications((current) =>
+        current.map((notification) =>
+          notificationIds.has(notification.id)
+            ? {
+                ...notification,
+                readBy: Array.from(new Set([...(notification.readBy ?? []), user.uid])),
+              }
+            : notification
+        )
+      );
+    };
+
+    window.addEventListener('contabflow:notifications-read', handleNotificationsRead);
+    return () => {
+      window.removeEventListener('contabflow:notifications-read', handleNotificationsRead);
+    };
+  }, [user?.uid]);
 
   const markNotificationRead = async (notificationId?: string) => {
     if (!userProfile?.activeCompanyId || !user || !notificationId) return;
@@ -259,7 +256,7 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
                   <div className={planExpired ? 'text-red-600' : 'text-muted-foreground'}>
                     {planExpired
                       ? `Vencido el ${formatPlanDate(company.planExpiresAt)}`
-                      : `Vence ${formatPlanDate(company.planExpiresAt)}${remainingPlanDays !== null ? ` - ${remainingPlanDays} dias` : ''}`}
+                      : `Vence ${formatPlanDate(company.planExpiresAt)}${remainingPlanDays !== null ? ` - ${remainingPlanDays} días` : ''}`}
                   </div>
                 ) : null}
               </div>
@@ -294,11 +291,11 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
                     </div>
                   ) : (
                     notificationItems.map((notification) => (
-                      <DropdownMenuItem key={'id' in notification ? notification.id : notification.title} asChild>
+                      <DropdownMenuItem key={notification.id} asChild>
                         <Link
                           href={notification.href || '/pricing'}
                           className="flex flex-col items-start gap-1"
-                          onClick={() => void markNotificationRead('id' in notification ? notification.id : undefined)}
+                          onClick={() => void markNotificationRead(notification.id)}
                         >
                           <div className="font-semibold">{notification.title}</div>
                           <div className="text-xs text-muted-foreground">
@@ -333,17 +330,17 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
                       <div>
                         <h2 className="text-xl font-semibold text-foreground">Acceso bloqueado</h2>
                         <p className="text-sm text-muted-foreground">
-                          No puedes usar este modulo con la configuracion actual de tu empresa.
+                          No puedes usar este módulo con la configuración actual de tu empresa.
                         </p>
                       </div>
                     </div>
 
                     <div className="space-y-3 rounded-lg bg-muted/50 p-4 text-sm">
                       <p className="text-foreground">
-                        <span className="font-semibold">Modulo:</span> {access.rule.label}
+                        <span className="font-semibold">Módulo:</span> {access.rule.label}
                       </p>
                       <p className="text-foreground">
-                        <span className="font-semibold">Plan minimo:</span> {formatPlanName(access.rule.minPlan)}
+                        <span className="font-semibold">Plan mínimo:</span> {formatPlanName(access.rule.minPlan)}
                       </p>
                       <p className="text-foreground">
                         <span className="font-semibold">Motivo:</span> {access.reason}
