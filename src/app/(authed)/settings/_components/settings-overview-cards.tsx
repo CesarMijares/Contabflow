@@ -69,7 +69,7 @@ export function SettingsOverviewCards({
         </CardContent>
       </Card>
 
-      <Card>
+      <Card id="perfil-usuario">
         <CardHeader className="flex-row items-center gap-3 space-y-0">
           <User className="h-6 w-6" />
           <div>

@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+import { ChevronDown, LogOut, Settings, User as UserIcon } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,7 +14,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useAuth } from '@/contexts/auth-context';
-import { LogOut, User as UserIcon, Settings, ChevronDown } from 'lucide-react';
 
 export function UserNav() {
   const { user, userProfile, logout } = useAuth();
@@ -41,21 +42,23 @@ export function UserNav() {
         <DropdownMenuLabel className="font-normal">
           <div className="flex flex-col space-y-1">
             <p className="text-sm font-medium leading-none">{user.displayName || 'Usuario'}</p>
-            <p className="text-xs leading-none text-muted-foreground">
-              {user.email}
-            </p>
+            <p className="text-xs leading-none text-muted-foreground">{user.email}</p>
           </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <DropdownMenuLabel>Mi Cuenta</DropdownMenuLabel>
-          <DropdownMenuItem>
-            <UserIcon />
-            Perfil
+          <DropdownMenuItem asChild>
+            <Link href="/settings#perfil-usuario">
+              <UserIcon />
+              Perfil
+            </Link>
           </DropdownMenuItem>
-          <DropdownMenuItem>
-            <Settings />
-            Configuración
+          <DropdownMenuItem asChild>
+            <Link href="/settings">
+              <Settings />
+              Configuración
+            </Link>
           </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />

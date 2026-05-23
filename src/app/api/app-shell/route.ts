@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { buildOperationalNotifications, type StoredNotificationState } from '@/lib/notifications-admin';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -45,6 +46,35 @@ export async function GET(request: NextRequest) {
 
     const company = companySnap.data() ?? {};
 
+    const storedNotifications = notificationsSnap.docs.map((docSnap) => {
+      const data = docSnap.data();
+      return {
+        id: docSnap.id,
+        title: clean(data.title),
+        description: clean(data.description),
+        href: clean(data.href) || null,
+        severity: clean(data.severity) || 'info',
+        isActive: data.isActive !== false,
+        readBy: Array.isArray(data.readBy) ? data.readBy.map(clean).filter(Boolean) : [],
+        createdAt: serializeTimestamp(data.createdAt),
+      };
+    });
+    const storedById = new Map<string, StoredNotificationState>(
+      storedNotifications.map((notification) => [
+        notification.id,
+        { isActive: notification.isActive, readBy: notification.readBy },
+      ])
+    );
+    const operationalNotifications = await buildOperationalNotifications({
+      companyRef,
+      company,
+      storedById,
+    });
+
+    const notifications = [...operationalNotifications, ...storedNotifications]
+      .filter((notification) => notification.isActive !== false)
+      .slice(0, 10);
+
     return NextResponse.json({
       company: {
         id: companySnap.id,
@@ -56,17 +86,7 @@ export async function GET(request: NextRequest) {
         planExpiresAt: serializeTimestamp(company.planExpiresAt),
         subscriptionStatus: clean(company.subscriptionStatus) || 'trialing',
       },
-      notifications: notificationsSnap.docs.map((docSnap) => {
-        const data = docSnap.data();
-        return {
-          id: docSnap.id,
-          title: clean(data.title),
-          description: clean(data.description),
-          href: clean(data.href) || null,
-          isActive: data.isActive !== false,
-          readBy: Array.isArray(data.readBy) ? data.readBy.map(clean).filter(Boolean) : [],
-        };
-      }),
+      notifications,
     });
   } catch (error: any) {
     return NextResponse.json(
