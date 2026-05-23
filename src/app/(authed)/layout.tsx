@@ -16,6 +16,7 @@ import { LockScreen } from '@/components/auth/lock-screen';
 import { MainSidebar } from '@/components/layout/main-sidebar';
 import { UserNav } from '@/components/layout/user-nav';
 import { InteractiveTour } from '@/components/onboarding/interactive-tour';
+import { LegalAcceptanceDialog } from '@/components/legal/legal-acceptance-dialog';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SidebarProvider } from '@/components/ui/sidebar';
@@ -27,6 +28,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { LEGAL_DOCUMENTS } from '@/lib/legal';
 
 type Company = {
   id: string;
@@ -51,7 +53,7 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
   const [tourOpenSignal, setTourOpenSignal] = useState(0);
   const pathname = usePathname();
 
-  const { user, userProfile } = useAuth();
+  const { user, userProfile, refreshUserProfile } = useAuth();
   const { access, isLoading: isAccessLoading } = useCompanyAccess(pathname);
   const [company, setCompany] = useState<Company | null>(null);
   const [storedNotifications, setStoredNotifications] = useState<CompanyNotification[]>([]);
@@ -102,6 +104,12 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
     [storedNotifications, user?.uid]
   );
   const notificationItems = unreadStoredNotifications;
+  const needsLegalAcceptance = Boolean(
+    user &&
+      userProfile &&
+      (userProfile.legalAcceptedVersion !== LEGAL_DOCUMENTS.termsVersion ||
+        userProfile.privacyAcceptedVersion !== LEGAL_DOCUMENTS.privacyVersion)
+  );
 
   useEffect(() => {
     const handleNotificationsRead = (event: Event) => {
@@ -158,6 +166,30 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
     } catch {
       // Notification read state should not block navigation.
     }
+  };
+
+  const acceptLegalDocuments = async () => {
+    if (!user) return;
+
+    const token = await user.getIdToken();
+    const response = await fetch('/api/auth/profile', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        action: 'accept-legal',
+        termsVersion: LEGAL_DOCUMENTS.termsVersion,
+        privacyVersion: LEGAL_DOCUMENTS.privacyVersion,
+      }),
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(result?.error || 'No se pudo registrar la aceptación legal.');
+    }
+
+    await refreshUserProfile();
   };
 
   useInactivityTimeout(() => setIsLocked(true), 10 * 60 * 1000);
@@ -363,6 +395,10 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
             </div>
 
             <InteractiveTour manualOpenSignal={tourOpenSignal} />
+            <LegalAcceptanceDialog
+              open={needsLegalAcceptance}
+              onAccept={acceptLegalDocuments}
+            />
           </div>
         </div>
       </SidebarProvider>

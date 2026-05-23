@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { LEGAL_DOCUMENTS } from '@/lib/legal';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -63,6 +64,9 @@ async function buildProfile(uid: string) {
     planExpiresAt: serializeTimestamp(companyData?.planExpiresAt ?? userData.planExpiresAt),
     status: clean(userData.status) || 'active',
     wizard: userData.wizard && typeof userData.wizard === 'object' ? userData.wizard : undefined,
+    legalAcceptedVersion: clean(userData.legalAcceptedVersion) || null,
+    privacyAcceptedVersion: clean(userData.privacyAcceptedVersion) || null,
+    legalAcceptedAt: serializeTimestamp(userData.legalAcceptedAt),
   };
 }
 
@@ -156,6 +160,35 @@ export async function POST(request: NextRequest) {
         {
           updatedAt: FieldValue.serverTimestamp(),
           lastLoginAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      const refreshedProfile = await buildProfile(decoded.uid);
+      return NextResponse.json({ success: true, profile: refreshedProfile });
+    }
+
+    if (action === 'accept-legal') {
+      const termsVersion = clean(body.termsVersion);
+      const privacyVersion = clean(body.privacyVersion);
+
+      if (
+        termsVersion !== LEGAL_DOCUMENTS.termsVersion ||
+        privacyVersion !== LEGAL_DOCUMENTS.privacyVersion
+      ) {
+        return NextResponse.json(
+          { error: 'La version legal enviada no coincide con la version vigente.' },
+          { status: 400 }
+        );
+      }
+
+      await userRef.set(
+        {
+          legalAcceptedVersion: termsVersion,
+          privacyAcceptedVersion: privacyVersion,
+          legalAcceptedAt: FieldValue.serverTimestamp(),
+          legalAcceptedBy: decoded.uid,
+          updatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true }
       );

@@ -39,6 +39,9 @@ interface UserProfile {
   planExpiresAt?: unknown;
   status: 'active' | 'inactive';
   wizard?: Record<string, unknown>;
+  legalAcceptedVersion?: string | null;
+  privacyAcceptedVersion?: string | null;
+  legalAcceptedAt?: unknown;
 }
 
 interface AuthContextType {

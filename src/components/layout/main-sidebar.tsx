@@ -32,6 +32,7 @@ import {
   Lock,
   Bell,
   ScanLine,
+  FileText,
   type LucideIcon,
 } from 'lucide-react';
 import { useCompanyAccess } from '@/hooks/use-company-access';
@@ -74,6 +75,7 @@ const configuracionMenu = [
   { href: '/scanner-diagnostico', label: 'Scanner Local', icon: ScanLine },
   { href: '/tributos-sri', label: 'Módulos Tributarios', icon: ClipboardList },
   { href: '/seguridad', label: 'Seguridad', icon: Shield },
+  { href: '/terminos', label: 'Términos y Privacidad', icon: FileText },
   { href: '/auditoria', label: 'Auditoría', icon: History },
   { href: '/settings', label: 'Configuración General', icon: Settings },
   { href: '/pricing', label: 'Planes', icon: CreditCard },
