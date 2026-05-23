@@ -10,6 +10,7 @@ import {
   Loader2,
   Lock,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
 } from 'lucide-react';
@@ -106,6 +107,8 @@ const numberValue = (value: unknown) => {
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
+const roundMoney = (value: unknown) => Math.round(numberValue(value) * 100) / 100;
+
 const normalize = (value: string) =>
   value
     .normalize('NFD')
@@ -114,8 +117,8 @@ const normalize = (value: string) =>
 
 const purchaseBalance = (purchase: Purchase) => {
   const explicitBalance = purchase.saldoPendiente;
-  if (explicitBalance != null) return Math.max(numberValue(explicitBalance), 0);
-  return Math.max(numberValue(purchase.total) - numberValue(purchase.pagosTotal), 0);
+  if (explicitBalance != null) return Math.max(roundMoney(explicitBalance), 0);
+  return Math.max(roundMoney(numberValue(purchase.total) - numberValue(purchase.pagosTotal)), 0);
 };
 
 const createPaymentLine = (amount = ''): PaymentLine => ({
@@ -153,6 +156,7 @@ export default function CuentasPorPagarPage() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [reconciling, setReconciling] = useState(false);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [search, setSearch] = useState('');
@@ -220,8 +224,8 @@ export default function CuentasPorPagarPage() {
         const balance = purchaseBalance(purchase);
 
         if (status.includes('anulad')) return false;
-        if (!method.includes('credito') && balance <= 0) return false;
-        if (balance <= 0) return false;
+        if (!method.includes('credito') && balance <= 0.009) return false;
+        if (balance <= 0.009) return false;
 
         if (!term) return true;
 
@@ -250,6 +254,39 @@ export default function CuentasPorPagarPage() {
       date: format(new Date(), 'yyyy-MM-dd'),
       payments: [createPaymentLine(balance.toFixed(2))],
     });
+  };
+
+  const reconcilePayables = async () => {
+    if (!companyId || !user) return;
+
+    if (!access.allowed) {
+      alert(access.reason || 'No tienes acceso para sincronizar cuentas por pagar.');
+      return;
+    }
+
+    setReconciling(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch('/api/accounts-payable/reconcile', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ companyId }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || 'No se pudo sincronizar cuentas por pagar.');
+      }
+
+      alert(result?.message || 'Cuentas por pagar sincronizadas.');
+      await loadData();
+    } catch (error: any) {
+      alert(error.message || 'No se pudo sincronizar cuentas por pagar.');
+    } finally {
+      setReconciling(false);
+    }
   };
 
   const paymentTotal = useMemo(() => paymentLinesTotal(paymentForm.payments), [paymentForm.payments]);
@@ -386,6 +423,19 @@ export default function CuentasPorPagarPage() {
             </p>
           </div>
         </div>
+        <Button
+          variant="outline"
+          className="rounded-[3px]"
+          disabled={loading || reconciling || !access.allowed}
+          onClick={() => void reconcilePayables()}
+        >
+          {reconciling ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            <RefreshCw className="mr-2 h-4 w-4" />
+          )}
+          Sincronizar saldos
+        </Button>
       </header>
 
       <main className="flex-1 overflow-y-auto p-6">
