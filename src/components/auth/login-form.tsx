@@ -84,10 +84,10 @@ export function LoginForm() {
   };
 
   return (
-    <Card className="overflow-hidden border border-slate-200/80 bg-white/92 shadow-[0_24px_70px_rgba(15,23,42,0.14)] backdrop-blur-sm">
-      <CardHeader className="space-y-6 border-b border-slate-100 px-6 pb-8 pt-7 sm:px-8">
-        <div className="space-y-3">
-          <Logo className="w-full max-w-[230px]" width={230} height={88} priority />
+    <Card className="max-h-[calc(100vh-2rem)] overflow-hidden border border-slate-200/80 bg-white/92 shadow-[0_24px_70px_rgba(15,23,42,0.14)] backdrop-blur-sm">
+      <CardHeader className="space-y-4 border-b border-slate-100 px-6 pb-5 pt-6 sm:px-8">
+        <div className="space-y-2">
+          <Logo className="w-full max-w-[200px]" width={200} height={76} priority />
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
             Acceso seguro
           </p>
@@ -97,13 +97,13 @@ export function LoginForm() {
           <CardTitle className="text-3xl font-semibold tracking-tight text-slate-950">
             Iniciar sesión
           </CardTitle>
-          <CardDescription className="max-w-md text-base leading-7 text-slate-600">
+          <CardDescription className="max-w-md text-base leading-6 text-slate-600">
             Ingresa con tu correo corporativo para continuar con tu operación financiera.
           </CardDescription>
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-6 px-6 py-7 sm:px-8">
+      <CardContent className="space-y-4 px-6 py-5 sm:px-8">
         {error && (
           <div className="flex items-start gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-red-700">
             <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0" />
@@ -111,7 +111,7 @@ export function LoginForm() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="email" className="text-sm font-medium text-slate-700">
               Correo electrónico
@@ -126,7 +126,7 @@ export function LoginForm() {
                 onChange={(e) => setEmail(e.target.value)}
                 required
                 disabled={loading}
-                className="h-12 rounded-md border-slate-200 bg-slate-50 pl-10 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white"
+                className="h-11 rounded-md border-slate-200 bg-slate-50 pl-10 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white"
               />
             </div>
           </div>
@@ -154,12 +154,12 @@ export function LoginForm() {
                 onChange={(e) => setPassword(e.target.value)}
                 required
                 disabled={loading}
-                className="h-12 rounded-md border-slate-200 bg-slate-50 pl-10 pr-11 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white"
+                className="h-11 rounded-md border-slate-200 bg-slate-50 pl-10 pr-11 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-0 top-0 flex h-12 w-11 items-center justify-center text-slate-400 transition-colors hover:text-slate-600"
+                className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center text-slate-400 transition-colors hover:text-slate-600"
                 disabled={loading}
                 aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
               >
@@ -170,7 +170,7 @@ export function LoginForm() {
 
           <Button
             type="submit"
-            className="h-12 w-full rounded-md bg-blue-600 text-base font-semibold text-white shadow-[0_12px_30px_rgba(37,99,235,0.28)] transition hover:bg-blue-700"
+            className="h-11 w-full rounded-md bg-blue-600 text-base font-semibold text-white shadow-[0_12px_30px_rgba(37,99,235,0.28)] transition hover:bg-blue-700"
             disabled={loading}
           >
             {loading ? (
@@ -197,7 +197,7 @@ export function LoginForm() {
 
         <Button
           variant="outline"
-          className="h-12 w-full rounded-md border-slate-200 bg-white text-base font-medium text-slate-700 transition hover:bg-slate-50"
+          className="h-11 w-full rounded-md border-slate-200 bg-white text-base font-medium text-slate-700 transition hover:bg-slate-50"
           disabled={loading}
           type="button"
           onClick={handleGoogleLogin}
@@ -211,7 +211,7 @@ export function LoginForm() {
           Google
         </Button>
 
-        <div className="border-t border-slate-100 pt-5 text-center">
+        <div className="border-t border-slate-100 pt-4 text-center">
           <p className="text-sm text-slate-600">
             ¿No tienes una cuenta?{' '}
             <Link href="/signup" className="font-semibold text-blue-600 transition-colors hover:text-blue-700">
