@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { DollarSign, TrendingDown, TrendingUp } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import type { DashboardMetricKey } from './dashboard-metric-chart';
 
 type MonthlyStats = {
   income: number;
@@ -20,15 +21,20 @@ const formatCurrency = (value: number) =>
 export function StatsCards({
   stats,
   isLoading = false,
+  selectedMetric,
+  onSelectMetric,
 }: {
   stats: MonthlyStats;
   isLoading?: boolean;
+  selectedMetric?: DashboardMetricKey;
+  onSelectMetric?: (metric: DashboardMetricKey) => void;
 }) {
   const cards = useMemo(() => {
     return [
       {
         title: 'INGRESOS DEL MES',
         value: stats.income,
+        metric: 'income' as const,
         icon: TrendingUp,
         color: 'text-green-500',
         borderColor: 'border-l-green-500',
@@ -36,6 +42,7 @@ export function StatsCards({
       {
         title: 'EGRESOS DEL MES',
         value: stats.expenses,
+        metric: 'expenses' as const,
         icon: TrendingDown,
         color: 'text-red-500',
         borderColor: 'border-l-red-500',
@@ -43,6 +50,7 @@ export function StatsCards({
       {
         title: 'SALDO DEL MES',
         value: stats.balance,
+        metric: 'balance' as const,
         icon: DollarSign,
         color: 'text-blue-500',
         borderColor: 'border-l-blue-500',
@@ -53,7 +61,21 @@ export function StatsCards({
   return (
     <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
       {cards.map((stat) => (
-        <Card key={stat.title} className={`rounded-[5px] border-l-4 ${stat.borderColor}`}>
+        <Card
+          key={stat.title}
+          role="button"
+          tabIndex={0}
+          onClick={() => onSelectMetric?.(stat.metric)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              onSelectMetric?.(stat.metric);
+            }
+          }}
+          className={`rounded-[5px] border-l-4 transition ${
+            selectedMetric === stat.metric ? 'ring-2 ring-blue-500 ring-offset-2' : 'hover:shadow-lg'
+          } ${stat.borderColor}`}
+        >
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
               {stat.title}

@@ -24,6 +24,29 @@ const isCurrentMonth = (date: string | undefined) => {
   return parsed.getMonth() === now.getMonth() && parsed.getFullYear() === now.getFullYear();
 };
 
+const parseLocalDate = (date: unknown) => {
+  if (!date) return null;
+  const parsed = new Date(`${String(date)}T00:00:00`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+
+const monthKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+
+const monthLabel = (date: Date) =>
+  date.toLocaleDateString('es-EC', {
+    month: 'short',
+    year: '2-digit',
+  });
+
+const documentDate = (document: FirebaseFirestore.DocumentData) =>
+  parseLocalDate(
+    document.fecha ||
+      document.date ||
+      document.fechaEmision ||
+      document.issueDate ||
+      document.createdAt?.toDate?.()?.toISOString().slice(0, 10)
+  );
+
 export async function GET(request: NextRequest) {
   try {
     const authHeader = request.headers.get('authorization');
@@ -130,6 +153,87 @@ export async function GET(request: NextRequest) {
       .filter((payment) => payment.status !== 'reversed' && isCurrentMonth(payment.date))
       .reduce((sum, payment) => sum + toCents(payment.amount), 0);
 
+    const monthWindows = Array.from({ length: 6 }, (_, index) => {
+      const date = new Date(currentYear, currentMonth - (5 - index), 1);
+      return {
+        key: monthKey(date),
+        label: monthLabel(date),
+        incomeCents: 0,
+        expensesCents: 0,
+        balanceCents: 0,
+        collectionsCents: 0,
+        paymentsCents: 0,
+        receivablesCents: 0,
+        payablesCents: 0,
+        netExpectedCents: 0,
+      };
+    });
+    const monthMap = new Map(monthWindows.map((month) => [month.key, month]));
+
+    entries.forEach((entry) => {
+      const entryDate = parseLocalDate(entry.date);
+      if (!entryDate) return;
+      const month = monthMap.get(monthKey(entryDate));
+      if (!month) return;
+      month.incomeCents += toCents(entry.totals?.haber);
+      month.expensesCents += toCents(entry.totals?.debe);
+    });
+
+    receivablePaymentsSnap.docs
+      .map((item) => item.data())
+      .filter((payment) => payment.status !== 'reversed')
+      .forEach((payment) => {
+        const paymentDate = parseLocalDate(payment.date);
+        if (!paymentDate) return;
+        const month = monthMap.get(monthKey(paymentDate));
+        if (!month) return;
+        month.collectionsCents += toCents(payment.amount);
+      });
+
+    payablePaymentsSnap.docs
+      .map((item) => item.data())
+      .filter((payment) => payment.status !== 'reversed')
+      .forEach((payment) => {
+        const paymentDate = parseLocalDate(payment.date);
+        if (!paymentDate) return;
+        const month = monthMap.get(monthKey(paymentDate));
+        if (!month) return;
+        month.paymentsCents += toCents(payment.amount);
+      });
+
+    activeInvoices.forEach((invoice) => {
+      const invoiceDate = documentDate(invoice);
+      if (!invoiceDate) return;
+      const month = monthMap.get(monthKey(invoiceDate));
+      if (!month) return;
+      month.receivablesCents += invoiceBalanceCents(invoice);
+    });
+
+    activePurchases.forEach((purchase) => {
+      const purchaseDate = documentDate(purchase);
+      if (!purchaseDate) return;
+      const month = monthMap.get(monthKey(purchaseDate));
+      if (!month) return;
+      month.payablesCents += purchaseBalanceCents(purchase);
+    });
+
+    const monthlyChart = monthWindows.map((month) => {
+      month.balanceCents = month.incomeCents - month.expensesCents;
+      month.netExpectedCents = month.receivablesCents - month.payablesCents;
+
+      return {
+        month: month.label,
+        receivables: fromCents(month.receivablesCents),
+        payables: fromCents(month.payablesCents),
+        netExpected: fromCents(month.netExpectedCents),
+        monthCollections: fromCents(month.collectionsCents),
+        monthPayments: fromCents(month.paymentsCents),
+        income: fromCents(month.incomeCents),
+        expenses: fromCents(month.expensesCents),
+        balance: fromCents(month.balanceCents),
+      };
+    });
+
     return NextResponse.json({
       monthlyTransactions: currentMonthEntries.length,
       growthPercentage,
@@ -169,6 +273,7 @@ export async function GET(request: NextRequest) {
       monthPayments: fromCents(monthPaymentsCents),
       pendingInvoices: activeInvoices.filter((invoice) => invoiceBalanceCents(invoice) > 0).length,
       pendingPurchases: activePurchases.filter((purchase) => purchaseBalanceCents(purchase) > 0).length,
+      monthlyChart,
     });
   } catch (error: any) {
     return NextResponse.json(

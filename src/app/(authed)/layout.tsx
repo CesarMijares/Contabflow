@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { AlertTriangle, Bell, Calendar, Clock, HelpCircle, PanelLeft, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Bell, Building, Calendar, Clock, HelpCircle, PanelLeft, ShieldAlert } from 'lucide-react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { useAuth } from '@/contexts/auth-context';
@@ -226,6 +226,17 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
                       <span className="font-medium text-foreground">
                         {format(currentDateTime, 'hh:mm:ss a', { locale: es })}
                       </span>
+                    </div>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Building className="h-4 w-4" />
+                      <span>Empresa:</span>
+                      {isCompanyLoading ? (
+                        <Skeleton className="h-4 w-28" />
+                      ) : (
+                        <span className="max-w-[220px] truncate font-medium text-foreground">
+                          {company?.name || 'Sin empresa activa'}
+                        </span>
+                      )}
                     </div>
                   </>
                 ) : null}

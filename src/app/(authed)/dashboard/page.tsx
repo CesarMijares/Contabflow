@@ -6,6 +6,11 @@ import { useAuth } from '@/contexts/auth-context';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { RecentTransactions } from './recent-transactions';
 import { StatsCards } from './stats-cards';
+import {
+  DashboardMetricChart,
+  type DashboardChartPoint,
+  type DashboardMetricKey,
+} from './dashboard-metric-chart';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
@@ -82,6 +87,8 @@ export default function DashboardPage() {
     pendingInvoices: 0,
     pendingPurchases: 0,
   });
+  const [selectedMetric, setSelectedMetric] = useState<DashboardMetricKey>('receivables');
+  const [monthlyChart, setMonthlyChart] = useState<DashboardChartPoint[]>([]);
 
   useEffect(() => {
     if (isLoading) return;
@@ -128,6 +135,7 @@ export default function DashboardPage() {
         pendingInvoices: result.pendingInvoices ?? 0,
         pendingPurchases: result.pendingPurchases ?? 0,
       });
+      setMonthlyChart((result.monthlyChart ?? []) as DashboardChartPoint[]);
     } finally {
       setIsDashboardSummaryLoading(false);
     }
@@ -173,7 +181,7 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex min-h-full flex-col">
       <header className="form-ribbon flex h-16 items-center justify-between border-b border-blue-100 px-6">
         <div className="flex items-center gap-4">
           <SidebarTrigger className="md:hidden" />
@@ -204,7 +212,7 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto p-6">
+      <main className="flex-1 p-6">
         <div className="mx-auto max-w-7xl space-y-8">
           <Card
             className="border-none bg-gradient-to-r from-blue-50 via-white to-blue-50 shadow-lg"
@@ -334,6 +342,8 @@ export default function DashboardPage() {
               detail={`${financialSnapshot.pendingInvoices} facturas pendientes`}
               tone="blue"
               icon={<ArrowDownCircle className="h-5 w-5" />}
+              isSelected={selectedMetric === 'receivables'}
+              onClick={() => setSelectedMetric('receivables')}
             />
             <DashboardValueCard
               title="Cuentas por Pagar"
@@ -341,6 +351,8 @@ export default function DashboardPage() {
               detail={`${financialSnapshot.pendingPurchases} compras pendientes`}
               tone="red"
               icon={<ArrowUpCircle className="h-5 w-5" />}
+              isSelected={selectedMetric === 'payables'}
+              onClick={() => setSelectedMetric('payables')}
             />
             <DashboardValueCard
               title="Flujo Neto Esperado"
@@ -348,6 +360,8 @@ export default function DashboardPage() {
               detail="Cobros pendientes menos pagos pendientes"
               tone={financialSnapshot.netExpected >= 0 ? 'green' : 'red'}
               icon={<Wallet className="h-5 w-5" />}
+              isSelected={selectedMetric === 'netExpected'}
+              onClick={() => setSelectedMetric('netExpected')}
             />
             <DashboardValueCard
               title="Cobrado este Mes"
@@ -355,6 +369,8 @@ export default function DashboardPage() {
               detail="Cobros registrados no reversados"
               tone="green"
               icon={<TrendingUp className="h-5 w-5" />}
+              isSelected={selectedMetric === 'monthCollections'}
+              onClick={() => setSelectedMetric('monthCollections')}
             />
             <DashboardValueCard
               title="Pagado este Mes"
@@ -362,13 +378,20 @@ export default function DashboardPage() {
               detail="Pagos registrados no reversados"
               tone="amber"
               icon={<CreditCard className="h-5 w-5" />}
+              isSelected={selectedMetric === 'monthPayments'}
+              onClick={() => setSelectedMetric('monthPayments')}
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-            <div className="space-y-8">
-              <StatsCards stats={monthlyStats} isLoading={isDashboardSummaryLoading} />
-            </div>
+          <StatsCards
+            stats={monthlyStats}
+            isLoading={isDashboardSummaryLoading}
+            selectedMetric={selectedMetric}
+            onSelectMetric={setSelectedMetric}
+          />
+
+          <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-2">
+            <DashboardMetricChart data={monthlyChart} selectedMetric={selectedMetric} />
             <div>
               <RecentTransactions
                 transactions={recentTransactions}
@@ -388,12 +411,16 @@ function DashboardValueCard({
   detail,
   icon,
   tone,
+  isSelected = false,
+  onClick,
 }: {
   title: string;
   value: string;
   detail: string;
   icon: ReactNode;
   tone: 'blue' | 'green' | 'red' | 'amber';
+  isSelected?: boolean;
+  onClick?: () => void;
 }) {
   const toneClass = {
     blue: 'bg-blue-50 text-blue-700',
@@ -409,7 +436,20 @@ function DashboardValueCard({
   }[tone];
 
   return (
-    <Card className={`${cardToneClass} transition-shadow hover:shadow-lg`}>
+    <Card
+      role="button"
+      tabIndex={0}
+      onClick={onClick}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onClick?.();
+        }
+      }}
+      className={`${cardToneClass} transition ${
+        isSelected ? 'ring-2 ring-blue-500 ring-offset-2' : 'hover:shadow-lg'
+      }`}
+    >
       <CardContent className="p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
