@@ -233,6 +233,14 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /support_tickets/{ticketId} {
+      allow read, write: if false;
+    }
+
+    match /support_ticket_events/{eventId} {
+      allow read, write: if false;
+    }
+
     match /companies/{companyId} {
       allow read: if isMember(companyId);
 

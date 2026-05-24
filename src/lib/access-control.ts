@@ -44,6 +44,7 @@ const DEFAULT_RULE: RouteRule = {
 const ROUTE_RULES: RouteRule[] = [
   { prefix: '/dashboard', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Resumen' },
   { prefix: '/notificaciones', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Notificaciones' },
+  { prefix: '/soporte', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Soporte' },
   { prefix: '/accounts', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Plan de Cuentas' },
   { prefix: '/plan-de-cuentas', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Plan de Cuentas' },
   { prefix: '/transactions', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Libro Diario' },

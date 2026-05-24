@@ -33,6 +33,7 @@ import {
   Bell,
   ScanLine,
   FileText,
+  LifeBuoy,
   type LucideIcon,
 } from 'lucide-react';
 import { useCompanyAccess } from '@/hooks/use-company-access';
@@ -42,6 +43,7 @@ import { evaluateAccess, formatPlanName } from '@/lib/access-control';
 const principalMenu = [
   { href: '/dashboard', label: 'Resumen', icon: Home },
   { href: '/notificaciones', label: 'Notificaciones', icon: Bell },
+  { href: '/soporte', label: 'Soporte', icon: LifeBuoy },
 ];
 const contabilidadMenu = [
   { href: '/plan-de-cuentas', label: 'Plan de Cuentas', icon: BookCopy, tourId: 'sidebar-plan-cuentas' },
