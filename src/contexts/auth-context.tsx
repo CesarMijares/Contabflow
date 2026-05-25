@@ -38,6 +38,9 @@ interface UserProfile {
   planActivatedAt?: unknown;
   planExpiresAt?: unknown;
   status: 'active' | 'inactive';
+  adminPanelAccess?: boolean;
+  isAdmin?: boolean;
+  isSuperAdmin?: boolean;
   wizard?: Record<string, unknown>;
   legalAcceptedVersion?: string | null;
   privacyAcceptedVersion?: string | null;

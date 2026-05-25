@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
+import { useCompanyAccess } from '@/hooks/use-company-access';
 import { useToast } from '@/hooks/use-toast';
 import {
   SUPPORT_MODULES,
@@ -94,6 +95,19 @@ function slaClasses(state: string) {
   }
 }
 
+function priorityClasses(priority?: string | null) {
+  switch (String(priority || 'normal').toLowerCase()) {
+    case 'critical':
+      return 'border-red-200 bg-red-50 text-red-700';
+    case 'high':
+      return 'border-blue-900 bg-blue-950 text-white';
+    case 'low':
+      return 'border-yellow-200 bg-yellow-50 text-yellow-800';
+    default:
+      return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+  }
+}
+
 function responseTimer(ticket: SupportTicket) {
   const createdAt = ticket.createdAt ? new Date(ticket.createdAt) : null;
   if (!createdAt || Number.isNaN(createdAt.getTime())) return 'Sin reloj';
@@ -108,6 +122,7 @@ function responseTimer(ticket: SupportTicket) {
 
 export default function SoportePage() {
   const { user, userProfile } = useAuth();
+  const { role } = useCompanyAccess();
   const { toast } = useToast();
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -121,6 +136,13 @@ export default function SoportePage() {
   });
 
   const companyId = userProfile?.activeCompanyId || '';
+  const isSuperAdmin = Boolean(
+    userProfile?.isSuperAdmin ||
+      userProfile?.adminPanelAccess ||
+      userProfile?.isAdmin ||
+      user?.email?.toLowerCase().endsWith('@contabflow.app')
+  );
+  const canOpenSupportInbox = isSuperAdmin || String(role || userProfile?.role || '').toLowerCase() === 'owner';
 
   const loadTickets = useCallback(async () => {
     if (!user || !companyId) {
@@ -212,9 +234,11 @@ export default function SoportePage() {
             </p>
           </div>
         </div>
-        <Button asChild variant="outline">
-          <Link href="/admin/soporte">Bandeja soporte</Link>
-        </Button>
+        {canOpenSupportInbox ? (
+          <Button asChild variant="outline">
+            <Link href="/admin/soporte">Bandeja soporte</Link>
+          </Button>
+        ) : null}
       </header>
 
       <main className="flex-1 overflow-y-auto p-6">
@@ -291,6 +315,9 @@ export default function SoportePage() {
                       ))}
                     </SelectContent>
                   </Select>
+                  <Badge variant="outline" className={priorityClasses(form.priority)}>
+                    {getSupportPriorityLabel(form.priority)}
+                  </Badge>
                   <p className="text-xs text-muted-foreground">
                     {getSupportSla(form.priority).description} Primera respuesta:{' '}
                     {getSupportSla(form.priority).responseMinutes < 60
@@ -380,7 +407,9 @@ export default function SoportePage() {
                             <Badge variant="outline" className={statusClasses(ticket.status)}>
                               {getSupportStatusLabel(ticket.status)}
                             </Badge>
-                            <Badge variant="secondary">{getSupportPriorityLabel(ticket.priority)}</Badge>
+                            <Badge variant="outline" className={priorityClasses(ticket.priority)}>
+                              {getSupportPriorityLabel(ticket.priority)}
+                            </Badge>
                             <Badge variant="outline" className={slaClasses(responseSla.state)}>
                               Respuesta: {responseSla.label} {formatSlaRemaining(responseSla.remainingMinutes)}
                             </Badge>

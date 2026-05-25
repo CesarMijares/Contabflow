@@ -34,10 +34,14 @@ async function loadEvents(ticketIds: string[]) {
 
 export async function GET(request: NextRequest) {
   try {
-    await requireSupportAdmin(request);
+    const adminUser = await requireSupportAdmin(request);
 
     const status = clean(request.nextUrl.searchParams.get('status'));
     let query: FirebaseFirestore.Query = adminDb.collection('support_tickets');
+
+    if (adminUser.scopeCompanyId) {
+      query = query.where('companyId', '==', adminUser.scopeCompanyId);
+    }
 
     if (status && ALLOWED_STATUS.has(status)) {
       query = query.where('status', '==', status);
@@ -86,6 +90,10 @@ export async function POST(request: NextRequest) {
     }
 
     const ticket = ticketSnap.data() || {};
+    if (adminUser.scopeCompanyId && ticket.companyId !== adminUser.scopeCompanyId) {
+      return NextResponse.json({ error: 'No puedes gestionar tickets de otra empresa.' }, { status: 403 });
+    }
+
     const eventsSnap = await adminDb
       .collection('support_ticket_events')
       .where('ticketId', '==', ticketId)
@@ -204,6 +212,10 @@ export async function PUT(request: NextRequest) {
     }
 
     const ticket = ticketSnap.data() || {};
+    if (adminUser.scopeCompanyId && ticket.companyId !== adminUser.scopeCompanyId) {
+      return NextResponse.json({ error: 'No puedes gestionar tickets de otra empresa.' }, { status: 403 });
+    }
+
     const now = admin.firestore.FieldValue.serverTimestamp();
     const update: Record<string, unknown> = {
       status,

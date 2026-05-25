@@ -28,7 +28,31 @@ export async function requireSupportAdmin(request: NextRequest) {
       email: user.email || '',
       displayName: user.displayName || String(profile.name || profile.displayName || ''),
       profile,
+      scopeCompanyId: null as string | null,
+      isGlobalSupportAdmin: true,
     };
+  }
+
+  const activeCompanyId = String(profile.activeCompanyId || '').trim();
+  if (activeCompanyId) {
+    const membershipSnap = await adminDb
+      .collection('companies')
+      .doc(activeCompanyId)
+      .collection('users')
+      .doc(decoded.uid)
+      .get();
+
+    const membershipRole = String(membershipSnap.data()?.role || '').toLowerCase();
+    if (membershipSnap.exists && membershipRole === 'owner') {
+      return {
+        uid: decoded.uid,
+        email: user.email || '',
+        displayName: user.displayName || String(profile.name || profile.displayName || ''),
+        profile,
+        scopeCompanyId: activeCompanyId,
+        isGlobalSupportAdmin: false,
+      };
+    }
   }
 
   const error = new Error('No tienes acceso al panel de soporte.');

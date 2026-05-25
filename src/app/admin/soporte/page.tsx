@@ -108,6 +108,19 @@ function slaClasses(state: string) {
   }
 }
 
+function priorityClasses(priority?: string | null) {
+  switch (String(priority || 'normal').toLowerCase()) {
+    case 'critical':
+      return 'border-red-200 bg-red-50 text-red-700';
+    case 'high':
+      return 'border-blue-900 bg-blue-950 text-white';
+    case 'low':
+      return 'border-yellow-200 bg-yellow-50 text-yellow-800';
+    default:
+      return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+  }
+}
+
 function timerLabel(ticket: SupportTicket) {
   const createdAt = ticket.createdAt ? new Date(ticket.createdAt) : null;
   if (!createdAt || Number.isNaN(createdAt.getTime())) return 'Sin reloj';
@@ -424,7 +437,9 @@ export default function AdminSoportePage() {
                           <Badge variant="outline" className={statusClasses(ticket.status)}>
                             {getSupportStatusLabel(ticket.status)}
                           </Badge>
-                          <Badge variant="secondary">{getSupportPriorityLabel(ticket.priority)}</Badge>
+                          <Badge variant="outline" className={priorityClasses(ticket.priority)}>
+                            {getSupportPriorityLabel(ticket.priority)}
+                          </Badge>
                           <Badge variant="outline" className={slaClasses(responseSla.state)}>
                             Respuesta: {responseSla.label} {formatSlaRemaining(responseSla.remainingMinutes)}
                           </Badge>
