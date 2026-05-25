@@ -3,7 +3,7 @@ import admin from 'firebase-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyRole } from '@/lib/api-access';
 import { createSupportEvent, serializeSupportEvent, serializeSupportTicket } from '@/lib/support-admin';
-import { getSupportModuleLabel, SUPPORT_MODULES } from '@/lib/support';
+import { addMinutes, getSupportModuleLabel, getSupportSla, normalizeSupportPriority, SUPPORT_MODULES } from '@/lib/support';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -94,6 +94,7 @@ export async function POST(request: NextRequest) {
     const lastName = clean(body.lastName);
     const moduleKey = clean(body.moduleKey);
     const description = clean(body.description);
+    const priority = normalizeSupportPriority(body.priority);
 
     if (!companyId) {
       return NextResponse.json({ error: 'Empresa obligatoria.' }, { status: 400 });
@@ -126,6 +127,8 @@ export async function POST(request: NextRequest) {
     const company = companySnap.data() || {};
     const ticketRef = adminDb.collection('support_tickets').doc();
     const now = admin.firestore.FieldValue.serverTimestamp();
+    const createdAt = new Date();
+    const sla = getSupportSla(priority);
     const reporterFullName = `${firstName} ${lastName}`.trim();
 
     await ticketRef.set({
@@ -141,7 +144,12 @@ export async function POST(request: NextRequest) {
       reporterUid: uid,
       reporterDisplayName: displayName,
       status: 'open',
-      priority: clean(body.priority) || 'normal',
+      priority,
+      priorityLabel: sla.label,
+      responseSlaMinutes: sla.responseMinutes,
+      resolutionSlaMinutes: sla.resolutionMinutes,
+      slaResponseDueAt: admin.firestore.Timestamp.fromDate(addMinutes(createdAt, sla.responseMinutes)),
+      slaResolutionDueAt: admin.firestore.Timestamp.fromDate(addMinutes(createdAt, sla.resolutionMinutes)),
       supportOwnerUid: null,
       supportOwnerEmail: null,
       responseStartedAt: null,
@@ -159,8 +167,9 @@ export async function POST(request: NextRequest) {
       actorUid: uid,
       actorEmail: email,
       actorName: reporterFullName,
-      message: `Ticket creado para ${getSupportModuleLabel(moduleKey)}.`,
+      message: `Ticket creado para ${getSupportModuleLabel(moduleKey)} con prioridad ${sla.label}.`,
       status: 'open',
+      priority,
     });
 
     await adminDb.collection('companies').doc(companyId).collection('auditoria').add({

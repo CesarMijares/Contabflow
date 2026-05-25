@@ -14,7 +14,17 @@ import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
-import { SUPPORT_MODULES, getSupportStatusLabel, minutesBetween } from '@/lib/support';
+import {
+  SUPPORT_MODULES,
+  SUPPORT_PRIORITIES,
+  formatSlaRemaining,
+  getSlaState,
+  getSupportPriorityLabel,
+  getSupportStatusLabel,
+  getSupportSla,
+  minutesBetween,
+  type SupportPriority,
+} from '@/lib/support';
 
 type SupportEvent = {
   id: string;
@@ -30,6 +40,8 @@ type SupportTicket = {
   moduleLabel: string;
   description: string;
   status: string;
+  priority?: SupportPriority | string;
+  priorityLabel?: string;
   solution?: string;
   reporterFirstName?: string;
   reporterLastName?: string;
@@ -37,6 +49,8 @@ type SupportTicket = {
   updatedAt?: string | null;
   responseStartedAt?: string | null;
   resolvedAt?: string | null;
+  slaResponseDueAt?: string | null;
+  slaResolutionDueAt?: string | null;
   events?: SupportEvent[];
 };
 
@@ -65,6 +79,21 @@ function statusClasses(status: string) {
   }
 }
 
+function slaClasses(state: string) {
+  switch (state) {
+    case 'overdue':
+    case 'missed':
+      return 'border-red-200 bg-red-50 text-red-700';
+    case 'at_risk':
+      return 'border-amber-200 bg-amber-50 text-amber-700';
+    case 'met':
+    case 'on_track':
+      return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+    default:
+      return 'border-muted bg-muted text-muted-foreground';
+  }
+}
+
 function responseTimer(ticket: SupportTicket) {
   const createdAt = ticket.createdAt ? new Date(ticket.createdAt) : null;
   if (!createdAt || Number.isNaN(createdAt.getTime())) return 'Sin reloj';
@@ -87,6 +116,7 @@ export default function SoportePage() {
     firstName: '',
     lastName: '',
     moduleKey: '',
+    priority: 'normal' as SupportPriority,
     description: '',
   });
 
@@ -157,7 +187,7 @@ export default function SoportePage() {
         title: 'Ticket generado',
         description: `Ticket ${result.ticketId} registrado con trazabilidad.`,
       });
-      setForm({ firstName: '', lastName: '', moduleKey: '', description: '' });
+      setForm({ firstName: '', lastName: '', moduleKey: '', priority: 'normal', description: '' });
       await loadTickets();
     } catch (error: any) {
       toast({
@@ -243,6 +273,38 @@ export default function SoportePage() {
                 </div>
 
                 <div className="space-y-2">
+                  <Label>Prioridad / SLA</Label>
+                  <Select
+                    value={form.priority}
+                    onValueChange={(value) =>
+                      setForm((current) => ({ ...current, priority: value as SupportPriority }))
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(SUPPORT_PRIORITIES).map(([value, config]) => (
+                        <SelectItem key={value} value={value}>
+                          {config.label} - resp. {Math.round(config.responseMinutes / 60)}h
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    {getSupportSla(form.priority).description} Primera respuesta:{' '}
+                    {getSupportSla(form.priority).responseMinutes < 60
+                      ? `${getSupportSla(form.priority).responseMinutes} min`
+                      : `${Math.round(getSupportSla(form.priority).responseMinutes / 60)} h`}
+                    . Solucion objetivo:{' '}
+                    {getSupportSla(form.priority).resolutionMinutes < 1440
+                      ? `${Math.round(getSupportSla(form.priority).resolutionMinutes / 60)} h`
+                      : `${Math.round(getSupportSla(form.priority).resolutionMinutes / 1440)} dias`}
+                    .
+                  </p>
+                </div>
+
+                <div className="space-y-2">
                   <Label htmlFor="description">Que esta fallando</Label>
                   <Textarea
                     id="description"
@@ -306,12 +368,24 @@ export default function SoportePage() {
                 {tickets.map((ticket) => (
                   <Card key={ticket.id}>
                     <CardContent className="space-y-4 p-4">
+                      {(() => {
+                        const responseSla = getSlaState(ticket.slaResponseDueAt, ticket.responseStartedAt);
+                        const resolutionSla = getSlaState(ticket.slaResolutionDueAt, ticket.resolvedAt);
+
+                        return (
                       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <h2 className="font-semibold">{ticket.moduleLabel}</h2>
                             <Badge variant="outline" className={statusClasses(ticket.status)}>
                               {getSupportStatusLabel(ticket.status)}
+                            </Badge>
+                            <Badge variant="secondary">{getSupportPriorityLabel(ticket.priority)}</Badge>
+                            <Badge variant="outline" className={slaClasses(responseSla.state)}>
+                              Respuesta: {responseSla.label} {formatSlaRemaining(responseSla.remainingMinutes)}
+                            </Badge>
+                            <Badge variant="outline" className={slaClasses(resolutionSla.state)}>
+                              Solucion: {resolutionSla.label} {formatSlaRemaining(resolutionSla.remainingMinutes)}
                             </Badge>
                           </div>
                           <p className="text-sm text-muted-foreground">{ticket.description}</p>
@@ -321,6 +395,8 @@ export default function SoportePage() {
                           {responseTimer(ticket)}
                         </div>
                       </div>
+                        );
+                      })()}
 
                       {ticket.solution ? (
                         <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">

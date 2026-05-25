@@ -59,6 +59,8 @@ export function serializeSupportTicket(doc: FirebaseFirestore.QueryDocumentSnaps
     updatedAt: serializeSupportTimestamp(data.updatedAt),
     responseStartedAt,
     resolvedAt,
+    slaResponseDueAt: serializeSupportTimestamp(data.slaResponseDueAt),
+    slaResolutionDueAt: serializeSupportTimestamp(data.slaResolutionDueAt),
     elapsedMinutes: createdDate && !resolvedAt ? minutesBetween(createdDate) : data.elapsedMinutes || 0,
   };
 }

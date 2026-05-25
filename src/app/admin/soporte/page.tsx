@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Clock, Loader2, RefreshCw, ShieldAlert, TicketCheck } from 'lucide-react';
+import { Bot, Clock, Loader2, RefreshCw, ShieldAlert, TicketCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -11,7 +11,16 @@ import { Textarea } from '@/components/ui/textarea';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
-import { SUPPORT_STATUS, getSupportStatusLabel, minutesBetween, type SupportStatus } from '@/lib/support';
+import {
+  SUPPORT_STATUS,
+  formatSlaRemaining,
+  getSlaState,
+  getSupportPriorityLabel,
+  getSupportStatusLabel,
+  minutesBetween,
+  type SupportPriority,
+  type SupportStatus,
+} from '@/lib/support';
 
 type SupportEvent = {
   id: string;
@@ -28,7 +37,7 @@ type SupportTicket = {
   moduleLabel: string;
   description: string;
   status: SupportStatus;
-  priority?: string;
+  priority?: SupportPriority | string;
   reporterFullName?: string;
   reporterEmail?: string;
   solution?: string;
@@ -37,7 +46,26 @@ type SupportTicket = {
   updatedAt?: string | null;
   responseStartedAt?: string | null;
   resolvedAt?: string | null;
+  slaResponseDueAt?: string | null;
+  slaResolutionDueAt?: string | null;
+  aiSupportDraft?: SupportAgentDraft;
   events?: SupportEvent[];
+};
+
+type SupportAgentDraft = {
+  supportLevel?: 'L1' | 'L2' | 'L3';
+  category?: string;
+  probableCause?: string;
+  customerReply?: string;
+  technicalDiagnosis?: string;
+  resolutionPlan?: string[];
+  validationChecklist?: string[];
+  internalNotes?: string;
+  recommendedStatus?: SupportStatus;
+  requiresHumanApproval?: boolean;
+  requiresCodeChange?: boolean;
+  requiresCustomerAction?: boolean;
+  confidence?: number;
 };
 
 function formatDate(value?: string | null) {
@@ -65,6 +93,21 @@ function statusClasses(status: string) {
   }
 }
 
+function slaClasses(state: string) {
+  switch (state) {
+    case 'overdue':
+    case 'missed':
+      return 'border-red-200 bg-red-50 text-red-700';
+    case 'at_risk':
+      return 'border-amber-200 bg-amber-50 text-amber-700';
+    case 'met':
+    case 'on_track':
+      return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+    default:
+      return 'border-muted bg-muted text-muted-foreground';
+  }
+}
+
 function timerLabel(ticket: SupportTicket) {
   const createdAt = ticket.createdAt ? new Date(ticket.createdAt) : null;
   if (!createdAt || Number.isNaN(createdAt.getTime())) return 'Sin reloj';
@@ -88,6 +131,7 @@ export default function AdminSoportePage() {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all');
   const [submitting, setSubmitting] = useState<string | null>(null);
+  const [aiRunning, setAiRunning] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, { status: SupportStatus; solution: string; internalNotes: string; publicMessage: string }>>({});
 
   const loadTickets = useCallback(async () => {
@@ -148,6 +192,11 @@ export default function AdminSoportePage() {
       open: tickets.filter((ticket) => ticket.status === 'open').length,
       inProgress: tickets.filter((ticket) => ticket.status === 'in_progress').length,
       resolved: tickets.filter((ticket) => ['resolved', 'closed'].includes(ticket.status)).length,
+      breached: tickets.filter((ticket) => {
+        const responseSla = getSlaState(ticket.slaResponseDueAt, ticket.responseStartedAt);
+        const resolutionSla = getSlaState(ticket.slaResolutionDueAt, ticket.resolvedAt);
+        return ['overdue', 'missed'].includes(responseSla.state) || ['overdue', 'missed'].includes(resolutionSla.state);
+      }).length,
     }),
     [tickets]
   );
@@ -207,6 +256,68 @@ export default function AdminSoportePage() {
     }
   };
 
+  const runAiAgent = async (ticketId: string) => {
+    if (!user) return;
+
+    setAiRunning(ticketId);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch('/api/admin/support', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ action: 'AI_TRIAGE', ticketId }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudo ejecutar el agente IA.');
+
+      const analysis = (result?.analysis || {}) as SupportAgentDraft;
+      const solution = [
+        analysis.probableCause ? `Causa probable: ${analysis.probableCause}` : '',
+        analysis.technicalDiagnosis ? `Diagnostico tecnico: ${analysis.technicalDiagnosis}` : '',
+        analysis.resolutionPlan?.length ? `Plan de solucion:\n- ${analysis.resolutionPlan.join('\n- ')}` : '',
+        analysis.validationChecklist?.length ? `Validacion:\n- ${analysis.validationChecklist.join('\n- ')}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      setDrafts((current) => ({
+        ...current,
+        [ticketId]: {
+          status: analysis.recommendedStatus || current[ticketId]?.status || 'in_progress',
+          publicMessage: analysis.customerReply || current[ticketId]?.publicMessage || '',
+          solution: solution || current[ticketId]?.solution || '',
+          internalNotes: [
+            analysis.internalNotes || '',
+            analysis.supportLevel ? `Nivel IA: ${analysis.supportLevel}` : '',
+            analysis.category ? `Categoria IA: ${analysis.category}` : '',
+            analysis.requiresCodeChange ? 'Requiere posible cambio de codigo.' : '',
+            analysis.requiresCustomerAction ? 'Requiere accion del cliente.' : '',
+            analysis.requiresHumanApproval ? 'Requiere aprobacion humana antes de cerrar.' : '',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        },
+      }));
+
+      toast({
+        title: 'Agente IA ejecutado',
+        description: `Diagnostico ${analysis.supportLevel || 'IA'} generado para el ticket.`,
+      });
+      await loadTickets();
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Agente IA no disponible',
+        description: error.message || 'No se pudo generar el diagnostico.',
+      });
+    } finally {
+      setAiRunning(null);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b bg-card px-6 py-5">
@@ -241,7 +352,7 @@ export default function AdminSoportePage() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-5 p-6">
-        <div className="grid gap-4 md:grid-cols-3">
+        <div className="grid gap-4 md:grid-cols-4">
           <Card>
             <CardContent className="flex items-center justify-between p-4">
               <div>
@@ -269,6 +380,15 @@ export default function AdminSoportePage() {
               <TicketCheck className="h-6 w-6 text-emerald-500" />
             </CardContent>
           </Card>
+          <Card>
+            <CardContent className="flex items-center justify-between p-4">
+              <div>
+                <p className="text-sm text-muted-foreground">SLA vencidos</p>
+                <p className="text-2xl font-bold">{counters.breached}</p>
+              </div>
+              <ShieldAlert className="h-6 w-6 text-red-500" />
+            </CardContent>
+          </Card>
         </div>
 
         {loading ? (
@@ -285,6 +405,8 @@ export default function AdminSoportePage() {
         ) : (
           <div className="space-y-4">
             {tickets.map((ticket) => {
+              const responseSla = getSlaState(ticket.slaResponseDueAt, ticket.responseStartedAt);
+              const resolutionSla = getSlaState(ticket.slaResolutionDueAt, ticket.resolvedAt);
               const draft = drafts[ticket.id] || {
                 status: ticket.status || 'open',
                 solution: ticket.solution || '',
@@ -302,7 +424,13 @@ export default function AdminSoportePage() {
                           <Badge variant="outline" className={statusClasses(ticket.status)}>
                             {getSupportStatusLabel(ticket.status)}
                           </Badge>
-                          <Badge variant="secondary">{ticket.priority || 'normal'}</Badge>
+                          <Badge variant="secondary">{getSupportPriorityLabel(ticket.priority)}</Badge>
+                          <Badge variant="outline" className={slaClasses(responseSla.state)}>
+                            Respuesta: {responseSla.label} {formatSlaRemaining(responseSla.remainingMinutes)}
+                          </Badge>
+                          <Badge variant="outline" className={slaClasses(resolutionSla.state)}>
+                            Solucion: {resolutionSla.label} {formatSlaRemaining(resolutionSla.remainingMinutes)}
+                          </Badge>
                         </div>
                         <CardDescription>
                           {ticket.companyName || ticket.companyId} - {ticket.reporterFullName || 'Usuario'} -{' '}
@@ -323,6 +451,22 @@ export default function AdminSoportePage() {
                         </p>
                         <p className="mt-1 rounded-md border bg-muted/30 p-3 text-sm">{ticket.description}</p>
                       </div>
+
+                      {ticket.aiSupportDraft ? (
+                        <div className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">
+                          <div className="mb-2 flex flex-wrap items-center gap-2">
+                            <Bot className="h-4 w-4" />
+                            <p className="font-semibold">Diagnostico IA registrado</p>
+                            <Badge variant="outline" className="border-blue-300 bg-white text-blue-700">
+                              {ticket.aiSupportDraft.supportLevel || 'IA'}
+                            </Badge>
+                            {ticket.aiSupportDraft.category ? (
+                              <Badge variant="secondary">{ticket.aiSupportDraft.category}</Badge>
+                            ) : null}
+                          </div>
+                          <p>{ticket.aiSupportDraft.probableCause || 'Sin causa probable registrada.'}</p>
+                        </div>
+                      ) : null}
 
                       <div>
                         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -360,6 +504,21 @@ export default function AdminSoportePage() {
                           </SelectContent>
                         </Select>
                       </div>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void runAiAgent(ticket.id)}
+                        disabled={aiRunning === ticket.id}
+                        className="w-full"
+                      >
+                        {aiRunning === ticket.id ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <Bot className="mr-2 h-4 w-4" />
+                        )}
+                        Atender con agente IA
+                      </Button>
 
                       <div className="space-y-2">
                         <p className="text-sm font-medium">Mensaje publico para el cliente</p>
