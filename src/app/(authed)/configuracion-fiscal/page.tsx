@@ -68,7 +68,8 @@ export default function ConfiguracionFiscalPage() {
         })
         const result = await response.json().catch(() => null)
         if (!response.ok) {
-          throw new Error(result?.error || 'No se pudo cargar la configuracion fiscal')
+          flash(result?.error || 'No se pudo cargar la configuracion fiscal', false)
+          return
         }
 
         const companyData = result?.company ?? {}
@@ -89,7 +90,6 @@ export default function ConfiguracionFiscalPage() {
           })
         }
       } catch (error) {
-        console.error('Error cargando configuracion fiscal:', error)
         flash(error instanceof Error ? error.message : 'No se pudo cargar la configuracion fiscal', false)
       } finally { setLoading(false) }
     }
