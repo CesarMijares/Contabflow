@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import {
   Select,
   SelectContent,
@@ -92,6 +93,15 @@ export function PurchaseHistorySection({
   onClearFilters,
   onViewDetail,
 }: PurchaseHistorySectionProps) {
+  const providerFilterItems = [
+    { value: 'todos', label: 'Todos los proveedores', keywords: 'todos proveedores' },
+    ...proveedores.map((proveedor) => ({
+      value: proveedor.id,
+      label: proveedor.nombre,
+      keywords: proveedor.nombre,
+    })),
+  ];
+
   return (
     <Card className="overflow-hidden border-blue-100">
       <CardHeader className="border-b border-blue-100 bg-blue-50/70">
@@ -113,19 +123,14 @@ export function PurchaseHistorySection({
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           <div className="space-y-2">
             <Label>Proveedor</Label>
-            <Select value={historialProveedorId} onValueChange={onHistorialProveedorChange}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="todos">Todos los proveedores</SelectItem>
-                {proveedores.map((proveedor) => (
-                  <SelectItem key={proveedor.id} value={proveedor.id}>
-                    {proveedor.nombre}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              items={providerFilterItems}
+              value={historialProveedorId}
+              onValueChange={onHistorialProveedorChange}
+              placeholder="Todos los proveedores"
+              searchPlaceholder="Buscar proveedor..."
+              emptyMessage="No se encontraron proveedores."
+            />
           </div>
           <div className="space-y-2">
             <Label>Estado</Label>

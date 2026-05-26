@@ -87,7 +87,7 @@ const MEASUREMENT_UNITS = [
   'galones',
 ] as const;
 
-const SHIFT_OPTIONS = ['Manana', 'Tarde', 'Noche'] as const;
+const SHIFT_OPTIONS = ['Mañana', 'Tarde', 'Noche'] as const;
 
 const UNIT_FAMILY_MAP: Record<string, 'weight' | 'volume' | 'count'> = {
   gramos: 'weight',
@@ -202,7 +202,7 @@ export default function ProduccionPage() {
   const [productionDate, setProductionDate] = useState(new Date().toISOString().slice(0, 10));
   const [orderNumber, setOrderNumber] = useState('');
   const [batchNumber, setBatchNumber] = useState('');
-  const [shift, setShift] = useState<(typeof SHIFT_OPTIONS)[number]>('Manana');
+  const [shift, setShift] = useState<(typeof SHIFT_OPTIONS)[number]>('Mañana');
   const [formula, setFormula] = useState('');
   const [selectedProductId, setSelectedProductId] = useState('');
   const [productionQuantity, setProductionQuantity] = useState(1);
@@ -235,7 +235,7 @@ export default function ProduccionPage() {
       });
       const result = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error(result?.error || 'No se pudieron cargar datos de produccion.');
+        throw new Error(result?.error || 'No se pudieron cargar datos de producción.');
       }
 
       const productData = (result?.products ?? []) as Producto[];
@@ -245,11 +245,11 @@ export default function ProduccionPage() {
       setOrders(orderData);
       setOrderNumber(`OP-${String(orderData.length + 1).padStart(5, '0')}`);
     } catch (error) {
-      console.error('Error cargando produccion:', error);
+      console.error('Error cargando producción:', error);
       toast({
         variant: 'destructive',
         title: 'Error',
-        description: 'No se pudieron cargar productos u ordenes de produccion.',
+        description: 'No se pudieron cargar productos u órdenes de producción.',
       });
     } finally {
       setIsLoading(false);
@@ -382,7 +382,7 @@ export default function ProduccionPage() {
     setProductionQuantity(1);
     setProductionUnit('unidad');
     setBatchNumber('');
-    setShift('Manana');
+    setShift('Mañana');
     setFormula('');
     setNotes('');
     setIngredients([createEmptyLine()]);
@@ -395,7 +395,7 @@ export default function ProduccionPage() {
       toast({
         variant: 'destructive',
         title: 'Empresa no disponible',
-        description: 'Debes tener una empresa activa para registrar produccion.',
+        description: 'Debes tener una empresa activa para registrar producción.',
       });
       return;
     }
@@ -414,7 +414,7 @@ export default function ProduccionPage() {
       toast({
         variant: 'destructive',
         title: 'Lote requerido',
-        description: 'Debes ingresar un numero de lote para la orden de produccion.',
+        description: 'Debes ingresar un número de lote para la orden de producción.',
       });
       return;
     }
@@ -422,8 +422,8 @@ export default function ProduccionPage() {
     if (!formula.trim()) {
       toast({
         variant: 'destructive',
-        title: 'Formula requerida',
-        description: 'Debes registrar la formula o referencia tecnica de produccion.',
+        title: 'Fórmula requerida',
+        description: 'Debes registrar la fórmula o referencia técnica de producción.',
       });
       return;
     }
@@ -464,23 +464,23 @@ export default function ProduccionPage() {
 
       const result = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error(result?.error || 'No se pudo registrar la orden de produccion.');
+        throw new Error(result?.error || 'No se pudo registrar la orden de producción.');
       }
 
       toast({
         title: 'Orden registrada',
-        description: result?.accountingMessage || 'La orden de produccion fue registrada.',
+        description: result?.accountingMessage || 'La orden de producción fue registrada.',
       });
 
       const nextOrderNumber = `OP-${String(orders.length + 2).padStart(5, '0')}`;
       resetForm(nextOrderNumber);
       await loadData();
     } catch (error: any) {
-      console.error('Error registrando produccion:', error);
+      console.error('Error registrando producción:', error);
       toast({
         variant: 'destructive',
         title: 'Error',
-        description: error.message || 'No se pudo registrar la orden de produccion.',
+        description: error.message || 'No se pudo registrar la orden de producción.',
       });
     } finally {
       setIsSubmitting(false);
@@ -494,10 +494,10 @@ export default function ProduccionPage() {
           <SidebarTrigger className="md:hidden" />
           <div className="flex flex-col">
             <h1 className="font-headline text-2xl font-semibold text-foreground">
-              Produccion
+              Producción
             </h1>
             <p className="max-w-4xl text-sm text-muted-foreground">
-              Registra ordenes reales, calcula costos por conversion de unidades y contabiliza solo cuando el plan de cuentas lo permite.
+              Registra órdenes reales, calcula costos por conversión de unidades y contabiliza solo cuando el plan de cuentas lo permite.
             </p>
           </div>
         </div>
@@ -508,7 +508,7 @@ export default function ProduccionPage() {
           <div className="grid gap-4 md:grid-cols-4">
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium">Ordenes</CardTitle>
+                <CardTitle className="text-sm font-medium">Órdenes</CardTitle>
               </CardHeader>
               <CardContent className="flex items-center justify-between">
                 <span className="text-2xl font-bold">{summary.totalOrders}</span>
@@ -544,10 +544,10 @@ export default function ProduccionPage() {
             </Card>
           </div>
 
-          <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
+          <div className="space-y-6">
             <Card>
               <CardHeader>
-                <CardTitle>Nueva orden de produccion</CardTitle>
+                <CardTitle>Nueva orden de producción</CardTitle>
                 <CardDescription>
                   Usa productos reales del inventario como producto terminado y como materiales de entrada.
                 </CardDescription>
@@ -559,7 +559,7 @@ export default function ProduccionPage() {
                     <Input id="order-number" value={orderNumber} disabled />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="batch-number">Numero de lote</Label>
+                    <Label htmlFor="batch-number">Número de lote</Label>
                     <Input
                       id="batch-number"
                       value={batchNumber}
@@ -645,12 +645,12 @@ export default function ProduccionPage() {
                     </Select>
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="production-formula">Formula</Label>
+                    <Label htmlFor="production-formula">Fórmula</Label>
                     <Input
                       id="production-formula"
                       value={formula}
                       onChange={(event) => setFormula(event.target.value)}
-                      placeholder="Ej. Formula base 12A / Receta estandar"
+                      placeholder="Ej. Fórmula base 12A / Receta estándar"
                     />
                   </div>
                 </div>
@@ -665,7 +665,7 @@ export default function ProduccionPage() {
                     </div>
                     <Button variant="outline" size="sm" onClick={addIngredient}>
                       <Plus className="mr-2 h-4 w-4" />
-                      Anadir material
+                      Añadir material
                     </Button>
                   </div>
 
@@ -795,13 +795,12 @@ export default function ProduccionPage() {
                     rows={4}
                     value={notes}
                     onChange={(event) => setNotes(event.target.value)}
-                    placeholder="Detalle del lote, turno, formula o incidencia."
+                    placeholder="Detalle del lote, turno, fórmula o incidencia."
                   />
                 </div>
               </CardContent>
             </Card>
 
-            <div className="space-y-6">
               <Card>
                 <CardHeader className="flex-row items-center gap-3 space-y-0">
                   <Calculator className="h-6 w-6" />
@@ -827,7 +826,7 @@ export default function ProduccionPage() {
                       <span className="font-medium">{productionQuantity || 0} {productionUnit}</span>
                     </div>
                     <div className="mt-3 flex items-center justify-between text-sm">
-                      <span>Numero de lote</span>
+                      <span>Número de lote</span>
                       <span className="font-medium">{batchNumber || 'Sin definir'}</span>
                     </div>
                     <div className="mt-3 flex items-center justify-between text-sm">
@@ -835,7 +834,7 @@ export default function ProduccionPage() {
                       <span className="font-medium">{shift}</span>
                     </div>
                     <div className="mt-3 flex items-center justify-between text-sm">
-                      <span>Formula</span>
+                      <span>Fórmula</span>
                       <span className="max-w-[55%] truncate text-right font-medium">{formula || 'Sin definir'}</span>
                     </div>
                     <div className="mt-3 flex items-center justify-between text-sm">
@@ -847,15 +846,15 @@ export default function ProduccionPage() {
                       <span className="font-medium">{formatCurrency(costPerUnit)}</span>
                     </div>
                     <div className="mt-3 rounded-md bg-slate-50 p-3 text-xs text-slate-600">
-                      Regla de conversion de peso usada por la operacion: 1 libra = 400 gramos.
+                      Regla de conversión de peso usada por la operación: 1 libra = 400 gramos.
                     </div>
                   </div>
 
                   <Alert>
                     <AlertTriangle className="h-4 w-4" />
-                    <AlertTitle>Contabilizacion automatica</AlertTitle>
+                    <AlertTitle>Contabilización automática</AlertTitle>
                     <AlertDescription>
-                      La orden solo se contabiliza si el plan de cuentas tiene una cuenta de inventario y una cuenta de contrapartida para produccion o ajuste. Si no, queda pendiente y registrada igual.
+                      La orden solo se contabiliza si el plan de cuentas tiene una cuenta de inventario y una cuenta de contrapartida para producción o ajuste. Si no, queda pendiente y registrada igual.
                     </AlertDescription>
                   </Alert>
 
@@ -884,32 +883,31 @@ export default function ProduccionPage() {
                 <CardHeader>
                   <CardTitle>Estado actual</CardTitle>
                   <CardDescription>
-                    El costo unitario de cada insumo se convierte segun su unidad base de inventario.
+                    El costo unitario de cada insumo se convierte según su unidad base de inventario.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm text-muted-foreground">
                   <p>1. Usa productos reales de inventario.</p>
                   <p>2. Convierte costo entre libras, gramos, kilos, litros y otras unidades compatibles.</p>
-                  <p>3. Guarda ordenes reales en Firestore.</p>
-                  <p>4. Contabiliza solo cuando la configuracion contable existe.</p>
+                  <p>3. Guarda órdenes reales en Firestore.</p>
+                  <p>4. Contabiliza solo cuando la configuración contable existe.</p>
                 </CardContent>
               </Card>
-            </div>
           </div>
 
           <Card>
             <CardHeader className="flex-row items-center gap-3">
               <History className="h-6 w-6" />
               <div>
-                <CardTitle>Historial de produccion</CardTitle>
+                <CardTitle>Historial de producción</CardTitle>
                 <CardDescription>
-                  Ordenes registradas con su estado contable real.
+                  Órdenes registradas con su estado contable real.
                 </CardDescription>
               </div>
             </CardHeader>
             <CardContent>
               {isLoading ? (
-                <div className="py-10 text-center text-muted-foreground">Cargando ordenes...</div>
+                <div className="py-10 text-center text-muted-foreground">Cargando órdenes...</div>
               ) : orders.length > 0 ? (
                 <div className="overflow-x-auto rounded-md border">
                   <Table className="min-w-[1080px]">
@@ -923,7 +921,7 @@ export default function ProduccionPage() {
                         <TableHead className="text-right">Costo unitario</TableHead>
                         <TableHead>Lote</TableHead>
                         <TableHead>Turno</TableHead>
-                        <TableHead>Formula</TableHead>
+                        <TableHead>Fórmula</TableHead>
                         <TableHead>Estado</TableHead>
                         <TableHead>Detalle</TableHead>
                       </TableRow>
@@ -965,7 +963,7 @@ export default function ProduccionPage() {
                 </div>
               ) : (
                 <div className="rounded-md border py-12 text-center text-muted-foreground">
-                  No hay ordenes de produccion registradas.
+                  No hay órdenes de producción registradas.
                 </div>
               )}
             </CardContent>
