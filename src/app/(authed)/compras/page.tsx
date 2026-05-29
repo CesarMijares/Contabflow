@@ -121,7 +121,7 @@ type CompraHistorica = {
 
 type CompraLinea = {
   id: string;
-  productId: string;
+  productId?: string;
   codigo: string;
   nombre: string;
   unidad: string;
@@ -132,6 +132,7 @@ type CompraLinea = {
   ivaPorcentaje: number;
   ultimoPrecioCompra: number;
   ultimaCompra: string | null;
+  isNewProduct?: boolean;
 };
 
 type OcrSuggestion = {
@@ -238,7 +239,9 @@ export default function ComprasPage() {
   const [busqueda, setBusqueda] = useState('');
   const [fechaCompra, setFechaCompra] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [numeroDocumento, setNumeroDocumento] = useState('');
-  const [formaPago, setFormaPago] = useState<PaymentMethod>('credito');
+  const [formaPago, setFormaPago] = useState<PaymentMethod>('efectivo');
+  const [bancoPago, setBancoPago] = useState('');
+  const [referenciaPago, setReferenciaPago] = useState('');
   const [lineas, setLineas] = useState<CompraLinea[]>([]);
   const [facturaImageFile, setFacturaImageFile] = useState<File | null>(null);
   const [facturaImagePreview, setFacturaImagePreview] = useState<string | null>(null);
@@ -337,28 +340,35 @@ export default function ComprasPage() {
         setFechaCompra(suggestion.extracted.issueDate);
       }
 
-      const matchedLines = suggestion.items
-        .filter((item) => item.productMatch?.id && item.quantity > 0 && item.unitPrice >= 0)
+      const ocrLines = suggestion.items
+        .filter((item) => item.quantity > 0 && item.unitPrice >= 0 && item.description?.trim())
         .map((item) => {
-          const product = productos.find((candidate) => candidate.id === item.productMatch?.id);
+          const product = item.productMatch?.id
+            ? productos.find((candidate) => candidate.id === item.productMatch?.id)
+            : null;
+          const isNewProduct = !item.productMatch?.id;
           return {
             id: crypto.randomUUID(),
-            productId: item.productMatch!.id,
-            codigo: product?.codigo_principal ?? product?.codigo ?? item.code ?? item.productMatch!.id,
-            nombre: product?.nombre ?? item.productMatch!.nombre ?? item.description,
-            unidad: product?.unidad_medida ?? item.productMatch!.unidad ?? 'unidad',
+            productId: item.productMatch?.id ?? undefined,
+            codigo: product?.codigo_principal ?? product?.codigo ?? item.code ?? '',
+            nombre: product?.nombre ?? item.productMatch?.nombre ?? item.description,
+            unidad: product?.unidad_medida ?? item.productMatch?.unidad ?? 'unidad',
             stockActual: numberValue(product?.cantidad),
             cantidad: item.quantity,
             precioCompra: item.unitPrice,
-            precioVenta: numberValue(product?.precio_unitario) || numberValue(item.productMatch!.precioVenta),
+            precioVenta:
+              numberValue(product?.precio_unitario) ||
+              numberValue(item.productMatch?.precioVenta) ||
+              item.unitPrice,
             ivaPorcentaje: item.ivaRate,
             ultimoPrecioCompra: numberValue(product?.ultimo_precio_compra) || numberValue(product?.precio_compra_unitario),
             ultimaCompra: product?.ultima_compra_at ?? null,
+            isNewProduct,
           } satisfies CompraLinea;
         });
 
-      if (matchedLines.length > 0) {
-        setLineas(matchedLines);
+      if (ocrLines.length > 0) {
+        setLineas(ocrLines);
       }
     },
     [productos]
@@ -393,9 +403,10 @@ export default function ComprasPage() {
         applyOcrSuggestion(suggestion);
 
         const matchedCount = suggestion.items.filter((item) => item.productMatch).length;
+        const newCount = suggestion.items.filter((item) => !item.productMatch).length;
         toast({
           title: 'Factura analizada con OCR',
-          description: `Se aplicaron datos de proveedor, documento y ${matchedCount} producto(s) vinculados. Revisa antes de guardar.`,
+          description: `Se aplicaron ${matchedCount} producto(s) vinculados y ${newCount} producto(s) nuevo(s). Revisa antes de guardar.`,
         });
       } catch (error: any) {
         setOcrSuggestion(null);
@@ -480,6 +491,10 @@ export default function ComprasPage() {
     const term = normalize(busquedaFactura.trim());
     const montoMin = historialMontoMin === '' ? null : numberValue(historialMontoMin);
     const montoMax = historialMontoMax === '' ? null : numberValue(historialMontoMax);
+    const currentMonth = getCurrentMonthRange();
+    const isDefaultDateRange =
+      historialFechaDesde === currentMonth.from && historialFechaHasta === currentMonth.to;
+    const shouldApplyDateRange = !term || !isDefaultDateRange;
 
     return comprasHistoricas.filter((compra) => {
       const itemsText = (compra.items ?? [])
@@ -495,8 +510,8 @@ export default function ComprasPage() {
       if (historialEstado !== 'todos' && !estado.includes(normalize(historialEstado))) {
         return false;
       }
-      if (historialFechaDesde && fecha < historialFechaDesde) return false;
-      if (historialFechaHasta && fecha > historialFechaHasta) return false;
+      if (shouldApplyDateRange && historialFechaDesde && fecha < historialFechaDesde) return false;
+      if (shouldApplyDateRange && historialFechaHasta && fecha > historialFechaHasta) return false;
       if (montoMin !== null && totalCompra < montoMin) return false;
       if (montoMax !== null && totalCompra > montoMax) return false;
       if (!term) return true;
@@ -641,6 +656,15 @@ export default function ComprasPage() {
       return;
     }
 
+    if (formaPago === 'transferencia' && (!bancoPago.trim() || !referenciaPago.trim())) {
+      toast({
+        variant: 'destructive',
+        title: 'Datos bancarios incompletos',
+        description: 'Selecciona el banco y registra la referencia de la transferencia.',
+      });
+      return;
+    }
+
     setSaving(true);
     try {
       const token = await user.getIdToken();
@@ -694,6 +718,10 @@ export default function ComprasPage() {
           fecha: fechaCompra,
           numeroDocumento,
           formaPago,
+          paymentDetails: {
+            bankName: formaPago === 'transferencia' ? bancoPago.trim() : '',
+            reference: formaPago === 'transferencia' ? referenciaPago.trim() : '',
+          },
           facturaImagen: facturaImageData,
           items: validLines.map((linea) => ({
             productId: linea.productId,
@@ -704,6 +732,7 @@ export default function ComprasPage() {
             precioCompra: linea.precioCompra,
             precioVenta: linea.precioVenta,
             ivaPorcentaje: linea.ivaPorcentaje,
+            isNewProduct: linea.isNewProduct === true || !linea.productId,
           })),
         }),
       });
@@ -720,7 +749,9 @@ export default function ComprasPage() {
 
       setLineas([]);
       setNumeroDocumento('');
-      setFormaPago('credito');
+      setFormaPago('efectivo');
+      setBancoPago('');
+      setReferenciaPago('');
       handleFacturaImageChange(null);
       await cargar();
     } catch (error: any) {
@@ -947,8 +978,8 @@ export default function ComprasPage() {
                   )}
                 </div>
               </CardHeader>
-              <CardContent>
-                <div className="relative mb-4">
+              <CardContent className="space-y-5 pt-6">
+                <div className="relative">
                   <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     value={busqueda}
@@ -1078,6 +1109,8 @@ export default function ComprasPage() {
           <div className="space-y-6">
             <PurchaseCartCard
               formaPago={formaPago}
+              bancoPago={bancoPago}
+              referenciaPago={referenciaPago}
               lineas={lineas}
               subtotal={subtotal}
               iva={iva}
@@ -1088,6 +1121,8 @@ export default function ComprasPage() {
               ocrLoading={ocrLoading}
               hasProviderSelected={Boolean(proveedorSeleccionado)}
               setFormaPago={setFormaPago}
+              setBancoPago={setBancoPago}
+              setReferenciaPago={setReferenciaPago}
               removeLine={removeLine}
               updateLine={updateLine}
               guardarCompra={guardarCompra}

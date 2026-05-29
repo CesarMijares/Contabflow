@@ -15,7 +15,7 @@ type AccountData = {
 };
 
 type PurchaseLineInput = {
-  productId: string;
+  productId?: string;
   codigo?: string;
   nombre?: string;
   unidad?: string;
@@ -23,6 +23,7 @@ type PurchaseLineInput = {
   precioCompra: number;
   precioVenta: number;
   ivaPorcentaje: number;
+  isNewProduct?: boolean;
 };
 
 const numberValue = (value: unknown) => {
@@ -39,6 +40,11 @@ const normalize = (value: string) =>
     .toLowerCase();
 
 const normalizeDocumentNumber = (value: unknown) => String(value || '').trim().slice(0, 18);
+const clean = (value: unknown) => String(value ?? '').trim();
+const cleanProductCode = (value: unknown, fallback: string) => {
+  const code = clean(value).toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 25);
+  return code || fallback.slice(0, 25);
+};
 
 function validateEntry(lines: Array<{ debe: number; haber: number }>) {
   const totals = lines.reduce(
@@ -54,6 +60,33 @@ function validateEntry(lines: Array<{ debe: number; haber: number }>) {
   }
 
   return totals;
+}
+
+async function ensureOcrCategory(
+  companyRef: FirebaseFirestore.DocumentReference,
+  uid: string
+) {
+  const categoriesSnap = await companyRef.collection('product_categories').get();
+  const existing = categoriesSnap.docs.find((docSnap) => {
+    const data = docSnap.data();
+    return normalize(String(data.nombre || '')) === 'compras ocr';
+  });
+
+  if (existing) {
+    const data = existing.data();
+    return { id: existing.id, nombre: clean(data.nombre) || 'Compras OCR' };
+  }
+
+  const categoryRef = companyRef.collection('product_categories').doc();
+  await categoryRef.set({
+    nombre: 'Compras OCR',
+    descripcion: 'Productos creados automaticamente desde facturas escaneadas.',
+    created_at: new Date().toISOString(),
+    createdBy: uid,
+    updated_at: new Date().toISOString(),
+  });
+
+  return { id: categoryRef.id, nombre: 'Compras OCR' };
 }
 
 async function findAccount(
@@ -94,12 +127,20 @@ export async function POST(request: NextRequest) {
     const fecha = String(body.fecha || '').trim();
     const numeroDocumento = normalizeDocumentNumber(body.numeroDocumento);
     const formaPago = String(body.formaPago || 'credito').trim();
+    const paymentDetails = body.paymentDetails ?? {};
     const imageData = body.facturaImagen ?? {};
     const items: PurchaseLineInput[] = Array.isArray(body.items) ? body.items : [];
 
     if (!companyId || !proveedor.id || !fecha || items.length === 0) {
       return NextResponse.json(
         { error: 'Empresa, proveedor, fecha e items son obligatorios.' },
+        { status: 400 }
+      );
+    }
+
+    if (formaPago === 'transferencia' && (!clean(paymentDetails.bankName) || !clean(paymentDetails.reference))) {
+      return NextResponse.json(
+        { error: 'Banco y referencia son obligatorios para pagos por transferencia.' },
         { status: 400 }
       );
     }
@@ -112,18 +153,30 @@ export async function POST(request: NextRequest) {
     );
     await requireCompanyPlan(companyId, 'basic', 'Compras', 'registrar compras');
 
+    const companyRef = adminDb.collection('companies').doc(companyId);
+    const ocrCategory = await ensureOcrCategory(companyRef, decoded.uid);
+
     const validLines = items
-      .map((line) => ({
-        productId: String(line.productId || '').trim(),
-        codigo: String(line.codigo || '').trim(),
-        nombre: String(line.nombre || '').trim(),
-        unidad: String(line.unidad || '').trim(),
-        cantidad: numberValue(line.cantidad),
-        precioCompra: numberValue(line.precioCompra),
-        precioVenta: numberValue(line.precioVenta),
-        ivaPorcentaje: numberValue(line.ivaPorcentaje),
-      }))
-      .filter((line) => line.productId && line.cantidad > 0 && line.precioCompra >= 0 && line.precioVenta >= 0);
+      .map((line) => {
+        const providedProductId = clean(line.productId);
+        const isNewProduct = line.isNewProduct === true || !providedProductId;
+        const generatedRef = isNewProduct ? companyRef.collection('productos').doc() : null;
+        const productId = providedProductId || generatedRef?.id || '';
+        return {
+          productId,
+          isNewProduct,
+          codigo: cleanProductCode(line.codigo, `OCR-${productId.slice(0, 8).toUpperCase()}`),
+          nombre: clean(line.nombre).slice(0, 120),
+          unidad: clean(line.unidad).slice(0, 30) || 'unidad',
+          cantidad: numberValue(line.cantidad),
+          precioCompra: numberValue(line.precioCompra),
+          precioVenta: numberValue(line.precioVenta),
+          ivaPorcentaje: numberValue(line.ivaPorcentaje),
+          categoryId: ocrCategory.id,
+          categoryName: ocrCategory.nombre,
+        };
+      })
+      .filter((line) => line.productId && line.nombre && line.cantidad > 0 && line.precioCompra >= 0 && line.precioVenta >= 0);
 
     const subtotal = roundMoney(
       validLines.reduce((sum, line) => sum + line.cantidad * line.precioCompra, 0)
@@ -194,27 +247,29 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const companyRef = adminDb.collection('companies').doc(companyId);
     const compraRef = companyRef.collection('compras').doc();
     const entryRef = companyRef.collection('journal_entries').doc();
     const now = new Date().toISOString();
 
     const productGroups = new Map<
       string,
-      { ref: FirebaseFirestore.DocumentReference; lines: typeof validLines }
+      { ref: FirebaseFirestore.DocumentReference; lines: typeof validLines; isNewProduct: boolean }
     >();
     validLines.forEach((line) => {
       const current = productGroups.get(line.productId);
       if (current) {
         current.lines.push(line);
+        current.isNewProduct = current.isNewProduct || line.isNewProduct;
         return;
       }
       productGroups.set(line.productId, {
         ref: companyRef.collection('productos').doc(line.productId),
         lines: [line],
+        isNewProduct: line.isNewProduct,
       });
     });
-    const productRefs = Array.from(productGroups.values()).map((group) => group.ref);
+    const existingProductGroups = Array.from(productGroups.values()).filter((group) => !group.isNewProduct);
+    const productRefs = existingProductGroups.map((group) => group.ref);
     const productSnaps = await Promise.all(productRefs.map((ref) => ref.get()));
 
     for (const snap of productSnaps) {
@@ -261,6 +316,10 @@ export async function POST(request: NextRequest) {
         fecha,
         numeroDocumento: numeroDocumento || null,
         formaPago,
+        paymentDetails: {
+          bankName: formaPago === 'transferencia' ? clean(paymentDetails.bankName) : '',
+          reference: formaPago === 'transferencia' ? clean(paymentDetails.reference) : '',
+        },
         subtotal,
         iva,
         total,
@@ -323,9 +382,9 @@ export async function POST(request: NextRequest) {
       }
 
       productGroups.forEach((group, productId) => {
-        const productSnap = productSnapById.get(productId)!;
         const line = group.lines[group.lines.length - 1];
-        const product = productSnap.data() || {};
+        const productSnap = productSnapById.get(productId);
+        const product = productSnap?.data() || {};
         const quantityToAdd = group.lines.reduce((sum, item) => sum + item.cantidad, 0);
         const proveedorIds = Array.from(new Set([...(product.proveedor_ids ?? []), proveedor.id]));
         const proveedorNombres = Array.from(new Set([...(product.proveedor_nombres ?? []), proveedor.nombre || '']));
@@ -333,7 +392,7 @@ export async function POST(request: NextRequest) {
           ? Array.from(new Set([...(product.proveedor_rucs ?? []), proveedor.ruc]))
           : product.proveedor_rucs ?? [];
 
-        tx.update(group.ref, {
+        const productPayload = {
           cantidad: numberValue(product.cantidad) + quantityToAdd,
           precio_compra_unitario: line.precioCompra,
           ultimo_precio_compra: line.precioCompra,
@@ -347,7 +406,33 @@ export async function POST(request: NextRequest) {
           proveedor_principal_id: product.proveedor_principal_id || proveedor.id,
           proveedor_principal_nombre: product.proveedor_principal_nombre || proveedor.nombre || '',
           updated_at: now,
-        });
+        };
+
+        if (group.isNewProduct) {
+          tx.set(group.ref, {
+            codigo_principal: line.codigo,
+            codigo_auxiliar: null,
+            nombre: line.nombre,
+            categoria_id: line.categoryId,
+            categoria_nombre: line.categoryName,
+            unidad_medida: line.unidad,
+            info_adicional: 'Creado desde OCR de compra.',
+            tarifa_iva: String(line.ivaPorcentaje),
+            aplica_iva_turismo: false,
+            aplica_ice: false,
+            codigo_ice: null,
+            image_url: null,
+            image_pathname: null,
+            image_name: null,
+            ...productPayload,
+            created_at: now,
+            createdBy: decoded.uid,
+            updatedBy: decoded.uid,
+          });
+          return;
+        }
+
+        tx.update(group.ref, productPayload);
       });
 
       validLines.forEach((line) => {

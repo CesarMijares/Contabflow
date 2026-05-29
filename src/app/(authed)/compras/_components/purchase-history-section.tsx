@@ -107,10 +107,10 @@ export function PurchaseHistorySection({
       <CardHeader className="border-b border-blue-100 bg-blue-50/70">
         <CardTitle>Facturas registradas</CardTitle>
         <CardDescription>
-          Busca una compra por factura, proveedor, RUC o producto y consulta su imagen adjunta.
+          Por defecto se muestra el mes en curso. Usa la búsqueda para encontrar compras de meses anteriores.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-5 pt-6">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input

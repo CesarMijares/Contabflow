@@ -1,7 +1,9 @@
 'use client'
 
-import { FileCheck2, Loader2, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { FileCheck2, Loader2, Plus, Trash2 } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -11,6 +13,14 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -24,6 +34,7 @@ import { Separator } from '@/components/ui/separator'
 
 type PurchaseLine = {
   id: string
+  productId?: string
   nombre: string
   codigo: string
   stockActual: number
@@ -34,13 +45,29 @@ type PurchaseLine = {
   precioCompra: number
   precioVenta: number
   ivaPorcentaje: number
+  isNewProduct?: boolean
 }
 
 const PAYMENT_METHODS = [
-  { value: 'credito', label: 'Crédito proveedor' },
   { value: 'efectivo', label: 'Efectivo' },
   { value: 'transferencia', label: 'Transferencia / banco' },
+  { value: 'credito', label: 'Crédito proveedor' },
 ] as const
+
+const DEFAULT_ECUADOR_BANKS = [
+  'Banco Pichincha',
+  'Banco Guayaquil',
+  'Banco del Pacífico',
+  'Banco Internacional',
+  'Produbanco',
+  'Banco Bolivariano',
+  'Banco del Austro',
+  'Banco Solidario',
+  'Banco General Rumiñahui',
+  'Banco de Loja',
+  'Cooperativa JEP',
+  'Cooperativa 29 de Octubre',
+]
 
 const formatCurrency = (value: number) =>
   new Intl.NumberFormat('es-EC', {
@@ -51,6 +78,8 @@ const formatCurrency = (value: number) =>
 
 type PurchaseCartCardProps = {
   formaPago: string
+  bancoPago: string
+  referenciaPago: string
   lineas: PurchaseLine[]
   subtotal: number
   iva: number
@@ -61,6 +90,8 @@ type PurchaseCartCardProps = {
   ocrLoading: boolean
   hasProviderSelected: boolean
   setFormaPago: (value: (typeof PAYMENT_METHODS)[number]['value']) => void
+  setBancoPago: (value: string) => void
+  setReferenciaPago: (value: string) => void
   removeLine: (lineId: string) => void
   updateLine: (
     lineId: string,
@@ -72,6 +103,8 @@ type PurchaseCartCardProps = {
 
 export function PurchaseCartCard({
   formaPago,
+  bancoPago,
+  referenciaPago,
   lineas,
   subtotal,
   iva,
@@ -82,10 +115,25 @@ export function PurchaseCartCard({
   ocrLoading,
   hasProviderSelected,
   setFormaPago,
+  setBancoPago,
+  setReferenciaPago,
   removeLine,
   updateLine,
   guardarCompra,
 }: PurchaseCartCardProps) {
+  const [banks, setBanks] = useState(DEFAULT_ECUADOR_BANKS)
+  const [bankDialogOpen, setBankDialogOpen] = useState(false)
+  const [newBankName, setNewBankName] = useState('')
+
+  const addBank = () => {
+    const bankName = newBankName.trim()
+    if (!bankName) return
+    setBanks((current) => Array.from(new Set([...current, bankName])).sort((a, b) => a.localeCompare(b)))
+    setBancoPago(bankName)
+    setNewBankName('')
+    setBankDialogOpen(false)
+  }
+
   return (
     <Card className="overflow-hidden border-blue-100">
       <CardHeader className="border-b border-blue-100 bg-blue-50/70">
@@ -94,8 +142,8 @@ export function PurchaseCartCard({
           Registra nuevo costo y precio de venta por producto.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
-        <Alert className="border-blue-200 bg-blue-50 text-blue-900">
+      <CardContent className="space-y-5 pt-6">
+        <Alert className="border-blue-200 bg-blue-50 p-4 text-blue-900">
           <FileCheck2 className="h-4 w-4 text-blue-700" />
           <AlertTitle>Contabilidad automática</AlertTitle>
           <AlertDescription>
@@ -119,6 +167,43 @@ export function PurchaseCartCard({
           </Select>
         </div>
 
+        {formaPago === 'transferencia' && (
+          <div className="grid gap-3 rounded-md border bg-slate-50/60 p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <div className="space-y-2">
+              <Label>Banco</Label>
+              <Select value={bancoPago} onValueChange={setBancoPago}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Seleccionar banco..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {banks.map((bank) => (
+                    <SelectItem key={bank} value={bank}>
+                      {bank}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Nro. referencia</Label>
+              <Input
+                value={referenciaPago}
+                onChange={(event) => setReferenciaPago(event.target.value)}
+                placeholder="Comprobante o transacción"
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              className="rounded-[3px]"
+              onClick={() => setBankDialogOpen(true)}
+            >
+              <Plus className="mr-2 h-4 w-4" />
+              Banco
+            </Button>
+          </div>
+        )}
+
         {lineas.length === 0 ? (
           <div className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">
             Agrega productos del proveedor para registrar la compra.
@@ -130,8 +215,13 @@ export function PurchaseCartCard({
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="truncate font-semibold">{linea.nombre}</p>
+                    {linea.isNewProduct && (
+                      <Badge variant="outline" className="mt-1 border-blue-200 bg-blue-50 text-blue-800">
+                        Nuevo en inventario
+                      </Badge>
+                    )}
                     <p className="text-xs text-muted-foreground">
-                      {linea.codigo} | stock actual {linea.stockActual.toLocaleString('es-EC')} {linea.unidad}
+                      {linea.codigo || 'Sin código'} | stock actual {linea.stockActual.toLocaleString('es-EC')} {linea.unidad}
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       Último costo: {formatCurrency(linea.ultimoPrecioCompra)} | Última compra: {linea.ultimaCompra || 'sin registro'}
@@ -203,8 +293,8 @@ export function PurchaseCartCard({
           </div>
         )}
       </CardContent>
-      <CardFooter className="flex-col gap-3 border-t">
-        <div className="w-full space-y-2">
+      <CardFooter className="flex-col gap-4 border-t bg-slate-50/40 pt-4">
+        <div className="w-full space-y-2 rounded-md bg-background p-3">
           <div className="flex justify-between text-sm">
             <span className="text-muted-foreground">Subtotal</span>
             <span className="font-medium">{formatCurrency(subtotal)}</span>
@@ -232,6 +322,33 @@ export function PurchaseCartCard({
           Registrar compra
         </Button>
       </CardFooter>
+
+      <Dialog open={bankDialogOpen} onOpenChange={setBankDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Agregar banco</DialogTitle>
+            <DialogDescription>
+              Registra un banco o cooperativa que no esté en la lista.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label>Nombre del banco</Label>
+            <Input
+              value={newBankName}
+              onChange={(event) => setNewBankName(event.target.value)}
+              placeholder="Ej. Banco Amazonas"
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setBankDialogOpen(false)}>
+              Cancelar
+            </Button>
+            <Button type="button" onClick={addBank} disabled={!newBankName.trim()}>
+              Agregar banco
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   )
 }

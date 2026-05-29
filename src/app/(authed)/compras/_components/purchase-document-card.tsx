@@ -98,8 +98,8 @@ export function PurchaseDocumentCard({
           Selecciona el proveedor para ver los productos que ofrece y su historial.
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <div className="space-y-2 xl:col-span-2">
+      <CardContent className="grid gap-x-6 gap-y-5 pt-6 md:grid-cols-2 xl:grid-cols-4">
+        <div className="space-y-2.5 xl:col-span-2">
           <Label>Proveedor</Label>
           <SearchableSelect
             value={proveedorId}
@@ -115,7 +115,7 @@ export function PurchaseDocumentCard({
             }))}
           />
         </div>
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <Label>Fecha</Label>
           <div className="relative">
             <CalendarDays className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -127,7 +127,7 @@ export function PurchaseDocumentCard({
             />
           </div>
         </div>
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <Label>Nro. factura / referencia</Label>
           <Input
             value={numeroDocumento}
@@ -139,9 +139,9 @@ export function PurchaseDocumentCard({
             Máximo 18 caracteres. {numeroDocumento.length}/18
           </p>
         </div>
-        <div className="space-y-2 xl:col-span-4">
+        <div className="space-y-3 xl:col-span-4">
           <Label>Documento de la factura de compra</Label>
-          <div className="flex flex-col gap-3 rounded-md border border-dashed p-3 sm:flex-row sm:items-center">
+          <div className="flex flex-col gap-3 rounded-md border border-dashed p-4 sm:flex-row sm:items-center">
             <label className="inline-flex w-fit cursor-pointer items-center rounded-[3px] border bg-background px-3 py-2 text-sm font-medium transition-colors hover:border-[#1e61f0] hover:bg-blue-50 hover:text-[#1e61f0]">
               <FileImage className="mr-2 h-4 w-4" />
               Adjuntar imagen/PDF
