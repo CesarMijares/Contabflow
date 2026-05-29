@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { SidebarTrigger } from '@/components/ui/sidebar';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -40,7 +39,6 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
@@ -127,19 +125,6 @@ function formatDate(value?: string | null) {
   }).format(date);
 }
 
-function formatRelative(value?: string | null) {
-  if (!value) return 'Sin actividad';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Sin actividad';
-  const minutes = Math.max(0, Math.round((Date.now() - date.getTime()) / 60000));
-  if (minutes < 1) return 'Ahora mismo';
-  if (minutes < 60) return `Hace ${minutes} min`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `Hace ${hours} h`;
-  const days = Math.round(hours / 24);
-  return `Hace ${days} d`;
-}
-
 function formatLocation(session: SecuritySession) {
   if (session.displayLocation) return session.displayLocation;
   if (session.preciseLocation?.label) return session.preciseLocation.label;
@@ -151,24 +136,50 @@ function formatLocation(session: SecuritySession) {
   return city || 'Ubicación no disponible';
 }
 
-function deviceTitle(session: SecuritySession, currentSessionId: string) {
-  if (session.id === currentSessionId) return 'Este dispositivo';
-  const browser = session.device?.browser || 'Navegador';
-  const os = session.device?.os || 'Sistema desconocido';
-  return `${browser} en ${os}`;
-}
-
 function sessionDeviceIcon(type?: string) {
   return type === 'mobile' || type === 'tablet' ? Smartphone : Monitor;
 }
 
-function statusBadge(session: SecuritySession) {
-  const status = session.status || 'active';
-  if (status === 'active') return <Badge className="bg-emerald-600">Activa</Badge>;
-  if (status === 'revoked') return <Badge variant="destructive">Revocada</Badge>;
-  if (status === 'expired') return <Badge variant="secondary">Expirada</Badge>;
-  if (status === 'closed') return <Badge variant="outline">Cerrada</Badge>;
-  return <Badge variant="outline">{status}</Badge>;
+function isMobileSession(session: SecuritySession) {
+  const type = String(session.device?.type || '').toLowerCase();
+  const userAgent = String(session.device?.userAgent || '').toLowerCase();
+  return type === 'mobile' || type === 'tablet' || /android|iphone|ipad|mobile/.test(userAgent);
+}
+
+function sessionLocationTitle(session: SecuritySession) {
+  const city = session.network?.city || session.preciseLocation?.label?.split(',')[0] || 'Ubicación';
+  const ip = session.network?.ip || 'IP no disponible';
+  return `${city} ${ip}`;
+}
+
+function sessionCountryLabel(session: SecuritySession) {
+  return session.network?.country ? `Visto en ${session.network.country}` : 'País no disponible';
+}
+
+function sessionDeviceName(session: SecuritySession, currentSessionId: string) {
+  if (session.id === currentSessionId) return 'Tu sesión actual';
+  return `${session.device?.browser || 'Navegador'} en ${session.device?.os || 'sistema desconocido'}`;
+}
+
+function sessionCoordinates(session: SecuritySession) {
+  const latitude = Number(session.preciseLocation?.latitude ?? session.network?.latitude);
+  const longitude = Number(session.preciseLocation?.longitude ?? session.network?.longitude);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  return { latitude, longitude };
+}
+
+function mapEmbedUrl(session: SecuritySession) {
+  const coordinates = sessionCoordinates(session);
+  if (!coordinates) return null;
+  const { latitude, longitude } = coordinates;
+  const delta = 0.18;
+  const bbox = [
+    longitude - delta,
+    latitude - delta,
+    longitude + delta,
+    latitude + delta,
+  ].join('%2C');
+  return `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${latitude}%2C${longitude}`;
 }
 
 function csvCell(value: unknown) {
@@ -496,6 +507,8 @@ export default function SeguridadPage() {
 
   const activeSessions = sessions.filter((session) => session.status === 'active');
   const inactiveSessions = sessions.filter((session) => session.status !== 'active');
+  const webSessions = sessions.filter((session) => !isMobileSession(session));
+  const mobileSessions = sessions.filter(isMobileSession);
 
   return (
     <div className="flex h-full flex-col bg-background">
@@ -732,81 +745,153 @@ export default function SeguridadPage() {
                 </div>
               ) : (
                 <Dialog>
-                  {sessions.map((session, index) => {
-                    const Icon = sessionDeviceIcon(session.device?.type);
-                    const isCurrent = session.id === currentSessionId;
-                    return (
-                      <div key={session.id}>
-                        <div className="flex items-center gap-4">
-                          <Icon className="h-8 w-8 text-muted-foreground" />
-                          <div className="min-w-0 flex-grow">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="font-semibold">{deviceTitle(session, currentSessionId)}</p>
-                              {isCurrent && <span className="text-sm text-emerald-600">(este dispositivo)</span>}
-                              {statusBadge(session)}
-                            </div>
-                            <p className="text-sm text-muted-foreground">
-                              {formatLocation(session)} • {formatRelative(session.lastSeenAt)}
-                            </p>
-                          </div>
-                          <DialogTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="text-muted-foreground"
-                              onClick={() => setSelectedSession(session)}
-                            >
-                              Ver detalle
-                            </Button>
-                          </DialogTrigger>
-                        </div>
-                        {index < sessions.length - 1 && <Separator className="my-4" />}
+                  <div className="space-y-8">
+                    <section className="space-y-3">
+                      <div className="border-b pb-3">
+                        <h3 className="text-2xl font-semibold tracking-tight">Sesiones web</h3>
                       </div>
-                    );
-                  })}
+                      <p className="text-sm text-muted-foreground">
+                        Lista de navegadores que han iniciado sesión en tu cuenta. Cancela las sesiones que no reconozcas.
+                      </p>
+                      {webSessions.length === 0 ? (
+                        <div className="rounded-md border border-dashed p-5 text-sm text-muted-foreground">
+                          No hay sesiones web registradas.
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {webSessions.map((session) => {
+                            const Icon = sessionDeviceIcon(session.device?.type);
+                            return (
+                              <div key={session.id} className="flex items-center gap-5 rounded-md border bg-muted/20 p-5">
+                                <Icon className="h-8 w-8 shrink-0 text-muted-foreground" />
+                                <div className="min-w-0 flex-grow">
+                                  <p className="font-semibold text-slate-700">{sessionLocationTitle(session)}</p>
+                                  <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+                                    <span className={session.status === 'active' ? 'h-2.5 w-2.5 rounded-full bg-emerald-600' : 'h-2.5 w-2.5 rounded-full bg-slate-400'} />
+                                    <span>{session.status === 'active' ? 'activo' : session.status}</span>
+                                  </div>
+                                  <p className="mt-1 text-sm text-muted-foreground">{sessionDeviceName(session, currentSessionId)}</p>
+                                  <p className="text-sm text-muted-foreground">{sessionCountryLabel(session)}</p>
+                                </div>
+                                <DialogTrigger asChild>
+                                  <Button variant="outline" size="sm" className="rounded-[5px]" onClick={() => setSelectedSession(session)}>
+                                    Detalles
+                                  </Button>
+                                </DialogTrigger>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
+
+                    <section className="space-y-3">
+                      <div className="border-b pb-3">
+                        <h3 className="text-2xl font-semibold tracking-tight">Sesiones mobile</h3>
+                      </div>
+                      <p className="text-sm text-muted-foreground">
+                        Dispositivos móviles que han iniciado sesión en ContabFlow. Revoca cualquier sesión que no reconozcas.
+                      </p>
+                      {mobileSessions.length === 0 ? (
+                        <div className="rounded-md border border-dashed p-5 text-sm text-muted-foreground">
+                          No hay sesiones móviles registradas.
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {mobileSessions.map((session) => {
+                            const Icon = sessionDeviceIcon(session.device?.type);
+                            const isCurrent = session.id === currentSessionId;
+                            return (
+                              <div key={session.id} className="flex items-start gap-5 rounded-md border p-5">
+                                <Icon className="mt-1 h-8 w-8 shrink-0 text-muted-foreground" />
+                                <div className="min-w-0 flex-grow space-y-2">
+                                  <p className="font-semibold">
+                                    {session.device?.os || 'Dispositivo móvil'}{isCurrent ? ' (este dispositivo)' : ''}
+                                  </p>
+                                  <p className="text-sm text-muted-foreground">
+                                    <span className="font-semibold text-foreground">Registrado</span> - {formatDate(session.firstSeenAt)}
+                                  </p>
+                                  <p className="text-sm text-muted-foreground">
+                                    <span className="font-semibold text-foreground">Último acceso</span> - {formatDate(session.lastSeenAt)}
+                                  </p>
+                                  <p className="text-sm text-muted-foreground">
+                                    <span className="font-semibold text-foreground">Ubicación</span> - {formatLocation(session)}
+                                  </p>
+                                </div>
+                                <DialogTrigger asChild>
+                                  <Button variant={session.status === 'active' && !isCurrent ? 'destructive' : 'outline'} size="sm" className="rounded-[5px]" onClick={() => setSelectedSession(session)}>
+                                    {session.status === 'active' && !isCurrent ? 'Revocar' : 'Detalles'}
+                                  </Button>
+                                </DialogTrigger>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
+                  </div>
                   {selectedSession && (
-                    <DialogContent className="max-w-xl">
+                    <DialogContent className="max-w-4xl">
                       <DialogHeader>
-                        <DialogTitle>Detalle de la sesión</DialogTitle>
+                        <DialogTitle>Detalles de la sesión</DialogTitle>
                         <DialogDescription>
-                          Información registrada por el navegador y la red.
+                          Información registrada por el navegador, la red y la ubicación del dispositivo.
                         </DialogDescription>
                       </DialogHeader>
-                      <div className="grid gap-3 py-2 text-sm md:grid-cols-2">
-                        <div className="rounded-lg bg-muted/50 p-3">
-                          <p className="text-muted-foreground">Dispositivo</p>
-                          <p className="font-semibold">{deviceTitle(selectedSession, currentSessionId)}</p>
+                      <div className="space-y-5 text-sm">
+                        <div className="rounded-md border bg-muted/20 p-5">
+                          <div className="flex items-start gap-4">
+                            <span className={selectedSession.status === 'active' ? 'mt-2 h-2.5 w-2.5 rounded-full bg-emerald-600' : 'mt-2 h-2.5 w-2.5 rounded-full bg-slate-400'} />
+                            {(() => {
+                              const Icon = sessionDeviceIcon(selectedSession.device?.type);
+                              return <Icon className="h-8 w-8 text-muted-foreground" />;
+                            })()}
+                            <div>
+                              <p className="font-semibold text-slate-700">{sessionLocationTitle(selectedSession)}</p>
+                              <p className="text-muted-foreground">{sessionDeviceName(selectedSession, currentSessionId)}</p>
+                            </div>
+                          </div>
+                          <p className="mt-4">{sessionCountryLabel(selectedSession)}</p>
+                          <div className="mt-4 grid gap-4 md:grid-cols-2">
+                            <div>
+                              <p className="font-semibold">Dispositivo:</p>
+                              <p className="text-muted-foreground">
+                                {selectedSession.device?.browser || 'Navegador'} en {selectedSession.device?.os || 'sistema desconocido'}
+                              </p>
+                            </div>
+                            <div>
+                              <p className="font-semibold">Dirección IP:</p>
+                              <p className="font-mono text-muted-foreground">{selectedSession.network?.ip || 'No disponible'}</p>
+                            </div>
+                            <div>
+                              <p className="font-semibold">Última ubicación:</p>
+                              <p className="text-muted-foreground">{formatLocation(selectedSession)}</p>
+                              {selectedSession.preciseLocation?.accuracyMeters != null && (
+                                <p className="text-xs text-muted-foreground">
+                                  Precisión: {Math.round(selectedSession.preciseLocation.accuracyMeters)} m
+                                  {selectedSession.preciseLocation.isPreciseWithinFiveMeters ? ' dentro del margen de 5 m' : ''}
+                                </p>
+                              )}
+                            </div>
+                            <div>
+                              <p className="font-semibold">Sesión iniciada:</p>
+                              <p className="text-muted-foreground">{formatDate(selectedSession.firstSeenAt)}</p>
+                              <p className="text-muted-foreground">{formatLocation(selectedSession)}</p>
+                            </div>
+                          </div>
                         </div>
-                        <div className="rounded-lg bg-muted/50 p-3">
-                          <p className="text-muted-foreground">Estado</p>
-                          <div className="mt-1">{statusBadge(selectedSession)}</div>
-                        </div>
-                        <div className="rounded-lg bg-muted/50 p-3">
-                          <p className="text-muted-foreground">Sistema</p>
-                          <p className="font-semibold">{selectedSession.device?.os || 'Desconocido'}</p>
-                        </div>
-                        <div className="rounded-lg bg-muted/50 p-3">
-                          <p className="text-muted-foreground">Navegador</p>
-                          <p className="font-semibold">{selectedSession.device?.browser || 'Desconocido'}</p>
-                        </div>
-                        <div className="rounded-lg bg-muted/50 p-3 md:col-span-2">
-                          <p className="text-muted-foreground">Ubicación</p>
-                          <p className="font-semibold">{formatLocation(selectedSession)}</p>
-                          {selectedSession.preciseLocation?.accuracyMeters != null && (
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              Precisión: {Math.round(selectedSession.preciseLocation.accuracyMeters)} m
-                              {selectedSession.preciseLocation.isPreciseWithinFiveMeters ? ' dentro del margen de 5 m' : ''}
-                            </p>
-                          )}
-                        </div>
-                        <div className="rounded-lg bg-muted/50 p-3">
-                          <p className="text-muted-foreground">Dirección IP</p>
-                          <p className="font-mono font-semibold">{selectedSession.network?.ip || 'No disponible'}</p>
-                        </div>
-                        <div className="rounded-lg bg-muted/50 p-3">
-                          <p className="text-muted-foreground">Última actividad</p>
-                          <p className="font-semibold">{formatDate(selectedSession.lastSeenAt)}</p>
-                        </div>
+                        {mapEmbedUrl(selectedSession) ? (
+                          <iframe
+                            title="Mapa de ubicación de sesión"
+                            src={mapEmbedUrl(selectedSession) ?? undefined}
+                            className="h-72 w-full rounded-md border"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+                            No hay coordenadas disponibles para mostrar el mapa.
+                          </div>
+                        )}
                       </div>
                       <DialogFooter>
                         {selectedSession.id !== currentSessionId && selectedSession.status === 'active' && (
@@ -897,3 +982,4 @@ export default function SeguridadPage() {
     </div>
   );
 }
+

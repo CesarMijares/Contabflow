@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { randomBytes } from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 
 type CompanyRole = 'owner' | 'admin' | 'accountant';
+
+const clean = (value: unknown) => String(value ?? '').trim();
 
 async function requireUser(request: NextRequest) {
   const authHeader = request.headers.get('Authorization');
@@ -35,6 +38,37 @@ function normalizeRole(role: string): CompanyRole | null {
   return null;
 }
 
+async function getAuthUserByEmail(email: string) {
+  try {
+    return await adminAuth.getUserByEmail(email);
+  } catch (error: any) {
+    if (error?.code === 'auth/user-not-found') return null;
+    throw error;
+  }
+}
+
+async function getAuthUserById(uid: string) {
+  try {
+    return await adminAuth.getUser(uid);
+  } catch {
+    return null;
+  }
+}
+
+async function buildInviteLinks(email: string, origin: string) {
+  const actionCodeSettings = {
+    url: `${origin}/auth/action`,
+    handleCodeInApp: false,
+  };
+
+  const [verificationLink, passwordResetLink] = await Promise.all([
+    adminAuth.generateEmailVerificationLink(email, actionCodeSettings),
+    adminAuth.generatePasswordResetLink(email, actionCodeSettings),
+  ]);
+
+  return { verificationLink, passwordResetLink };
+}
+
 export async function GET(request: NextRequest) {
   try {
     const uid = await requireUser(request);
@@ -53,23 +87,48 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'No tienes acceso a esta empresa' }, { status: 403 });
     }
 
+    const companyRef = adminDb.collection('companies').doc(companyId);
     const [companySnap, membershipsSnap] = await Promise.all([
-      adminDb.collection('companies').doc(companyId).get(),
-      adminDb.collection('companies').doc(companyId).collection('users').get(),
+      companyRef.get(),
+      companyRef.collection('users').get(),
     ]);
 
     const members = await Promise.all(
       membershipsSnap.docs.map(async (memberDoc) => {
         const memberData = memberDoc.data();
-        const userSnap = await adminDb.collection('users').doc(memberDoc.id).get();
+        const [userSnap, authUser] = await Promise.all([
+          adminDb.collection('users').doc(memberDoc.id).get(),
+          getAuthUserById(memberDoc.id),
+        ]);
         const userData = userSnap.data() ?? {};
+        const emailVerified = Boolean(authUser?.emailVerified);
+        const storedStatus = clean(memberData.status) || (emailVerified ? 'verified' : 'pending');
+        const status = emailVerified ? (storedStatus === 'active' ? 'active' : 'verified') : storedStatus;
+
+        if (emailVerified && storedStatus !== 'verified' && storedStatus !== 'active') {
+          await memberDoc.ref.set(
+            {
+              status: 'verified',
+              verifiedAt: FieldValue.serverTimestamp(),
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        }
 
         return {
           id: memberDoc.id,
-          name: userData.name || userData.email || 'Usuario',
-          email: userData.email || '',
-          avatar: userData.photoURL || '',
+          name: userData.name || authUser?.displayName || userData.email || authUser?.email || 'Usuario',
+          email: userData.email || authUser?.email || memberData.email || '',
+          avatar: userData.photoURL || authUser?.photoURL || '',
           role: memberData.role || 'accountant',
+          status,
+          emailVerified,
+          invitedAt: memberData.invitedAt?.toDate?.()?.toISOString?.() || null,
+          verifiedAt: memberData.verifiedAt?.toDate?.()?.toISOString?.() || null,
+          invitationLink: memberData.invitationLink || null,
+          verificationLink: memberData.verificationLink || null,
+          passwordResetLink: memberData.passwordResetLink || null,
           joinedAt: memberData.joinedAt?.toDate?.()?.toISOString?.() || null,
         };
       })
@@ -100,7 +159,8 @@ export async function POST(request: NextRequest) {
     }
 
     const { companyId, email, role } = await request.json();
-    if (!companyId || !email || !role) {
+    const normalizedEmail = clean(email).toLowerCase();
+    if (!companyId || !normalizedEmail || !role) {
       return NextResponse.json({ error: 'Faltan campos requeridos.' }, { status: 400 });
     }
 
@@ -114,22 +174,17 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Rol inválido para invitación.' }, { status: 400 });
     }
 
-    const userQuerySnap = await adminDb
-      .collection('users')
-      .where('email', '==', String(email).trim().toLowerCase())
-      .limit(1)
-      .get();
-
-    if (userQuerySnap.empty) {
-      return NextResponse.json(
-        { error: 'El usuario no existe en Firestore. Debe registrarse primero.' },
-        { status: 404 }
-      );
+    let authUser = await getAuthUserByEmail(normalizedEmail);
+    if (!authUser) {
+      authUser = await adminAuth.createUser({
+        email: normalizedEmail,
+        emailVerified: false,
+        password: randomBytes(24).toString('base64url'),
+        disabled: false,
+      });
     }
 
-    const targetUserDoc = userQuerySnap.docs[0];
-    const targetUserId = targetUserDoc.id;
-    const targetUserData = targetUserDoc.data() ?? {};
+    const targetUserId = authUser.uid;
     const companyUserRef = adminDb
       .collection('companies')
       .doc(companyId)
@@ -141,9 +196,21 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'El usuario ya pertenece a esta empresa.' }, { status: 409 });
     }
 
+    const userRef = adminDb.collection('users').doc(targetUserId);
+    const userSnap = await userRef.get();
+    const targetUserData = userSnap.data() ?? {};
+    const links = await buildInviteLinks(normalizedEmail, request.nextUrl.origin);
+
     await adminDb.runTransaction(async (transaction) => {
       transaction.set(companyUserRef, {
         role: normalizedRole,
+        status: authUser.emailVerified ? 'verified' : 'pending',
+        email: normalizedEmail,
+        invitationLink: links.passwordResetLink,
+        verificationLink: links.verificationLink,
+        passwordResetLink: links.passwordResetLink,
+        invitedAt: FieldValue.serverTimestamp(),
+        invitedBy: uid,
         joinedAt: FieldValue.serverTimestamp(),
       });
 
@@ -151,13 +218,22 @@ export async function POST(request: NextRequest) {
         ? targetUserData.companyIds
         : [];
 
-      transaction.update(targetUserDoc.ref, {
-        companyIds: nextCompanyIds.includes(companyId)
-          ? nextCompanyIds
-          : FieldValue.arrayUnion(companyId),
-        activeCompanyId: targetUserData.activeCompanyId || companyId,
-        updatedAt: FieldValue.serverTimestamp(),
-      });
+      transaction.set(
+        userRef,
+        {
+          id: targetUserId,
+          email: normalizedEmail,
+          name: targetUserData.name || authUser.displayName || normalizedEmail,
+          companyIds: nextCompanyIds.includes(companyId)
+            ? nextCompanyIds
+            : FieldValue.arrayUnion(companyId),
+          activeCompanyId: targetUserData.activeCompanyId || companyId,
+          status: targetUserData.status || 'active',
+          createdAt: targetUserData.createdAt || FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
     });
 
     await createAuditRecordAdmin({
@@ -165,10 +241,18 @@ export async function POST(request: NextRequest) {
       uid,
       action: 'CREAR',
       module: 'Usuarios y Roles',
-      description: `Agregó a ${targetUserData.email || email} con rol ${normalizedRole}.`,
+      description: `Agregó a ${normalizedEmail} con rol ${normalizedRole}.`,
     });
 
-    return NextResponse.json({ success: true, message: 'Usuario agregado a la empresa.' });
+    return NextResponse.json({
+      success: true,
+      message: authUser.emailVerified
+        ? 'Usuario agregado a la empresa.'
+        : 'Invitación creada. Comparte el enlace para que el usuario verifique correo y cree su clave.',
+      invitationLink: links.passwordResetLink,
+      verificationLink: links.verificationLink,
+      passwordResetLink: links.passwordResetLink,
+    });
   } catch (error: any) {
     console.error('Error invitando usuario:', error);
     return NextResponse.json(

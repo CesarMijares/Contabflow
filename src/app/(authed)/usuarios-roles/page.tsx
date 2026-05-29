@@ -1,29 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Loader2,
+  Lock,
+  Mail,
+  Search,
+  Trash2,
+  UserPlus,
+  Users,
+} from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { Card, CardContent } from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -42,12 +33,14 @@ import {
 } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Loader2, MoreHorizontal, ShieldCheck, Trash2, UserCog, UserPlus, Users } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
 
 type CompanyRole = 'owner' | 'admin' | 'accountant';
+type MemberStatus = 'pending' | 'verified' | 'active' | 'revoked' | string;
 
 type TeamMember = {
   id: string;
@@ -55,7 +48,14 @@ type TeamMember = {
   email: string;
   avatar?: string;
   role: CompanyRole;
+  status?: MemberStatus;
+  emailVerified?: boolean;
+  invitedAt?: string | null;
+  verifiedAt?: string | null;
   joinedAt?: string | null;
+  invitationLink?: string | null;
+  verificationLink?: string | null;
+  passwordResetLink?: string | null;
 };
 
 const ROLE_LABELS: Record<CompanyRole, string> = {
@@ -63,6 +63,33 @@ const ROLE_LABELS: Record<CompanyRole, string> = {
   admin: 'Administrador',
   accountant: 'Contador',
 };
+
+const STATUS_LABELS: Record<string, string> = {
+  pending: 'Invitación pendiente',
+  verified: 'Correo verificado',
+  active: 'Activo',
+  revoked: 'Revocado',
+};
+
+const STATUS_CLASSES: Record<string, string> = {
+  pending: 'border-amber-200 bg-amber-50 text-amber-700',
+  verified: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  active: 'border-blue-200 bg-blue-50 text-blue-700',
+  revoked: 'border-red-200 bg-red-50 text-red-700',
+};
+
+function formatDate(value?: string | null) {
+  if (!value) return 'Sin fecha';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Sin fecha';
+  return new Intl.DateTimeFormat('es-EC', { dateStyle: 'medium' }).format(date);
+}
+
+function memberStatus(member: TeamMember) {
+  if (member.role === 'owner') return 'active';
+  if (member.emailVerified && member.status !== 'revoked') return member.status === 'active' ? 'active' : 'verified';
+  return member.status || 'pending';
+}
 
 export default function UsuariosRolesPage() {
   const { toast } = useToast();
@@ -78,24 +105,42 @@ export default function UsuariosRolesPage() {
   const [inviteRole, setInviteRole] = useState<CompanyRole>('accountant');
   const [savingInvite, setSavingInvite] = useState(false);
   const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
+  const [memberFilter, setMemberFilter] = useState<'all' | 'collaborators' | 'pending'>('all');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [lastInviteLinks, setLastInviteLinks] = useState<{
+    invitationLink?: string;
+    verificationLink?: string;
+    passwordResetLink?: string;
+  } | null>(null);
 
   const canManageMembers = useMemo(
     () => currentUserRole === 'owner' || currentUserRole === 'admin',
     [currentUserRole]
   );
-  const roleStats = useMemo(
-    () => ({
-      total: members.length,
-      admins: members.filter((member) => member.role === 'owner' || member.role === 'admin').length,
-      accountants: members.filter((member) => member.role === 'accountant').length,
-    }),
+
+  const collaborators = useMemo(
+    () => members.filter((member) => memberStatus(member) !== 'pending'),
+    [members]
+  );
+  const pendingMembers = useMemo(
+    () => members.filter((member) => memberStatus(member) === 'pending'),
     [members]
   );
 
+  const filteredMembers = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    return members.filter((member) => {
+      const status = memberStatus(member);
+      if (memberFilter === 'collaborators' && status === 'pending') return false;
+      if (memberFilter === 'pending' && status !== 'pending') return false;
+      if (!term) return true;
+      return `${member.name} ${member.email} ${ROLE_LABELS[member.role]}`.toLowerCase().includes(term);
+    });
+  }, [memberFilter, members, searchTerm]);
+
   const getToken = useCallback(async () => {
-    if (!user) {
-      throw new Error('Usuario no autenticado.');
-    }
+    if (!user) throw new Error('Usuario no autenticado.');
     return user.getIdToken();
   }, [user]);
 
@@ -110,17 +155,11 @@ export default function UsuariosRolesPage() {
       const token = await getToken();
       const response = await fetch(
         `/api/company/users?companyId=${encodeURIComponent(companyId)}`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
+        { headers: { Authorization: `Bearer ${token}` } }
       );
 
       const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || 'No se pudo cargar el equipo.');
-      }
+      if (!response.ok) throw new Error(result.error || 'No se pudo cargar el equipo.');
 
       setCompanyName(result.company?.name || 'Empresa');
       setCurrentUserRole(result.currentUserRole || 'accountant');
@@ -137,8 +176,14 @@ export default function UsuariosRolesPage() {
   }, [companyId, getToken, toast, user]);
 
   useEffect(() => {
-    loadMembers();
+    void loadMembers();
   }, [loadMembers]);
+
+  const copyText = async (value?: string | null, label = 'enlace') => {
+    if (!value) return;
+    await navigator.clipboard.writeText(value);
+    toast({ title: 'Copiado', description: `Se copió el ${label}.` });
+  };
 
   const handleInvite = async () => {
     if (!companyId) return;
@@ -152,6 +197,7 @@ export default function UsuariosRolesPage() {
     }
 
     setSavingInvite(true);
+    setLastInviteLinks(null);
     try {
       const token = await getToken();
       const response = await fetch('/api/company/users', {
@@ -168,17 +214,16 @@ export default function UsuariosRolesPage() {
       });
 
       const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || 'No se pudo agregar el usuario.');
-      }
+      if (!response.ok) throw new Error(result.error || 'No se pudo agregar el usuario.');
 
-      toast({
-        title: 'Usuario agregado',
-        description: result.message,
+      setLastInviteLinks({
+        invitationLink: result.invitationLink,
+        verificationLink: result.verificationLink,
+        passwordResetLink: result.passwordResetLink,
       });
+      toast({ title: 'Invitación creada', description: result.message });
       setInviteEmail('');
       setInviteRole('accountant');
-      setInviteOpen(false);
       await loadMembers();
     } catch (error: any) {
       toast({
@@ -203,21 +248,13 @@ export default function UsuariosRolesPage() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          companyId,
-          role: newRole,
-        }),
+        body: JSON.stringify({ companyId, role: newRole }),
       });
 
       const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || 'No se pudo actualizar el rol.');
-      }
+      if (!response.ok) throw new Error(result.error || 'No se pudo actualizar el rol.');
 
-      toast({
-        title: 'Rol actualizado',
-        description: result.message,
-      });
+      toast({ title: 'Rol actualizado', description: result.message });
       await loadMembers();
     } catch (error: any) {
       toast({
@@ -238,23 +275,13 @@ export default function UsuariosRolesPage() {
       const token = await getToken();
       const response = await fetch(
         `/api/company/users/${member.id}?companyId=${encodeURIComponent(companyId)}`,
-        {
-          method: 'DELETE',
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
+        { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }
       );
 
       const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || 'No se pudo eliminar el usuario.');
-      }
+      if (!response.ok) throw new Error(result.error || 'No se pudo eliminar el usuario.');
 
-      toast({
-        title: 'Usuario eliminado',
-        description: result.message,
-      });
+      toast({ title: 'Usuario eliminado', description: result.message });
       await loadMembers();
     } catch (error: any) {
       toast({
@@ -274,26 +301,29 @@ export default function UsuariosRolesPage() {
           <SidebarTrigger className="md:hidden" />
           <div className="flex flex-col">
             <h1 className="font-headline text-2xl font-semibold text-foreground">
-              Usuarios y Roles
+              Colaboradores y equipos
             </h1>
             <p className="text-sm text-muted-foreground">
-              Gestiona los miembros reales de la empresa y sus permisos.
+              Gestiona acceso, invitaciones, roles y verificación de correo.
             </p>
           </div>
         </div>
 
-        <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
+        <Dialog open={inviteOpen} onOpenChange={(open) => {
+          setInviteOpen(open);
+          if (!open) setLastInviteLinks(null);
+        }}>
           <DialogTrigger asChild>
-            <Button className="rounded-[3px]" disabled={!canManageMembers}>
+            <Button className="rounded-[5px]" disabled={!canManageMembers}>
               <UserPlus className="mr-2 h-4 w-4" />
-              Agregar Usuario
+              Agregar personas
             </Button>
           </DialogTrigger>
-          <DialogContent className="sm:max-w-[425px]">
+          <DialogContent className="sm:max-w-xl">
             <DialogHeader>
-              <DialogTitle>Agregar usuario existente</DialogTitle>
+              <DialogTitle>Invitar usuario a {companyName}</DialogTitle>
               <DialogDescription>
-                El usuario debe existir previamente en Firestore para poder asociarlo a esta empresa.
+                ContabFlow crea o vincula el usuario en Firebase Auth y registra la invitación en Firestore.
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-4">
@@ -302,7 +332,7 @@ export default function UsuariosRolesPage() {
                 <Input
                   id="email"
                   type="email"
-                  placeholder="nombre@ejemplo.com"
+                  placeholder="nombre@empresa.com"
                   value={inviteEmail}
                   onChange={(event) => setInviteEmail(event.target.value)}
                 />
@@ -319,16 +349,32 @@ export default function UsuariosRolesPage() {
                   </SelectContent>
                 </Select>
               </div>
+              {lastInviteLinks && (
+                <div className="space-y-3 rounded-md border bg-blue-50/60 p-4 text-sm">
+                  <p className="font-semibold text-blue-900">Enlaces generados por Firebase</p>
+                  <Button type="button" variant="outline" className="w-full justify-start" onClick={() => copyText(lastInviteLinks.verificationLink, 'enlace de verificación')}>
+                    <Copy className="mr-2 h-4 w-4" />
+                    Copiar verificación de correo
+                  </Button>
+                  <Button type="button" variant="outline" className="w-full justify-start" onClick={() => copyText(lastInviteLinks.passwordResetLink, 'enlace para crear clave')}>
+                    <Copy className="mr-2 h-4 w-4" />
+                    Copiar creación/restablecimiento de clave
+                  </Button>
+                  <p className="text-xs text-muted-foreground">
+                    Cuando Firebase confirme el correo, el estado cambiará de pendiente a verificado al recargar esta pantalla.
+                  </p>
+                </div>
+              )}
             </div>
             <DialogFooter>
               <Button onClick={handleInvite} disabled={savingInvite}>
                 {savingInvite ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Guardando...
+                    Generando invitación...
                   </>
                 ) : (
-                  'Agregar a la empresa'
+                  'Generar invitación'
                 )}
               </Button>
             </DialogFooter>
@@ -337,125 +383,166 @@ export default function UsuariosRolesPage() {
       </header>
 
       <main className="flex-1 overflow-y-auto p-6">
-        <div className="mx-auto max-w-4xl space-y-6">
-          <div className="grid gap-4 md:grid-cols-3">
-            <Card>
-              <CardContent className="flex items-center justify-between p-5">
-                <div>
-                  <p className="text-sm text-muted-foreground">Miembros</p>
-                  <p className="text-2xl font-bold">{roleStats.total}</p>
-                </div>
-                <Users className="h-7 w-7 text-primary" />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="flex items-center justify-between p-5">
-                <div>
-                  <p className="text-sm text-muted-foreground">Administracion</p>
-                  <p className="text-2xl font-bold">{roleStats.admins}</p>
-                </div>
-                <ShieldCheck className="h-7 w-7 text-emerald-600" />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="flex items-center justify-between p-5">
-                <div>
-                  <p className="text-sm text-muted-foreground">Contadores</p>
-                  <p className="text-2xl font-bold">{roleStats.accountants}</p>
-                </div>
-                <UserCog className="h-7 w-7 text-blue-600" />
-              </CardContent>
-            </Card>
+        <div className="mx-auto max-w-6xl space-y-8">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-5">
+              <div className="flex h-16 w-16 items-center justify-center rounded-md border bg-card">
+                <Lock className="h-7 w-7 text-slate-600" />
+              </div>
+              <div>
+                <p className="font-semibold">Empresa privada</p>
+                <p className="text-muted-foreground">Solo usuarios autorizados pueden acceder a {companyName}.</p>
+              </div>
+            </div>
+            <Button variant="outline" className="rounded-[5px]" disabled>
+              Gestionar visibilidad
+            </Button>
           </div>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Miembros del Equipo</CardTitle>
-              <CardDescription>
-                Un total de {members.length} miembros en {companyName}.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
+          <Card className="rounded-md">
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="font-semibold">Acceso directo</p>
+                  <p className="mt-6 text-sm text-muted-foreground">
+                    {members.length} entidad{members.length === 1 ? '' : 'es'} tiene acceso.{' '}
+                    <button className="text-blue-600 underline" onClick={() => setMemberFilter('collaborators')}>
+                      {collaborators.length} colaborador{collaborators.length === 1 ? '' : 'es'}
+                    </button>
+                    {' · '}
+                    <button className="text-blue-600 underline" onClick={() => setMemberFilter('pending')}>
+                      {pendingMembers.length} invitación{pendingMembers.length === 1 ? '' : 'es'}
+                    </button>
+                    .
+                  </p>
+                </div>
+                <Users className="h-5 w-5 text-muted-foreground" />
+              </div>
+            </CardContent>
+          </Card>
+
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-xl font-semibold">Gestionar el acceso</h2>
+              <Button className="rounded-[5px]" disabled={!canManageMembers} onClick={() => setInviteOpen(true)}>
+                Agregar personas
+              </Button>
+            </div>
+
+            <div className="overflow-hidden rounded-md border bg-card">
+              <div className="flex flex-wrap items-center gap-3 border-b bg-slate-50 px-5 py-3">
+                <Checkbox
+                  checked={selectedIds.length > 0 && selectedIds.length === filteredMembers.length}
+                  onCheckedChange={(checked) => setSelectedIds(checked ? filteredMembers.map((member) => member.id) : [])}
+                />
+                <span className="font-semibold">Seleccionar todo</span>
+                <div className="ml-auto flex flex-wrap items-center gap-3">
+                  <Select value={memberFilter} onValueChange={(value) => setMemberFilter(value as typeof memberFilter)}>
+                    <SelectTrigger className="w-[150px] rounded-md">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todo</SelectItem>
+                      <SelectItem value="collaborators">Colaboradores</SelectItem>
+                      <SelectItem value="pending">Invitaciones pendientes</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={searchTerm}
+                      onChange={(event) => setSearchTerm(event.target.value)}
+                      placeholder="Encuentra un colaborador"
+                      className="w-[260px] pl-9"
+                    />
+                  </div>
+                </div>
+              </div>
+
               {loading ? (
                 <div className="flex items-center justify-center gap-3 py-12 text-muted-foreground">
                   <Loader2 className="h-5 w-5 animate-spin" />
                   Cargando miembros...
                 </div>
+              ) : filteredMembers.length === 0 ? (
+                <div className="p-8 text-center text-sm text-muted-foreground">
+                  No hay usuarios para el filtro aplicado.
+                </div>
               ) : (
-                <div className="overflow-x-auto rounded-md border">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Usuario</TableHead>
-                        <TableHead>Rol</TableHead>
-                        <TableHead className="w-[80px] text-right">Acciones</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {members.map((member) => (
-                        <TableRow key={member.id}>
-                          <TableCell>
-                            <div className="flex items-center gap-3">
-                              <Avatar className="h-9 w-9">
-                                <AvatarImage src={member.avatar} alt={member.name} />
-                                <AvatarFallback>{member.name.charAt(0)}</AvatarFallback>
-                              </Avatar>
-                              <div>
-                                <p className="font-medium">{member.name}</p>
-                                <p className="text-sm text-muted-foreground">{member.email}</p>
-                              </div>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <Select
-                              value={member.role}
-                              onValueChange={(value) => void handleRoleChange(member, value as CompanyRole)}
-                              disabled={!canManageMembers || member.role === 'owner' || busyMemberId === member.id}
-                            >
-                              <SelectTrigger className="w-[180px]">
-                                <SelectValue>{ROLE_LABELS[member.role]}</SelectValue>
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="owner" disabled>
-                                  Propietario
-                                </SelectItem>
-                                <SelectItem value="admin">Administrador</SelectItem>
-                                <SelectItem value="accountant">Contador</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </TableCell>
-                          <TableCell className="text-right">
-                            {member.role !== 'owner' && canManageMembers && (
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button variant="ghost" size="icon" disabled={busyMemberId === member.id}>
-                                    {busyMemberId === member.id ? (
-                                      <Loader2 className="h-4 w-4 animate-spin" />
-                                    ) : (
-                                      <MoreHorizontal className="h-4 w-4" />
-                                    )}
-                                  </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                  <DropdownMenuItem
-                                    className="text-destructive"
-                                    onClick={() => void handleDelete(member)}
-                                  >
-                                    <Trash2 className="mr-2 h-4 w-4" />
-                                    Eliminar
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                <div className="divide-y">
+                  {filteredMembers.map((member) => {
+                    const status = memberStatus(member);
+                    const isBusy = busyMemberId === member.id;
+                    return (
+                      <div key={member.id} className="flex flex-wrap items-center gap-4 px-5 py-4">
+                        <Checkbox
+                          checked={selectedIds.includes(member.id)}
+                          onCheckedChange={(checked) =>
+                            setSelectedIds((current) =>
+                              checked ? [...current, member.id] : current.filter((id) => id !== member.id)
+                            )
+                          }
+                        />
+                        <Avatar className="h-10 w-10">
+                          <AvatarImage src={member.avatar} alt={member.name} />
+                          <AvatarFallback>{member.name.charAt(0).toUpperCase()}</AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-[260px] flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-semibold">{member.email}</p>
+                            <Badge variant="outline" className={STATUS_CLASSES[status] || 'bg-slate-50'}>
+                              {STATUS_LABELS[status] || status}
+                            </Badge>
+                          </div>
+                          <p className="text-sm text-muted-foreground">
+                            {status === 'pending'
+                              ? 'Esperando respuesta'
+                              : `Verificado ${formatDate(member.verifiedAt || member.joinedAt)}`}
+                          </p>
+                        </div>
+                        <Select
+                          value={member.role}
+                          onValueChange={(value) => void handleRoleChange(member, value as CompanyRole)}
+                          disabled={!canManageMembers || member.role === 'owner' || isBusy}
+                        >
+                          <SelectTrigger className="w-[170px]">
+                            <SelectValue>{ROLE_LABELS[member.role]}</SelectValue>
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="owner" disabled>Propietario</SelectItem>
+                            <SelectItem value="admin">Administrador</SelectItem>
+                            <SelectItem value="accountant">Contador</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        {status === 'pending' && (
+                          <div className="flex gap-2">
+                            <Button type="button" variant="ghost" size="icon" onClick={() => copyText(member.verificationLink, 'enlace de verificación')}>
+                              <Mail className="h-4 w-4" />
+                            </Button>
+                            <Button type="button" variant="ghost" size="icon" onClick={() => copyText(member.passwordResetLink, 'enlace de clave')}>
+                              <Copy className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        )}
+                        {member.emailVerified && <Check className="h-5 w-5 text-emerald-600" />}
+                        {member.role !== 'owner' && canManageMembers && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="text-destructive"
+                            disabled={isBusy}
+                            onClick={() => void handleDelete(member)}
+                          >
+                            {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
-            </CardContent>
-          </Card>
+            </div>
+          </section>
         </div>
       </main>
     </div>
