@@ -122,6 +122,16 @@ export function getRouteRule(pathname: string): RouteRule {
   );
 }
 
+/**
+ * Rutas que deben seguir abiertas aunque el plan haya vencido o la suscripción
+ * esté pausada: sin ellas el dueño no puede renovar ni pedir ayuda.
+ */
+export const RENEWAL_ROUTES = ['/pricing', '/payment-success', '/soporte'] as const;
+
+export function isRenewalRoute(pathname: string) {
+  return RENEWAL_ROUTES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
+
 export function hasRequiredPlan(currentPlan: AppPlan, requiredPlan: AppPlan) {
   return PLAN_ORDER[currentPlan] >= PLAN_ORDER[requiredPlan];
 }
@@ -152,7 +162,9 @@ export function evaluateAccess(pathname: string, context: AccessContext) {
     };
   }
 
-  if (!isSubscriptionAllowed(plan, context.subscriptionStatus)) {
+  const renewal = isRenewalRoute(pathname);
+
+  if (!renewal && !isSubscriptionAllowed(plan, context.subscriptionStatus)) {
     return {
       allowed: false,
       reason: 'La suscripcion actual no permite operar este modulo.',
@@ -162,7 +174,7 @@ export function evaluateAccess(pathname: string, context: AccessContext) {
     };
   }
 
-  if (isPlanExpired(context.planExpiresAt)) {
+  if (!renewal && isPlanExpired(context.planExpiresAt)) {
     return {
       allowed: false,
       reason: 'La vigencia del plan expiro. Debes renovar antes de seguir operando.',
