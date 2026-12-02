@@ -6,6 +6,9 @@
   certificado_password?:    string
   /** Solo lectura: el servidor indica si ya hay una contraseña guardada (cifrada). */
   certificado_password_configurada?: boolean
+  /** Solo los escribe el servidor cuando abre el .p12 con la contraseña al guardar. */
+  certificado_verificado_at?: string
+  certificado_verificado_para?: string
   fecha_vigencia?:          string
   propietario?:             string
   logo_url?:                string
@@ -178,3 +181,36 @@ export const SUGGESTED_TAX_ENTRIES = [
     ],
   },
 ]
+
+export type EstadoCertificado =
+  | { estado: 'sin-certificado' }
+  | { estado: 'sin-verificar'; texto: string }
+  | { estado: 'verificado' | 'por-vencer' | 'vencido'; texto: string; vence: string; dias: number }
+
+/**
+ * Estado del certificado para la etiqueta fija de la pantalla.
+ * Solo cuenta como verificado si el servidor abrió ESTE archivo (mismo pathname)
+ * con la contraseña guardada.
+ */
+export function estadoCertificado(firma: PerfilFirma, hoy = new Date()): EstadoCertificado {
+  const pathname = firma.certificado_pathname || ''
+  if (!pathname && !firma.certificado_url) return { estado: 'sin-certificado' }
+
+  const verificado =
+    Boolean(firma.certificado_verificado_at) &&
+    Boolean(pathname) &&
+    firma.certificado_verificado_para === pathname &&
+    Boolean(firma.certificado_password_configurada) &&
+    Boolean(firma.fecha_vigencia)
+
+  if (!verificado) {
+    return { estado: 'sin-verificar', texto: 'Sin verificar · escribe la contraseña y pulsa Guardar' }
+  }
+
+  const vence = String(firma.fecha_vigencia)
+  const inicioHoy = new Date(hoy.toISOString().slice(0, 10) + 'T00:00:00Z').getTime()
+  const dias = Math.round((new Date(vence + 'T00:00:00Z').getTime() - inicioHoy) / 864e5)
+  if (dias < 0) return { estado: 'vencido', texto: `Vencido el ${vence} · renueva tu firma`, vence, dias }
+  if (dias <= 30) return { estado: 'por-vencer', texto: `Verificado ✓ · vence el ${vence} (en ${dias} día${dias === 1 ? '' : 's'})`, vence, dias }
+  return { estado: 'verificado', texto: `Verificado ✓ · vence el ${vence}`, vence, dias }
+}

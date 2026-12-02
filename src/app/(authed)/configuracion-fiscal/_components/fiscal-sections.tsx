@@ -4,7 +4,7 @@ import Image from 'next/image'
 import type { ChangeEvent, Dispatch, RefObject, SetStateAction } from 'react'
 import { AlertCircle, Building2, CheckCircle2, FileCheck, Receipt, RefreshCw, Scale, ShoppingCart, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { OBLIGATION_FIELDS, SRI_FORMS, SUGGESTED_TAX_ENTRIES, TAX_ACCOUNT_GROUPS, TAX_FIELDS, type FacturacionFisicaConfig, type Impuestos, type Obligaciones, type PerfilFirma } from '../_lib/fiscal-config'
+import { estadoCertificado, OBLIGATION_FIELDS, SRI_FORMS, SUGGESTED_TAX_ENTRIES, TAX_ACCOUNT_GROUPS, TAX_FIELDS, type FacturacionFisicaConfig, type Impuestos, type Obligaciones, type PerfilFirma } from '../_lib/fiscal-config'
 
 type FiscalSignatureSectionProps = {
   firma: PerfilFirma
@@ -269,7 +269,25 @@ export function FiscalSignatureSection({ firma, setFirma, logoPreviewUrl, logoRe
                       <>
                         <FileCheck className="h-8 w-8 text-green-600 mx-auto mb-2" />
                         <p className="text-sm font-semibold text-green-700">{firma.certificado_nombre}</p>
-                        <p className="text-xs text-green-600 mb-3">Certificado cargado correctamente</p>
+                        {(() => {
+                          const estado = estadoCertificado(firma)
+                          if (estado.estado === 'sin-certificado') return null
+                          const estilos = {
+                            'verificado': 'bg-green-100 text-green-800 border-green-300',
+                            'por-vencer': 'bg-amber-100 text-amber-800 border-amber-300',
+                            'vencido': 'bg-red-100 text-red-800 border-red-300',
+                            'sin-verificar': 'bg-gray-100 text-gray-700 border-gray-300',
+                          }[estado.estado]
+                          return (
+                            <p
+                              role="status"
+                              data-estado-certificado={estado.estado}
+                              className={`inline-block text-xs font-semibold px-3 py-1 rounded-full border mt-1 mb-3 ${estilos}`}
+                            >
+                              {estado.texto}
+                            </p>
+                          )
+                        })()}
                       </>
                     ) : (
                       <>
