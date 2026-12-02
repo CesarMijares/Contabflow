@@ -27,7 +27,10 @@ type PerfilFirma = {
 
 type Obligaciones = {
   contribuyente_especial?: boolean;
+  contribuyente_especial_resolucion?: string;
   obligado_contabilidad?: boolean;
+  contribuyente_rimpe?: boolean;
+  negocio_popular?: boolean;
 };
 
 async function requireMembership(companyId: string, uid: string) {
@@ -124,6 +127,13 @@ export async function POST(
       );
     }
 
+    if (String(invoice.estadoSRI || '').toUpperCase() === 'AUTORIZADO') {
+      return NextResponse.json(
+        { error: 'Esta factura ya está autorizada por el SRI.' },
+        { status: 409 }
+      );
+    }
+
     if (!Array.isArray(invoice.items) || invoice.items.length === 0) {
       return NextResponse.json(
         { error: 'La factura no tiene líneas válidas para emitir.' },
@@ -163,19 +173,6 @@ export async function POST(
       secuencial: sequential,
     });
 
-    await adminDb.runTransaction(async (transaction) => {
-      transaction.update(firmaRef, {
-        secuencial_actual: nextSequence,
-        updated_at: new Date().toISOString(),
-      });
-      transaction.update(invoiceRef, {
-        numero: numeroSri,
-        claveAcceso: accessKey,
-        estadoSRI: 'Pendiente',
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-    });
-
     const xml = buildInvoiceXml({
       company: {
         name: company.name,
@@ -200,6 +197,7 @@ export async function POST(
         descuentoTotal: Number(invoice.descuentoTotal ?? 0),
         ivaTotal: Number(invoice.ivaTotal ?? 0),
         total: Number(invoice.total ?? 0),
+        formaPago: String(invoice.formaPago || ''),
         items: invoice.items.map((item: Record<string, any>) => ({
           codigo: String(item.codigo || 'SIN-CODIGO'),
           descripcion: String(item.descripcion || ''),
@@ -217,6 +215,26 @@ export async function POST(
       xml,
       p12,
       password: certificatePassword,
+    });
+
+    // El secuencial se reserva solo cuando el XML ya está armado y firmado. Si otra
+    // emisión tomó el mismo número mientras tanto, se cancela para no duplicarlo.
+    await adminDb.runTransaction(async (transaction) => {
+      const currentFirma = await transaction.get(firmaRef);
+      const currentSequence = Number(currentFirma.data()?.secuencial_actual ?? 0);
+      if (currentSequence + 1 !== nextSequence) {
+        throw new Error('Se emitió otra factura al mismo tiempo. Vuelve a intentarlo.');
+      }
+      transaction.update(firmaRef, {
+        secuencial_actual: nextSequence,
+        updated_at: new Date().toISOString(),
+      });
+      transaction.update(invoiceRef, {
+        numero: numeroSri,
+        claveAcceso: accessKey,
+        estadoSRI: 'Pendiente',
+        updatedAt: FieldValue.serverTimestamp(),
+      });
     });
 
     const sriResult = await sendToSri({

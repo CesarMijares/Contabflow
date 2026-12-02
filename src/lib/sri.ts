@@ -18,7 +18,11 @@ type CompanyData = {
 
 type Obligaciones = {
   contribuyente_especial?: boolean;
+  /** Número de resolución de contribuyente especial (3 a 13 caracteres). */
+  contribuyente_especial_resolucion?: string;
   obligado_contabilidad?: boolean;
+  contribuyente_rimpe?: boolean;
+  negocio_popular?: boolean;
 };
 
 type InvoiceItem = {
@@ -41,6 +45,7 @@ type InvoiceData = {
   descuentoTotal: number;
   ivaTotal: number;
   total: number;
+  formaPago?: string;
   items: InvoiceItem[];
 };
 
@@ -128,6 +133,61 @@ export const createAccessKey = ({
   return `${raw}${modulo11(raw)}`;
 };
 
+/** Código SRI (tabla 17) para cada tarifa de IVA. */
+const IVA_CODIGO_PORCENTAJE: Record<number, string> = {
+  0: '0',
+  5: '5',
+  8: '8',
+  12: '2',
+  13: '10',
+  14: '3',
+  15: '4',
+};
+
+export const codigoPorcentajeIva = (tarifa: number) => {
+  const code = IVA_CODIGO_PORCENTAJE[Number(tarifa)];
+  if (!code) {
+    throw new Error(`La tarifa de IVA ${tarifa}% no es válida para el SRI.`);
+  }
+  return code;
+};
+
+/** Tabla 24 de la ficha técnica: formas de pago. */
+export const codigoFormaPago = (formaPago?: string) => {
+  const value = String(formaPago || '').trim().toUpperCase();
+  if (/^\d{2}$/.test(value)) return value;
+  if (value.startsWith('SIN UTILIZACION')) return '01';
+  if (value.includes('TARJETA DE CREDITO')) return '19';
+  if (value.includes('TARJETA DE DEBITO')) return '16';
+  return '20'; // Otros con utilización del sistema financiero (transferencia, depósito, etc.)
+};
+
+/** Tabla 6: tipo de identificación del comprador. */
+export const tipoIdentificacionComprador = (identificacion: string) => {
+  const id = identificacion.trim();
+  if (id === '9999999999999') return '07'; // consumidor final
+  if (/^\d{13}$/.test(id)) return '04'; // RUC
+  if (/^\d{10}$/.test(id)) return '05'; // cédula
+  return '06'; // pasaporte
+};
+
+export const leyendaRimpe = (obligaciones: Obligaciones) => {
+  if (obligaciones.negocio_popular) return 'CONTRIBUYENTE NEGOCIO POPULAR - RÉGIMEN RIMPE';
+  if (obligaciones.contribuyente_rimpe) return 'CONTRIBUYENTE RÉGIMEN RIMPE';
+  return null;
+};
+
+/** Texto apto para el XSD: una línea, sin espacios sobrantes y con longitud máxima. */
+const text = (value: unknown, max = 300) =>
+  xmlEscape(String(value ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, max));
+
+const cents = (value: number) => Math.round((Number(value) || 0) * 100);
+const money = (valueCents: number) => (valueCents / 100).toFixed(2);
+
+/**
+ * Arma el XML de la factura (esquema factura V1.1.0 del SRI).
+ * Los totales se recalculan desde las líneas para que el SRI los encuentre cuadrados.
+ */
 export const buildInvoiceXml = ({
   company,
   firma,
@@ -143,82 +203,118 @@ export const buildInvoiceXml = ({
 }) => {
   const ambienteCode = firma.ambiente === 'produccion' ? '2' : '1';
   const obligadoContabilidad = obligaciones.obligado_contabilidad ? 'SI' : 'NO';
-  const contribuyenteEspecial = obligaciones.contribuyente_especial ? '<contribuyenteEspecial>SI</contribuyenteEspecial>' : '';
+  const resolucionEspecial = String(obligaciones.contribuyente_especial_resolucion || '').trim();
+  const contribuyenteEspecial =
+    obligaciones.contribuyente_especial && /^[A-Za-z0-9]{3,13}$/.test(resolucionEspecial)
+      ? `\n    <contribuyenteEspecial>${resolucionEspecial}</contribuyenteEspecial>`
+      : '';
+  const rimpe = leyendaRimpe(obligaciones);
 
-  const totalSinImpuestos = invoice.subtotal.toFixed(2);
-  const totalDescuento = invoice.descuentoTotal.toFixed(2);
-  const totalConImpuestos = invoice.ivaTotal > 0
-    ? `
-      <totalConImpuestos>
+  if (!invoice.items.length) {
+    throw new Error('La factura no tiene líneas.');
+  }
+
+  const lines = invoice.items.map((item) => {
+    const bruto = cents(item.cantidad * item.precioUnitario);
+    const base = cents(item.cantidad * item.precioUnitario * (1 - (item.descuento || 0) / 100));
+    const descuento = Math.max(bruto - base, 0);
+    const tarifa = Number(item.tarifaIva) || 0;
+    const iva = Math.round((base * tarifa) / 100);
+    return { item, base, descuento, tarifa, iva, codigo: codigoPorcentajeIva(tarifa) };
+  });
+
+  if (rimpe && obligaciones.negocio_popular && lines.some((line) => line.tarifa > 0)) {
+    throw new Error('Un Negocio Popular RIMPE no cobra IVA: usa tarifa 0% en todas las líneas.');
+  }
+
+  const groups = new Map<string, { tarifa: number; base: number; iva: number }>();
+  for (const line of lines) {
+    const group = groups.get(line.codigo) ?? { tarifa: line.tarifa, base: 0, iva: 0 };
+    group.base += line.base;
+    group.iva += line.iva;
+    groups.set(line.codigo, group);
+  }
+
+  const totalSinImpuestos = lines.reduce((sum, line) => sum + line.base, 0);
+  const totalDescuento = lines.reduce((sum, line) => sum + line.descuento, 0);
+  const totalIva = lines.reduce((sum, line) => sum + line.iva, 0);
+  const importeTotal = totalSinImpuestos + totalIva;
+
+  const totalConImpuestos = Array.from(groups.entries())
+    .map(
+      ([codigo, group]) => `
         <totalImpuesto>
           <codigo>2</codigo>
-          <codigoPorcentaje>${invoice.items.some((item) => item.tarifaIva === 15) ? '4' : '0'}</codigoPorcentaje>
-          <baseImponible>${invoice.subtotal.toFixed(2)}</baseImponible>
-          <valor>${invoice.ivaTotal.toFixed(2)}</valor>
-        </totalImpuesto>
-      </totalConImpuestos>`
-    : '<totalConImpuestos />';
-
-  const detalles = invoice.items
-    .map((item) => {
-      const base = item.cantidad * item.precioUnitario;
-      const discountAmount = base * (item.descuento / 100);
-      const subtotal = base - discountAmount;
-      const ivaValue = subtotal * (item.tarifaIva / 100);
-      const codigoPorcentaje =
-        item.tarifaIva === 15 ? '4' : item.tarifaIva === 0 ? '0' : '6';
-
-      return `
-        <detalle>
-          <codigoPrincipal>${xmlEscape(item.codigo || 'SIN-CODIGO')}</codigoPrincipal>
-          <descripcion>${xmlEscape(item.descripcion)}</descripcion>
-          <cantidad>${item.cantidad.toFixed(2)}</cantidad>
-          <precioUnitario>${item.precioUnitario.toFixed(2)}</precioUnitario>
-          <descuento>${discountAmount.toFixed(2)}</descuento>
-          <precioTotalSinImpuesto>${subtotal.toFixed(2)}</precioTotalSinImpuesto>
-          <impuestos>
-            <impuesto>
-              <codigo>2</codigo>
-              <codigoPorcentaje>${codigoPorcentaje}</codigoPorcentaje>
-              <tarifa>${item.tarifaIva.toFixed(2)}</tarifa>
-              <baseImponible>${subtotal.toFixed(2)}</baseImponible>
-              <valor>${ivaValue.toFixed(2)}</valor>
-            </impuesto>
-          </impuestos>
-        </detalle>`;
-    })
+          <codigoPorcentaje>${codigo}</codigoPorcentaje>
+          <baseImponible>${money(group.base)}</baseImponible>
+          <tarifa>${group.tarifa.toFixed(2)}</tarifa>
+          <valor>${money(group.iva)}</valor>
+        </totalImpuesto>`
+    )
     .join('');
+
+  const detalles = lines
+    .map(
+      ({ item, base, descuento, tarifa, iva, codigo }) => `
+    <detalle>
+      <codigoPrincipal>${text(item.codigo || 'SIN-CODIGO', 25)}</codigoPrincipal>
+      <descripcion>${text(item.descripcion)}</descripcion>
+      <cantidad>${Number(item.cantidad).toFixed(2)}</cantidad>
+      <precioUnitario>${Number(item.precioUnitario).toFixed(2)}</precioUnitario>
+      <descuento>${money(descuento)}</descuento>
+      <precioTotalSinImpuesto>${money(base)}</precioTotalSinImpuesto>
+      <impuestos>
+        <impuesto>
+          <codigo>2</codigo>
+          <codigoPorcentaje>${codigo}</codigoPorcentaje>
+          <tarifa>${tarifa.toFixed(2)}</tarifa>
+          <baseImponible>${money(base)}</baseImponible>
+          <valor>${money(iva)}</valor>
+        </impuesto>
+      </impuestos>
+    </detalle>`
+    )
+    .join('');
+
+  const secuencial = (invoice.numero.split('-').pop() ?? '').padStart(9, '0');
+  const identificacion = String(invoice.clienteIdentificacion || '').trim();
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <factura id="comprobante" version="1.1.0">
   <infoTributaria>
     <ambiente>${ambienteCode}</ambiente>
     <tipoEmision>1</tipoEmision>
-    <razonSocial>${xmlEscape(company.name)}</razonSocial>
-    <nombreComercial>${xmlEscape(firma.nombre_comercial || company.name)}</nombreComercial>
+    <razonSocial>${text(company.name)}</razonSocial>
+    <nombreComercial>${text(firma.nombre_comercial || company.name)}</nombreComercial>
     <ruc>${onlyDigits(company.ruc)}</ruc>
     <claveAcceso>${accessKey}</claveAcceso>
     <codDoc>01</codDoc>
     <estab>${firma.codigo_establecimiento}</estab>
     <ptoEmi>${firma.punto_emision}</ptoEmi>
-    <secuencial>${invoice.numero.split('-').pop() ?? '000000001'}</secuencial>
-    <dirMatriz>${xmlEscape(firma.direccion_matriz)}</dirMatriz>
+    <secuencial>${secuencial}</secuencial>
+    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
   </infoTributaria>
   <infoFactura>
     <fechaEmision>${formatDateSri(invoice.fechaEmision)}</fechaEmision>
-    <dirEstablecimiento>${xmlEscape(firma.direccion_establecimiento)}</dirEstablecimiento>
-    ${contribuyenteEspecial}
+    <dirEstablecimiento>${text(firma.direccion_establecimiento)}</dirEstablecimiento>${contribuyenteEspecial}
     <obligadoContabilidad>${obligadoContabilidad}</obligadoContabilidad>
-    <tipoIdentificacionComprador>${invoice.clienteIdentificacion.length === 13 ? '04' : '05'}</tipoIdentificacionComprador>
-    <razonSocialComprador>${xmlEscape(invoice.clienteNombre)}</razonSocialComprador>
-    <identificacionComprador>${xmlEscape(invoice.clienteIdentificacion)}</identificacionComprador>
-    <direccionComprador>${xmlEscape(invoice.clienteDireccion || 'N/A')}</direccionComprador>
-    <totalSinImpuestos>${totalSinImpuestos}</totalSinImpuestos>
-    <totalDescuento>${totalDescuento}</totalDescuento>
-    ${totalConImpuestos}
+    <tipoIdentificacionComprador>${tipoIdentificacionComprador(identificacion)}</tipoIdentificacionComprador>
+    <razonSocialComprador>${text(invoice.clienteNombre)}</razonSocialComprador>
+    <identificacionComprador>${text(identificacion, 20)}</identificacionComprador>
+    <direccionComprador>${text(invoice.clienteDireccion || 'N/A')}</direccionComprador>
+    <totalSinImpuestos>${money(totalSinImpuestos)}</totalSinImpuestos>
+    <totalDescuento>${money(totalDescuento)}</totalDescuento>
+    <totalConImpuestos>${totalConImpuestos}
+    </totalConImpuestos>
     <propina>0.00</propina>
-    <importeTotal>${invoice.total.toFixed(2)}</importeTotal>
+    <importeTotal>${money(importeTotal)}</importeTotal>
     <moneda>DOLAR</moneda>
+    <pagos>
+      <pago>
+        <formaPago>${codigoFormaPago(invoice.formaPago)}</formaPago>
+        <total>${money(importeTotal)}</total>
+      </pago>
+    </pagos>
   </infoFactura>
   <detalles>${detalles}
   </detalles>

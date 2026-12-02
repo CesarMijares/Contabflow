@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, before } from 'node:test';
 import forge from 'node-forge';
 import { DOMParser } from '@xmldom/xmldom';
 import { SignedXml } from 'xml-crypto';
+import { validateXML } from 'xmllint-wasm';
 
-import { buildInvoiceXml, createAccessKey, signXml } from '../src/lib/sri';
+import {
+  buildInvoiceXml,
+  codigoFormaPago,
+  createAccessKey,
+  signXml,
+  tipoIdentificacionComprador,
+} from '../src/lib/sri';
 import { decryptSecret, encryptSecret, isEncryptedSecret } from '../src/lib/secret-box';
 import {
   assertUsableCertificate,
@@ -185,5 +194,145 @@ describe('ubicación del certificado', () => {
     const url = `/api/blob/file?companyId=emp1&pathname=${encodeURIComponent('company-assets/emp1/certificado/9-f.p12')}`;
     assert.equal(resolveCertificatePathname('emp1', { certificado_url: url }), 'company-assets/emp1/certificado/9-f.p12');
     assert.equal(resolveCertificatePathname('emp1', { certificado_url: 'https://evil.example/x.p12' }), null);
+  });
+});
+
+const XSD_DIR = path.join(__dirname, 'fixtures', 'sri-xsd');
+const facturaXsd = fs.readFileSync(path.join(XSD_DIR, 'factura_V1.1.0.xsd'), 'utf8');
+const dsigXsd = fs.readFileSync(path.join(XSD_DIR, 'xmldsig-core-schema.xsd'), 'utf8')
+  // La copia del W3C declara un DTD remoto: se quita para validar sin red.
+  .replace(/<!DOCTYPE[\s\S]*?\]>/, '')
+  .replace(/<!DOCTYPE[^>]*>/, '');
+
+async function validarXsd(xml: string) {
+  const result = await validateXML({
+    xml: [{ fileName: 'factura.xml', contents: xml }],
+    schema: [{ fileName: 'factura_V1.1.0.xsd', contents: facturaXsd }],
+    preload: [{ fileName: 'xmldsig-core-schema.xsd', contents: dsigXsd }],
+  });
+  return result;
+}
+
+type Linea = { tarifaIva: number; precioUnitario: number; cantidad?: number; descuento?: number };
+
+function factura(
+  lineas: Linea[],
+  {
+    obligaciones = {},
+    identificacion = '1712345678',
+    formaPago = 'CON UTILIZACION DEL SISTEMA FINANCIERO',
+  }: { obligaciones?: Record<string, unknown>; identificacion?: string; formaPago?: string } = {}
+) {
+  const accessKey = createAccessKey({
+    fechaEmision: '2026-12-02', ruc: '1760758613001', ambiente: 'pruebas',
+    establecimiento: '001', puntoEmision: '002', secuencial: '000000007',
+  });
+  return buildInvoiceXml({
+    company: { name: 'MIJARES GUEVARA CESAR ENRIQUE', ruc: '1760758613001' },
+    firma: {
+      ambiente: 'pruebas', codigo_establecimiento: '001', punto_emision: '002',
+      direccion_matriz: 'Huachi Loreto\nAmbato', direccion_establecimiento: 'Ambato',
+      nombre_comercial: 'IATALENTHUB',
+    },
+    obligaciones,
+    invoice: {
+      numero: '001-002-000000007', fechaEmision: '2026-12-02',
+      clienteNombre: 'Cliente <Prueba> & Cía', clienteIdentificacion: identificacion,
+      subtotal: 0, descuentoTotal: 0, ivaTotal: 0, total: 0, formaPago,
+      items: lineas.map((l, i) => ({
+        codigo: `COD-${i}`, descripcion: `Servicio ${i}`, cantidad: l.cantidad ?? 1,
+        precioUnitario: l.precioUnitario, descuento: l.descuento ?? 0, tarifaIva: l.tarifaIva, total: 0,
+      })),
+    },
+    accessKey,
+  });
+}
+
+const tag = (xml: string, name: string) => [...xml.matchAll(new RegExp(`<${name}>([^<]*)</${name}>`, 'g'))].map((m) => m[1]);
+
+describe('XML de la factura contra el esquema del SRI (factura V1.1.0)', () => {
+  it('factura con IVA 15 % cumple el XSD y cuadra totales y pagos', async () => {
+    const xml = factura([{ tarifaIva: 15, precioUnitario: 33.33, cantidad: 3, descuento: 10 }]);
+    const result = await validarXsd(xml);
+    assert.equal(result.valid, true, result.errors.map((e) => e.message).join('\n'));
+    assert.deepEqual(tag(xml, 'totalSinImpuestos'), ['89.99']);
+    assert.deepEqual(tag(xml, 'totalDescuento'), ['10.00']);
+    assert.deepEqual(tag(xml, 'importeTotal'), ['103.49']);
+    assert.deepEqual(tag(xml, 'formaPago'), ['20']);
+    assert.deepEqual(tag(xml, 'total'), ['103.49']);
+    assert.ok(!xml.includes('contribuyenteRimpe'));
+  });
+
+  it('agrupa tarifas distintas en un totalImpuesto por cada tarifa', async () => {
+    const xml = factura([
+      { tarifaIva: 15, precioUnitario: 10 },
+      { tarifaIva: 0, precioUnitario: 5 },
+      { tarifaIva: 15, precioUnitario: 20 },
+    ]);
+    assert.equal((await validarXsd(xml)).valid, true);
+    const totales = xml.split('<totalConImpuestos>')[1].split('</totalConImpuestos>')[0];
+    assert.equal((totales.match(/<totalImpuesto>/g) || []).length, 2);
+    assert.match(totales, /<codigoPorcentaje>4<\/codigoPorcentaje>\s*<baseImponible>30\.00<\/baseImponible>[\s\S]*?<valor>4\.50<\/valor>/);
+    assert.match(totales, /<codigoPorcentaje>0<\/codigoPorcentaje>\s*<baseImponible>5\.00<\/baseImponible>/);
+    assert.deepEqual(tag(xml, 'importeTotal'), ['39.50']);
+  });
+
+  it('negocio popular RIMPE: leyenda, IVA 0 % y XSD válido, también firmado', async () => {
+    const xml = factura([{ tarifaIva: 0, precioUnitario: 508.41 }], {
+      obligaciones: { contribuyente_rimpe: true, negocio_popular: true },
+      formaPago: 'SIN UTILIZACION DEL SISTEMA FINANCIERO',
+    });
+    assert.match(xml, /<dirMatriz>[^<]*<\/dirMatriz>\s*<contribuyenteRimpe>CONTRIBUYENTE NEGOCIO POPULAR - RÉGIMEN RIMPE<\/contribuyenteRimpe>/);
+    assert.deepEqual(tag(xml, 'formaPago'), ['01']);
+    assert.equal((await validarXsd(xml)).valid, true);
+
+    const password = 'x';
+    const signed = signXml({ xml, p12: makeP12(password), password });
+    const result = await validarXsd(signed);
+    assert.equal(result.valid, true, result.errors.map((e) => e.message).join('\n'));
+  });
+
+  it('negocio popular no puede facturar con IVA', () => {
+    assert.throws(
+      () => factura([{ tarifaIva: 15, precioUnitario: 10 }], { obligaciones: { contribuyente_rimpe: true, negocio_popular: true } }),
+      /Negocio Popular/
+    );
+  });
+
+  it('emprendedor RIMPE usa su propia leyenda', () => {
+    const xml = factura([{ tarifaIva: 15, precioUnitario: 10 }], { obligaciones: { contribuyente_rimpe: true } });
+    assert.match(xml, /<contribuyenteRimpe>CONTRIBUYENTE RÉGIMEN RIMPE<\/contribuyenteRimpe>/);
+  });
+
+  it('contribuyente especial solo se incluye con número de resolución válido', async () => {
+    const sin = factura([{ tarifaIva: 15, precioUnitario: 10 }], { obligaciones: { contribuyente_especial: true } });
+    assert.ok(!sin.includes('contribuyenteEspecial'));
+    const con = factura([{ tarifaIva: 15, precioUnitario: 10 }], {
+      obligaciones: { contribuyente_especial: true, contribuyente_especial_resolucion: '12345' },
+    });
+    assert.match(con, /<contribuyenteEspecial>12345<\/contribuyenteEspecial>/);
+    assert.equal((await validarXsd(con)).valid, true);
+  });
+
+  it('rechaza tarifas de IVA que el SRI no tiene', () => {
+    assert.throws(() => factura([{ tarifaIva: 10, precioUnitario: 10 }]), /tarifa de IVA 10%/);
+  });
+
+  it('escapa caracteres especiales y quita saltos de línea', () => {
+    const xml = factura([{ tarifaIva: 0, precioUnitario: 1 }]);
+    assert.match(xml, /<razonSocialComprador>Cliente &lt;Prueba&gt; &amp; Cía<\/razonSocialComprador>/);
+    assert.match(xml, /<dirMatriz>Huachi Loreto Ambato<\/dirMatriz>/);
+  });
+
+  it('tipo de identificación y forma de pago según las tablas del SRI', () => {
+    assert.equal(tipoIdentificacionComprador('9999999999999'), '07');
+    assert.equal(tipoIdentificacionComprador('1760758613001'), '04');
+    assert.equal(tipoIdentificacionComprador('1712345678'), '05');
+    assert.equal(tipoIdentificacionComprador('AB123456'), '06');
+    assert.equal(codigoFormaPago('SIN UTILIZACION DEL SISTEMA FINANCIERO'), '01');
+    assert.equal(codigoFormaPago('CON UTILIZACION DEL SISTEMA FINANCIERO'), '20');
+    assert.equal(codigoFormaPago('OTROS CON UTILIZACION DE TERCEROS'), '20');
+    assert.equal(codigoFormaPago('19'), '19');
+    assert.equal(codigoFormaPago(undefined), '20');
   });
 });
