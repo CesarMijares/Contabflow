@@ -4,9 +4,17 @@ import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { buildInvoiceXml, createAccessKey, sendToSri, signXml } from '@/lib/sri';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { requireActiveSession } from '@/lib/session-guard';
+import {
+  assertUsableCertificate,
+  encryptSecret,
+  readCertificatePassword,
+  readPrivateBlob,
+  resolveCertificatePathname,
+} from '@/lib/sri-certificate';
 
 type PerfilFirma = {
   certificado_url?: string;
+  certificado_pathname?: string;
   certificado_password?: string;
   ambiente?: 'pruebas' | 'produccion';
   nombre_comercial?: string;
@@ -19,7 +27,10 @@ type PerfilFirma = {
 
 type Obligaciones = {
   contribuyente_especial?: boolean;
+  contribuyente_especial_resolucion?: string;
   obligado_contabilidad?: boolean;
+  contribuyente_rimpe?: boolean;
+  negocio_popular?: boolean;
 };
 
 async function requireMembership(companyId: string, uid: string) {
@@ -100,8 +111,10 @@ export async function POST(
       );
     }
 
+    const certificatePathname = resolveCertificatePathname(companyId, firma);
+
     if (
-      !firma.certificado_url ||
+      !certificatePathname ||
       !firma.certificado_password ||
       !firma.direccion_matriz ||
       !firma.direccion_establecimiento ||
@@ -111,6 +124,26 @@ export async function POST(
       return NextResponse.json(
         { error: 'La configuración fiscal está incompleta para emitir al SRI.' },
         { status: 400 }
+      );
+    }
+
+    if (
+      obligaciones.contribuyente_especial &&
+      !/^[A-Za-z0-9]{3,13}$/.test(String(obligaciones.contribuyente_especial_resolucion || '').trim())
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            'Marcaste "Contribuyente especial": ingresa el número de resolución en Configuración fiscal → Obligaciones antes de emitir.',
+        },
+        { status: 400 }
+      );
+    }
+
+    if (String(invoice.estadoSRI || '').toUpperCase() === 'AUTORIZADO') {
+      return NextResponse.json(
+        { error: 'Esta factura ya está autorizada por el SRI.' },
+        { status: 409 }
       );
     }
 
@@ -128,6 +161,19 @@ export async function POST(
       );
     }
 
+    // Abrir y validar el certificado ANTES de reservar el secuencial: si la contraseña
+    // es incorrecta o el certificado venció, no se consume un número de factura.
+    const { password: certificatePassword, needsMigration } = readCertificatePassword(
+      firma.certificado_password
+    );
+    const p12 = await readPrivateBlob(certificatePathname);
+    await assertUsableCertificate(p12, certificatePassword);
+
+    if (needsMigration) {
+      // Contraseña guardada en texto plano por una versión anterior: se cifra ahora.
+      await firmaRef.update({ certificado_password: encryptSecret(certificatePassword) });
+    }
+
     const nextSequence = Number(firma.secuencial_actual ?? 0) + 1;
     const sequential = String(nextSequence).padStart(9, '0');
     const numeroSri = `${firma.codigo_establecimiento}-${firma.punto_emision}-${sequential}`;
@@ -140,27 +186,12 @@ export async function POST(
       secuencial: sequential,
     });
 
-    await adminDb.runTransaction(async (transaction) => {
-      transaction.update(firmaRef, {
-        secuencial_actual: nextSequence,
-        updated_at: new Date().toISOString(),
-      });
-      transaction.update(invoiceRef, {
-        numero: numeroSri,
-        claveAcceso: accessKey,
-        estadoSRI: 'Pendiente',
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-    });
-
     const xml = buildInvoiceXml({
       company: {
         name: company.name,
         ruc: company.ruc,
       },
       firma: {
-        certificado_url: firma.certificado_url,
-        certificado_password: firma.certificado_password,
         ambiente: firma.ambiente === 'produccion' ? 'produccion' : 'pruebas',
         codigo_establecimiento: firma.codigo_establecimiento,
         punto_emision: firma.punto_emision,
@@ -179,6 +210,7 @@ export async function POST(
         descuentoTotal: Number(invoice.descuentoTotal ?? 0),
         ivaTotal: Number(invoice.ivaTotal ?? 0),
         total: Number(invoice.total ?? 0),
+        formaPago: String(invoice.formaPago || ''),
         items: invoice.items.map((item: Record<string, any>) => ({
           codigo: String(item.codigo || 'SIN-CODIGO'),
           descripcion: String(item.descripcion || ''),
@@ -192,10 +224,30 @@ export async function POST(
       accessKey,
     });
 
-    const xmlFirmado = await signXml({
+    const xmlFirmado = signXml({
       xml,
-      certificadoUrl: firma.certificado_url,
-      password: firma.certificado_password,
+      p12,
+      password: certificatePassword,
+    });
+
+    // El secuencial se reserva solo cuando el XML ya está armado y firmado. Si otra
+    // emisión tomó el mismo número mientras tanto, se cancela para no duplicarlo.
+    await adminDb.runTransaction(async (transaction) => {
+      const currentFirma = await transaction.get(firmaRef);
+      const currentSequence = Number(currentFirma.data()?.secuencial_actual ?? 0);
+      if (currentSequence + 1 !== nextSequence) {
+        throw new Error('Se emitió otra factura al mismo tiempo. Vuelve a intentarlo.');
+      }
+      transaction.update(firmaRef, {
+        secuencial_actual: nextSequence,
+        updated_at: new Date().toISOString(),
+      });
+      transaction.update(invoiceRef, {
+        numero: numeroSri,
+        claveAcceso: accessKey,
+        estadoSRI: 'Pendiente',
+        updatedAt: FieldValue.serverTimestamp(),
+      });
     });
 
     const sriResult = await sendToSri({

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { encryptSecret, isEncryptedSecret } from '@/lib/secret-box';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -20,9 +21,25 @@ function sanitizePayload(section: string, payload: Record<string, unknown>) {
     }
   }
 
-  return Object.fromEntries(
-    Object.entries(payload).filter(([key]) => !['id', 'companyId', 'createdBy', 'createdAt'].includes(key))
+  const entries = Object.entries(payload).filter(
+    ([key]) => !['id', 'companyId', 'createdBy', 'createdAt', 'certificado_password_configurada'].includes(key)
   );
+
+  if (section === 'firma') {
+    // La contraseña del .p12 se guarda solo cifrada. Si llega vacía, se conserva la anterior.
+    const index = entries.findIndex(([key]) => key === 'certificado_password');
+    if (index >= 0) {
+      const raw = entries[index][1];
+      const password = typeof raw === 'string' ? raw : '';
+      if (!password || isEncryptedSecret(password)) {
+        entries.splice(index, 1);
+      } else {
+        entries[index] = ['certificado_password', encryptSecret(password)];
+      }
+    }
+  }
+
+  return Object.fromEntries(entries);
 }
 
 export async function POST(request: NextRequest) {

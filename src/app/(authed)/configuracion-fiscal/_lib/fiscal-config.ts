@@ -4,6 +4,8 @@
   certificado_pathname?:    string
   certificado_nombre?:      string
   certificado_password?:    string
+  /** Solo lectura: el servidor indica si ya hay una contraseña guardada (cifrada). */
+  certificado_password_configurada?: boolean
   fecha_vigencia?:          string
   propietario?:             string
   logo_url?:                string
@@ -34,6 +36,8 @@ export type Impuestos = {
 export type Obligaciones = {
   agente_retencion:         boolean
   contribuyente_especial:   boolean
+  /** Número de resolución del SRI que califica como contribuyente especial. */
+  contribuyente_especial_resolucion?: string
   contribuyente_rimpe:      boolean
   negocio_popular:          boolean
   obligado_contabilidad:    boolean
@@ -97,7 +101,7 @@ export const TAX_FIELDS: Array<{
 ]
 
 export const OBLIGATION_FIELDS: Array<{
-  key: keyof Omit<Obligaciones, 'updated_at'>;
+  key: keyof Omit<Obligaciones, 'updated_at' | 'contribuyente_especial_resolucion'>;
   label: string;
   desc: string;
 }> = [
