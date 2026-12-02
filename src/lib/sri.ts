@@ -1,10 +1,8 @@
-import forge from 'node-forge';
+import { signInvoiceXml, UnsuportedPkcs12Error, XmlFormatError } from 'ec-sri-invoice-signer';
 
 type SriEnvironment = 'pruebas' | 'produccion';
 
 type FirmaConfig = {
-  certificado_url: string;
-  certificado_password: string;
   ambiente: SriEnvironment;
   codigo_establecimiento: string;
   punto_emision: string;
@@ -227,59 +225,34 @@ export const buildInvoiceXml = ({
 </factura>`;
 };
 
-export const signXml = async ({
+/**
+ * Firma la factura con XAdES-BES (enveloped, RSA-SHA1, C14N), según la ficha técnica
+ * de comprobantes electrónicos del SRI. Usa ec-sri-invoice-signer, que canonicaliza con
+ * xml-crypto e incluye SignedProperties, KeyInfo y la referencia al comprobante.
+ *
+ * Recibe el .p12 ya cargado en memoria: nunca se descarga desde una URL arbitraria.
+ */
+export const signXml = ({
   xml,
-  certificadoUrl,
+  p12,
   password,
 }: {
   xml: string;
-  certificadoUrl: string;
+  p12: Buffer;
   password: string;
 }) => {
-  const response = await fetch(certificadoUrl);
-  const certificateBuffer = Buffer.from(await response.arrayBuffer());
-  const p12Base64 = certificateBuffer.toString('base64');
-  const p12Der = forge.util.decode64(p12Base64);
-  const p12Asn1 = forge.asn1.fromDer(p12Der);
-  const p12 = forge.pkcs12.pkcs12FromAsn1(p12Asn1, false, password);
-
-  const keyBags = p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag });
-  const certBags = p12.getBags({ bagType: forge.pki.oids.certBag });
-  const privateKey = keyBags[forge.pki.oids.pkcs8ShroudedKeyBag]?.[0]?.key;
-  const cert = certBags[forge.pki.oids.certBag]?.[0]?.cert;
-
-  if (!privateKey || !cert) {
-    throw new Error('No se pudo leer el certificado digital. Verifica la contraseña.');
+  try {
+    return signInvoiceXml(xml, p12, { pkcs12Password: password });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (error instanceof UnsuportedPkcs12Error || /pkcs#?12|mac could not be verified|invalid password/i.test(message)) {
+      throw new Error('No se pudo leer el certificado digital. Verifica la contraseña o vuelve a cargar el archivo .p12.');
+    }
+    if (error instanceof XmlFormatError) {
+      throw new Error('El XML de la factura no tiene un formato válido para firmarse.');
+    }
+    throw error;
   }
-
-  const certDer = forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes();
-  const certBase64 = forge.util.encode64(certDer);
-  const md = forge.md.sha1.create();
-  md.update(xml, 'utf8');
-  const docHash = forge.util.encode64(md.digest().getBytes());
-  const signature = privateKey.sign(md);
-  const signatureBase64 = forge.util.encode64(signature);
-
-  return xml.replace(
-    '</factura>',
-    `<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
-      <ds:SignedInfo>
-        <ds:CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/>
-        <ds:SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"/>
-        <ds:Reference URI="">
-          <ds:DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"/>
-          <ds:DigestValue>${docHash}</ds:DigestValue>
-        </ds:Reference>
-      </ds:SignedInfo>
-      <ds:SignatureValue>${signatureBase64}</ds:SignatureValue>
-      <ds:KeyInfo>
-        <ds:X509Data>
-          <ds:X509Certificate>${certBase64}</ds:X509Certificate>
-        </ds:X509Data>
-      </ds:KeyInfo>
-    </ds:Signature>
-  </factura>`
-  );
 };
 
 export const sendToSri = async ({

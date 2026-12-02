@@ -1,57 +1,71 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { get } from '@vercel/blob';
+import { requireCompanyRole } from '@/lib/api-access';
+import { adminAuth } from '@/lib/firebase-admin';
+import { readPrivateBlob, resolveCertificatePathname } from '@/lib/sri-certificate';
 
+/**
+ * Lee la vigencia y el titular del certificado .p12 que la empresa acaba de cargar.
+ *
+ * Seguridad:
+ * - Exige sesión y un rol con permiso sobre la configuración fiscal de esa empresa.
+ * - Solo lee blobs dentro de company-assets/<companyId>/certificado/ (no URLs externas).
+ * - La contraseña, si llega, se usa solo en memoria y no se registra.
+ */
 export async function POST(req: NextRequest) {
   try {
-    const { url, pathname } = await req.json();
+    const authHeader = req.headers.get('authorization');
+    if (!authHeader?.startsWith('Bearer ')) {
+      return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
+    }
+    const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
 
-    if (!url && !pathname) {
-      return NextResponse.json({ error: 'URL o pathname requerido' }, { status: 400 });
+    const body = await req.json();
+    const companyId = String(body.companyId || '').trim();
+    const password = typeof body.password === 'string' ? body.password : '';
+
+    if (!companyId) {
+      return NextResponse.json({ error: 'Empresa obligatoria.' }, { status: 400 });
     }
 
-    let arrayBuffer: ArrayBuffer;
+    await requireCompanyRole(
+      companyId,
+      decoded.uid,
+      ['owner', 'admin', 'accountant', 'contador'],
+      'Tu rol no permite consultar el certificado de firma.'
+    );
 
-    if (pathname) {
-      const result = await get(String(pathname), { access: 'private' });
-      if (!result || result.statusCode !== 200 || !result.stream) {
-        return NextResponse.json({ error: 'Certificado no encontrado' }, { status: 404 });
-      }
-      arrayBuffer = await new Response(result.stream).arrayBuffer();
-    } else {
-      const res = await fetch(String(url));
-      arrayBuffer = await res.arrayBuffer();
+    const pathname = resolveCertificatePathname(companyId, {
+      certificado_pathname: String(body.pathname || ''),
+    });
+    if (!pathname) {
+      return NextResponse.json({ error: 'Certificado no válido para esta empresa.' }, { status: 400 });
     }
 
-    const p12Buffer = Buffer.from(arrayBuffer);
-    const forge = await import('node-forge');
+    const p12Buffer = await readPrivateBlob(pathname);
+    const forge = (await import('node-forge')).default;
 
     let fecha_vigencia = '';
     let propietario = '';
 
     try {
-      const p12Base64 = p12Buffer.toString('base64');
-      const p12Der = forge.util.decode64(p12Base64);
-      const p12Asn1 = forge.asn1.fromDer(p12Der);
-      const p12 = forge.pkcs12.pkcs12FromAsn1(p12Asn1, false, '');
-      const bags = p12.getBags({ bagType: forge.pki.oids.certBag });
-      const certBags = bags[forge.pki.oids.certBag];
-
-      if (certBags && certBags.length > 0) {
-        const cert = certBags[0].cert;
-        if (cert) {
-          fecha_vigencia = cert.validity.notAfter.toISOString().split('T')[0];
-          propietario = cert.subject.attributes
-            .map((a: any) => `${a.shortName}=${a.value}`)
-            .join(', ');
-        }
+      const p12Asn1 = forge.asn1.fromDer(forge.util.createBuffer(p12Buffer.toString('binary')));
+      const p12 = forge.pkcs12.pkcs12FromAsn1(p12Asn1, false, password);
+      const certBags = p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag];
+      const cert = certBags?.find((bag) => bag.cert)?.cert;
+      if (cert) {
+        fecha_vigencia = cert.validity.notAfter.toISOString().split('T')[0];
+        propietario = cert.subject.attributes
+          .map((attribute) => `${attribute.shortName}=${attribute.value}`)
+          .join(', ');
       }
     } catch {
-      // Si falla sin contraseña, devolvemos solo la carga base.
+      // Sin contraseña (o con una incorrecta) muchos .p12 no dejan leer el certificado:
+      // se devuelve vacío y la vigencia se muestra cuando el usuario guarde la contraseña.
     }
 
     return NextResponse.json({ fecha_vigencia, propietario });
   } catch (error) {
-    console.error('Error leyendo certificado:', error);
+    console.error('Error leyendo certificado:', error instanceof Error ? error.message : error);
     return NextResponse.json({ error: 'Error procesando certificado' }, { status: 500 });
   }
 }

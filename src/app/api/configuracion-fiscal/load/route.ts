@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
       ]);
 
     const company = companySnap.exists ? companySnap.data() ?? {} : {};
-    const firma = firmaSnap.exists ? firmaSnap.data() ?? {} : {};
+    const { certificado_password: storedPassword, ...firma } = (firmaSnap.exists ? firmaSnap.data() ?? {} : {}) as Record<string, unknown>;
 
     return NextResponse.json({
       company: {
@@ -50,6 +50,8 @@ export async function GET(request: NextRequest) {
         nombre_comercial: clean(firma.nombre_comercial) || clean(company.name),
         razon_social: clean(firma.razon_social) || clean(company.legalName) || clean(company.name),
         ruc: clean(firma.ruc) || clean(company.ruc),
+        // Nunca se devuelve la contraseña al navegador: solo si ya está configurada.
+        certificado_password_configurada: Boolean(storedPassword),
       },
       impuestos: impuestosSnap.exists ? impuestosSnap.data() ?? {} : null,
       obligaciones: obligacionesSnap.exists ? obligacionesSnap.data() ?? {} : null,

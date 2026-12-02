@@ -4,9 +4,17 @@ import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { buildInvoiceXml, createAccessKey, sendToSri, signXml } from '@/lib/sri';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { requireActiveSession } from '@/lib/session-guard';
+import {
+  assertUsableCertificate,
+  encryptSecret,
+  readCertificatePassword,
+  readPrivateBlob,
+  resolveCertificatePathname,
+} from '@/lib/sri-certificate';
 
 type PerfilFirma = {
   certificado_url?: string;
+  certificado_pathname?: string;
   certificado_password?: string;
   ambiente?: 'pruebas' | 'produccion';
   nombre_comercial?: string;
@@ -100,8 +108,10 @@ export async function POST(
       );
     }
 
+    const certificatePathname = resolveCertificatePathname(companyId, firma);
+
     if (
-      !firma.certificado_url ||
+      !certificatePathname ||
       !firma.certificado_password ||
       !firma.direccion_matriz ||
       !firma.direccion_establecimiento ||
@@ -126,6 +136,19 @@ export async function POST(
         { error: 'La factura no tiene cliente o identificación válidos.' },
         { status: 400 }
       );
+    }
+
+    // Abrir y validar el certificado ANTES de reservar el secuencial: si la contraseña
+    // es incorrecta o el certificado venció, no se consume un número de factura.
+    const { password: certificatePassword, needsMigration } = readCertificatePassword(
+      firma.certificado_password
+    );
+    const p12 = await readPrivateBlob(certificatePathname);
+    await assertUsableCertificate(p12, certificatePassword);
+
+    if (needsMigration) {
+      // Contraseña guardada en texto plano por una versión anterior: se cifra ahora.
+      await firmaRef.update({ certificado_password: encryptSecret(certificatePassword) });
     }
 
     const nextSequence = Number(firma.secuencial_actual ?? 0) + 1;
@@ -159,8 +182,6 @@ export async function POST(
         ruc: company.ruc,
       },
       firma: {
-        certificado_url: firma.certificado_url,
-        certificado_password: firma.certificado_password,
         ambiente: firma.ambiente === 'produccion' ? 'produccion' : 'pruebas',
         codigo_establecimiento: firma.codigo_establecimiento,
         punto_emision: firma.punto_emision,
@@ -192,10 +213,10 @@ export async function POST(
       accessKey,
     });
 
-    const xmlFirmado = await signXml({
+    const xmlFirmado = signXml({
       xml,
-      certificadoUrl: firma.certificado_url,
-      password: firma.certificado_password,
+      p12,
+      password: certificatePassword,
     });
 
     const sriResult = await sendToSri({

@@ -174,8 +174,8 @@ export default function ConfiguracionFiscalPage() {
       try {
         const resp = await fetch('/api/sri/leer-certificado', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pathname, companyId }),
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ pathname, companyId, password: firma.certificado_password || '' }),
         })
         if (resp.ok) {
           const data = await resp.json()
@@ -278,6 +278,10 @@ export default function ConfiguracionFiscalPage() {
       })
       const result = await response.json().catch(() => null)
       if (!response.ok) throw new Error(result?.error || 'Error al guardar')
+      if (tab === 'firma' && firma.certificado_password) {
+        // La contraseña ya quedó cifrada en el servidor: se borra del formulario.
+        setFirma(p => ({ ...p, certificado_password: '', certificado_password_configurada: true }))
+      }
       flash('Cambios guardados')
     } catch (error) {
       console.error('Error guardando configuracion fiscal:', error)

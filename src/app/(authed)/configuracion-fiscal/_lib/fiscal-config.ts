@@ -4,6 +4,8 @@
   certificado_pathname?:    string
   certificado_nombre?:      string
   certificado_password?:    string
+  /** Solo lectura: el servidor indica si ya hay una contraseña guardada (cifrada). */
+  certificado_password_configurada?: boolean
   fecha_vigencia?:          string
   propietario?:             string
   logo_url?:                string

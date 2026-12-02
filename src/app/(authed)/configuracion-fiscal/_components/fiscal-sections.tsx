@@ -249,11 +249,13 @@ export function FiscalSignatureSection({ firma, setFirma, logoPreviewUrl, logoRe
                       type="password"
                       value={firma.certificado_password || ''}
                       onChange={e => setFirma(p => ({ ...p, certificado_password: e.target.value }))}
-                      placeholder="Contraseña del archivo .p12"
+                      placeholder={firma.certificado_password_configurada
+                        ? '•••••••• guardada (escribe solo si quieres cambiarla)'
+                        : 'Contraseña del archivo .p12'}
                       className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
                     />
                     <p className="text-xs text-gray-400 mt-1">
-                      Se usa para firmar · no se almacena en texto plano
+                      Se usa para firmar · se guarda cifrada y nunca se vuelve a mostrar
                     </p>
                   </div>
 
