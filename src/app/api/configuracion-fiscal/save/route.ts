@@ -28,7 +28,19 @@ function sanitizePayload(section: string, payload: Record<string, unknown>) {
   }
 
   const entries = Object.entries(payload).filter(
-    ([key]) => !['id', 'companyId', 'createdBy', 'createdAt', 'certificado_password_configurada'].includes(key)
+    ([key]) =>
+      ![
+        'id',
+        'companyId',
+        'createdBy',
+        'createdAt',
+        'certificado_password_configurada',
+        // Estos los calcula solo el servidor al abrir el .p12; el navegador no puede fijarlos.
+        'certificado_verificado_at',
+        'certificado_verificado_para',
+        'fecha_vigencia',
+        'propietario',
+      ].includes(key)
   );
 
   if (section === 'firma') {
@@ -93,8 +105,12 @@ export async function POST(request: NextRequest) {
         certificado_url: clean(payload.certificado_url) || clean(current.certificado_url),
       });
       const password = newPassword || readCertificatePassword(current.certificado_password).password;
+      // Se verifica si cambió la contraseña o el archivo, o si este archivo aún no
+      // se había verificado (configuraciones guardadas antes de esta validación).
       const certificateChanged =
-        Boolean(newPassword) || clean(payload.certificado_pathname) !== clean(current.certificado_pathname);
+        Boolean(newPassword) ||
+        clean(payload.certificado_pathname) !== clean(current.certificado_pathname) ||
+        clean(current.certificado_verificado_para) !== pathname;
 
       if (pathname && password && certificateChanged) {
         const p12 = await readPrivateBlob(pathname);
@@ -102,7 +118,10 @@ export async function POST(request: NextRequest) {
           throw Object.assign(new Error(error.message), { status: 400 });
         });
         certificateInfo = { fecha_vigencia: notAfter.toISOString().slice(0, 10), propietario: owner };
-        Object.assign(cleanPayload, certificateInfo);
+        Object.assign(cleanPayload, certificateInfo, {
+          certificado_verificado_at: ts,
+          certificado_verificado_para: pathname,
+        });
       }
     }
 
@@ -155,7 +174,17 @@ export async function POST(request: NextRequest) {
       description: descriptions[section] || 'Actualizo configuracion fiscal.',
     });
 
-    return NextResponse.json({ success: true, section, certificado: certificateInfo });
+    return NextResponse.json({
+      success: true,
+      section,
+      certificado: certificateInfo
+        ? {
+            ...certificateInfo,
+            certificado_verificado_at: ts,
+            certificado_verificado_para: cleanPayload.certificado_verificado_para,
+          }
+        : null,
+    });
   } catch (error: any) {
     return NextResponse.json(
       { error: error.message || 'No se pudo guardar la configuracion fiscal.' },
