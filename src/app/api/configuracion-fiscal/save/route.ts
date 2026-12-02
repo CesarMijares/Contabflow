@@ -3,6 +3,12 @@ import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { encryptSecret, isEncryptedSecret } from '@/lib/secret-box';
+import {
+  assertUsableCertificate,
+  readCertificatePassword,
+  readPrivateBlob,
+  resolveCertificatePathname,
+} from '@/lib/sri-certificate';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -69,8 +75,36 @@ export async function POST(request: NextRequest) {
     await requireCompanyPlan(companyId, 'basic', 'Configuracion fiscal', 'modificar configuracion fiscal');
 
     const ts = new Date().toISOString();
-    const cleanPayload = sanitizePayload(section, payload);
     const companyRef = adminDb.collection('companies').doc(companyId);
+    const newPassword =
+      section === 'firma' && typeof payload.certificado_password === 'string' && !isEncryptedSecret(payload.certificado_password)
+        ? payload.certificado_password
+        : '';
+    const cleanPayload = sanitizePayload(section, payload);
+
+    // Al guardar la firma, se abre el .p12 con la contraseña para avisar AHORA si
+    // la contraseña es incorrecta o el certificado venció (no recién al emitir).
+    let certificateInfo: { fecha_vigencia: string; propietario: string } | null = null;
+    if (section === 'firma' && clean(payload.tipo_firma || 'archivo') === 'archivo') {
+      const currentSnap = await companyRef.collection('config').doc('perfil_firma').get();
+      const current = (currentSnap.data() ?? {}) as Record<string, unknown>;
+      const pathname = resolveCertificatePathname(companyId, {
+        certificado_pathname: clean(payload.certificado_pathname) || clean(current.certificado_pathname),
+        certificado_url: clean(payload.certificado_url) || clean(current.certificado_url),
+      });
+      const password = newPassword || readCertificatePassword(current.certificado_password).password;
+      const certificateChanged =
+        Boolean(newPassword) || clean(payload.certificado_pathname) !== clean(current.certificado_pathname);
+
+      if (pathname && password && certificateChanged) {
+        const p12 = await readPrivateBlob(pathname);
+        const { notAfter, owner } = await assertUsableCertificate(p12, password).catch((error: Error) => {
+          throw Object.assign(new Error(error.message), { status: 400 });
+        });
+        certificateInfo = { fecha_vigencia: notAfter.toISOString().slice(0, 10), propietario: owner };
+        Object.assign(cleanPayload, certificateInfo);
+      }
+    }
 
     await companyRef.collection('config').doc(docId).set(
       {
@@ -121,11 +155,11 @@ export async function POST(request: NextRequest) {
       description: descriptions[section] || 'Actualizo configuracion fiscal.',
     });
 
-    return NextResponse.json({ success: true, section });
+    return NextResponse.json({ success: true, section, certificado: certificateInfo });
   } catch (error: any) {
     return NextResponse.json(
       { error: error.message || 'No se pudo guardar la configuracion fiscal.' },
-      { status: 500 }
+      { status: Number(error.status) || 500 }
     );
   }
 }
