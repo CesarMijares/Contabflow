@@ -127,6 +127,19 @@ export async function POST(
       );
     }
 
+    if (
+      obligaciones.contribuyente_especial &&
+      !/^[A-Za-z0-9]{3,13}$/.test(String(obligaciones.contribuyente_especial_resolucion || '').trim())
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            'Marcaste "Contribuyente especial": ingresa el número de resolución en Configuración fiscal → Obligaciones antes de emitir.',
+        },
+        { status: 400 }
+      );
+    }
+
     if (String(invoice.estadoSRI || '').toUpperCase() === 'AUTORIZADO') {
       return NextResponse.json(
         { error: 'Esta factura ya está autorizada por el SRI.' },
