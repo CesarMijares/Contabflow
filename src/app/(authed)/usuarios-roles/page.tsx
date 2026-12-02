@@ -185,6 +185,27 @@ export default function UsuariosRolesPage() {
     toast({ title: 'Copiado', description: `Se copió el ${label}.` });
   };
 
+  const openInviteEmail = (email: string, links?: { verificationLink?: string | null; passwordResetLink?: string | null }) => {
+    if (!email || !links) return;
+    const subject = encodeURIComponent('Invitación a ContabFlow');
+    const body = encodeURIComponent(
+      [
+        'Hola,',
+        '',
+        `Has sido invitado a ingresar a ${companyName} en ContabFlow.`,
+        '',
+        '1. Verifica tu correo electrónico:',
+        links.verificationLink || 'Enlace no disponible',
+        '',
+        '2. Crea o restablece tu contraseña:',
+        links.passwordResetLink || 'Enlace no disponible',
+        '',
+        'Cuando completes estos pasos, inicia sesión en ContabFlow.',
+      ].join('\n')
+    );
+    window.location.href = `mailto:${encodeURIComponent(email)}?subject=${subject}&body=${body}`;
+  };
+
   const handleInvite = async () => {
     if (!companyId) return;
     if (!inviteEmail.trim()) {
@@ -360,8 +381,12 @@ export default function UsuariosRolesPage() {
                     <Copy className="mr-2 h-4 w-4" />
                     Copiar creación/restablecimiento de clave
                   </Button>
+                  <Button type="button" className="w-full justify-start" onClick={() => openInviteEmail(inviteEmail, lastInviteLinks)}>
+                    <Mail className="mr-2 h-4 w-4" />
+                    Abrir correo de invitación
+                  </Button>
                   <p className="text-xs text-muted-foreground">
-                    Cuando Firebase confirme el correo, el estado cambiará de pendiente a verificado al recargar esta pantalla.
+                    El envío automático requiere configurar un proveedor SMTP/Resend. Mientras tanto puedes enviar este correo desde tu cliente de correo.
                   </p>
                 </div>
               )}
@@ -521,6 +546,14 @@ export default function UsuariosRolesPage() {
                             </Button>
                             <Button type="button" variant="ghost" size="icon" onClick={() => copyText(member.passwordResetLink, 'enlace de clave')}>
                               <Copy className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => openInviteEmail(member.email, member)}
+                            >
+                              <UserPlus className="h-4 w-4" />
                             </Button>
                           </div>
                         )}
