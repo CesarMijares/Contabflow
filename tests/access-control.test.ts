@@ -39,4 +39,11 @@ describe('acceso con plan vencido', () => {
     assert.equal(evaluateAccess('/dashboard', { ...base, planExpiresAt: vigente }).allowed, true);
     assert.equal(isRenewalRoute('/pricingx'), false);
   });
+
+  it('configuración fiscal pide plan Básico, igual que su API', () => {
+    const trial = evaluateAccess('/configuracion-fiscal', { ...base, planExpiresAt: vigente });
+    assert.equal(trial.allowed, false);
+    assert.match(String(trial.reason), /Basico/);
+    assert.equal(evaluateAccess('/configuracion-fiscal', { ...base, plan: 'basic', planExpiresAt: vigente }).allowed, true);
+  });
 });

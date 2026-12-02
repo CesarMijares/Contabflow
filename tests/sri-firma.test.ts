@@ -125,7 +125,8 @@ describe('firma electrónica XAdES-BES (SRI)', () => {
   });
 
   it('valida el certificado antes de emitir: contraseña, vencido y aún no vigente', async () => {
-    await assertUsableCertificate(p12, password);
+    const info = await assertUsableCertificate(p12, password);
+    assert.match(info.owner, /CN=PRUEBA CONTABFLOW/);
     await assert.rejects(assertUsableCertificate(p12, 'mala'), /contraseña/i);
     const vencido = makeP12(password, { daysValid: 10, offsetDays: -20 });
     await assert.rejects(assertUsableCertificate(vencido, password), /venció/);

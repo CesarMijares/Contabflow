@@ -91,5 +91,8 @@ export async function assertUsableCertificate(p12: Buffer, password: string, now
   if (cert.validity.notBefore > now) {
     throw new Error('El certificado de firma electrónica todavía no está vigente.');
   }
-  return { notAfter: cert.validity.notAfter };
+  const owner = cert.subject.attributes
+    .map((attribute) => `${attribute.shortName ?? attribute.name}=${attribute.value}`)
+    .join(', ');
+  return { notAfter: cert.validity.notAfter, owner };
 }

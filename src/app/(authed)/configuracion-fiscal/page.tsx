@@ -164,7 +164,8 @@ export default function ConfiguracionFiscalPage() {
       })
 
       if (!uploadResponse.ok) {
-        throw new Error('No se pudo cargar el certificado')
+        const uploadError = await uploadResponse.json().catch(() => null)
+        throw new Error(uploadError?.error || 'No se pudo cargar el certificado')
       }
 
       const uploadResult = await uploadResponse.json()
@@ -202,8 +203,10 @@ export default function ConfiguracionFiscalPage() {
           certificado_nombre: file.name,
         }))
       }
-      flash('Certificado cargado ✓')
-    } catch { flash('Error al subir el certificado', false) }
+      flash('Certificado cargado. Escribe la contraseña y pulsa Guardar para conservarlo.')
+    } catch (error) {
+      flash(error instanceof Error ? error.message : 'Error al subir el certificado', false)
+    }
     finally { setUploadingP12(false) }
   }
 
@@ -278,11 +281,18 @@ export default function ConfiguracionFiscalPage() {
       })
       const result = await response.json().catch(() => null)
       if (!response.ok) throw new Error(result?.error || 'Error al guardar')
-      if (tab === 'firma' && firma.certificado_password) {
+      if (tab === 'firma') {
         // La contraseña ya quedó cifrada en el servidor: se borra del formulario.
-        setFirma(p => ({ ...p, certificado_password: '', certificado_password_configurada: true }))
+        setFirma(p => ({
+          ...p,
+          ...(result?.certificado ?? {}),
+          certificado_password: '',
+          certificado_password_configurada: p.certificado_password_configurada || Boolean(p.certificado_password),
+        }))
       }
-      flash('Cambios guardados')
+      flash(result?.certificado
+        ? `Cambios guardados · certificado válido hasta ${result.certificado.fecha_vigencia}`
+        : 'Cambios guardados')
     } catch (error) {
       console.error('Error guardando configuracion fiscal:', error)
       flash(error instanceof Error ? error.message : 'Error al guardar', false)
