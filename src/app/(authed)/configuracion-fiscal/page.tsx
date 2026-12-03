@@ -137,7 +137,8 @@ export default function ConfiguracionFiscalPage() {
 
   function flash(t: string, ok = true) {
     setMsg({ t, ok })
-    setTimeout(() => setMsg(null), 4000)
+    // Los errores quedan hasta que el usuario los cierra; los avisos de éxito, 8 s.
+    if (ok) setTimeout(() => setMsg(current => (current?.t === t ? null : current)), 8000)
   }
 
   
@@ -324,16 +325,29 @@ export default function ConfiguracionFiscalPage() {
       </div>
 
       {/* Toast */}
+      {/* Aviso fijo abajo a la derecha: se ve aunque el botón Guardar esté al final de la página */}
       {msg && (
-        <div className={`mb-5 flex items-center gap-3 rounded-xl border px-4 py-3 text-sm font-medium ${
-          msg.ok
-            ? 'border-green-200 bg-green-50 text-green-700'
-            : 'border-red-200 bg-red-50 text-red-700'
-        }`}>
+        <div
+          role={msg.ok ? 'status' : 'alert'}
+          aria-live={msg.ok ? 'polite' : 'assertive'}
+          className={`fixed bottom-6 right-6 z-50 flex max-w-md items-start gap-3 rounded-xl border px-4 py-3 text-sm font-medium shadow-lg ${
+            msg.ok
+              ? 'border-green-200 bg-green-50 text-green-700'
+              : 'border-red-200 bg-red-50 text-red-700'
+          }`}
+        >
           {msg.ok
-            ? <CheckCircle2 className="h-4 w-4 shrink-0" />
-            : <AlertCircle className="h-4 w-4 shrink-0" />}
-          {msg.t}
+            ? <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+            : <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />}
+          <span className="flex-1">{msg.t}</span>
+          <button
+            type="button"
+            onClick={() => setMsg(null)}
+            aria-label="Cerrar aviso"
+            className="ml-2 rounded px-1 leading-none opacity-70 hover:opacity-100"
+          >
+            ×
+          </button>
         </div>
       )}
 
