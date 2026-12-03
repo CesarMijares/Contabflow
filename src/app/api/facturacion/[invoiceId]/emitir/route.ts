@@ -147,6 +147,43 @@ export async function POST(
       );
     }
 
+    // Si el comprobante ya se firmó y quedó pendiente (sin respuesta o en proceso),
+    // se reenvía el MISMO XML con la misma clave: no se consume otro secuencial.
+    const estadoPrevio = String(invoice.estadoSRI || '').toUpperCase();
+    if (
+      invoice.claveAcceso &&
+      typeof invoice.xmlFirmado === 'string' &&
+      ['PENDIENTE', 'EN PROCESO', 'RECIBIDA', 'SIN_CONEXION'].includes(estadoPrevio)
+    ) {
+      const reintento = await sendToSri({
+        signedXml: invoice.xmlFirmado,
+        accessKey: String(invoice.claveAcceso),
+        environment: firma.ambiente === 'produccion' ? 'produccion' : 'pruebas',
+      });
+      console.info('SRI reintento', invoice.numero, reintento.estado, reintento.mensajes);
+      await invoiceRef.update({
+        estado: reintento.ok ? 'Emitida' : invoice.estado ?? 'Borrador',
+        estadoSRI: reintento.estado,
+        sriMensajes: reintento.mensajes,
+        numeroAutorizacion: 'numeroAutorizacion' in reintento ? reintento.numeroAutorizacion ?? null : null,
+        fechaAutorizacion: 'fechaAutorizacion' in reintento ? reintento.fechaAutorizacion ?? null : null,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      if (!reintento.ok) {
+        return NextResponse.json(
+          { error: `El SRI respondió ${reintento.estado}.`, estadoSRI: reintento.estado, mensajes: reintento.mensajes },
+          { status: 422 }
+        );
+      }
+      return NextResponse.json({
+        success: true,
+        numero: invoice.numero,
+        claveAcceso: invoice.claveAcceso,
+        estadoSRI: reintento.estado,
+        numeroAutorizacion: 'numeroAutorizacion' in reintento ? reintento.numeroAutorizacion ?? null : null,
+      });
+    }
+
     if (!Array.isArray(invoice.items) || invoice.items.length === 0) {
       return NextResponse.json(
         { error: 'La factura no tiene líneas válidas para emitir.' },
@@ -256,14 +293,16 @@ export async function POST(
       environment: firma.ambiente === 'produccion' ? 'produccion' : 'pruebas',
     });
 
+    console.info('SRI emisión', numeroSri, sriResult.estado, sriResult.mensajes);
+
     await invoiceRef.update({
       estado: sriResult.ok ? 'Emitida' : invoice.estado ?? 'Borrador',
       estadoSRI: sriResult.estado,
       xmlGenerado: xml,
       xmlFirmado,
       sriMensajes: sriResult.mensajes,
-      numeroAutorizacion: sriResult.numeroAutorizacion ?? null,
-      fechaAutorizacion: sriResult.fechaAutorizacion ?? null,
+      numeroAutorizacion: 'numeroAutorizacion' in sriResult ? sriResult.numeroAutorizacion ?? null : null,
+      fechaAutorizacion: 'fechaAutorizacion' in sriResult ? sriResult.fechaAutorizacion ?? null : null,
       updatedAt: FieldValue.serverTimestamp(),
     });
 
@@ -280,7 +319,7 @@ export async function POST(
     if (!sriResult.ok) {
       return NextResponse.json(
         {
-          error: 'El SRI rechazó o dejó pendiente el comprobante.',
+          error: `El SRI respondió ${sriResult.estado}.`,
           estadoSRI: sriResult.estado,
           mensajes: sriResult.mensajes,
         },
@@ -293,8 +332,8 @@ export async function POST(
       numero: numeroSri,
       claveAcceso: accessKey,
       estadoSRI: sriResult.estado,
-      numeroAutorizacion: sriResult.numeroAutorizacion ?? null,
-      fechaAutorizacion: sriResult.fechaAutorizacion ?? null,
+      numeroAutorizacion: 'numeroAutorizacion' in sriResult ? sriResult.numeroAutorizacion ?? null : null,
+      fechaAutorizacion: 'fechaAutorizacion' in sriResult ? sriResult.fechaAutorizacion ?? null : null,
     });
   } catch (error: any) {
     console.error('Error emitiendo factura al SRI:', error);

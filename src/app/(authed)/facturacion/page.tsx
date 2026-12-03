@@ -458,7 +458,10 @@ export default function FacturacionPage() {
 
       const result = await response.json();
       if (!response.ok) {
-        throw new Error(result.error || 'No se pudo emitir la factura.');
+        const detalle = Array.isArray(result.mensajes) && result.mensajes.length
+          ? `\n${result.mensajes.join('\n')}`
+          : '';
+        throw new Error(`${result.error || 'No se pudo emitir la factura.'}${detalle}`);
       }
 
       toast({
@@ -471,8 +474,12 @@ export default function FacturacionPage() {
       toast({
         variant: 'destructive',
         title: 'Error al emitir',
-        description: error.message || 'No se pudo emitir la factura al SRI.',
+        description: (
+          <span className="whitespace-pre-line">{error.message || 'No se pudo emitir la factura al SRI.'}</span>
+        ),
+        duration: 20000,
       });
+      await loadData();
     } finally {
       setEmittingId(null);
     }
