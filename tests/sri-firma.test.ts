@@ -12,6 +12,7 @@ import {
   buildInvoiceXml,
   codigoFormaPago,
   createAccessKey,
+  parseMessages,
   signXml,
   tipoIdentificacionComprador,
 } from '../src/lib/sri';
@@ -335,5 +336,24 @@ describe('XML de la factura contra el esquema del SRI (factura V1.1.0)', () => {
     assert.equal(codigoFormaPago('OTROS CON UTILIZACION DE TERCEROS'), '20');
     assert.equal(codigoFormaPago('19'), '19');
     assert.equal(codigoFormaPago(undefined), '20');
+  });
+});
+
+describe('respuestas del SRI', () => {
+  it('lee los mensajes anidados de una recepción DEVUELTA', () => {
+    const xml = `<soap:Envelope><soap:Body><ns2:validarComprobanteResponse><RespuestaRecepcionComprobante>
+      <estado>DEVUELTA</estado><comprobantes><comprobante><claveAcceso>123</claveAcceso><mensajes>
+      <mensaje><identificador>35</identificador><mensaje>ARCHIVO NO CUMPLE ESTRUCTURA XML</mensaje>
+      <informacionAdicional>cvc-complex-type.2.4.a: Invalid content &lt;pagos&gt;</informacionAdicional><tipo>ERROR</tipo></mensaje>
+      <mensaje><identificador>60</identificador><mensaje>ESTE PROCESO FUE REALIZADO EN EL AMBIENTE DE PRUEBAS</mensaje><tipo>INFORMATIVO</tipo></mensaje>
+      </mensajes></comprobante></comprobantes></RespuestaRecepcionComprobante></ns2:validarComprobanteResponse></soap:Body></soap:Envelope>`;
+    assert.deepEqual(parseMessages(xml), [
+      '35 · ARCHIVO NO CUMPLE ESTRUCTURA XML · cvc-complex-type.2.4.a: Invalid content <pagos>',
+      '60 · ESTE PROCESO FUE REALIZADO EN EL AMBIENTE DE PRUEBAS · (INFORMATIVO)',
+    ]);
+  });
+
+  it('sin mensajes devuelve lista vacía', () => {
+    assert.deepEqual(parseMessages('<estado>RECIBIDA</estado>'), []);
   });
 });

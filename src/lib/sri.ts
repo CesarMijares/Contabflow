@@ -104,8 +104,29 @@ const parseText = (xml: string, tag: string) => {
   return namespaced?.[1]?.trim() ?? null;
 };
 
-const parseMessages = (xml: string) =>
-  Array.from(xml.matchAll(/<mensaje>([\s\S]*?)<\/mensaje>/gi)).map((match) => match[1].trim());
+const decodeXml = (value: string) =>
+  value
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .trim();
+
+/**
+ * Mensajes del SRI en formato legible: "35 · ARCHIVO NO CUMPLE ESTRUCTURA XML · <detalle>".
+ * La respuesta anida <mensaje> dentro de <mensaje>, por eso se lee por bloques de <identificador>.
+ */
+export const parseMessages = (xml: string) => {
+  const blocks = xml.split(/<identificador>/i).slice(1);
+  return blocks.map((block) => {
+    const id = decodeXml(block.split(/<\/identificador>/i)[0] ?? '');
+    const texto = decodeXml(block.match(/<mensaje>([\s\S]*?)<\/mensaje>/i)?.[1] ?? '');
+    const detalle = decodeXml(block.match(/<informacionAdicional>([\s\S]*?)<\/informacionAdicional>/i)?.[1] ?? '');
+    const tipo = decodeXml(block.match(/<tipo>([\s\S]*?)<\/tipo>/i)?.[1] ?? '');
+    return [id, texto, detalle, tipo && tipo !== 'ERROR' ? `(${tipo})` : ''].filter(Boolean).join(' · ');
+  });
+};
 
 export const createAccessKey = ({
   fechaEmision,
@@ -372,20 +393,35 @@ export const sendToSri = async ({
   </soapenv:Body>
 </soapenv:Envelope>`;
 
-  const recepcionResponse = await fetch(endpoints.recepcion, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'text/xml; charset=utf-8',
-      SOAPAction: '',
-    },
-    body: recepcionEnvelope,
-  });
+  let recepcionResponse: Response;
+  try {
+    recepcionResponse = await fetch(endpoints.recepcion, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/xml; charset=utf-8',
+        SOAPAction: '',
+      },
+      body: recepcionEnvelope,
+      signal: AbortSignal.timeout(25000),
+    });
+  } catch (error) {
+    const causa = error instanceof Error ? `${error.message}${error.cause ? ` (${String((error.cause as Error).message ?? error.cause)})` : ''}` : String(error);
+    return {
+      ok: false as const,
+      estado: 'SIN_CONEXION',
+      mensajes: [`No se pudo conectar con el SRI (${endpoints.recepcion}): ${causa}`],
+      rawRecepcion: '',
+    };
+  }
 
   const recepcionXml = await recepcionResponse.text();
   const recepcionEstado = parseText(recepcionXml, 'estado');
   const recepcionMensajes = parseMessages(recepcionXml);
 
-  if (recepcionEstado !== 'RECIBIDA') {
+  // 43 = CLAVE ACCESO REGISTRADA: el SRI ya lo había recibido antes; solo falta consultar.
+  const yaRecibido = recepcionMensajes.some((mensaje) => mensaje.startsWith('43 '));
+
+  if (recepcionEstado !== 'RECIBIDA' && !yaRecibido) {
     return {
       ok: false as const,
       estado: recepcionEstado ?? 'ERROR',
@@ -394,7 +430,29 @@ export const sendToSri = async ({
     };
   }
 
-  const autorizacionEnvelope = `<?xml version="1.0" encoding="utf-8"?>
+  const autorizacion = await consultarAutorizacion({ accessKey, environment });
+  return { ...autorizacion, rawRecepcion: recepcionXml };
+};
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Consulta la autorización de una clave de acceso. Justo después de la recepción el SRI
+ * suele responder sin comprobantes (en proceso): se reintenta unos segundos.
+ */
+export const consultarAutorizacion = async ({
+  accessKey,
+  environment,
+  intentos = 4,
+  esperaMs = 2000,
+}: {
+  accessKey: string;
+  environment: SriEnvironment;
+  intentos?: number;
+  esperaMs?: number;
+}) => {
+  const endpoints = SRI_ENDPOINTS[environment];
+  const envelope = `<?xml version="1.0" encoding="utf-8"?>
 <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ec="http://ec.gob.sri.ws.autorizacion">
   <soapenv:Body>
     <ec:autorizacionComprobante>
@@ -403,28 +461,26 @@ export const sendToSri = async ({
   </soapenv:Body>
 </soapenv:Envelope>`;
 
-  const authorizationResponse = await fetch(endpoints.autorizacion, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'text/xml; charset=utf-8',
-      SOAPAction: '',
-    },
-    body: autorizacionEnvelope,
-  });
+  let authorizationXml = '';
+  for (let intento = 1; intento <= intentos; intento += 1) {
+    const response = await fetch(endpoints.autorizacion, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: '' },
+      body: envelope,
+    });
+    authorizationXml = await response.text();
+    const estado = parseText(authorizationXml, 'estado');
+    if (estado && estado !== 'EN PROCESO') break;
+    if (intento < intentos) await sleep(esperaMs);
+  }
 
-  const authorizationXml = await authorizationResponse.text();
   const authorizationState = parseText(authorizationXml, 'estado');
-  const authorizationMessages = parseMessages(authorizationXml);
-  const authorizationNumber = parseText(authorizationXml, 'numeroAutorizacion');
-  const authorizationDate = parseText(authorizationXml, 'fechaAutorizacion');
-
   return {
     ok: authorizationState === 'AUTORIZADO',
     estado: authorizationState ?? 'PENDIENTE',
-    mensajes: authorizationMessages,
-    numeroAutorizacion: authorizationNumber,
-    fechaAutorizacion: authorizationDate,
-    rawRecepcion: recepcionXml,
+    mensajes: parseMessages(authorizationXml),
+    numeroAutorizacion: parseText(authorizationXml, 'numeroAutorizacion'),
+    fechaAutorizacion: parseText(authorizationXml, 'fechaAutorizacion'),
     rawAutorizacion: authorizationXml,
   };
 };
