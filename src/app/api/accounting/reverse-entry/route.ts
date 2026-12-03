@@ -1,3 +1,4 @@
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb, adminAuth } from '@/lib/firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
@@ -68,7 +69,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const reversalDate = new Date().toISOString().split("T")[0];
+    const reversalDate = hoyEcuador();
 
     // 3. VALIDAR ASIENTO ORIGINAL
     const entryRef = adminDb

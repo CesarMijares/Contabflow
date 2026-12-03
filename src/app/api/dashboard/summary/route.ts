@@ -1,3 +1,4 @@
+import { fechaDeValor, hoyEcuador } from '@/lib/fecha-ecuador';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyRole } from '@/lib/api-access';
@@ -20,7 +21,7 @@ const isCurrentMonth = (date: string | undefined) => {
   if (!date) return false;
   const parsed = new Date(`${date}T00:00:00`);
   if (Number.isNaN(parsed.getTime())) return false;
-  const now = new Date();
+  const now = new Date(`${hoyEcuador()}T00:00:00`);
   return parsed.getMonth() === now.getMonth() && parsed.getFullYear() === now.getFullYear();
 };
 
@@ -44,7 +45,7 @@ const documentDate = (document: FirebaseFirestore.DocumentData) =>
       document.date ||
       document.fechaEmision ||
       document.issueDate ||
-      document.createdAt?.toDate?.()?.toISOString().slice(0, 10)
+      (fechaDeValor(document.createdAt) ?? undefined)
   );
 
 export async function GET(request: NextRequest) {
@@ -74,7 +75,8 @@ export async function GET(request: NextRequest) {
         companyRef.collection('payments_payable').get(),
       ]);
 
-    const now = new Date();
+    // "Hoy" en Ecuador, con la misma convención que parseLocalDate (medianoche local del servidor).
+    const now = new Date(`${hoyEcuador()}T00:00:00`);
     const currentMonth = now.getMonth();
     const currentYear = now.getFullYear();
     const previousMonthDate = new Date(currentYear, currentMonth - 1, 1);

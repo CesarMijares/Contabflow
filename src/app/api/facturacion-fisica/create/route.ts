@@ -1,3 +1,4 @@
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
@@ -170,7 +171,7 @@ export async function POST(request: NextRequest) {
     const entryRef = companyRef.collection('journal_entries').doc();
     const auditRef = companyRef.collection('auditoria').doc();
     const productRefs = cart.map((item) => companyRef.collection('productos').doc(item.productId));
-    const date = new Date().toISOString().slice(0, 10);
+    const date = hoyEcuador();
 
     const result = await adminDb.runTransaction(async (tx) => {
       const [configSnap, ...productSnaps] = await Promise.all([

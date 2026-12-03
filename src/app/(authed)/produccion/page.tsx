@@ -1,5 +1,6 @@
 'use client';
 
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
@@ -199,7 +200,7 @@ export default function ProduccionPage() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [productionDate, setProductionDate] = useState(new Date().toISOString().slice(0, 10));
+  const [productionDate, setProductionDate] = useState(hoyEcuador());
   const [orderNumber, setOrderNumber] = useState('');
   const [batchNumber, setBatchNumber] = useState('');
   const [shift, setShift] = useState<(typeof SHIFT_OPTIONS)[number]>('Mañana');
@@ -386,7 +387,7 @@ export default function ProduccionPage() {
     setFormula('');
     setNotes('');
     setIngredients([createEmptyLine()]);
-    setProductionDate(new Date().toISOString().slice(0, 10));
+    setProductionDate(hoyEcuador());
     setOrderNumber(nextOrderNumber);
   };
 

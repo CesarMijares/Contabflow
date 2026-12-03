@@ -1,3 +1,4 @@
+import { fechaDeValor } from '@/lib/fecha-ecuador';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
@@ -29,15 +30,7 @@ const normalize = (value: string) =>
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
 
-const readTimestampLike = (value: any) => {
-  if (!value) return null;
-  if (typeof value === 'string') return value.slice(0, 10);
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  if (typeof value.toDate === 'function') {
-    return value.toDate().toISOString().slice(0, 10);
-  }
-  return null;
-};
+const readTimestampLike = (value: any) => fechaDeValor(value);
 
 const isDateInPeriod = (value: any, year: number, monthNumber: number) => {
   const normalized = readTimestampLike(value);

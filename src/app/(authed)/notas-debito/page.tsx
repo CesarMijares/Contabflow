@@ -1,5 +1,6 @@
 'use client';
 
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FilePlus2, Loader2, Plus, Search } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
@@ -73,7 +74,7 @@ export default function NotasDebitoPage() {
     relatedDocument: '',
     thirdPartyName: '',
     thirdPartyRuc: '',
-    issueDate: new Date().toISOString().slice(0, 10),
+    issueDate: hoyEcuador(),
     reasonCode: 'intereses',
     description: '',
     base: '',
@@ -159,7 +160,7 @@ export default function NotasDebitoPage() {
         relatedDocument: '',
         thirdPartyName: '',
         thirdPartyRuc: '',
-        issueDate: new Date().toISOString().slice(0, 10),
+        issueDate: hoyEcuador(),
         reasonCode: 'intereses',
         description: '',
         base: '',

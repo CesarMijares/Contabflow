@@ -208,9 +208,10 @@ export function estadoCertificado(firma: PerfilFirma, hoy = new Date()): EstadoC
   }
 
   const vence = String(firma.fecha_vigencia)
-  const inicioHoy = new Date(hoy.toISOString().slice(0, 10) + 'T00:00:00Z').getTime()
+  const inicioHoy = new Date(hoyEcuador(hoy) + 'T00:00:00Z').getTime()
   const dias = Math.round((new Date(vence + 'T00:00:00Z').getTime() - inicioHoy) / 864e5)
   if (dias < 0) return { estado: 'vencido', texto: `Vencido el ${vence} · renueva tu firma`, vence, dias }
   if (dias <= 30) return { estado: 'por-vencer', texto: `Verificado ✓ · vence el ${vence} (en ${dias} día${dias === 1 ? '' : 's'})`, vence, dias }
   return { estado: 'verificado', texto: `Verificado ✓ · vence el ${vence}`, vence, dias }
-}
+}import { hoyEcuador } from '@/lib/fecha-ecuador';
+

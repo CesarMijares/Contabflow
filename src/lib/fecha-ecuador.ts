@@ -37,3 +37,37 @@ export function problemaFechaEmision(fecha: string, ahora: Date = new Date()): s
   }
   return null;
 }
+
+/** Día (AAAA-MM-DD) en Ecuador de un instante concreto. */
+export function fechaEcuador(momento: Date): string {
+  return hoyEcuador(momento);
+}
+
+/**
+ * Convierte a AAAA-MM-DD un valor de fecha guardado de distintas formas
+ * (texto, Date, Timestamp de Firestore o { seconds }).
+ *
+ * - Texto: se toman los 10 primeros caracteres tal cual.
+ * - Instante exactamente a medianoche UTC: es una fecha "pura" guardada como
+ *   AAAA-MM-DDT00:00Z, así que se respeta su día (convertirla a Ecuador la
+ *   correría al día anterior).
+ * - Cualquier otro instante (por ejemplo createdAt): se usa el día en Ecuador.
+ */
+export function fechaDeValor(valor: unknown): string | null {
+  if (!valor) return null;
+  if (typeof valor === 'string') return valor.slice(0, 10) || null;
+  let momento: Date | null = null;
+  if (valor instanceof Date) momento = valor;
+  else if (typeof (valor as { toDate?: unknown }).toDate === 'function') {
+    momento = (valor as { toDate: () => Date }).toDate();
+  } else if (typeof (valor as { seconds?: unknown }).seconds === 'number') {
+    momento = new Date((valor as { seconds: number }).seconds * 1000);
+  }
+  if (!momento || Number.isNaN(momento.getTime())) return null;
+  const esMedianocheUtc =
+    momento.getUTCHours() === 0 &&
+    momento.getUTCMinutes() === 0 &&
+    momento.getUTCSeconds() === 0 &&
+    momento.getUTCMilliseconds() === 0;
+  return esMedianocheUtc ? momento.toISOString().slice(0, 10) : fechaEcuador(momento);
+}

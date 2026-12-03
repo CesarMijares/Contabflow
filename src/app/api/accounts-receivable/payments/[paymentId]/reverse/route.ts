@@ -1,3 +1,4 @@
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -111,7 +112,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     await adminDb.runTransaction(async (tx) => {
       tx.set(entryRef, {
         companyId: cleanCompanyId,
-        date: new Date().toISOString().slice(0, 10),
+        date: hoyEcuador(),
         description: `Reverso de cobro a cliente ${payment.clienteNombre || ''}${payment.numero ? ` factura ${payment.numero}` : ''}`,
         status: 'POSTED',
         reference: {
