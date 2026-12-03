@@ -3,7 +3,7 @@
 import { routeAfterLogin, useAuth } from '@/contexts/auth-context';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { AlertCircle, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -24,6 +24,7 @@ export function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const router = useRouter();
+  const next = useSearchParams().get('next');
 
   useEffect(() => {
     setLoading(false);
@@ -45,7 +46,7 @@ export function LoginForm() {
       }
 
       const access = await login(email, password);
-      router.replace(routeAfterLogin(access));
+      router.replace(routeAfterLogin(access, next));
     } catch (error: any) {
       if (error.code === 'EMAIL_NOT_VERIFIED') {
         setError(`${error.message} Te reenviamos el enlace; revisa también la carpeta de spam.`);
@@ -75,7 +76,7 @@ export function LoginForm() {
 
     try {
       const access = await loginWithGoogle();
-      router.replace(routeAfterLogin(access));
+      router.replace(routeAfterLogin(access, next));
     } catch (error: any) {
       if (error.code === 'NOT_REGISTERED') {
         router.replace('/signup?motivo=no-registrado');

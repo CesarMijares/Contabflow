@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
-import * as XLSX from 'xlsx';
+import { ExcelReadError, readSheetObjects } from '@/lib/excel';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireActiveSession } from '@/lib/session-guard';
 import {
@@ -46,19 +46,15 @@ export async function POST(request: NextRequest) {
     }
 
     const bytes = await file.arrayBuffer();
-    const workbook = XLSX.read(Buffer.from(bytes), { type: 'buffer' });
-    const preferredSheetName =
-      workbook.SheetNames.find((sheetName) => sheetName.toLowerCase() === 'plantilla') ??
-      workbook.SheetNames[0];
-
-    if (!preferredSheetName) {
-      return NextResponse.json({ error: 'El archivo no contiene hojas.' }, { status: 400 });
+    let rows: Record<string, unknown>[];
+    try {
+      rows = await readSheetObjects(bytes, { fileName: file.name, preferredSheet: 'plantilla' });
+    } catch (readError) {
+      if (readError instanceof ExcelReadError) {
+        return NextResponse.json({ error: readError.message }, { status: 400 });
+      }
+      throw readError;
     }
-
-    const worksheet = workbook.Sheets[preferredSheetName];
-    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, {
-      defval: '',
-    });
 
     if (!rows.length) {
       return NextResponse.json({ error: 'El archivo está vacío.' }, { status: 400 });

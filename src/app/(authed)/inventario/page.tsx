@@ -2,7 +2,7 @@
 
 import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import * as XLSX from 'xlsx'
+import { readSheetObjects } from '@/lib/excel'
 import { useAuth } from '@/contexts/auth-context'
 import { Button } from '@/components/ui/button'
 import {
@@ -454,9 +454,7 @@ export default function ProductosServiciosPage() {
 
     if (extension === 'xlsx' || extension === 'xls') {
       const buffer = await file.arrayBuffer()
-      const workbook = XLSX.read(buffer, { type: 'array' })
-      const sheet = workbook.Sheets[workbook.SheetNames[0]]
-      return XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' })
+      return readSheetObjects(buffer, { fileName: file.name })
     }
 
     if (extension === 'xml') {
@@ -479,7 +477,7 @@ export default function ProductosServiciosPage() {
       })
     }
 
-    throw new Error('Solo se aceptan archivos Excel .xlsx/.xls o XML .xml.')
+    throw new Error('Solo se aceptan archivos Excel .xlsx o XML .xml.')
   }
 
   async function importarLote() {

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { clientIp, enforceRateLimit } from '@/lib/rate-limit';
 import { accessDeniedResponse } from '@/lib/http-error';
-import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { adminAuth } from '@/lib/firebase-admin';
 import { provisionCompany } from '@/lib/company-provisioning';
 import { validateEcuadorRuc } from '@/lib/ecuador-ruc';
 

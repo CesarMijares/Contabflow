@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { describe, it } from 'node:test';
-import XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 
 const numberValue = (value) => {
   const parsed = Number(value ?? 0);
@@ -501,23 +501,28 @@ describe('form 102 income tax', () => {
     );
   });
 
-  it('keeps calculated casilleros aligned with the official Excel template', () => {
+  it('keeps calculated casilleros aligned with the official Excel template', async () => {
     const source = fs.readFileSync('src/lib/form102.ts', 'utf8');
     const casillerosBlock = source.match(/const casilleros: Record<string, number> = \{([\s\S]*?)\n  \};/);
     assert.ok(casillerosBlock, 'No se pudo localizar el bloque de casilleros 102.');
 
     const calculatedCodes = [...casillerosBlock[1].matchAll(/'([^']+)'\s*:/g)].map((match) => match[1]);
-    const workbook = XLSX.readFile('public/templates/formulario-102-renta-personas-naturales.xlsx');
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.readFile('public/templates/formulario-102-renta-personas-naturales.xlsx');
+    const sheet = workbook.worksheets[0];
     const templateCodes = new Set();
 
-    for (const address of Object.keys(sheet)) {
-      if (address.startsWith('!')) continue;
-      const value = String(sheet[address]?.v ?? '').trim();
-      if (/^\d{3,4}$/.test(value)) {
-        templateCodes.add(value);
-      }
-    }
+    sheet.eachRow({ includeEmpty: false }, (row) => {
+      row.eachCell({ includeEmpty: false }, (cell) => {
+        const raw = cell.value;
+        const value = String(
+          raw && typeof raw === 'object' ? raw.result ?? raw.text ?? (raw.richText ?? []).map((t) => t.text).join('') : raw ?? ''
+        ).trim();
+        if (/^\d{3,4}$/.test(value)) {
+          templateCodes.add(value);
+        }
+      });
+    });
 
     const missing = calculatedCodes.filter((code) => !templateCodes.has(code));
     assert.deepEqual(missing, []);

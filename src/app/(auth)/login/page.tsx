@@ -1,5 +1,6 @@
 'use client';
 
+import { Suspense } from 'react';
 import Link from 'next/link';
 import { LoginForm } from '@/components/auth/login-form';
 import { LoginPreview } from '@/components/auth/login-preview';
@@ -14,7 +15,10 @@ export default function LoginPage() {
         </Link>
       </p>
       <div className="flex flex-wrap items-stretch gap-8">
-        <LoginForm />
+        {/* useSearchParams (?next=) necesita Suspense en Next 15 */}
+        <Suspense fallback={null}>
+          <LoginForm />
+        </Suspense>
         <LoginPreview />
       </div>
     </div>
