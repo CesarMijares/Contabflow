@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
@@ -140,6 +141,13 @@ export async function POST(request: NextRequest) {
     );
     const ivaTotal = roundMoney(validItems.reduce((sum: number, item: InvoiceLine) => sum + item.iva, 0));
     const total = roundMoney(subtotal + ivaTotal);
+
+    if (fechaEmision && fechaEmision.slice(0, 10) > hoyEcuador()) {
+      return NextResponse.json(
+        { error: `La fecha de emisión no puede ser posterior a hoy en Ecuador (${hoyEcuador()}).` },
+        { status: 400 }
+      );
+    }
 
     if (!companyId || !cliente.id || !fechaEmision || validItems.length === 0 || total <= 0) {
       return NextResponse.json(

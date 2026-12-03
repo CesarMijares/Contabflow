@@ -1,6 +1,7 @@
 ﻿'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 import Link from 'next/link';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Calendar } from '@/components/ui/calendar';
@@ -88,7 +89,7 @@ export default function FacturacionPage() {
   const [productos, setProductos] = useState<Producto[]>([]);
   const [empresa, setEmpresa] = useState<Empresa | null>(null);
   const [clienteId, setClienteId] = useState('');
-  const [fechaEmision, setFechaEmision] = useState(new Date().toISOString().slice(0, 10));
+  const [fechaEmision, setFechaEmision] = useState(hoyEcuador());
   const [formaPago, setFormaPago] = useState<(typeof FORMAS_PAGO)[number]>(FORMAS_PAGO[1]);
   const [observaciones, setObservaciones] = useState('');
   const [items, setItems] = useState<FacturaItem[]>([EMPTY_ITEM()]);
