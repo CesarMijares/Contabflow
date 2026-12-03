@@ -180,10 +180,27 @@ function installSessionFetchPatch() {
       headers.set('x-contabflow-session-id', sessionId);
     }
 
-    return scopedWindow.__contabflowOriginalFetch!(input, {
+    const response = await scopedWindow.__contabflowOriginalFetch!(input, {
       ...init,
       headers,
     });
+
+    // Si el servidor no reconoce la sesión (nunca se registró), se registra con un
+    // heartbeat y se reintenta UNA vez. Las sesiones revocadas o expiradas no se reparan.
+    const ensureSession = (window as typeof window & { __contabflowEnsureSession?: () => Promise<boolean> })
+      .__contabflowEnsureSession;
+    const bodyReusable = !init?.body || typeof init.body === 'string' || init.body instanceof FormData;
+    if (response.status === 401 && ensureSession && bodyReusable && !(input instanceof Request)) {
+      const data = await response.clone().json().catch(() => null);
+      if (data?.error === 'Sesion no registrada.' && (await ensureSession())) {
+        const retryHeaders = new Headers(init?.headers);
+        const currentId = getClientSessionId();
+        if (currentId) retryHeaders.set('x-contabflow-session-id', currentId);
+        return scopedWindow.__contabflowOriginalFetch!(input, { ...init, headers: retryHeaders });
+      }
+    }
+
+    return response;
   };
 }
 
@@ -310,6 +327,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    const scoped = window as typeof window & { __contabflowEnsureSession?: () => Promise<boolean> };
+    scoped.__contabflowEnsureSession = async () => {
+      const sessionId = getClientSessionId();
+      if (!sessionId) return false;
+      const response = await postSecuritySession(user, {
+        action: 'heartbeat',
+        sessionId,
+        locationLabel: SESSION_LOCATION_LABEL,
+      }).catch(() => null);
+      return Boolean(response?.ok);
+    };
+
     void heartbeat(true);
     const intervalId = setInterval(() => {
       void heartbeat(false);
@@ -328,6 +357,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
+      delete scoped.__contabflowEnsureSession;
       if (intervalId) clearInterval(intervalId);
       window.removeEventListener('focus', focusHandler);
       document.removeEventListener('visibilitychange', visibilityHandler);
@@ -336,8 +366,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (email: string, password: string): Promise<void> => {
     if (!auth) return;
-    const result = await signInWithEmailAndPassword(auth, email, password);
+    // Se rota el id ANTES de iniciar sesión: el heartbeat que dispara el cambio de
+    // usuario registra así el id nuevo (antes registraba el viejo y las APIs
+    // respondían "Sesion no registrada" hasta el siguiente heartbeat, 5 min después).
     rotateClientSessionId();
+    const result = await signInWithEmailAndPassword(auth, email, password);
     const profile = await postProfileAction(result.user, {
       action: 'mark-login',
       requireActiveCompany: false,
@@ -352,8 +385,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
 
-      const result = await signInWithPopup(auth, provider);
       rotateClientSessionId();
+      const result = await signInWithPopup(auth, provider);
       const profile = await postProfileAction(result.user, {
         action: 'mark-login',
         requireActiveCompany: true,
@@ -379,11 +412,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!auth) return;
 
     try {
+      rotateClientSessionId();
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       const newUser = userCredential.user;
 
       await updateProfile(newUser, { displayName: name });
-      rotateClientSessionId();
 
       const profile = await postProfileAction(newUser, {
         action: 'create',
