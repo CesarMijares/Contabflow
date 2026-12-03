@@ -476,6 +476,7 @@ export const consultarAutorizacion = async ({
 
   const authorizationState = parseText(authorizationXml, 'estado');
   return {
+    xmlAutorizado: authorizationState === 'AUTORIZADO' ? buildAuthorizedXml(authorizationXml) : null,
     ok: authorizationState === 'AUTORIZADO',
     estado: authorizationState ?? 'PENDIENTE',
     mensajes: parseMessages(authorizationXml),
@@ -483,4 +484,27 @@ export const consultarAutorizacion = async ({
     fechaAutorizacion: parseText(authorizationXml, 'fechaAutorizacion'),
     rawAutorizacion: authorizationXml,
   };
+};
+
+/**
+ * XML autorizado que se entrega al cliente: <autorizacion> con estado, número y
+ * fecha de autorización, ambiente y el comprobante firmado en CDATA (formato del SRI).
+ */
+export const buildAuthorizedXml = (authorizationResponse: string) => {
+  const bloque = authorizationResponse.match(/<autorizacion>([\s\S]*?)<\/autorizacion>/i)?.[1];
+  if (!bloque) return null;
+  const crudo = bloque.match(/<comprobante>([\s\S]*?)<\/comprobante>/i)?.[1]?.trim() ?? '';
+  const comprobante = crudo.startsWith('<![CDATA[')
+    ? crudo.slice(9, crudo.lastIndexOf(']]>'))
+    : decodeXml(crudo);
+  if (!comprobante) return null;
+  const campo = (tag: string) => decodeXml(bloque.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'i'))?.[1] ?? '');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<autorizacion>
+  <estado>${xmlEscape(campo('estado'))}</estado>
+  <numeroAutorizacion>${xmlEscape(campo('numeroAutorizacion'))}</numeroAutorizacion>
+  <fechaAutorizacion>${xmlEscape(campo('fechaAutorizacion'))}</fechaAutorizacion>
+  <ambiente>${xmlEscape(campo('ambiente'))}</ambiente>
+  <comprobante><![CDATA[${comprobante.replace(/]]>/g, ']]]]><![CDATA[>')}]]></comprobante>
+</autorizacion>`;
 };

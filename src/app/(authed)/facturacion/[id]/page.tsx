@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, ExternalLink, FileSearch, Loader2, ReceiptText, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ExternalLink, FileCode2, FileDown, FileSearch, Loader2, ReceiptText, RotateCcw } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -134,6 +134,7 @@ export default function FacturaDetallePage() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [linkedEntries, setLinkedEntries] = useState<JournalEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [descargando, setDescargando] = useState<'ride' | 'xml' | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reversingPaymentId, setReversingPaymentId] = useState<string | null>(null);
 
@@ -223,6 +224,40 @@ export default function FacturaDetallePage() {
     }
   };
 
+  const autorizada = String(invoice?.estadoSRI || '').toUpperCase() === 'AUTORIZADO';
+
+  // RIDE (PDF) y XML autorizado: se piden con el token y se descargan como archivo.
+  const descargar = async (tipo: 'ride' | 'xml') => {
+    if (!companyId || !user || !invoiceId) return;
+    setDescargando(tipo);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/facturacion/${invoiceId}/${tipo}?companyId=${encodeURIComponent(companyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.error || 'No se pudo descargar el archivo.');
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = tipo === 'ride'
+        ? `RIDE-factura-${invoice?.numero || invoiceId}.pdf`
+        : `factura-${invoice?.numero || invoiceId}.xml`;
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Error al descargar', description: error.message });
+    } finally {
+      setDescargando(null);
+    }
+  };
+
   return (
     <div className="flex h-full flex-col bg-background">
       <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-6">
@@ -237,12 +272,36 @@ export default function FacturaDetallePage() {
             </p>
           </div>
         </div>
-        <Button asChild variant="outline" className="rounded-[3px]">
-          <Link href="/facturacion">
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Volver a facturacion
-          </Link>
-        </Button>
+        <div className="flex items-center gap-2">
+          {autorizada && (
+            <>
+              <Button
+                variant="outline"
+                className="rounded-[3px]"
+                disabled={descargando !== null}
+                onClick={() => descargar('ride')}
+              >
+                {descargando === 'ride' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileDown className="mr-2 h-4 w-4" />}
+                RIDE (PDF)
+              </Button>
+              <Button
+                variant="outline"
+                className="rounded-[3px]"
+                disabled={descargando !== null}
+                onClick={() => descargar('xml')}
+              >
+                {descargando === 'xml' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileCode2 className="mr-2 h-4 w-4" />}
+                XML autorizado
+              </Button>
+            </>
+          )}
+          <Button asChild variant="outline" className="rounded-[3px]">
+            <Link href="/facturacion">
+              <ArrowLeft className="mr-2 h-4 w-4" />
+              Volver a facturacion
+            </Link>
+          </Button>
+        </div>
       </header>
 
       <main className="flex-1 overflow-y-auto p-6">
@@ -296,7 +355,7 @@ export default function FacturaDetallePage() {
                     </div>
                     <div className="flex justify-between gap-4">
                       <span className="text-muted-foreground">SRI</span>
-                      <Badge variant={invoice.estadoSRI === 'Autorizado' ? 'default' : 'outline'}>
+                      <Badge variant={autorizada ? 'default' : 'outline'}>
                         {invoice.estadoSRI || 'No enviado'}
                       </Badge>
                     </div>

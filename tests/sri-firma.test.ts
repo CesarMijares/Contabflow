@@ -7,9 +7,13 @@ import forge from 'node-forge';
 import { DOMParser } from '@xmldom/xmldom';
 import { SignedXml } from 'xml-crypto';
 import { validateXML } from 'xmllint-wasm';
+import { PDFDocument } from 'pdf-lib';
+import { code128Values } from '../src/lib/code128';
+import { buildRidePdf, formatFechaAutorizacion, parseRide } from '../src/lib/ride';
 
 import {
   buildInvoiceXml,
+  buildAuthorizedXml,
   codigoFormaPago,
   createAccessKey,
   parseMessages,
@@ -387,5 +391,79 @@ describe('certificado guardado en Firestore', () => {
     await assert.rejects(assertP12File('firma.pdf', makeP12('x')), /\.p12 o \.pfx/);
     await assert.rejects(assertP12File('firma.p12', Buffer.alloc(70 * 1024, 1)), /tamaño/);
     await assert.rejects(assertP12File('firma.p12', Buffer.from('no es un certificado')), /no es un certificado|tamaño/);
+  });
+});
+
+/** Respuesta de autorización del SRI tal como llega (comprobante escapado dentro del SOAP). */
+function respuestaAutorizacion(signed: string, escapado = true) {
+  const comprobante = escapado
+    ? signed.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    : `<![CDATA[${signed}]]>`;
+  return `<soap:Envelope><soap:Body><ns2:autorizacionComprobanteResponse><RespuestaAutorizacionComprobante>
+    <claveAccesoConsultada>123</claveAccesoConsultada><numeroComprobantes>1</numeroComprobantes><autorizaciones>
+    <autorizacion><estado>AUTORIZADO</estado><numeroAutorizacion>0312202601176075861300110010020000000021234567814</numeroAutorizacion>
+    <fechaAutorizacion>2026-12-03T08:40:12-05:00</fechaAutorizacion><ambiente>PRUEBAS</ambiente>
+    <comprobante>${comprobante}</comprobante><mensajes/></autorizacion></autorizaciones>
+    </RespuestaAutorizacionComprobante></ns2:autorizacionComprobanteResponse></soap:Body></soap:Envelope>`;
+}
+
+describe('XML autorizado y RIDE', () => {
+  const password = 'x';
+  let signed: string;
+  before(() => {
+    const xml = factura(
+      [
+        { tarifaIva: 15, precioUnitario: 33.33, cantidad: 3, descuento: 10 },
+        { tarifaIva: 0, precioUnitario: 5 },
+      ],
+      { formaPago: 'CON UTILIZACION DEL SISTEMA FINANCIERO' }
+    );
+    signed = signXml({ xml, p12: makeP12(password), password });
+  });
+
+  it('arma el XML autorizado con el comprobante firmado intacto (escapado o CDATA)', () => {
+    for (const escapado of [true, false]) {
+      const autorizado = buildAuthorizedXml(respuestaAutorizacion(signed, escapado))!;
+      assert.match(autorizado, /<estado>AUTORIZADO<\/estado>/);
+      assert.match(autorizado, /<numeroAutorizacion>0312202601176075861300110010020000000021234567814<\/numeroAutorizacion>/);
+      const dentro = autorizado.split('<![CDATA[')[1].split(']]></comprobante>')[0];
+      assert.equal(dentro, signed, 'el comprobante firmado no debe cambiar ni un byte');
+      assert.equal(verify(dentro), true, 'la firma sigue siendo verificable');
+    }
+  });
+
+  it('sin <autorizacion> devuelve null', () => {
+    assert.equal(buildAuthorizedXml('<estado>NO AUTORIZADO</estado>'), null);
+  });
+
+  it('el RIDE lee los datos del XML autorizado', () => {
+    const r = parseRide(buildAuthorizedXml(respuestaAutorizacion(signed))!);
+    assert.equal(r.numero, '001-002-000000007');
+    assert.equal(r.ruc, '1760758613001');
+    assert.equal(r.ambiente, 'PRUEBAS');
+    assert.equal(r.detalles.length, 2);
+    assert.equal(r.importeTotal, '108.49');
+    assert.equal(r.totales.length, 2);
+    assert.deepEqual(r.pagos, [{ formaPago: '20', total: '108.49' }]);
+    assert.equal(r.comprador.razonSocial, 'Cliente <Prueba> & Cía');
+    assert.equal(formatFechaAutorizacion(r.autorizacion.fecha), '03/12/2026 08:40:12');
+  });
+
+  it('genera un PDF válido de una página, y pagina cuando hay muchas líneas', async () => {
+    const r = parseRide(buildAuthorizedXml(respuestaAutorizacion(signed))!);
+    const pdf = await PDFDocument.load(await buildRidePdf(r));
+    assert.equal(pdf.getPageCount(), 1);
+    assert.equal(pdf.getTitle(), 'RIDE Factura 001-002-000000007');
+
+    const largo = { ...r, detalles: Array.from({ length: 60 }, (_, i) => ({ ...r.detalles[0], codigo: `L${i}`, descripcion: 'Servicio con descripción larga '.repeat(3) })) };
+    const pdfLargo = await PDFDocument.load(await buildRidePdf(largo));
+    assert.ok(pdfLargo.getPageCount() >= 2);
+  });
+
+  it('código de barras Code 128 de la clave de acceso (49 dígitos)', () => {
+    const v = code128Values('0312202601176075861300110010020000000021234567814');
+    assert.equal(v[0], 105); // inicio C
+    assert.equal(v[v.length - 1], 106); // fin
+    assert.equal(v[25], 100); // cambio a B para el dígito impar final
   });
 });

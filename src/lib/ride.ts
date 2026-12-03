@@ -1,0 +1,413 @@
+import { XMLParser } from 'fast-xml-parser';
+import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb } from 'pdf-lib';
+import { code128Widths } from '@/lib/code128';
+
+/**
+ * RIDE (Representación Impresa del Documento Electrónico) de una factura,
+ * generado SOLO a partir del XML autorizado: lo impreso coincide con lo que el SRI autorizó.
+ */
+
+type Dict = Record<string, unknown>;
+
+export type RideFactura = {
+  razonSocial: string;
+  nombreComercial: string;
+  ruc: string;
+  dirMatriz: string;
+  dirEstablecimiento: string;
+  obligadoContabilidad: string;
+  contribuyenteEspecial: string;
+  contribuyenteRimpe: string;
+  numero: string;
+  claveAcceso: string;
+  ambiente: string;
+  fechaEmision: string;
+  comprador: { razonSocial: string; identificacion: string; direccion: string };
+  detalles: { codigo: string; cantidad: string; descripcion: string; precioUnitario: string; descuento: string; total: string }[];
+  totales: { codigoPorcentaje: string; tarifa: string; baseImponible: string; valor: string }[];
+  totalSinImpuestos: string;
+  totalDescuento: string;
+  propina: string;
+  importeTotal: string;
+  pagos: { formaPago: string; total: string }[];
+  adicionales: { nombre: string; valor: string }[];
+  autorizacion: { numero: string; fecha: string; estado: string };
+};
+
+const asArray = <T,>(value: T | T[] | undefined | null): T[] => (value == null ? [] : Array.isArray(value) ? value : [value]);
+const str = (value: unknown) => (value == null ? '' : typeof value === 'object' ? String((value as Dict)['#text'] ?? '') : String(value)).trim();
+
+/** Lee el XML autorizado (<autorizacion> con el comprobante en CDATA) o el comprobante firmado. */
+export function parseRide(xml: string): RideFactura {
+  const parser = new XMLParser({ ignoreAttributes: false, parseTagValue: false, trimValues: true, cdataPropName: false });
+  const root = parser.parse(xml) as Dict;
+  let autorizacion: Dict = {};
+  let comprobanteXml = xml;
+  if (root.autorizacion) {
+    autorizacion = root.autorizacion as Dict;
+    comprobanteXml = str(autorizacion.comprobante);
+  }
+  const doc = parser.parse(comprobanteXml) as Dict;
+  const factura = doc.factura as Dict | undefined;
+  if (!factura) throw new Error('El XML no contiene una factura.');
+  const it = (factura.infoTributaria ?? {}) as Dict;
+  const inf = (factura.infoFactura ?? {}) as Dict;
+
+  return {
+    razonSocial: str(it.razonSocial),
+    nombreComercial: str(it.nombreComercial),
+    ruc: str(it.ruc),
+    dirMatriz: str(it.dirMatriz),
+    dirEstablecimiento: str(inf.dirEstablecimiento),
+    obligadoContabilidad: str(inf.obligadoContabilidad) || 'NO',
+    contribuyenteEspecial: str(inf.contribuyenteEspecial),
+    contribuyenteRimpe: str(it.contribuyenteRimpe),
+    numero: `${str(it.estab)}-${str(it.ptoEmi)}-${str(it.secuencial)}`,
+    claveAcceso: str(it.claveAcceso),
+    ambiente: str(it.ambiente) === '2' ? 'PRODUCCIÓN' : 'PRUEBAS',
+    fechaEmision: str(inf.fechaEmision),
+    comprador: {
+      razonSocial: str(inf.razonSocialComprador),
+      identificacion: str(inf.identificacionComprador),
+      direccion: str(inf.direccionComprador),
+    },
+    detalles: asArray(((factura.detalles ?? {}) as Dict).detalle as Dict | Dict[]).map((d) => ({
+      codigo: str(d.codigoPrincipal),
+      cantidad: str(d.cantidad),
+      descripcion: str(d.descripcion),
+      precioUnitario: str(d.precioUnitario),
+      descuento: str(d.descuento),
+      total: str(d.precioTotalSinImpuesto),
+    })),
+    totales: asArray(((inf.totalConImpuestos ?? {}) as Dict).totalImpuesto as Dict | Dict[]).map((t) => ({
+      codigoPorcentaje: str(t.codigoPorcentaje),
+      tarifa: str(t.tarifa),
+      baseImponible: str(t.baseImponible),
+      valor: str(t.valor),
+    })),
+    totalSinImpuestos: str(inf.totalSinImpuestos),
+    totalDescuento: str(inf.totalDescuento),
+    propina: str(inf.propina) || '0.00',
+    importeTotal: str(inf.importeTotal),
+    pagos: asArray(((inf.pagos ?? {}) as Dict).pago as Dict | Dict[]).map((p) => ({ formaPago: str(p.formaPago), total: str(p.total) })),
+    adicionales: asArray(((factura.infoAdicional ?? {}) as Dict).campoAdicional as Dict | Dict[]).map((c) => ({
+      nombre: str((c as Dict)['@_nombre']),
+      valor: str(c),
+    })),
+    autorizacion: {
+      numero: str(autorizacion.numeroAutorizacion) || str(it.claveAcceso),
+      fecha: str(autorizacion.fechaAutorizacion),
+      estado: str(autorizacion.estado),
+    },
+  };
+}
+
+const FORMAS_PAGO: Record<string, string> = {
+  '01': 'SIN UTILIZACIÓN DEL SISTEMA FINANCIERO',
+  '15': 'COMPENSACIÓN DE DEUDAS',
+  '16': 'TARJETA DE DÉBITO',
+  '17': 'DINERO ELECTRÓNICO',
+  '18': 'TARJETA PREPAGO',
+  '19': 'TARJETA DE CRÉDITO',
+  '20': 'OTROS CON UTILIZACIÓN DEL SISTEMA FINANCIERO',
+  '21': 'ENDOSO DE TÍTULOS',
+};
+
+const money = (value: string) => (Number(value) || 0).toFixed(2);
+
+/** Fecha de autorización legible: 2026-12-03T08:40:12-05:00 → 03/12/2026 08:40:12 */
+export function formatFechaAutorizacion(value: string) {
+  const m = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2}:\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}` : value;
+}
+
+// ---------- Dibujo ----------
+
+const A4 = { w: 595.28, h: 841.89 };
+const M = 28;
+const GRIS = rgb(0.45, 0.45, 0.45);
+const LINEA = rgb(0.6, 0.6, 0.6);
+const NEGRO = rgb(0, 0, 0);
+
+type Fonts = { r: PDFFont; b: PDFFont };
+
+/** Helvetica estándar solo codifica WinAnsi: se reemplazan los caracteres que no puede dibujar. */
+const safe = (font: PDFFont, text: string) =>
+  Array.from(text.normalize('NFC'))
+    .map((ch) => {
+      try {
+        font.encodeText(ch);
+        return ch;
+      } catch {
+        return '?';
+      }
+    })
+    .join('');
+
+function wrap(font: PDFFont, text: string, size: number, maxWidth: number): string[] {
+  const lines: string[] = [];
+  for (const parrafo of safe(font, text).split(/\n/)) {
+    let line = '';
+    for (const palabra of parrafo.split(/\s+/)) {
+      const tentativa = line ? `${line} ${palabra}` : palabra;
+      if (font.widthOfTextAtSize(tentativa, size) <= maxWidth) {
+        line = tentativa;
+        continue;
+      }
+      if (line) lines.push(line);
+      // Palabra más larga que el ancho (por ejemplo, la clave de acceso): se corta.
+      let resto = palabra;
+      while (font.widthOfTextAtSize(resto, size) > maxWidth && resto.length > 1) {
+        let corte = resto.length - 1;
+        while (corte > 1 && font.widthOfTextAtSize(resto.slice(0, corte), size) > maxWidth) corte -= 1;
+        lines.push(resto.slice(0, corte));
+        resto = resto.slice(corte);
+      }
+      line = resto;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+function text(page: PDFPage, font: PDFFont, value: string, x: number, y: number, size = 8, color = NEGRO) {
+  page.drawText(safe(font, value), { x, y, size, font, color });
+}
+
+function textRight(page: PDFPage, font: PDFFont, value: string, xRight: number, y: number, size = 8) {
+  const v = safe(font, value);
+  page.drawText(v, { x: xRight - font.widthOfTextAtSize(v, size), y, size, font, color: NEGRO });
+}
+
+function box(page: PDFPage, x: number, yTop: number, w: number, h: number) {
+  page.drawRectangle({ x, y: yTop - h, width: w, height: h, borderColor: LINEA, borderWidth: 0.8 });
+}
+
+function barcode(page: PDFPage, digits: string, x: number, y: number, width: number, height: number) {
+  const widths = code128Widths(digits);
+  const quiet = 10;
+  const modulos = widths.reduce((a, b) => a + b, 0) + quiet * 2;
+  const modulo = width / modulos;
+  let cursor = x + quiet * modulo;
+  widths.forEach((w, i) => {
+    if (i % 2 === 0) page.drawRectangle({ x: cursor, y, width: w * modulo, height, color: NEGRO });
+    cursor += w * modulo;
+  });
+}
+
+const etiquetaIva = (codigo: string, tarifa: string) => {
+  if (codigo === '6') return 'NO OBJETO DE IVA';
+  if (codigo === '7') return 'EXENTO DE IVA';
+  return `${Number(tarifa) || 0}%`;
+};
+
+export async function buildRidePdf(r: RideFactura): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create();
+  pdf.setTitle(`RIDE Factura ${r.numero}`);
+  pdf.setAuthor(r.razonSocial);
+  pdf.setProducer('ContabFlow');
+  const f: Fonts = { r: await pdf.embedFont(StandardFonts.Helvetica), b: await pdf.embedFont(StandardFonts.HelveticaBold) };
+  const ancho = A4.w - M * 2;
+
+  let page = pdf.addPage([A4.w, A4.h]);
+  let y = A4.h - M;
+
+  // --- Emisor (izquierda) ---
+  const colIzq = ancho * 0.48;
+  const colDer = ancho - colIzq - 8;
+  const xDer = M + colIzq + 8;
+  let yi = y - 18;
+  for (const linea of wrap(f.b, r.razonSocial, 11, colIzq - 16)) {
+    text(page, f.b, linea, M + 8, yi, 11);
+    yi -= 14;
+  }
+  if (r.nombreComercial && r.nombreComercial !== r.razonSocial) {
+    for (const linea of wrap(f.r, r.nombreComercial, 9, colIzq - 16)) {
+      text(page, f.r, linea, M + 8, yi, 9);
+      yi -= 12;
+    }
+  }
+  yi -= 6;
+  const etiquetaValor = (etiqueta: string, valor: string) => {
+    text(page, f.b, etiqueta, M + 8, yi, 7.5);
+    yi -= 10;
+    for (const linea of wrap(f.r, valor || '-', 8, colIzq - 16)) {
+      text(page, f.r, linea, M + 8, yi, 8);
+      yi -= 10;
+    }
+    yi -= 4;
+  };
+  etiquetaValor('Dirección matriz:', r.dirMatriz);
+  etiquetaValor('Dirección sucursal:', r.dirEstablecimiento);
+  if (r.contribuyenteEspecial) etiquetaValor('Contribuyente especial Nro.:', r.contribuyenteEspecial);
+  etiquetaValor('Obligado a llevar contabilidad:', r.obligadoContabilidad);
+  if (r.contribuyenteRimpe) {
+    for (const linea of wrap(f.b, r.contribuyenteRimpe, 8, colIzq - 16)) {
+      text(page, f.b, linea, M + 8, yi, 8);
+      yi -= 10;
+    }
+  }
+
+  // --- Comprobante (derecha) ---
+  let yd = y - 18;
+  text(page, f.b, `R.U.C.: ${r.ruc}`, xDer + 8, yd, 10);
+  yd -= 18;
+  text(page, f.b, 'FACTURA', xDer + 8, yd, 13);
+  yd -= 15;
+  text(page, f.r, `No. ${r.numero}`, xDer + 8, yd, 10);
+  yd -= 16;
+  text(page, f.b, 'NÚMERO DE AUTORIZACIÓN', xDer + 8, yd, 7.5);
+  yd -= 10;
+  for (const linea of wrap(f.r, r.autorizacion.numero, 7.5, colDer - 16)) {
+    text(page, f.r, linea, xDer + 8, yd, 7.5);
+    yd -= 9;
+  }
+  yd -= 4;
+  text(page, f.b, 'FECHA Y HORA DE AUTORIZACIÓN:', xDer + 8, yd, 7.5);
+  text(page, f.r, formatFechaAutorizacion(r.autorizacion.fecha) || '-', xDer + 152, yd, 7.5);
+  yd -= 12;
+  text(page, f.b, 'AMBIENTE:', xDer + 8, yd, 7.5);
+  text(page, f.r, r.ambiente, xDer + 152, yd, 7.5);
+  yd -= 12;
+  text(page, f.b, 'EMISIÓN:', xDer + 8, yd, 7.5);
+  text(page, f.r, 'NORMAL', xDer + 152, yd, 7.5);
+  yd -= 14;
+  text(page, f.b, 'CLAVE DE ACCESO', xDer + 8, yd, 7.5);
+  yd -= 40;
+  barcode(page, r.claveAcceso, xDer + 6, yd, colDer - 12, 34);
+  yd -= 10;
+  for (const linea of wrap(f.r, r.claveAcceso, 7, colDer - 16)) {
+    text(page, f.r, linea, xDer + 8, yd, 7);
+    yd -= 9;
+  }
+
+  // Ambos recuadros con la altura del contenido más largo.
+  const altoCabecera = Math.max(y - yi, y - yd) + 6;
+  box(page, M, y, colIzq, altoCabecera);
+  box(page, xDer, y, colDer, altoCabecera);
+  y -= altoCabecera + 8;
+
+  // --- Comprador ---
+  const altoComprador = 46;
+  box(page, M, y, ancho, altoComprador);
+  text(page, f.b, 'Razón social / Nombres y apellidos:', M + 8, y - 14, 8);
+  text(page, f.r, wrap(f.r, r.comprador.razonSocial, 8, ancho * 0.42)[0] ?? '', M + 150, y - 14, 8);
+  text(page, f.b, 'Identificación:', M + ancho * 0.7, y - 14, 8);
+  text(page, f.r, r.comprador.identificacion, M + ancho * 0.7 + 62, y - 14, 8);
+  text(page, f.b, 'Fecha de emisión:', M + 8, y - 27, 8);
+  text(page, f.r, r.fechaEmision, M + 150, y - 27, 8);
+  text(page, f.b, 'Dirección:', M + 8, y - 40, 8);
+  text(page, f.r, wrap(f.r, r.comprador.direccion, 8, ancho - 160)[0] ?? '', M + 150, y - 40, 8);
+  y -= altoComprador + 8;
+
+  // --- Detalle ---
+  const cols = [
+    { t: 'Cód. principal', w: 70, a: 'l' as const },
+    { t: 'Cant.', w: 45, a: 'r' as const },
+    { t: 'Descripción', w: ancho - 70 - 45 - 70 - 60 - 70, a: 'l' as const },
+    { t: 'Precio unitario', w: 70, a: 'r' as const },
+    { t: 'Descuento', w: 60, a: 'r' as const },
+    { t: 'Precio total', w: 70, a: 'r' as const },
+  ];
+  const cabeceraTabla = () => {
+    page.drawRectangle({ x: M, y: y - 16, width: ancho, height: 16, color: rgb(0.92, 0.92, 0.92), borderColor: LINEA, borderWidth: 0.6 });
+    let x = M;
+    for (const c of cols) {
+      if (c.a === 'l') text(page, f.b, c.t, x + 4, y - 11, 7.5);
+      else textRight(page, f.b, c.t, x + c.w - 4, y - 11, 7.5);
+      x += c.w;
+    }
+    y -= 16;
+  };
+  cabeceraTabla();
+
+  for (const d of r.detalles) {
+    const lineasDesc = wrap(f.r, d.descripcion, 7.5, cols[2].w - 8);
+    const alto = Math.max(1, lineasDesc.length) * 9.5 + 6;
+    if (y - alto < M + 40) {
+      page = pdf.addPage([A4.w, A4.h]);
+      y = A4.h - M;
+      text(page, f.r, `Factura ${r.numero} (continuación)`, M, y - 10, 8, GRIS);
+      y -= 20;
+      cabeceraTabla();
+    }
+    page.drawRectangle({ x: M, y: y - alto, width: ancho, height: alto, borderColor: LINEA, borderWidth: 0.4 });
+    const yTexto = y - 11;
+    let x = M;
+    text(page, f.r, d.codigo, x + 4, yTexto, 7.5);
+    x += cols[0].w;
+    textRight(page, f.r, d.cantidad, x + cols[1].w - 4, yTexto, 7.5);
+    x += cols[1].w;
+    lineasDesc.forEach((linea, i) => text(page, f.r, linea, x + 4, yTexto - i * 9.5, 7.5));
+    x += cols[2].w;
+    textRight(page, f.r, money(d.precioUnitario), x + cols[3].w - 4, yTexto, 7.5);
+    x += cols[3].w;
+    textRight(page, f.r, money(d.descuento), x + cols[4].w - 4, yTexto, 7.5);
+    x += cols[4].w;
+    textRight(page, f.r, money(d.total), x + cols[5].w - 4, yTexto, 7.5);
+    y -= alto;
+  }
+  y -= 10;
+
+  // --- Totales (derecha) e información adicional / pagos (izquierda) ---
+  const filasTotales: [string, string][] = [];
+  const gravadas = r.totales.filter((t) => !['0', '6', '7'].includes(t.codigoPorcentaje));
+  for (const t of gravadas) filasTotales.push([`SUBTOTAL ${etiquetaIva(t.codigoPorcentaje, t.tarifa)}`, money(t.baseImponible)]);
+  const base = (codigo: string) => money(String(r.totales.filter((t) => t.codigoPorcentaje === codigo).reduce((s, t) => s + (Number(t.baseImponible) || 0), 0)));
+  filasTotales.push(['SUBTOTAL 0%', base('0')]);
+  filasTotales.push(['SUBTOTAL NO OBJETO DE IVA', base('6')]);
+  filasTotales.push(['SUBTOTAL EXENTO DE IVA', base('7')]);
+  filasTotales.push(['SUBTOTAL SIN IMPUESTOS', money(r.totalSinImpuestos)]);
+  filasTotales.push(['TOTAL DESCUENTO', money(r.totalDescuento)]);
+  for (const t of gravadas) filasTotales.push([`IVA ${etiquetaIva(t.codigoPorcentaje, t.tarifa)}`, money(t.valor)]);
+  if (!gravadas.length) filasTotales.push(['IVA', '0.00']);
+  filasTotales.push(['PROPINA', money(r.propina)]);
+  filasTotales.push(['VALOR TOTAL', money(r.importeTotal)]);
+
+  const altoTotales = filasTotales.length * 13 + 6;
+  const altoIzq = 20 + Math.max(r.adicionales.length, 1) * 11 + 30 + r.pagos.length * 11;
+  if (y - Math.max(altoTotales, altoIzq) < M) {
+    page = pdf.addPage([A4.w, A4.h]);
+    y = A4.h - M;
+  }
+
+  const anchoTot = 200;
+  const xTot = M + ancho - anchoTot;
+  box(page, xTot, y, anchoTot, altoTotales);
+  let yt = y - 12;
+  filasTotales.forEach(([etiqueta, valor], i) => {
+    const ultima = i === filasTotales.length - 1;
+    text(page, ultima ? f.b : f.r, etiqueta, xTot + 6, yt, 7.5);
+    textRight(page, ultima ? f.b : f.r, valor, xTot + anchoTot - 6, yt, ultima ? 9 : 7.5);
+    yt -= 13;
+  });
+
+  const anchoIzq = ancho - anchoTot - 10;
+  let yl = y;
+  if (r.adicionales.length) {
+    const alto = 18 + r.adicionales.length * 11;
+    box(page, M, yl, anchoIzq, alto);
+    text(page, f.b, 'Información adicional', M + 6, yl - 12, 8);
+    r.adicionales.forEach((c, i) => {
+      text(page, f.b, `${c.nombre}:`, M + 6, yl - 24 - i * 11, 7.5);
+      text(page, f.r, wrap(f.r, c.valor, 7.5, anchoIzq - 100)[0] ?? '', M + 90, yl - 24 - i * 11, 7.5);
+    });
+    yl -= alto + 8;
+  }
+  const altoPagos = 30 + Math.max(r.pagos.length, 1) * 11;
+  box(page, M, yl, anchoIzq, altoPagos);
+  text(page, f.b, 'Forma de pago', M + 6, yl - 12, 8);
+  textRight(page, f.b, 'Valor', M + anchoIzq - 6, yl - 12, 8);
+  r.pagos.forEach((p, i) => {
+    text(page, f.r, `${p.formaPago} - ${FORMAS_PAGO[p.formaPago] ?? 'OTRA'}`, M + 6, yl - 26 - i * 11, 7.5);
+    textRight(page, f.r, money(p.total), M + anchoIzq - 6, yl - 26 - i * 11, 7.5);
+  });
+
+  // Pie en todas las páginas
+  const paginas = pdf.getPages();
+  paginas.forEach((p, i) => {
+    text(p, f.r, `Documento generado por ContabFlow a partir del XML autorizado por el SRI · Página ${i + 1} de ${paginas.length}`, M, 14, 6.5, GRIS);
+  });
+
+  return pdf.save();
+}
