@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminDb, adminAuth } from '@/lib/firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { requireActiveSession } from '@/lib/session-guard';
+import { requireCompanyRole } from '@/lib/api-access';
 
 function throwAccountingError(code: string, message: string, details?: object) {
   console.error(`Accounting Error ${code}: ${message}`, details);
@@ -67,6 +68,18 @@ export async function POST(request: NextRequest) {
         { error: 'Faltan companyId o entryId.' },
         { status: 400 }
       );
+    }
+
+    // Aislamiento de tenant: solo miembros de la empresa con rol contable pueden revertir.
+    try {
+      await requireCompanyRole(
+        String(companyId),
+        userId,
+        ['owner', 'admin', 'accountant', 'contador'],
+        'Tu rol no permite revertir asientos.'
+      );
+    } catch (accessError) {
+      return NextResponse.json({ error: (accessError as Error).message }, { status: 403 });
     }
 
     const reversalDate = hoyEcuador();

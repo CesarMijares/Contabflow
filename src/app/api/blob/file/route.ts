@@ -14,7 +14,7 @@ async function requireAccess(request: NextRequest, companyId: string) {
   const user = await adminAuth.getUser(decoded.uid);
 
   if (isAdminPanelEmail(user.email)) {
-    return decoded.uid;
+    return { uid: decoded.uid, isPlatformAdmin: true };
   }
 
   const membershipSnap = await adminDb
@@ -28,7 +28,15 @@ async function requireAccess(request: NextRequest, companyId: string) {
     throw new Error('No tienes acceso a este archivo.');
   }
 
-  return decoded.uid;
+  return { uid: decoded.uid, isPlatformAdmin: false };
+}
+
+/** Prefijos con los que /api/blob/upload guarda archivos de una empresa. */
+function pathnameBelongsToCompany(pathname: string, companyId: string) {
+  if (!companyId || /[\\]|(^|\/)\.\.?(\/|$)/.test(pathname) || pathname.startsWith('/')) return false;
+  return ['company-assets', 'billing-proofs', 'uploads'].some((root) =>
+    pathname.startsWith(`${root}/${companyId}/`)
+  );
 }
 
 export async function GET(request: NextRequest) {
@@ -43,7 +51,15 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    await requireAccess(request, companyId);
+    const { isPlatformAdmin } = await requireAccess(request, companyId);
+
+    // Aislamiento de tenant: un miembro solo puede leer archivos guardados bajo SU empresa.
+    if (!isPlatformAdmin && !pathnameBelongsToCompany(pathname, companyId)) {
+      return NextResponse.json(
+        { error: 'El archivo no pertenece a la empresa indicada.' },
+        { status: 403 }
+      );
+    }
 
     const result = await get(pathname, {
       access: 'private',
