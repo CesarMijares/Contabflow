@@ -1,5 +1,6 @@
 ﻿'use client';
 
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -428,7 +429,7 @@ export default function SeguridadPage() {
   }, [currentSessionId, getToken, loadSessions, toast, user]);
 
   const exportSecurityHistory = useCallback(() => {
-    downloadCsv(`contabflow-seguridad-${new Date().toISOString().slice(0, 10)}.csv`, [
+    downloadCsv(`contabflow-seguridad-${hoyEcuador()}.csv`, [
       ['Fecha', 'Evento', 'Descripción', 'Sesión'],
       ...events.map((event) => [
         formatDate(event.createdAt),

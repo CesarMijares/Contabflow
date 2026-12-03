@@ -1,3 +1,4 @@
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
@@ -47,7 +48,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Cliente no encontrado.' }, { status: 404 });
     }
 
-    const year = new Date().getFullYear();
+    const year = hoyEcuador().slice(0, 4);
     const existingSnap = await companyRef.collection('notasCredito').get();
     const numero = `NC-${year}-${(existingSnap.size + 1).toString().padStart(3, '0')}`;
     const cliente = clienteSnap.data() || {};

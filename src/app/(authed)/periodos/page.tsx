@@ -1,5 +1,6 @@
 'use client';
 
+import { fechaDeValor } from '@/lib/fecha-ecuador';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookLock, CalendarClock, CheckCircle2, Lock, RotateCcw } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
@@ -71,7 +72,7 @@ type PeriodRow = {
 const monthFormatter = new Intl.DateTimeFormat('es-EC', { month: 'long' });
 
 function formatInputDate(date: Date) {
-  return date.toISOString().slice(0, 10);
+  return fechaDeValor(date) ?? '';
 }
 
 function formatDisplayDate(value: string) {

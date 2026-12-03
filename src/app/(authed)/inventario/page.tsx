@@ -1,5 +1,6 @@
 'use client'
 
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import * as XLSX from 'xlsx'
 import { useAuth } from '@/contexts/auth-context'
@@ -367,7 +368,7 @@ export default function ProductosServiciosPage() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `productos_${new Date().toISOString().split('T')[0]}.csv`
+    a.download = `productos_${hoyEcuador()}.csv`
     a.click()
     URL.revokeObjectURL(url)
   }

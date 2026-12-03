@@ -104,3 +104,24 @@ describe('fecha de emisión en hora de Ecuador', () => {
     assert.match(String(problemaFechaEmision('', ahora)), /no es válida/);
   });
 });
+
+import { fechaDeValor } from '../src/lib/fecha-ecuador';
+
+describe('fechaDeValor: fechas guardadas de distintas formas', () => {
+  it('respeta texto y fechas puras guardadas a medianoche UTC', () => {
+    assert.equal(fechaDeValor('2026-12-02T10:00:00Z'), '2026-12-02');
+    assert.equal(fechaDeValor(new Date('2026-12-02T00:00:00Z')), '2026-12-02');
+  });
+
+  it('usa el día de Ecuador para instantes reales (createdAt de las 23:34)', () => {
+    const instante = new Date('2026-12-03T04:34:00Z');
+    assert.equal(fechaDeValor(instante), '2026-12-02');
+    assert.equal(fechaDeValor({ toDate: () => instante }), '2026-12-02');
+    assert.equal(fechaDeValor({ seconds: instante.getTime() / 1000 }), '2026-12-02');
+  });
+
+  it('devuelve null si no hay fecha', () => {
+    assert.equal(fechaDeValor(undefined), null);
+    assert.equal(fechaDeValor({}), null);
+  });
+});

@@ -1,3 +1,4 @@
+import { fechaEcuador } from '@/lib/fecha-ecuador';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
@@ -117,7 +118,7 @@ export async function POST(request: NextRequest) {
         const { notAfter, owner } = await assertUsableCertificate(p12, password).catch((error: Error) => {
           throw Object.assign(new Error(error.message), { status: 400 });
         });
-        certificateInfo = { fecha_vigencia: notAfter.toISOString().slice(0, 10), propietario: owner };
+        certificateInfo = { fecha_vigencia: fechaEcuador(notAfter), propietario: owner };
         Object.assign(cleanPayload, certificateInfo, {
           certificado_verificado_at: ts,
           certificado_verificado_para: pathname,

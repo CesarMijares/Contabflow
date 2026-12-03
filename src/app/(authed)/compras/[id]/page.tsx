@@ -1,5 +1,6 @@
 'use client';
 
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -502,7 +503,7 @@ export default function CompraDetallePage() {
       numeroDocumento: compra.numeroDocumento ?? '',
       proveedorNombre: compra.proveedorNombre ?? '',
       proveedorRuc: compra.proveedorRuc ?? '',
-      fecha: compra.fecha ?? new Date().toISOString().slice(0, 10),
+      fecha: compra.fecha ?? hoyEcuador(),
       reason: compra.documentCorrectionReason ?? 'Factura corregida por el proveedor.',
     });
     setIsCorrectionOpen(true);

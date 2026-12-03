@@ -1,3 +1,4 @@
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -51,7 +52,7 @@ export async function GET(request: NextRequest) {
       return {
         id: docSnap.id,
         orderNumber: clean(data.orderNumber) || docSnap.id,
-        productionDate: clean(data.productionDate) || new Date().toISOString().slice(0, 10),
+        productionDate: clean(data.productionDate) || hoyEcuador(),
         finishedProductId: clean(data.finishedProductId),
         finishedProductName: clean(data.finishedProductName),
         quantityProduced: Number(data.quantityProduced ?? 0),

@@ -1,3 +1,4 @@
+import { fechaEcuador } from '@/lib/fecha-ecuador';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyRole } from '@/lib/api-access';
 import { adminAuth } from '@/lib/firebase-admin';
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest) {
       const certBags = p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag];
       const cert = certBags?.find((bag) => bag.cert)?.cert;
       if (cert) {
-        fecha_vigencia = cert.validity.notAfter.toISOString().split('T')[0];
+        fecha_vigencia = fechaEcuador(cert.validity.notAfter);
         propietario = cert.subject.attributes
           .map((attribute) => `${attribute.shortName}=${attribute.value}`)
           .join(', ');

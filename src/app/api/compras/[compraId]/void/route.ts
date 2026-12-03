@@ -1,3 +1,4 @@
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
@@ -160,7 +161,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       if (reverseEntryRef) {
         tx.set(reverseEntryRef, {
           companyId,
-          date: new Date().toISOString().slice(0, 10),
+          date: hoyEcuador(),
           description: `Reverso de compra ${compra.numeroDocumento || compraId}`,
           status: 'POSTED',
           reference: {

@@ -1,5 +1,6 @@
 'use client';
 
+import { fechaDeValor, hoyEcuador } from '@/lib/fecha-ecuador';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
@@ -69,7 +70,7 @@ export default function AsientosPage() {
   const [recurringDescription, setRecurringDescription] = useState('');
   const [recurringFrequency, setRecurringFrequency] = useState<RecurringFrequency>('MONTHLY');
   const [recurringNextRunDate, setRecurringNextRunDate] = useState(
-    new Date().toISOString().slice(0, 10)
+    hoyEcuador()
   );
   const [recurringTemplateId, setRecurringTemplateId] = useState('');
 
@@ -296,7 +297,7 @@ export default function AsientosPage() {
         module: 'facturacion',
         description: `Factura ${invoice.numero || invoice.id} de ${invoice.clienteNombre || 'cliente sin nombre'}`,
         sourceLabel: invoice.numero || invoice.id,
-        date: invoice.fechaEmision || new Date().toISOString().slice(0, 10),
+        date: invoice.fechaEmision || hoyEcuador(),
         total: Number(invoice.total ?? 0),
         status:
           invoice.estadoSRI === 'Anulado' || invoice.estado === 'Anulada' ? 'error' : 'pendiente',
@@ -315,14 +316,7 @@ export default function AsientosPage() {
         return;
       }
 
-      const noteDate =
-        typeof note.fecha === 'string'
-          ? note.fecha.slice(0, 10)
-          : note.fecha instanceof Date
-            ? note.fecha.toISOString().slice(0, 10)
-            : note.fecha?.seconds
-              ? new Date(note.fecha.seconds * 1000).toISOString().slice(0, 10)
-              : new Date().toISOString().slice(0, 10);
+      const noteDate = fechaDeValor(note.fecha) ?? hoyEcuador();
 
       pushAutomatic({
         id: `credit-${note.id}`,
@@ -522,7 +516,7 @@ export default function AsientosPage() {
     setRecurringName('');
     setRecurringDescription('');
     setRecurringFrequency('MONTHLY');
-    setRecurringNextRunDate(new Date().toISOString().slice(0, 10));
+    setRecurringNextRunDate(hoyEcuador());
     setRecurringTemplateId(templates[0]?.id ?? '');
     setRecurringDialogOpen(true);
   };

@@ -1,5 +1,6 @@
 'use client';
 
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ArrowUpRight, Copy, Landmark, Loader2, Receipt, ShieldCheck, Upload } from 'lucide-react';
@@ -62,7 +63,7 @@ export default function ManualPaymentPage() {
     bankName: '',
     destinationAccount: '',
     amount: nextUpgradePlan ? BILLING_PLANS[nextUpgradePlan.id].monthlyPrice.toFixed(2) : '0.00',
-    paymentDate: new Date().toISOString().slice(0, 10),
+    paymentDate: hoyEcuador(),
     referenceNumber: '',
     payerName: userProfile?.name || '',
     payerDocument: '',

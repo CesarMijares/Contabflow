@@ -237,7 +237,7 @@ export default function FacturacionPage() {
 
   const resetForm = () => {
     setClienteId('');
-    setFechaEmision(new Date().toISOString().slice(0, 10));
+    setFechaEmision(hoyEcuador());
     setFormaPago(FORMAS_PAGO[1]);
     setObservaciones('');
     setItems([EMPTY_ITEM()]);

@@ -1,3 +1,4 @@
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
@@ -102,7 +103,7 @@ export async function POST(request: NextRequest) {
     const ref = adminDb.collection('companies').doc(companyId).collection('notasDebito').doc();
     await ref.set({
       companyId,
-      numero: `ND-${new Date().getFullYear()}-${ref.id.slice(0, 6).toUpperCase()}`,
+      numero: `ND-${hoyEcuador().slice(0, 4)}-${ref.id.slice(0, 6).toUpperCase()}`,
       relatedDocument,
       thirdPartyName,
       thirdPartyRuc,

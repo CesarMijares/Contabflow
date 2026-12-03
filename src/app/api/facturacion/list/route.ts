@@ -1,13 +1,9 @@
+import { fechaDeValor, hoyEcuador } from '@/lib/fecha-ecuador';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 
-const toDateString = (value: any) => {
-  if (typeof value === 'string') return value.slice(0, 10);
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  if (typeof value?.toDate === 'function') return value.toDate().toISOString().slice(0, 10);
-  return new Date().toISOString().slice(0, 10);
-};
+const toDateString = (value: any) => fechaDeValor(value) ?? hoyEcuador();
 
 const toNumber = (value: unknown) => {
   const parsed = Number(value ?? 0);

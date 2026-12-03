@@ -1,3 +1,4 @@
+import { fechaEcuador } from '@/lib/fecha-ecuador';
 import { get } from '@vercel/blob';
 import { decryptSecret, encryptSecret, isEncryptedSecret } from '@/lib/secret-box';
 
@@ -94,7 +95,7 @@ export async function assertUsableCertificate(p12: Buffer, password: string, now
   }
   if (cert.validity.notAfter < now) {
     throw new Error(
-      `El certificado de firma electrónica venció el ${cert.validity.notAfter.toISOString().slice(0, 10)}. Renuévalo antes de emitir.`
+      `El certificado de firma electrónica venció el ${fechaEcuador(cert.validity.notAfter)}. Renuévalo antes de emitir.`
     );
   }
   if (cert.validity.notBefore > now) {

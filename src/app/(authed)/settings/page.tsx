@@ -1,5 +1,6 @@
 ﻿'use client';
 
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { ChangeEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -312,7 +313,7 @@ export default function SettingsPage() {
         event.sessionId || '',
       ]),
     ];
-    downloadCsv(`contabflow-historial-seguridad-${new Date().toISOString().slice(0, 10)}.csv`, rows);
+    downloadCsv(`contabflow-historial-seguridad-${hoyEcuador()}.csv`, rows);
   }, [securityEvents]);
 
   const handleGenerateBackup = useCallback(async () => {
