@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyRole } from '@/lib/api-access';
 import { adminAuth } from '@/lib/firebase-admin';
-import { readPrivateBlob, resolveCertificatePathname } from '@/lib/sri-certificate';
+import { resolveCertificatePathname } from '@/lib/sri-certificate';
+import { readCertificate } from '@/lib/sri-certificate-store';
 
 /**
  * Lee la vigencia y el titular del certificado .p12 que la empresa acaba de cargar.
@@ -41,7 +42,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Certificado no válido para esta empresa.' }, { status: 400 });
     }
 
-    const p12Buffer = await readPrivateBlob(pathname);
+    const p12Buffer = await readCertificate(companyId, pathname);
     const forge = (await import('node-forge')).default;
 
     let fecha_vigencia = '';

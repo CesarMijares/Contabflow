@@ -154,57 +154,29 @@ export default function ConfiguracionFiscalPage() {
       const formData = new FormData()
       formData.append('file', file)
       formData.append('companyId', companyId)
-      formData.append('scope', 'fiscal-certificate')
 
-      const uploadResponse = await fetch('/api/blob/upload', {
+      // El .p12 se guarda cifrado en Firestore desde el servidor (ya no en Vercel Blob).
+      const uploadResponse = await fetch('/api/configuracion-fiscal/certificado', {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { Authorization: `Bearer ${token}` },
         body: formData,
       })
-
+      const uploadResult = await uploadResponse.json().catch(() => null)
       if (!uploadResponse.ok) {
-        const uploadError = await uploadResponse.json().catch(() => null)
-        throw new Error(uploadError?.error || 'No se pudo cargar el certificado')
+        throw new Error(uploadResult?.error || 'No se pudo cargar el certificado')
       }
 
-      const uploadResult = await uploadResponse.json()
-      const pathname = String(uploadResult.pathname || '')
-      const downloadPath = String(uploadResult.downloadPath || '')
-      // Leer metadata
-      try {
-        const resp = await fetch('/api/sri/leer-certificado', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ pathname, companyId, password: firma.certificado_password || '' }),
-        })
-        if (resp.ok) {
-          const data = await resp.json()
-          setFirma(p => ({
-            ...p,
-            certificado_url: downloadPath,
-            certificado_pathname: pathname,
-            certificado_nombre: file.name,
-            fecha_vigencia: data.fecha_vigencia, propietario: data.propietario,
-          }))
-        } else {
-          setFirma(p => ({
-            ...p,
-            certificado_url: downloadPath,
-            certificado_pathname: pathname,
-            certificado_nombre: file.name,
-          }))
-        }
-      } catch {
-        setFirma(p => ({
-          ...p,
-          certificado_url: downloadPath,
-          certificado_pathname: pathname,
-          certificado_nombre: file.name,
-        }))
-      }
-      flash('Certificado cargado. Escribe la contraseña y pulsa Guardar para conservarlo.')
+      setFirma(p => ({
+        ...p,
+        certificado_url: '',
+        certificado_pathname: String(uploadResult?.pathname || ''),
+        certificado_nombre: String(uploadResult?.nombre || file.name),
+        certificado_verificado_at: undefined,
+        certificado_verificado_para: undefined,
+        fecha_vigencia: undefined,
+        propietario: undefined,
+      }))
+      flash('Certificado cargado. Escribe la contraseña y pulsa Guardar para verificarlo.')
     } catch (error) {
       flash(error instanceof Error ? error.message : 'Error al subir el certificado', false)
     }

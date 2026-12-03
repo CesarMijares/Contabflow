@@ -8,9 +8,9 @@ import {
   assertUsableCertificate,
   encryptSecret,
   readCertificatePassword,
-  readPrivateBlob,
   resolveCertificatePathname,
 } from '@/lib/sri-certificate';
+import { readCertificate } from '@/lib/sri-certificate-store';
 
 type PerfilFirma = {
   certificado_url?: string;
@@ -216,7 +216,7 @@ export async function POST(
     const { password: certificatePassword, needsMigration } = readCertificatePassword(
       firma.certificado_password
     );
-    const p12 = await readPrivateBlob(certificatePathname);
+    const p12 = await readCertificate(companyId, certificatePathname);
     await assertUsableCertificate(p12, certificatePassword);
 
     if (needsMigration) {

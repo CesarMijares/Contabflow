@@ -18,7 +18,11 @@ import {
 } from '../src/lib/sri';
 import { decryptSecret, encryptSecret, isEncryptedSecret } from '../src/lib/secret-box';
 import {
+  FIRESTORE_CERT_MARKER,
+  assertP12File,
   assertUsableCertificate,
+  decryptCertificate,
+  encryptCertificate,
   readCertificatePassword,
   resolveCertificatePathname,
 } from '../src/lib/sri-certificate';
@@ -355,5 +359,33 @@ describe('respuestas del SRI', () => {
 
   it('sin mensajes devuelve lista vacía', () => {
     assert.deepEqual(parseMessages('<estado>RECIBIDA</estado>'), []);
+  });
+});
+
+describe('certificado guardado en Firestore', () => {
+  before(() => {
+    process.env.FIRMA_ENCRYPTION_KEY = randomBytes(32).toString('base64');
+  });
+
+  it('cifra el .p12 y lo recupera idéntico, y sigue abriendo con su contraseña', async () => {
+    const p12 = makeP12('clave');
+    const stored = encryptCertificate(p12);
+    assert.ok(stored.startsWith('enc:v1:'));
+    assert.ok(!stored.includes(p12.toString('base64').slice(0, 40)));
+    const back = decryptCertificate(stored);
+    assert.ok(back.equals(p12));
+    await assertUsableCertificate(back, 'clave');
+  });
+
+  it('acepta el marcador de Firestore como ubicación del certificado', () => {
+    assert.equal(resolveCertificatePathname('emp1', { certificado_pathname: FIRESTORE_CERT_MARKER }), FIRESTORE_CERT_MARKER);
+  });
+
+  it('valida extensión, tamaño y estructura del archivo', async () => {
+    await assertP12File('firma.p12', makeP12('x'));
+    await assertP12File('firma.PFX', makeP12('x'));
+    await assert.rejects(assertP12File('firma.pdf', makeP12('x')), /\.p12 o \.pfx/);
+    await assert.rejects(assertP12File('firma.p12', Buffer.alloc(70 * 1024, 1)), /tamaño/);
+    await assert.rejects(assertP12File('firma.p12', Buffer.from('no es un certificado')), /no es un certificado|tamaño/);
   });
 });
