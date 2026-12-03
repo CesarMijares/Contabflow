@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@/lib/firebase-admin": ["./tests/e2e-tenants/fake-firebase-admin.ts"],
+      "firebase-admin": ["./tests/e2e-tenants/fake-firebase-admin.ts"],
+      "@vercel/blob": ["./tests/e2e-tenants/fake-vercel-blob.ts"],
+      "@/*": ["./src/*"]
+    }
+  }
+}

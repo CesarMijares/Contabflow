@@ -14,7 +14,8 @@
     "test:sri": "tsx --test tests/*.test.ts",
     "performance:inventory": "node Scripts/performance-inventory.mjs",
     "release:check": "node Scripts/release-check.mjs",
-    "release:check:full": "node Scripts/release-check.mjs --with-tests --with-build"
+    "release:check:full": "node Scripts/release-check.mjs --with-tests --with-build",
+    "test:tenants": "TSX_TSCONFIG_PATH=tsconfig.tenants.json tsx --test tests/e2e-tenants/*.test.ts"
   },
   "dependencies": {
     "@genkit-ai/google-genai": "^1.20.0",
