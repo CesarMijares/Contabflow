@@ -14,6 +14,7 @@ import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithEmailAndPassword,
+  sendEmailVerification,
   signInWithPopup,
   signOut,
   updateProfile,
@@ -53,10 +54,23 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   signup: (name: string, email: string, password: string) => Promise<void>;
-  login: (email: string, password: string) => Promise<void>;
-  loginWithGoogle: () => Promise<void>;
+  login: (email: string, password: string) => Promise<LoginAccess | null>;
+  loginWithGoogle: () => Promise<LoginAccess | null>;
   logout: () => void;
   refreshUserProfile: () => Promise<UserProfile | null>;
+}
+
+/** Resultado del control de entrada (ver src/lib/login-gate.ts). */
+export type LoginAccess = {
+  mode: 'full' | 'onboarding' | 'renew';
+  companyId: string | null;
+  companyName: string | null;
+  role: string | null;
+};
+
+/** Ruta a la que va el usuario después de iniciar sesión. */
+export function routeAfterLogin(access: LoginAccess | null) {
+  return access?.mode === 'renew' ? '/pricing?motivo=renovar' : '/dashboard';
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -92,10 +106,31 @@ async function postProfileAction(user: User, body: Record<string, unknown>) {
   const result = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(result?.error || 'No se pudo actualizar el perfil de usuario.');
+    throw Object.assign(new Error(result?.error || 'No se pudo actualizar el perfil de usuario.'), {
+      code: result?.code as string | undefined,
+    });
   }
 
   return (result?.profile ?? null) as UserProfile | null;
+}
+
+async function markLogin(user: User) {
+  const token = await user.getIdToken();
+  const response = await fetch('/api/auth/profile', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'mark-login' }),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw Object.assign(new Error(result?.error || 'No se pudo iniciar sesión.'), {
+      code: result?.code as string | undefined,
+    });
+  }
+  return {
+    profile: (result?.profile ?? null) as UserProfile | null,
+    access: (result?.access ?? null) as LoginAccess | null,
+  };
 }
 
 function getClientSessionId() {
@@ -189,6 +224,10 @@ function installSessionFetchPatch() {
     // active (403 MFA_ENROLL_REQUIRED). Se lleva al usuario a /dos-pasos y luego vuelve aquí.
     if ((response.status === 401 || response.status === 403) && !window.location.pathname.startsWith('/dos-pasos')) {
       const data = await response.clone().json().catch(() => null);
+      if (data?.code === 'EMAIL_NOT_VERIFIED' && !window.location.pathname.startsWith('/verificar-correo')) {
+        window.location.assign('/verificar-correo');
+        return response;
+      }
       if (data?.code === 'MFA_REQUIRED' || data?.code === 'MFA_ENROLL_REQUIRED') {
         const scoped = window as typeof window & { __contabflowMfaRedirect?: boolean };
         if (!scoped.__contabflowMfaRedirect) {
@@ -379,22 +418,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [auth, router, user]);
 
-  const login = async (email: string, password: string): Promise<void> => {
-    if (!auth) return;
+  const login = async (email: string, password: string): Promise<LoginAccess | null> => {
+    if (!auth) return null;
     // Se rota el id ANTES de iniciar sesión: el heartbeat que dispara el cambio de
     // usuario registra así el id nuevo (antes registraba el viejo y las APIs
     // respondían "Sesion no registrada" hasta el siguiente heartbeat, 5 min después).
     rotateClientSessionId();
     const result = await signInWithEmailAndPassword(auth, email, password);
-    const profile = await postProfileAction(result.user, {
-      action: 'mark-login',
-      requireActiveCompany: false,
-    });
-    setUserProfile(profile);
+    try {
+      const { profile, access } = await markLogin(result.user);
+      setUserProfile(profile);
+      return access;
+    } catch (error: any) {
+      if (error?.code === 'EMAIL_NOT_VERIFIED') {
+        // Se reenvía el enlace de verificación (Firebase limita los reenvíos por su cuenta).
+        await sendEmailVerification(result.user).catch(() => undefined);
+      }
+      await signOut(auth).catch(() => undefined);
+      throw error;
+    }
   };
 
-  const loginWithGoogle = async (): Promise<void> => {
-    if (!auth) return;
+  const loginWithGoogle = async (): Promise<LoginAccess | null> => {
+    if (!auth) return null;
 
     try {
       const provider = new GoogleAuthProvider();
@@ -402,19 +448,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       rotateClientSessionId();
       const result = await signInWithPopup(auth, provider);
-      const profile = await postProfileAction(result.user, {
-        action: 'mark-login',
-        requireActiveCompany: true,
-      });
+      const { profile, access } = await markLogin(result.user);
       setUserProfile(profile);
+      return access;
     } catch (error: any) {
       await signOut(auth).catch(() => undefined);
-      toast({
-        variant: 'destructive',
-        title: 'Error al iniciar sesion con Google',
-        description:
-          error.message || 'No se pudo completar la autenticacion con Google.',
-      });
+      if (error?.code !== 'NOT_REGISTERED') {
+        toast({
+          variant: 'destructive',
+          title: 'Error al iniciar sesion con Google',
+          description:
+            error.message || 'No se pudo completar la autenticacion con Google.',
+        });
+      }
       throw error;
     }
   };
@@ -432,6 +478,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const newUser = userCredential.user;
 
       await updateProfile(newUser, { displayName: name });
+      // Enlace de verificación: sin correo confirmado no se puede usar la app.
+      await sendEmailVerification(newUser).catch(() => undefined);
 
       const profile = await postProfileAction(newUser, {
         action: 'create',

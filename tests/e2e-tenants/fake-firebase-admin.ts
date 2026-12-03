@@ -308,7 +308,15 @@ export const adminDb = {
 };
 
 // ---------- Auth ----------
-export const users = new Map<string, { uid: string; email: string; displayName?: string }>();
+export type FakeUser = {
+  uid: string;
+  email: string;
+  displayName?: string;
+  emailVerified?: boolean;
+  provider?: 'password' | 'google.com';
+  createdAt?: number;
+};
+export const users = new Map<string, FakeUser>();
 export const tokenFor = (uid: string) => `test-token:${uid}`;
 
 export const rawAdminAuth = {
@@ -317,12 +325,28 @@ export const rawAdminAuth = {
     const uid = token.slice('test-token:'.length);
     const user = users.get(uid);
     if (!user) throw new Error('Usuario inexistente');
-    return { uid, email: user.email, email_verified: true, name: user.displayName, auth_time: Math.floor(Date.now() / 1000) };
+    return {
+      uid,
+      email: user.email,
+      email_verified: user.emailVerified !== false,
+      name: user.displayName,
+      auth_time: Math.floor(Date.now() / 1000),
+      firebase: { sign_in_provider: user.provider || 'password' },
+    };
   },
   async getUser(uid: string) {
     const u = users.get(uid);
     if (!u) throw Object.assign(new Error('user-not-found'), { code: 'auth/user-not-found' });
-    return { ...u, emailVerified: true, providerData: [], customClaims: {}, metadata: {} };
+    return {
+      ...u,
+      emailVerified: u.emailVerified !== false,
+      providerData: [{ providerId: u.provider || 'password' }],
+      customClaims: {},
+      metadata: { creationTime: new Date(u.createdAt ?? Date.now()).toUTCString() },
+    };
+  },
+  async deleteUser(uid: string) {
+    users.delete(uid);
   },
   async getUserByEmail(email: string) {
     const u = [...users.values()].find((x) => x.email === email);

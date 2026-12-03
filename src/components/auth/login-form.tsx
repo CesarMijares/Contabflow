@@ -1,6 +1,6 @@
 ﻿'use client';
 
-import { useAuth } from '@/contexts/auth-context';
+import { routeAfterLogin, useAuth } from '@/contexts/auth-context';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -39,10 +39,12 @@ export function LoginForm() {
         throw new Error('Por favor, ingresa un correo válido');
       }
 
-      await login(email, password);
-      router.replace('/dashboard');
+      const access = await login(email, password);
+      router.replace(routeAfterLogin(access));
     } catch (error: any) {
-      if (error.code === 'auth/invalid-credential') {
+      if (error.code === 'EMAIL_NOT_VERIFIED') {
+        setError(`${error.message} Te reenviamos el enlace; revisa también la carpeta de spam.`);
+      } else if (error.code === 'auth/invalid-credential') {
         setError('Correo o contraseña incorrectos');
       } else if (error.code === 'auth/too-many-requests') {
         setError('Demasiados intentos. Intenta más tarde');
@@ -67,10 +69,13 @@ export function LoginForm() {
     setError('');
 
     try {
-      await loginWithGoogle();
-      router.replace('/dashboard');
+      const access = await loginWithGoogle();
+      router.replace(routeAfterLogin(access));
     } catch (error: any) {
-      if (error.code === 'auth/popup-closed-by-user') {
+      if (error.code === 'NOT_REGISTERED') {
+        router.replace('/signup?motivo=no-registrado');
+        return;
+      } else if (error.code === 'auth/popup-closed-by-user') {
         setError('Se cerró la ventana de Google antes de completar el acceso.');
       } else if (error.code === 'auth/popup-blocked') {
         setError('El navegador bloqueó la ventana emergente de Google.');

@@ -1,9 +1,13 @@
 'use client';
 
+import { Suspense } from 'react';
 import SignupForm from '@/components/auth/signup-form';
 
 export default function SignupPage() {
-  // The signup form now handles redirection after a successful signup.
-  // This ensures the signup page is always accessible.
-  return <SignupForm />;
+  // useSearchParams (motivo=no-registrado) necesita Suspense en Next 15.
+  return (
+    <Suspense fallback={null}>
+      <SignupForm />
+    </Suspense>
+  );
 }

@@ -26,7 +26,8 @@ export function UserNav() {
         <Button variant="ghost" className="relative h-10 justify-start gap-2 p-1 sm:p-0">
           <Avatar className="h-9 w-9">
             <AvatarImage
-              src={`https://avatar.vercel.sh/${user.email}.png`}
+              src={user.photoURL || `https://avatar.vercel.sh/${user.email}.png`}
+              referrerPolicy="no-referrer"
               alt={user.displayName || user.email}
             />
             <AvatarFallback>{user.displayName?.charAt(0) || user.email.charAt(0).toUpperCase()}</AvatarFallback>
