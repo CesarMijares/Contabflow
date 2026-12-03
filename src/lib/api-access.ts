@@ -1,3 +1,4 @@
+import { isPlanExpired } from '@/lib/billing';
 import { adminDb } from '@/lib/firebase-admin';
 
 export type ApiPlan = 'trial' | 'basic' | 'pro' | 'enterprise';
@@ -70,6 +71,15 @@ export async function requireCompanyPlan(
 
   if (!['active', 'trialing'].includes(subscriptionStatus)) {
     throw new Error(`La suscripcion actual no permite ${action}.`);
+  }
+
+  // El vencimiento se valida en el servidor: antes solo lo hacía la pantalla, y las
+  // APIs seguían funcionando con el plan vencido.
+  if (isPlanExpired(company.planExpiresAt)) {
+    throw Object.assign(
+      new Error(`La vigencia del plan expiro. Renueva tu plan para ${action}.`),
+      { status: 402, code: 'PLAN_EXPIRED' }
+    );
   }
 
   if (PLAN_RANK[plan] < PLAN_RANK[minPlan]) {

@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/table';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
-import { Search, Pencil, Plus, Trash2, Loader2, History, ReceiptText, RotateCcw } from 'lucide-react';
+import { Search, Plus, Loader2, History, ReceiptText, RotateCcw } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import {
   Dialog,
@@ -292,16 +292,6 @@ export default function AuditoriaPage() {
     setDialogOpen(true);
   };
 
-  const openEditDialog = (record: AuditRecord) => {
-    setEditingRecord(record);
-    setForm({
-      action: record.action,
-      module: record.module,
-      description: record.description,
-    });
-    setDialogOpen(true);
-  };
-
   const handleSave = async () => {
     if (!companyId || !user) {
       return;
@@ -375,37 +365,6 @@ export default function AuditoriaPage() {
       });
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleDelete = async (recordId: string) => {
-    if (!companyId || !user) {
-      return;
-    }
-
-    try {
-      const token = await user.getIdToken();
-      const response = await fetch(`/api/auditoria/${recordId}?companyId=${encodeURIComponent(companyId)}`, {
-        method: 'DELETE',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-      const result = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(result?.error || 'No se pudo eliminar auditoria.');
-
-      toast({
-        title: 'Registro eliminado',
-        description: 'La entrada de auditoria fue eliminada.',
-      });
-      await loadAuditLog();
-    } catch (error: any) {
-      console.error('Error eliminando auditoria:', error);
-      toast({
-        variant: 'destructive',
-        title: 'Error',
-        description: error.message || 'No se pudo eliminar la entrada de auditoria.',
-      });
     }
   };
 
@@ -648,19 +607,9 @@ export default function AuditoriaPage() {
                             {formatDateTime(log.updatedAt ?? log.createdAt)}
                           </TableCell>
                           <TableCell className="text-right">
-                            <div className="flex justify-end gap-1">
-                              <Button variant="ghost" size="icon" onClick={() => openEditDialog(log)}>
-                                <Pencil className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="text-destructive"
-                                onClick={() => handleDelete(log.id)}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </div>
+                            <span className="text-xs text-muted-foreground" title="Los registros de auditoría no se pueden editar ni eliminar.">
+                              Inmutable
+                            </span>
                           </TableCell>
                         </TableRow>
                       ))}
