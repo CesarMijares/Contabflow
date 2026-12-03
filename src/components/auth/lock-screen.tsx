@@ -63,7 +63,8 @@ export function LockScreen({ onUnlock }: LockScreenProps) {
             <div className="flex flex-col items-center gap-4">
               <Avatar className="h-20 w-20">
                 <AvatarImage
-                  src={`https://avatar.vercel.sh/${user.email}.png`}
+                  src={user.photoURL || `https://avatar.vercel.sh/${user.email}.png`}
+                  referrerPolicy="no-referrer"
                   alt={user.displayName || ''}
                 />
                 <AvatarFallback>{user.displayName?.charAt(0) || 'U'}</AvatarFallback>

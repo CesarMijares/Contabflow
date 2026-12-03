@@ -142,3 +142,12 @@ test('panel admin: solo correos de ADMIN_PANEL_EMAILS y verificados; sin la vari
   assert.equal(isAdminPanelUser({ email: 'intruso@ejemplo.test', emailVerified: true }), false);
   delete process.env.ADMIN_PANEL_EMAILS;
 });
+
+test('límite de peticiones: la limpieza borra solo registros vencidos', async () => {
+  const { cleanupExpiredRateLimits } = await import('@/lib/rate-limit');
+  await adminDb.collection('rate_limits').doc('vencido').set({ count: 1, expiresAt: Timestamp.fromMillis(Date.now() - 1000) });
+  await adminDb.collection('rate_limits').doc('vigente').set({ count: 1, expiresAt: Timestamp.fromMillis(Date.now() + 600_000) });
+  await cleanupExpiredRateLimits();
+  assert.equal((await adminDb.collection('rate_limits').doc('vencido').get()).exists, false);
+  assert.equal((await adminDb.collection('rate_limits').doc('vigente').get()).exists, true);
+});

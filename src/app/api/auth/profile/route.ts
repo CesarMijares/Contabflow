@@ -4,6 +4,7 @@ import { accessDeniedResponse } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb, rawAdminAuth } from '@/lib/firebase-admin';
 import { LEGAL_DOCUMENTS } from '@/lib/legal';
+import { evaluateLoginAccess } from '@/lib/login-gate';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -104,6 +105,11 @@ export async function POST(request: NextRequest) {
     const userRef = adminDb.collection('users').doc(decoded.uid);
 
     if (action === 'create') {
+      // Política: con Google solo entra quien ya está registrado o invitado. El registro es con
+      // correo y contraseña; después puede entrar también con Google (misma cuenta).
+      if (decoded.firebase?.sign_in_provider === 'google.com' && !(await userRef.get()).exists) {
+        await evaluateLoginAccess(decoded); // borra la cuenta vacía y lanza NOT_REGISTERED
+      }
       const name = clean(body.name) || clean(decoded.name) || 'Usuario';
       const email = clean(body.email) || clean(decoded.email);
       const existingSnap = await userRef.get();
@@ -129,52 +135,20 @@ export async function POST(request: NextRequest) {
     if (action === 'mark-login') {
       await enforceRateLimit('login', decoded.uid);
       await enforceRateLimit('loginIp', clientIp(request));
-      const profile = await buildProfile(decoded.uid);
-
-      if (!profile) {
-        return NextResponse.json(
-          { error: 'Tu cuenta no tiene un perfil autorizado en el sistema.' },
-          { status: 403 }
-        );
-      }
-
-      if (profile.status !== 'active') {
-        return NextResponse.json({ error: 'Tu usuario no esta activo.' }, { status: 403 });
-      }
-
-      if (body.requireActiveCompany === true) {
-        if (!profile.activeCompanyId || !profile.companyIds.includes(profile.activeCompanyId)) {
-          return NextResponse.json(
-            { error: 'Tu usuario no esta asociado a una empresa activa. No tienes acceso al sistema.' },
-            { status: 403 }
-          );
-        }
-
-        const membershipSnap = await adminDb
-          .collection('companies')
-          .doc(profile.activeCompanyId)
-          .collection('users')
-          .doc(decoded.uid)
-          .get();
-
-        if (!membershipSnap.exists) {
-          return NextResponse.json(
-            { error: 'Tu usuario no tiene membresia valida en la empresa activa.' },
-            { status: 403 }
-          );
-        }
-      }
+      // Correo verificado, registrado, activo, con empresa válida y plan vigente (o renovación).
+      const access = await evaluateLoginAccess(decoded);
 
       await userRef.set(
         {
           updatedAt: FieldValue.serverTimestamp(),
           lastLoginAt: FieldValue.serverTimestamp(),
+          ...(decoded.picture ? { photoURL: String(decoded.picture) } : {}),
         },
         { merge: true }
       );
 
       const refreshedProfile = await buildProfile(decoded.uid);
-      return NextResponse.json({ success: true, profile: refreshedProfile });
+      return NextResponse.json({ success: true, profile: refreshedProfile, access });
     }
 
     if (action === 'accept-legal') {

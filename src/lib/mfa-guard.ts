@@ -113,8 +113,14 @@ export async function enforceMfa(decoded: DecodedLike, sessionId: string | null)
   verifiedCache.set(key, Math.min(validUntil, Date.now() + CACHE_MS));
 }
 
-/** Usado por el wrapper de verifyIdToken: toma el id de sesión de la petición en curso. */
+/** Usado por el wrapper de verifyIdToken: correo verificado + 2FA de la sesión en curso. */
 export async function enforceMfaForCurrentRequest(decoded: DecodedLike) {
+  // Sin correo verificado no se usa ninguna ruta de datos (evita que alguien registre un correo
+  // ajeno y luego sea agregado a una empresa por invitación). Las rutas de perfil, sesiones y
+  // 2FA usan rawAdminAuth y quedan disponibles para completar la verificación.
+  if (decoded.email_verified !== true && process.env.EMAIL_VERIFICATION_ENFORCE !== 'false') {
+    throw new HttpError('Confirma tu correo para continuar.', 403, 'EMAIL_NOT_VERIFIED');
+  }
   let sessionId: string | null = null;
   try {
     const { headers } = await import('next/headers');

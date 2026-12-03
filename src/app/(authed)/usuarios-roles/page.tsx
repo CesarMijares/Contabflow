@@ -99,6 +99,7 @@ export default function UsuariosRolesPage() {
   const [companyName, setCompanyName] = useState('Empresa');
   const [currentUserRole, setCurrentUserRole] = useState<CompanyRole>('accountant');
   const [members, setMembers] = useState<TeamMember[]>([]);
+  const [seats, setSeats] = useState<{ plan: string; limit: number; used: number; available: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
@@ -164,6 +165,7 @@ export default function UsuariosRolesPage() {
       setCompanyName(result.company?.name || 'Empresa');
       setCurrentUserRole(result.currentUserRole || 'accountant');
       setMembers(Array.isArray(result.members) ? result.members : []);
+      setSeats(result.seats ?? null);
     } catch (error: any) {
       toast({
         variant: 'destructive',
@@ -305,6 +307,12 @@ export default function UsuariosRolesPage() {
             </h1>
             <p className="text-sm text-muted-foreground">
               Gestiona acceso, invitaciones, roles y verificación de correo.
+              {seats && (
+                <span className={seats.available === 0 ? 'ml-2 font-medium text-amber-700' : 'ml-2'}>
+                  · {seats.used} de {seats.limit} usuarios de tu plan
+                  {seats.available === 0 ? ' (sin cupos: desactiva a alguien o sube de plan)' : ''}
+                </span>
+              )}
             </p>
           </div>
         </div>
@@ -314,7 +322,7 @@ export default function UsuariosRolesPage() {
           if (!open) setLastInviteLinks(null);
         }}>
           <DialogTrigger asChild>
-            <Button className="rounded-[5px]" disabled={!canManageMembers}>
+            <Button className="rounded-[5px]" disabled={!canManageMembers || seats?.available === 0}>
               <UserPlus className="mr-2 h-4 w-4" />
               Agregar personas
             </Button>

@@ -51,6 +51,7 @@ const PLANS: Array<{
       '14 días de prueba gratis',
       'Funciones básicas',
       '1 empresa',
+      'Hasta 2 usuarios',
       'Hasta 50 asientos contables',
       'Soporte por email',
     ],
@@ -66,6 +67,7 @@ const PLANS: Array<{
     features: [
       'Todas las funciones básicas',
       'Hasta 3 empresas',
+      'Hasta 2 usuarios por empresa',
       'Asientos contables ilimitados',
       'Reportes estándar',
       'Soporte por email',
@@ -85,7 +87,7 @@ const PLANS: Array<{
       'Empresas ilimitadas',
       'Reportes avanzados',
       'Soporte prioritario 24/7',
-      'Multiusuario y roles',
+      'Hasta 5 usuarios por empresa, con roles',
       'Integraciones avanzadas',
     ],
     buttonText: 'Subir al siguiente nivel',
@@ -99,6 +101,7 @@ const PLANS: Array<{
     description: 'Máxima capacidad operativa',
     features: [
       'Todo lo incluido en Pro',
+      'Hasta 15 usuarios por empresa',
       'Mayor capacidad operativa',
       'Escalamiento para equipos más grandes',
       'Soporte administrativo prioritario',

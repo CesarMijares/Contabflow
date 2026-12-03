@@ -9,8 +9,9 @@ import { HttpError } from '@/lib/http-error';
  * Funciona entre todas las instancias serverless sin Redis. La clave se guarda como hash:
  * no queda la IP ni el uid en claro.
  *
- * Para que Firestore borre solos los documentos viejos, activa una política TTL sobre el
- * campo `expiresAt` de la colección `rate_limits` (consola de Firebase → Firestore → TTL).
+ * Limpieza: la regla TTL de Firestore exige facturación (plan Blaze). Mientras tanto, cada
+ * ~50 llamadas se borran hasta 100 registros vencidos (cleanupExpiredRateLimits). Cuando el
+ * proyecto pase a Blaze, crear la política TTL sobre `rate_limits.expiresAt` y esto sobra.
  */
 export type RateRule = { limit: number; windowSeconds: number };
 
@@ -29,6 +30,26 @@ export const RATE_RULES = {
   mfaVerify: { limit: 6, windowSeconds: 600 },
   mfaSetup: { limit: 10, windowSeconds: 3600 },
 } satisfies Record<string, RateRule>;
+
+const CLEANUP_PROBABILITY = 0.02;
+
+/** Borra registros vencidos. Nunca hace fallar la petición. */
+export async function cleanupExpiredRateLimits(max = 100) {
+  try {
+    const expired = await adminDb
+      .collection('rate_limits')
+      .where('expiresAt', '<', Timestamp.now())
+      .limit(max)
+      .get();
+    if (expired.empty) return 0;
+    const batch = adminDb.batch();
+    expired.docs.forEach((doc) => batch.delete(doc.ref));
+    await batch.commit();
+    return expired.size;
+  } catch {
+    return 0;
+  }
+}
 
 export function clientIp(request: NextRequest) {
   const forwarded = request.headers.get('x-forwarded-for');
@@ -61,6 +82,10 @@ export async function enforceRateLimit(bucket: keyof typeof RATE_RULES, identity
     });
     return { blocked: false, retryAfter: 0 };
   });
+
+  if (Math.random() < CLEANUP_PROBABILITY) {
+    void cleanupExpiredRateLimits();
+  }
 
   if (result.blocked) {
     const minutes = Math.max(1, Math.ceil(result.retryAfter / 60));

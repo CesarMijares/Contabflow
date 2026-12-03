@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse } from '@/lib/http-error';
+import { assertSeatAvailable, getCompanySeats } from '@/lib/plan-limits';
 import { randomBytes } from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -94,6 +95,8 @@ export async function GET(request: NextRequest) {
       companyRef.collection('users').get(),
     ]);
 
+    const canManage = ['owner', 'admin'].includes(String(membership.role || '').toLowerCase());
+    const seats = await getCompanySeats(companyId);
     const members = await Promise.all(
       membershipsSnap.docs.map(async (memberDoc) => {
         const memberData = memberDoc.data();
@@ -127,9 +130,10 @@ export async function GET(request: NextRequest) {
           emailVerified,
           invitedAt: memberData.invitedAt?.toDate?.()?.toISOString?.() || null,
           verifiedAt: memberData.verifiedAt?.toDate?.()?.toISOString?.() || null,
-          invitationLink: memberData.invitationLink || null,
-          verificationLink: memberData.verificationLink || null,
-          passwordResetLink: memberData.passwordResetLink || null,
+          // Los enlaces de invitación permiten fijar la clave del invitado: solo dueño/admin.
+          invitationLink: canManage ? memberData.invitationLink || null : null,
+          verificationLink: canManage ? memberData.verificationLink || null : null,
+          passwordResetLink: canManage ? memberData.passwordResetLink || null : null,
           joinedAt: memberData.joinedAt?.toDate?.()?.toISOString?.() || null,
         };
       })
@@ -141,6 +145,7 @@ export async function GET(request: NextRequest) {
         name: companySnap.data()?.name || 'Empresa',
       },
       currentUserRole: membership.role || 'accountant',
+      seats,
       members,
     });
   } catch (error: any) {
@@ -176,6 +181,9 @@ export async function POST(request: NextRequest) {
     if (!normalizedRole || normalizedRole === 'owner') {
       return NextResponse.json({ error: 'Rol inválido para invitación.' }, { status: 400 });
     }
+
+    // Cupo de usuarios del plan (el ya-miembro se rechaza más abajo con 409).
+    await assertSeatAvailable(companyId);
 
     let authUser = await getAuthUserByEmail(normalizedEmail);
     if (!authUser) {

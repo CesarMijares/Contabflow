@@ -16,15 +16,21 @@ globalThis.fetch = (async (input: any) => {
 
 export type TestUser = { uid: string; email: string; sessionId: string };
 
-export async function createUser(uid: string, email: string): Promise<TestUser> {
-  users.set(uid, { uid, email, displayName: uid });
+export async function createUser(
+  uid: string,
+  email: string,
+  opts: { emailVerified?: boolean; provider?: 'password' | 'google.com'; createdAt?: number; withProfile?: boolean } = {}
+): Promise<TestUser> {
+  users.set(uid, { uid, email, displayName: uid, emailVerified: opts.emailVerified, provider: opts.provider, createdAt: opts.createdAt });
   const sessionId = `ses-${uid}`;
   await adminDb.collection('users').doc(uid).collection('sessions').doc(sessionId).set({
     status: 'active',
     lastSeenAt: Timestamp.now(),
     createdAt: Timestamp.now(),
   });
-  await adminDb.collection('users').doc(uid).set({ uid, email, status: 'active', companyIds: [] }, { merge: true });
+  if (opts.withProfile !== false) {
+    await adminDb.collection('users').doc(uid).set({ uid, email, status: 'active', companyIds: [] }, { merge: true });
+  }
   return { uid, email, sessionId };
 }
 
