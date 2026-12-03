@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { clientIp, enforceRateLimit } from '@/lib/rate-limit';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
-import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { adminDb, rawAdminAuth } from '@/lib/firebase-admin';
 import { LEGAL_DOCUMENTS } from '@/lib/legal';
 
 const clean = (value: unknown) => String(value ?? '').trim();
@@ -19,7 +21,7 @@ async function requireUser(request: NextRequest) {
     throw new Error('No autorizado.');
   }
 
-  return adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
+  return rawAdminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
 }
 
 async function buildProfile(uid: string) {
@@ -84,6 +86,8 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ profile });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     const status = error.message === 'No autorizado.' ? 401 : 500;
     return NextResponse.json(
       { error: error.message || 'No se pudo cargar el perfil.' },
@@ -123,6 +127,8 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'mark-login') {
+      await enforceRateLimit('login', decoded.uid);
+      await enforceRateLimit('loginIp', clientIp(request));
       const profile = await buildProfile(decoded.uid);
 
       if (!profile) {
@@ -202,6 +208,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ error: 'Accion no valida.' }, { status: 400 });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     const status = error.message === 'No autorizado.' ? 401 : 500;
     return NextResponse.json(
       { error: error.message || 'No se pudo actualizar el perfil.' },

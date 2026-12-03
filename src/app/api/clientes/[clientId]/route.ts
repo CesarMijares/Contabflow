@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -32,6 +33,8 @@ export async function GET(request: NextRequest, { params }: Params) {
 
     return NextResponse.json({ cliente: { id: clientSnap.id, ...clientSnap.data() } });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json({ error: error.message || 'No se pudo cargar el cliente.' }, { status: 500 });
   }
 }
@@ -83,6 +86,8 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
     return NextResponse.json({ success: true, clientId });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json({ error: error.message || 'No se pudo actualizar el cliente.' }, { status: 500 });
   }
 }
@@ -116,6 +121,8 @@ export async function DELETE(request: NextRequest, { params }: Params) {
 
     return NextResponse.json({ success: true, clientId });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json({ error: error.message || 'No se pudo eliminar el cliente.' }, { status: 500 });
   }
 }

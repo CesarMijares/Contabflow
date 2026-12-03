@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { enforceRateLimit } from '@/lib/rate-limit';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
@@ -18,6 +20,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
     }
     const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
+    await enforceRateLimit('certificate', decoded.uid);
 
     const formData = await request.formData();
     const companyId = String(formData.get('companyId') || '').trim();
@@ -38,6 +41,8 @@ export async function POST(request: NextRequest) {
     try {
       await assertP12File(file.name, bytes);
     } catch (error) {
+      const accessDenied = accessDeniedResponse(error);
+      if (accessDenied) return accessDenied;
       return NextResponse.json({ error: (error as Error).message }, { status: 400 });
     }
 
@@ -79,6 +84,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ pathname: FIRESTORE_CERT_MARKER, nombre }, { status: 201 });
   } catch (error) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     const err = error as Error & { status?: number };
     console.error('Error cargando certificado:', err.message);
     return NextResponse.json(

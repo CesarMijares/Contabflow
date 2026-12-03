@@ -1,4 +1,5 @@
 import { hoyEcuador } from '@/lib/fecha-ecuador';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
@@ -95,6 +96,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, notaId: notaRef.id, numero });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo crear la nota de credito.' },
       { status: 500 }

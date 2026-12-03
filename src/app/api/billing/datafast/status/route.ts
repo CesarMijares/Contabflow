@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import admin from 'firebase-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { normalizeBillingPlan } from '@/lib/billing';
@@ -135,16 +136,28 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const rawStatus = await getDatafastPaymentStatus(resourcePath);
+    // Se consulta siempre la ruta canónica del checkout guardado, nunca la ruta tal cual llegó del navegador.
+    const rawStatus = await getDatafastPaymentStatus(`/v1/checkouts/${resourceCheckoutId}/payment`);
     const resultCode = String(rawStatus?.result?.code || '');
     const resultDescription = String(rawStatus?.result?.description || '');
     const approved = isDatafastApproved(resultCode);
     const pending = isDatafastPending(resultCode);
-    const alreadyApplied = Boolean(transaction.planAppliedAt);
+    let alreadyApplied = Boolean(transaction.planAppliedAt);
     let planWindow: Awaited<ReturnType<typeof applyDatafastPlan>> | null = null;
 
     if (approved && !alreadyApplied) {
-      planWindow = await applyDatafastPlan(transaction);
+      // Reclamo atómico: si llegan dos confirmaciones a la vez, solo una extiende el plan.
+      const claimed = await adminDb.runTransaction(async (tx) => {
+        const fresh = await tx.get(transactionRef);
+        if (fresh.data()?.planAppliedAt || fresh.data()?.planApplyingAt) return false;
+        tx.update(transactionRef, { planApplyingAt: admin.firestore.FieldValue.serverTimestamp() });
+        return true;
+      });
+      if (claimed) {
+        planWindow = await applyDatafastPlan(transaction);
+      } else {
+        alreadyApplied = true;
+      }
     }
 
     const status = approved ? 'approved' : pending ? 'pending' : 'declined';
@@ -203,6 +216,8 @@ export async function POST(request: NextRequest) {
       planExpiresAt: planWindow?.expiresAt?.toISOString() || null,
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     const credentialError = isDatafastCredentialError(error);
     return NextResponse.json(
       {

@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { enforceRateLimit } from '@/lib/rate-limit';
+import { accessDeniedResponse } from '@/lib/http-error';
 import admin from 'firebase-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyRole } from '@/lib/api-access';
@@ -78,6 +80,8 @@ export async function GET(request: NextRequest) {
       modules: SUPPORT_MODULES,
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudieron cargar los tickets.' },
       { status: error.status || 500 }
@@ -88,6 +92,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const { uid, email, displayName, profile } = await requireUser(request);
+    await enforceRateLimit('support', uid);
     const body = await request.json();
     const companyId = clean(body.companyId || profile.activeCompanyId);
     const firstName = clean(body.firstName);
@@ -185,6 +190,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ ticketId: ticketRef.id });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo crear el ticket.' },
       { status: error.status || 500 }

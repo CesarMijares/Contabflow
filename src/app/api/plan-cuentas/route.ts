@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import {
@@ -128,6 +129,8 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     console.error('Error en API plan-cuentas:', error);
 
     if (error.code === 'auth/id-token-expired' || error.code === 'auth/invalid-id-token') {
@@ -184,6 +187,8 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ cuentas }, { status: 200 });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     console.error('Error en GET plan-cuentas:', error);
     return NextResponse.json(
       { error: error.message || 'Error interno del servidor' },

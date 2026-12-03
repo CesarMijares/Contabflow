@@ -8,6 +8,8 @@
  *
  * Ejecutar: npm run test:tenants
  */
+// La 2FA se prueba aparte (dos-pasos.test.ts); aquí se aísla el control de empresas.
+process.env.MFA_ENFORCE = 'false';
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -295,4 +297,34 @@ test('toda ruta que recibe companyId verifica la membresía del usuario', () => 
     if (!GUARDAS.some((g) => g.test(src))) sinGuarda.push(ruta);
   }
   assert.deepEqual(sinGuarda, [], `Rutas que usan companyId sin verificar membresía: ${sinGuarda.join(', ')}`);
+});
+
+test('límite de peticiones: el 11.º intento de leer un certificado en 15 min responde 429', async () => {
+  const atacante = await createUser('fuerza-bruta', 'fuerza.bruta@otro.test');
+  const estados: number[] = [];
+  for (let i = 0; i < 11; i++) {
+    const r = await call('sri/leer-certificado', 'POST', { user: atacante, body: { companyId: A.companyId, password: `intento-${i}` } });
+    estados.push(r.status);
+  }
+  assert.ok(estados.slice(0, 10).every((s) => s !== 429), `primeros 10: ${estados}`);
+  assert.equal(estados[10], 429, `estados: ${estados}`);
+});
+
+test('los rechazos entre empresas responden 401/402/403, no 500', () => {
+  const matriz = fs.readFileSync(path.resolve(__dirname, 'out/matriz-duenoB-contra-A.txt'), 'utf8').split('\n');
+  // Respuestas 500 aceptadas: validación previa a la guarda o pasarela sin credenciales en pruebas.
+  const ACEPTADAS = new Set(['tributos-sri/forms/workbench']);
+  const con500 = matriz.filter((l) => l.startsWith('500')).map((l) => l.split(/\s+/)[2]).filter((r) => !ACEPTADAS.has(r));
+  assert.deepEqual(con500, []);
+});
+
+test('roles: un admin no puede ascender a nadie a dueño ni cambiar su propio rol', async () => {
+  const admin = await createUser('admin-a', 'admin.a@tenant-a.test');
+  await adminDb.collection('companies').doc(A.companyId).collection('users').doc(admin.uid).set({ uid: admin.uid, role: 'admin', status: 'active' });
+  const aDueno = await call('company/users/[userId]', 'PATCH', { user: admin, params: { userId: A.contador.uid }, body: { companyId: A.companyId, role: 'owner' } });
+  assert.equal(aDueno.status, 403, aDueno.text);
+  const propio = await call('company/users/[userId]', 'PATCH', { user: admin, params: { userId: admin.uid }, body: { companyId: A.companyId, role: 'accountant' } });
+  assert.equal(propio.status, 403, propio.text);
+  const rol = (await adminDb.collection('companies').doc(A.companyId).collection('users').doc(A.contador.uid).get()).data()?.role;
+  assert.equal(rol, 'contador');
 });

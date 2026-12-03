@@ -1,4 +1,5 @@
 import { hoyEcuador } from '@/lib/fecha-ecuador';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
@@ -54,6 +55,8 @@ export async function GET(request: NextRequest) {
       })),
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudieron cargar las notas de débito.' },
       { status: error.message === 'No autorizado.' ? 401 : 500 }
@@ -131,6 +134,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, notaId: ref.id, total });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo crear la nota de débito.' },
       { status: error.message === 'No autorizado.' ? 401 : 500 }

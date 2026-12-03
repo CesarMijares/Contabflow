@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { accessDeniedResponse } from '@/lib/http-error';
 import path from 'node:path';
 import * as XLSX from 'xlsx';
 import { NextRequest, NextResponse } from 'next/server';
@@ -424,6 +425,8 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo exportar el formulario 102.' },
       { status: 500 }

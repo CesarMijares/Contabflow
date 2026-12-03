@@ -1149,8 +1149,10 @@ describe('production security and observability contracts', () => {
     assert.match(nextConfig, /Referrer-Policy/);
     assert.match(nextConfig, /Permissions-Policy/);
     assert.match(nextConfig, /Strict-Transport-Security/);
-    assert.match(nextConfig, /NODE_ENV === 'production'/);
-    assert.match(nextConfig, /Content-Security-Policy-Report-Only/);
+    assert.match(nextConfig, /VERCEL_ENV/);
+    assert.match(nextConfig, /key: 'Content-Security-Policy'/);
+    assert.doesNotMatch(nextConfig, /Content-Security-Policy-Report-Only/);
+    assert.match(nextConfig, /frame-ancestors 'none'/);
     assert.match(nextConfig, /http:\/\/127\.0\.0\.1:4567/);
     assert.match(nextConfig, /eu-test\.oppwa\.com/);
 

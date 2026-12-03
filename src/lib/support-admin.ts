@@ -1,6 +1,6 @@
 import admin from 'firebase-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
-import { isAdminPanelEmail } from '@/lib/admin-access';
+import { isAdminPanelUser } from '@/lib/admin-access';
 import { getSupportModuleLabel, minutesBetween } from '@/lib/support';
 import type { NextRequest } from 'next/server';
 
@@ -21,7 +21,7 @@ export async function requireSupportAdmin(request: NextRequest) {
     profile.adminPanelAccess === true ||
     profile.isAdmin === true ||
     profile.isSuperAdmin === true ||
-    isAdminPanelEmail(user.email)
+    isAdminPanelUser(user)
   ) {
     return {
       uid: decoded.uid,

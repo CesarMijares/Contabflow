@@ -18,6 +18,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
+import { MfaCard } from '@/components/auth/mfa-card';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import {
@@ -551,6 +552,8 @@ export default function SeguridadPage() {
               </CardHeader>
             </Card>
           </div>
+
+          <MfaCard />
 
           <Card className="rounded-[5px]">
             <CardHeader className="flex-row items-center gap-3 space-y-0">

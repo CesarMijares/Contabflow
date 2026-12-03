@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { HttpError, obtenerXmlAutorizado } from '@/lib/factura-autorizada';
 
 type Params = { params: Promise<{ invoiceId: string }> };
@@ -16,6 +17,8 @@ export async function GET(request: NextRequest, { params }: Params) {
       },
     });
   } catch (error) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     const status = error instanceof HttpError ? error.status : 500;
     console.error('Error descargando XML autorizado:', (error as Error).message);
     return NextResponse.json({ error: (error as Error).message || 'No se pudo obtener el XML.' }, { status });

@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { isAdminPanelUser } from '@/lib/admin-access';
+import { HttpError } from '@/lib/http-error';
 import {
   createDatafastCheckout,
   getDatafastDiagnostics,
@@ -14,6 +17,11 @@ async function requireUser(request: NextRequest) {
   }
 
   const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
+  // Diagnóstico de la pasarela: solo administradores de la plataforma.
+  const authUser = await adminAuth.getUser(decoded.uid);
+  if (!isAdminPanelUser(authUser)) {
+    throw new HttpError('No tienes permisos para el diagnóstico de pagos.', 403, 'ADMIN_ONLY');
+  }
   const userSnap = await adminDb.collection('users').doc(decoded.uid).get();
 
   if (!userSnap.exists) {
@@ -63,6 +71,8 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     const credentialError = isDatafastCredentialError(error);
 
     return NextResponse.json(

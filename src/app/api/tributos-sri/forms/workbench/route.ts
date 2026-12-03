@@ -1,4 +1,5 @@
 import { FieldValue } from 'firebase-admin/firestore';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
@@ -94,6 +95,8 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo consultar el formulario SRI.' },
       { status: error.message === 'No autorizado.' ? 401 : 500 }
@@ -133,6 +136,8 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo guardar el formulario SRI.' },
       { status: error.message === 'No autorizado.' ? 401 : 500 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { getStripe, PLANS } from '@/lib/stripe';
 import { adminAuth } from '@/lib/firebase-admin';
 
@@ -48,6 +49,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ sessionId: session.id, url: session.url });
 
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     console.error('Error creando sesion de checkout:', error);
     return NextResponse.json(
       { error: error.message || 'Error al crear sesion de pago' },

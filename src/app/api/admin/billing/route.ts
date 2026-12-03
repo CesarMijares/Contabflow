@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import admin from 'firebase-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
-import { isAdminPanelEmail } from '@/lib/admin-access';
+import { isAdminPanelUser } from '@/lib/admin-access';
 import {
   AUTHORIZED_BANK_ACCOUNTS,
   AuthorizedBankAccount,
@@ -34,7 +35,7 @@ async function requireAdmin(request: NextRequest) {
     };
   }
 
-  if (!isAdminPanelEmail(user.email)) {
+  if (!isAdminPanelUser(user)) {
     const activeCompanyId = String(profile.activeCompanyId || '').trim();
 
     if (activeCompanyId) {
@@ -142,6 +143,8 @@ export async function GET(request: NextRequest) {
       plans: BILLING_PLANS,
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo cargar el panel administrativo.' },
       { status: error.status || 500 }
@@ -187,6 +190,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudieron cargar los movimientos bancarios.' },
       { status: error.status || 500 }
@@ -333,6 +338,8 @@ export async function PUT(request: NextRequest) {
 
     return NextResponse.json({ error: 'Acción no soportada.' }, { status: 400 });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo procesar la solicitud.' },
       { status: error.status || 500 }
@@ -426,6 +433,8 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json({ success: true, bankAccountId: ref.id });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo guardar la cuenta bancaria.' },
       { status: error.status || 500 }
@@ -459,6 +468,8 @@ export async function DELETE(request: NextRequest) {
 
     return NextResponse.json({ success: true });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo desactivar la cuenta bancaria.' },
       { status: error.status || 500 }

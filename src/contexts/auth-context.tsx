@@ -185,6 +185,21 @@ function installSessionFetchPatch() {
       headers,
     });
 
+    // Verificación en dos pasos: el servidor pide el código (401 MFA_REQUIRED) o que se
+    // active (403 MFA_ENROLL_REQUIRED). Se lleva al usuario a /dos-pasos y luego vuelve aquí.
+    if ((response.status === 401 || response.status === 403) && !window.location.pathname.startsWith('/dos-pasos')) {
+      const data = await response.clone().json().catch(() => null);
+      if (data?.code === 'MFA_REQUIRED' || data?.code === 'MFA_ENROLL_REQUIRED') {
+        const scoped = window as typeof window & { __contabflowMfaRedirect?: boolean };
+        if (!scoped.__contabflowMfaRedirect) {
+          scoped.__contabflowMfaRedirect = true;
+          const back = `${window.location.pathname}${window.location.search}`;
+          window.location.assign(`/dos-pasos?next=${encodeURIComponent(back)}`);
+        }
+        return response;
+      }
+    }
+
     // Si el servidor no reconoce la sesión (nunca se registró), se registra con un
     // heartbeat y se reintenta UNA vez. Las sesiones revocadas o expiradas no se reparan.
     const ensureSession = (window as typeof window & { __contabflowEnsureSession?: () => Promise<boolean> })

@@ -1,54 +1,101 @@
 import type {NextConfig} from 'next';
 
-const securityHeaders = [
-  {
-    key: 'X-Frame-Options',
-    value: 'DENY',
-  },
-  {
-    key: 'X-Content-Type-Options',
-    value: 'nosniff',
-  },
-  {
-    key: 'Referrer-Policy',
-    value: 'strict-origin-when-cross-origin',
-  },
+/**
+ * Cabeceras de seguridad. La CSP se aplica (ya no es solo Report-Only).
+ * - 'unsafe-eval' solo en desarrollo local y en la página de pago (el widget de Datafast/OPPWA lo usa).
+ * - Vercel Live (barra de comentarios) solo en despliegues preview.
+ * - Login con Google (signInWithPopup): apis.google.com + iframe del authDomain de Firebase,
+ *   y COOP same-origin-allow-popups para que el popup pueda devolver el resultado.
+ */
+const isLocalDev = !process.env.VERCEL_ENV && process.env.NODE_ENV !== 'production';
+const isPreview = process.env.VERCEL_ENV === 'preview';
+const firebaseAuthDomain = process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
+  ? `https://${process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN}`
+  : '';
+
+const OPPWA = ['https://test.oppwa.com', 'https://eu-test.oppwa.com', 'https://eu-prod.oppwa.com', 'https://oppwa.com'];
+const VERCEL_LIVE = isPreview ? ['https://vercel.live', 'https://*.pusher.com', 'wss://*.pusher.com'] : [];
+
+function buildCsp({ allowEval }: { allowEval: boolean }) {
+  const scriptSrc = [
+    "'self'",
+    "'unsafe-inline'",
+    ...(allowEval || isLocalDev ? ["'unsafe-eval'"] : []),
+    'https://apis.google.com',
+    'https://www.googletagmanager.com',
+    'https://www.google-analytics.com',
+    'https://www.datafast.com.ec',
+    ...OPPWA,
+    ...(isPreview ? ['https://vercel.live'] : []),
+  ];
+  const connectSrc = [
+    "'self'",
+    'https://*.googleapis.com',
+    'https://apis.google.com',
+    'https://*.firebaseio.com',
+    'wss://*.firebaseio.com',
+    'https://www.google-analytics.com',
+    'https://region1.google-analytics.com',
+    'https://api.stripe.com',
+    'https://checkout.stripe.com',
+    'https://www.datafast.com.ec',
+    ...OPPWA,
+    'https://blob.vercel-storage.com',
+    'https://*.blob.vercel-storage.com',
+    ...VERCEL_LIVE,
+    // Agente de escaneo local (corre en la PC del usuario)
+    'http://127.0.0.1:4567',
+    ...(isLocalDev ? ['ws://localhost:*', 'http://localhost:*'] : []),
+  ];
+  const frameSrc = [
+    "'self'",
+    ...(firebaseAuthDomain ? [firebaseAuthDomain] : []),
+    'https://*.firebaseapp.com',
+    'https://accounts.google.com',
+    'https://js.stripe.com',
+    'https://hooks.stripe.com',
+    'https://checkout.stripe.com',
+    ...OPPWA,
+    ...(isPreview ? ['https://vercel.live'] : []),
+  ];
+  return [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data: https://vercel.live https://assets.vercel.com",
+    "style-src 'self' 'unsafe-inline' https://www.datafast.com.ec https://*.oppwa.com https://oppwa.com",
+    `script-src ${scriptSrc.join(' ')}`,
+    `connect-src ${connectSrc.join(' ')}`,
+    `frame-src ${frameSrc.join(' ')}`,
+    "worker-src 'self' blob:",
+    "manifest-src 'self'",
+    `form-action 'self' ${OPPWA.join(' ')}`,
+    ...(isLocalDev ? [] : ['upgrade-insecure-requests']),
+  ].join('; ');
+}
+
+const baseHeaders = [
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   {
     key: 'Permissions-Policy',
-    value: 'camera=(), microphone=(), payment=(), usb=(), geolocation=(self)',
+    value: 'camera=(), microphone=(), payment=(), usb=(), geolocation=(self), interest-cohort=()',
   },
-  {
-    key: 'Cross-Origin-Opener-Policy',
-    value: 'same-origin',
-  },
-  {
-    key: 'Content-Security-Policy-Report-Only',
-    value: [
-      "default-src 'self'",
-      "base-uri 'self'",
-      "frame-ancestors 'none'",
-      "object-src 'none'",
-      "img-src 'self' data: blob: https:",
-      "font-src 'self' data:",
-      "style-src 'self' 'unsafe-inline'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://www.google-analytics.com https://test.oppwa.com https://eu-test.oppwa.com https://eu-prod.oppwa.com https://www.datafast.com.ec",
-      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://firebasestorage.googleapis.com https://www.google-analytics.com https://region1.google-analytics.com https://api.stripe.com https://checkout.stripe.com https://test.oppwa.com https://eu-test.oppwa.com https://eu-prod.oppwa.com https://blob.vercel-storage.com http://127.0.0.1:4567",
-      "frame-src 'self' https://js.stripe.com https://hooks.stripe.com https://checkout.stripe.com https://test.oppwa.com https://eu-test.oppwa.com https://eu-prod.oppwa.com",
-      "form-action 'self' https://test.oppwa.com https://eu-test.oppwa.com https://eu-prod.oppwa.com",
-    ].join('; '),
-  },
-  ...(process.env.NODE_ENV === 'production'
-    ? [
-        {
-          key: 'Strict-Transport-Security',
-          value: 'max-age=31536000; includeSubDomains; preload',
-        },
-      ]
-    : []),
+  { key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' },
+  { key: 'X-DNS-Prefetch-Control', value: 'off' },
+  ...(isLocalDev
+    ? []
+    : [{ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' }]),
 ];
 
+const securityHeaders = [...baseHeaders, { key: 'Content-Security-Policy', value: buildCsp({ allowEval: false }) }];
+const paymentHeaders = [...baseHeaders, { key: 'Content-Security-Policy', value: buildCsp({ allowEval: true }) }];
+
 const nextConfig: NextConfig = {
-  /* config options here */
+  poweredByHeader: false,
   images: {
     remotePatterns: [
       {
@@ -82,6 +129,15 @@ const nextConfig: NextConfig = {
       {
         source: '/:path*',
         headers: securityHeaders,
+      },
+      {
+        // Páginas de pago con el widget de Datafast (requiere eval). Va después para sobrescribir.
+        source: '/pricing/:path*',
+        headers: paymentHeaders,
+      },
+      {
+        source: '/api/:path*',
+        headers: [{ key: 'Cache-Control', value: 'no-store' }],
       },
     ];
   },

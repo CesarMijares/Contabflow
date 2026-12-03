@@ -1,4 +1,5 @@
 import { fechaDeValor, hoyEcuador } from '@/lib/fecha-ecuador';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
@@ -110,6 +111,8 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ empresa, facturas, clientes, productos });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo cargar la información de facturación.' },
       { status: 500 }

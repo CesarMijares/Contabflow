@@ -1,5 +1,6 @@
 import { isPlanExpired } from '@/lib/billing';
 import { adminDb } from '@/lib/firebase-admin';
+import { HttpError } from '@/lib/http-error';
 
 export type ApiPlan = 'trial' | 'basic' | 'pro' | 'enterprise';
 export type ApiRole = 'owner' | 'admin' | 'accountant' | 'contador';
@@ -38,12 +39,12 @@ export async function requireCompanyRole(
     .get();
 
   if (!memberSnap.exists) {
-    throw new Error('No tienes acceso a esta empresa.');
+    throw new HttpError('No tienes acceso a esta empresa.', 403, 'NOT_MEMBER');
   }
 
   const role = String(memberSnap.data()?.role || '').toLowerCase();
   if (!roles.includes(role as ApiRole)) {
-    throw new Error(message);
+    throw new HttpError(message, 403, 'ROLE_FORBIDDEN');
   }
 
   return { role };
@@ -57,7 +58,7 @@ export async function requireCompanyPlan(
 ) {
   const companySnap = await adminDb.collection('companies').doc(companyId).get();
   if (!companySnap.exists) {
-    throw new Error('La empresa no existe.');
+    throw new HttpError('La empresa no existe.', 404, 'COMPANY_NOT_FOUND');
   }
 
   const company = companySnap.data() || {};
@@ -66,11 +67,11 @@ export async function requireCompanyPlan(
   const plan = normalizeApiPlan(company.plan);
 
   if (status !== 'active') {
-    throw new Error('La empresa activa esta suspendida o inactiva.');
+    throw new HttpError('La empresa activa esta suspendida o inactiva.', 403, 'COMPANY_INACTIVE');
   }
 
   if (!['active', 'trialing'].includes(subscriptionStatus)) {
-    throw new Error(`La suscripcion actual no permite ${action}.`);
+    throw new HttpError(`La suscripcion actual no permite ${action}.`, 402, 'SUBSCRIPTION_INACTIVE');
   }
 
   // El vencimiento se valida en el servidor: antes solo lo hacía la pantalla, y las
@@ -83,7 +84,7 @@ export async function requireCompanyPlan(
   }
 
   if (PLAN_RANK[plan] < PLAN_RANK[minPlan]) {
-    throw new Error(`${moduleName} requiere como minimo el plan ${minPlan === 'basic' ? 'Basico' : minPlan}.`);
+    throw new HttpError(`${moduleName} requiere como minimo el plan ${minPlan === 'basic' ? 'Basico' : minPlan}.`, 402, 'PLAN_REQUIRED');
   }
 
   return { company, plan, subscriptionStatus };

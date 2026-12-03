@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import admin from 'firebase-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import {
@@ -111,6 +112,8 @@ export async function GET(request: NextRequest) {
       plans: BILLING_PLANS,
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudieron cargar las solicitudes.' },
       { status: 500 }
@@ -262,6 +265,8 @@ export async function POST(request: NextRequest) {
       projectedExpiresAt: planWindow.expiresAt.toISOString(),
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo registrar la solicitud de pago.' },
       { status: 500 }

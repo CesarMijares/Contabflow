@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 
@@ -115,6 +116,8 @@ export async function POST(request: NextRequest) {
       accountsUpdated,
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     console.error('Error migrando empresas:', error);
     return NextResponse.json(
       { error: error.message || 'No se pudo migrar la informacion de empresas.' },

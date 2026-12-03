@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { enforceRateLimit } from '@/lib/rate-limit';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { put } from '@vercel/blob';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireActiveSession } from '@/lib/session-guard';
@@ -69,6 +71,7 @@ export async function POST(request: NextRequest) {
   try {
     const decoded = await requireAuth(request);
     await requireActiveSession(request, decoded.uid);
+    await enforceRateLimit('upload', decoded.uid);
     const formData = await request.formData();
     const file = formData.get('file');
     const companyId = String(formData.get('companyId') || '').trim();
@@ -133,6 +136,8 @@ export async function POST(request: NextRequest) {
       contentType: file.type || 'application/octet-stream',
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo cargar el archivo.' },
       { status: 500 }

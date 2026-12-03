@@ -57,6 +57,7 @@ export async function call(route: string, method: string, opts: CallOptions = {}
   const init: any = { method, headers };
   if (opts.body !== undefined && method !== 'GET') init.body = JSON.stringify(opts.body);
   const req = new NextRequest(url, init);
+  (globalThis as any).__contabflowTestHeaders = headers;
   const ctx = { params: Promise.resolve(opts.params ?? {}) };
   const origError = console.error;
   const origWarn = console.warn;

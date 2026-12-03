@@ -1,4 +1,5 @@
 import { hoyEcuador } from '@/lib/fecha-ecuador';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
@@ -231,6 +232,8 @@ export async function POST(request: NextRequest, { params }: Params) {
       reverseEntryId: reverseEntryRef?.id ?? null,
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo anular la compra.' },
       { status: 500 }
