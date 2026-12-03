@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { problemaFechaEmision } from '@/lib/fecha-ecuador';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { buildInvoiceXml, createAccessKey, sendToSri, signXml } from '@/lib/sri';
@@ -158,6 +159,11 @@ export async function POST(
         { error: 'Esta factura ya está autorizada por el SRI.' },
         { status: 409 }
       );
+    }
+
+    const problemaFecha = problemaFechaEmision(String(invoice.fechaEmision || ''));
+    if (problemaFecha) {
+      return NextResponse.json({ error: problemaFecha }, { status: 400 });
     }
 
     // Si el comprobante ya se firmó y quedó pendiente (sin respuesta o en proceso),

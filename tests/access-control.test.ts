@@ -85,3 +85,22 @@ describe('etiqueta de estado del certificado', () => {
     assert.equal(estadoCertificado({ ...base, fecha_vigencia: '2026-11-30' }, hoy).estado, 'vencido');
   });
 });
+
+import { hoyEcuador, problemaFechaEmision } from '../src/lib/fecha-ecuador';
+
+describe('fecha de emisión en hora de Ecuador', () => {
+  it('a las 23:34 de Ecuador sigue siendo el mismo día (en UTC ya es mañana)', () => {
+    const ahora = new Date('2026-12-03T04:34:00Z'); // 2 dic, 23:34 en Ecuador
+    assert.equal(ahora.toISOString().slice(0, 10), '2026-12-03');
+    assert.equal(hoyEcuador(ahora), '2026-12-02');
+  });
+
+  it('rechaza fechas futuras y de más de 90 días, acepta hoy y el rango válido', () => {
+    const ahora = new Date('2026-12-03T04:34:00Z');
+    assert.match(String(problemaFechaEmision('2026-12-03', ahora)), /posterior a hoy en Ecuador \(2026-12-02\)/);
+    assert.equal(problemaFechaEmision('2026-12-02', ahora), null);
+    assert.equal(problemaFechaEmision('2026-09-03', ahora), null);
+    assert.match(String(problemaFechaEmision('2026-09-02', ahora)), /más de 90 días/);
+    assert.match(String(problemaFechaEmision('', ahora)), /no es válida/);
+  });
+});
