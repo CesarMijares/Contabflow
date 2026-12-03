@@ -6,9 +6,9 @@ import { encryptSecret, isEncryptedSecret } from '@/lib/secret-box';
 import {
   assertUsableCertificate,
   readCertificatePassword,
-  readPrivateBlob,
   resolveCertificatePathname,
 } from '@/lib/sri-certificate';
+import { readCertificate } from '@/lib/sri-certificate-store';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -113,7 +113,7 @@ export async function POST(request: NextRequest) {
         clean(current.certificado_verificado_para) !== pathname;
 
       if (pathname && password && certificateChanged) {
-        const p12 = await readPrivateBlob(pathname);
+        const p12 = await readCertificate(companyId, pathname);
         const { notAfter, owner } = await assertUsableCertificate(p12, password).catch((error: Error) => {
           throw Object.assign(new Error(error.message), { status: 400 });
         });

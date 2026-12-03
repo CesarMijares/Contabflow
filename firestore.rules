@@ -489,9 +489,9 @@ service cloud.firestore {
       match /config/{configId} {
         // perfil_firma guarda la contraseña cifrada del certificado .p12: solo el
         // servidor (Admin SDK) la lee o escribe, a través de /api/configuracion-fiscal.
-        allow read: if configId != 'perfil_firma' && canUseBasicModule(companyId);
+        allow read: if !(configId in ['perfil_firma', 'firma_certificado']) && canUseBasicModule(companyId);
         allow create, update: if configId != 'security' &&
-          configId != 'perfil_firma' &&
+          !(configId in ['perfil_firma', 'firma_certificado']) &&
           canUseBasicModule(companyId) &&
           hasRole(companyId, ['owner', 'admin', 'accountant']);
         allow delete: if false;
