@@ -52,6 +52,8 @@ function buildCsp({ allowEval }: { allowEval: boolean }) {
     ...(firebaseAuthDomain ? [firebaseAuthDomain] : []),
     'https://*.firebaseapp.com',
     'https://accounts.google.com',
+    // Mapa de ubicación de sesiones (página Seguridad)
+    'https://www.openstreetmap.org',
     'https://js.stripe.com',
     'https://hooks.stripe.com',
     'https://checkout.stripe.com',
