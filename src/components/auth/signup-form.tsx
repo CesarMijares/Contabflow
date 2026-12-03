@@ -13,7 +13,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { signupSchema } from '@/lib/schemas';
-import { Logo } from '@/components/icons/logo';
 
 type SignupFormValues = z.infer<typeof signupSchema>;
 
@@ -80,11 +79,10 @@ export default function SignupForm() {
   };
 
   return (
-    <Card className="overflow-hidden border border-slate-200/80 bg-white/92 shadow-[0_24px_70px_rgba(15,23,42,0.14)] backdrop-blur-sm">
+    <Card className="w-full max-w-xl overflow-hidden rounded-[18px] border-0 bg-white text-slate-950 shadow-[0_24px_60px_rgba(0,0,0,0.35)]">
       <CardHeader className="space-y-6 border-b border-slate-100 px-6 pb-8 pt-7 sm:px-8">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-3">
-            <Logo className="w-full max-w-[230px]" width={230} height={88} priority />
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
               Alta de cuenta
             </p>
