@@ -113,16 +113,21 @@ export async function POST(
 
     const certificatePathname = resolveCertificatePathname(companyId, firma);
 
-    if (
-      !certificatePathname ||
-      !firma.certificado_password ||
-      !firma.direccion_matriz ||
-      !firma.direccion_establecimiento ||
-      !firma.codigo_establecimiento ||
-      !firma.punto_emision
-    ) {
+    const faltantes = [
+      !certificatePathname && 'certificado .p12 (súbelo y pulsa Guardar)',
+      !firma.certificado_password && 'contraseña del certificado',
+      !String(firma.direccion_matriz || '').trim() && 'dirección matriz',
+      !String(firma.direccion_establecimiento || '').trim() && 'dirección del establecimiento',
+      !/^\d{3}$/.test(String(firma.codigo_establecimiento || '')) && 'código de establecimiento (3 dígitos)',
+      !/^\d{3}$/.test(String(firma.punto_emision || '')) && 'punto de emisión (3 dígitos)',
+    ].filter(Boolean);
+
+    if (faltantes.length) {
       return NextResponse.json(
-        { error: 'La configuración fiscal está incompleta para emitir al SRI.' },
+        {
+          error: `Completa en Configuración fiscal → Firma electrónica y pulsa Guardar: ${faltantes.join(', ')}.`,
+          faltantes,
+        },
         { status: 400 }
       );
     }
