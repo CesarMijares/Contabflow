@@ -830,13 +830,15 @@ describe('critical accounting API contracts', () => {
     assert.equal(sriWorkbenchStatusMessage('error'), 'No se pudo guardar el formulario.');
   });
 
-  it('keeps user wizard fields write-protected from client rules', () => {
+  it('denies all direct client access in Firestore rules (APIs use Admin SDK)', () => {
     const rules = readFileSync('firestore.rules', 'utf8');
+    const code = rules.replace(/\/\/.*$/gm, '');
 
-    assert.match(rules, /function wizardNotWrittenByClient\(\)/);
-    assert.match(rules, /!\('wizard' in request\.resource\.data\)/);
-    assert.match(rules, /request\.resource\.data\.wizard == resource\.data\.wizard/);
-    assert.match(rules, /wizardNotWrittenByClient\(\) &&/);
+    // Cubre wizard, planExpiresAt, status, facturas, notas y auditoría: nada se
+    // escribe ni se lee desde el navegador.
+    assert.match(code, /match \/\{document=\*\*\}/);
+    assert.match(code, /allow read, write: if false;/);
+    assert.doesNotMatch(code, /allow [a-z, ]+: if (?!false)/);
   });
 
   it('keeps company backup and restore behind controlled API safeguards', () => {
@@ -1110,10 +1112,8 @@ describe('critical accounting API contracts', () => {
     assert.match(settings, /Requerir MFA/);
     assert.match(settings, /Politica por empresa/);
     assert.match(settings, /precision <= 5 m/);
-    assert.match(rules, /match \/sessions\/\{sessionId\}/);
-    assert.match(rules, /match \/security_events\/\{eventId\}/);
-    assert.match(rules, /configId != 'security'/);
     assert.match(rules, /allow read, write: if false/);
+    assert.doesNotMatch(rules.replace(/\/\/.*$/gm, ''), /allow [a-z, ]+: if (?!false)/);
   });
 });
 
