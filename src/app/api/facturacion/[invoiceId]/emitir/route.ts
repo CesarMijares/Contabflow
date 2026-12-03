@@ -186,6 +186,7 @@ export async function POST(
         sriMensajes: reintento.mensajes,
         numeroAutorizacion: 'numeroAutorizacion' in reintento ? reintento.numeroAutorizacion ?? null : null,
         fechaAutorizacion: 'fechaAutorizacion' in reintento ? reintento.fechaAutorizacion ?? null : null,
+        xmlAutorizado: 'xmlAutorizado' in reintento ? reintento.xmlAutorizado ?? null : null,
         updatedAt: FieldValue.serverTimestamp(),
       });
       if (!reintento.ok) {
@@ -322,6 +323,7 @@ export async function POST(
       sriMensajes: sriResult.mensajes,
       numeroAutorizacion: 'numeroAutorizacion' in sriResult ? sriResult.numeroAutorizacion ?? null : null,
       fechaAutorizacion: 'fechaAutorizacion' in sriResult ? sriResult.fechaAutorizacion ?? null : null,
+      xmlAutorizado: 'xmlAutorizado' in sriResult ? sriResult.xmlAutorizado ?? null : null,
       updatedAt: FieldValue.serverTimestamp(),
     });
 

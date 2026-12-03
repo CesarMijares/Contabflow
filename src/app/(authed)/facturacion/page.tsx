@@ -637,7 +637,7 @@ export default function FacturacionPage() {
                             <TableCell>{estadoBadge(factura.estado)}</TableCell>
                             <TableCell>{estadoPagoBadge(factura.estadoPago)}</TableCell>
                             <TableCell>
-                              <Badge variant={factura.estadoSRI === 'Autorizado' ? 'default' : 'outline'}>
+                              <Badge variant={String(factura.estadoSRI || '').toUpperCase() === 'AUTORIZADO' ? 'default' : 'outline'}>
                                 {factura.estadoSRI}
                               </Badge>
                             </TableCell>
