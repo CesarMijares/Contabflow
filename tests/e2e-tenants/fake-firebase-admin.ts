@@ -353,9 +353,15 @@ export const rawAdminAuth = {
     if (!u) throw Object.assign(new Error('user-not-found'), { code: 'auth/user-not-found' });
     return { ...u, emailVerified: true, providerData: [], customClaims: {}, metadata: {} };
   },
-  async createUser({ email, displayName }: { email: string; displayName?: string }) {
+  async updateUser(uid: string, patch: Partial<FakeUser> & { disabled?: boolean }) {
+    const u = users.get(uid);
+    if (!u) throw Object.assign(new Error('user-not-found'), { code: 'auth/user-not-found' });
+    users.set(uid, { ...u, ...patch });
+    return users.get(uid);
+  },
+  async createUser({ email, displayName, emailVerified }: { email: string; displayName?: string; emailVerified?: boolean }) {
     const uid = newId();
-    users.set(uid, { uid, email, displayName });
+    users.set(uid, { uid, email, displayName, emailVerified });
     return { uid, email, displayName };
   },
   async generateEmailVerificationLink() { return 'https://ejemplo.test/verificar'; },
