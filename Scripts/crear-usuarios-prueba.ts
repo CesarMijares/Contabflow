@@ -10,12 +10,17 @@
  * No se fija ninguna contraseña: el script imprime un enlace por usuario para que TÚ elijas
  * la clave. Es idempotente: si la cuenta o la empresa ya existen, se reutilizan.
  *
- * Uso (desde la carpeta del proyecto, con FIREBASE_SERVICE_ACCOUNT en .env.local):
- *   npx tsx --env-file=.env.local Scripts/crear-usuarios-prueba.ts --correo tucorreo@gmail.com
+ * Uso (desde la carpeta del proyecto):
+ *   npm run usuarios:prueba -- --correo tucorreo@gmail.com
+ * Credenciales de Firebase Admin, en este orden:
+ *   1. --credenciales ruta\a\clave.json   (clave descargada de Firebase → Cuentas de servicio)
+ *   2. FIREBASE_SERVICE_ACCOUNT en .env.local (por ejemplo, traída con `vercel env pull`)
  * Opcional:
  *   --desactivar-demos-antiguos   desactiva las cuentas *.demo@contabflow.app del script anterior
  *                                 (tenían una contraseña fija escrita en el repositorio)
  */
+import fs from 'node:fs';
+import dotenv from 'dotenv';
 import { FieldValue } from 'firebase-admin/firestore';
 
 type Plan = 'trial' | 'basic' | 'pro' | 'enterprise';
@@ -42,13 +47,30 @@ function rucDePrueba(indice: number) {
   return `179999${String(indice + 1).padStart(4, '0')}001`;
 }
 
+/** Carga la cuenta de servicio sin imprimirla: --credenciales <json> o .env.local. */
+function cargarCredenciales() {
+  const ruta = argumento('credenciales');
+  if (ruta) {
+    const json = JSON.parse(fs.readFileSync(ruta, 'utf8'));
+    if (json.type !== 'service_account') throw new Error(`${ruta} no es una clave de cuenta de servicio.`);
+    process.env.FIREBASE_SERVICE_ACCOUNT = JSON.stringify(json);
+    return;
+  }
+  if (process.env.FIREBASE_SERVICE_ACCOUNT || !fs.existsSync('.env.local')) return;
+  const valor = dotenv.parse(fs.readFileSync('.env.local')).FIREBASE_SERVICE_ACCOUNT;
+  if (valor) process.env.FIREBASE_SERVICE_ACCOUNT = valor;
+}
+
 async function main() {
   const correo = (argumento('correo') || '').trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)) {
     throw new Error('Indica tu correo: --correo tucorreo@gmail.com');
   }
+  cargarCredenciales();
   if (!process.env.FIREBASE_SERVICE_ACCOUNT) {
-    throw new Error('Falta FIREBASE_SERVICE_ACCOUNT (usa --env-file=.env.local).');
+    throw new Error(
+      'Faltan credenciales de Firebase Admin. Usa --credenciales ruta\\clave.json o crea .env.local con FIREBASE_SERVICE_ACCOUNT.'
+    );
   }
 
   const { adminDb, rawAdminAuth: auth } = await import('@/lib/firebase-admin');
