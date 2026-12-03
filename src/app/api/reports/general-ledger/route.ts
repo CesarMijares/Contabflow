@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { withChartNames } from '@/lib/financial-statements';
 
 const numberValue = (value: unknown) => {
   const parsed = Number(value ?? 0);
@@ -117,15 +118,24 @@ export async function GET(request: NextRequest) {
     await requireCompanyPlan(companyId, 'trial', 'Libro Mayor', 'consultar libro mayor');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const [linesSnap, entriesSnap] = await Promise.all([
+    const [linesSnap, entriesSnap, accountsSnap] = await Promise.all([
       companyRef.collection('journal_lines').get(),
       companyRef.collection('journal_entries').get(),
+      companyRef.collection('chart_of_accounts').get(),
     ]);
 
-    const lines = linesSnap.docs.map((item) => ({
+    const accounts = accountsSnap.docs.map((item) => ({
       id: item.id,
-      ...(item.data() as Omit<LedgerLine, 'id'>),
+      code: String(item.data().code ?? ''),
+      name: String(item.data().name ?? ''),
     }));
+    const lines = withChartNames(
+      linesSnap.docs.map((item) => ({
+        id: item.id,
+        ...(item.data() as Omit<LedgerLine, 'id'>),
+      })),
+      accounts
+    );
     const entries = entriesSnap.docs.map((item) => ({
       id: item.id,
       ...(item.data() as Omit<LedgerEntry, 'id'>),

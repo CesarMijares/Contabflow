@@ -50,6 +50,11 @@ type FinancialData = {
   totalLiabilities: number;
   totalLiabilitiesAndEquity: number;
   difference: number;
+  warnings?: {
+    orphanLines: number;
+    orphanNet: number;
+    negativeAssets: { code: string; name: string; amount: number }[];
+  };
   grossProfit: number;
   netIncome: number;
   debtRatio: number;
@@ -348,6 +353,28 @@ export default function EstadosFinancierosPage() {
                       <TriangleAlert className="h-4 w-4" />
                       <AlertDescription>
                         Existe una diferencia de {formatCurrency(Math.abs(financialData.difference))} entre activos y pasivo más patrimonio.
+                      </AlertDescription>
+                    </Alert>
+                  )}
+
+                  {financialData.warnings && financialData.warnings.negativeAssets.length > 0 && (
+                    <Alert>
+                      <TriangleAlert className="h-4 w-4" />
+                      <AlertDescription>
+                        Activos con saldo negativo (revisa sus asientos):{' '}
+                        {financialData.warnings.negativeAssets
+                          .map((row) => `${row.code} ${row.name} ${formatCurrency(row.amount)}`)
+                          .join(' · ')}
+                      </AlertDescription>
+                    </Alert>
+                  )}
+
+                  {financialData.warnings && financialData.warnings.orphanLines > 0 && (
+                    <Alert variant="destructive">
+                      <TriangleAlert className="h-4 w-4" />
+                      <AlertDescription>
+                        Hay {financialData.warnings.orphanLines} movimientos con cuentas que ya no existen en el plan de cuentas
+                        (neto {formatCurrency(financialData.warnings.orphanNet)}). No se incluyen en el balance.
                       </AlertDescription>
                     </Alert>
                   )}

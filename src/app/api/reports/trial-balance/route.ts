@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { withChartNames } from '@/lib/financial-statements';
 
 const numberValue = (value: unknown) => {
   const parsed = Number(value ?? 0);
@@ -26,10 +27,20 @@ export async function GET(request: NextRequest) {
     await requireCompanyPlan(companyId, 'trial', 'Balance de Comprobacion', 'consultar reportes contables');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const [entriesSnap, linesSnap] = await Promise.all([
+    const [entriesSnap, linesSnap, accountsSnap] = await Promise.all([
       companyRef.collection('journal_entries').get(),
       companyRef.collection('journal_lines').get(),
+      companyRef.collection('chart_of_accounts').get(),
     ]);
+    const accounts = accountsSnap.docs.map((item) => ({
+      id: item.id,
+      code: String(item.data().code ?? ''),
+      name: String(item.data().name ?? ''),
+    }));
+    const lines = withChartNames(
+      linesSnap.docs.map((item) => item.data() as { entryId: string; accountId?: string; accountCode?: string; accountName?: string; debe?: number; haber?: number }),
+      accounts
+    );
     const postedEntryIds = new Set(
       entriesSnap.docs
         .filter((entryDoc) => (entryDoc.data().status ?? 'POSTED') === 'POSTED')
@@ -38,8 +49,7 @@ export async function GET(request: NextRequest) {
 
     const grouped = new Map<string, { codigo: string; cuenta: string; debe: number; haber: number }>();
 
-    for (const lineDoc of linesSnap.docs) {
-      const line = lineDoc.data();
+    for (const line of lines) {
       if (!postedEntryIds.has(line.entryId)) continue;
       const key = line.accountId || line.accountCode;
       if (!key) continue;
