@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { adminDb, adminAuth } from '@/lib/firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { requireActiveSession } from '@/lib/session-guard';
@@ -202,6 +203,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, entryId: entryRef.id });
 
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     console.error("ERROR:", error);
     
     if (error.code) {

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 
@@ -37,6 +38,8 @@ export async function GET(request: NextRequest, { params }: Params) {
 
     return NextResponse.json({ proveedor: { id: providerSnap.id, ...providerSnap.data() } });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo cargar el proveedor.' },
       { status: 500 }

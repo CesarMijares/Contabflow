@@ -1,4 +1,5 @@
 import { hoyEcuador } from '@/lib/fecha-ecuador';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb, adminAuth } from '@/lib/firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
@@ -189,6 +190,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, newEntryId: newEntryRef.id });
 
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     console.error("ERROR:", error);
     
     if (error.code) {

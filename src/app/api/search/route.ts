@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 
@@ -152,6 +153,8 @@ export async function GET(request: NextRequest) {
       results: [...clientes, ...proveedores, ...compras, ...facturas, ...asientos].slice(0, 25),
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo ejecutar la búsqueda global.' },
       { status: 500 }

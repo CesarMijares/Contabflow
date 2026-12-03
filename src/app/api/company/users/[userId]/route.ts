@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
@@ -58,6 +59,17 @@ export async function PATCH(
     }
 
     const normalizedRole = normalizeRole(String(role));
+    // Nadie se asciende a dueño por esta ruta (antes un admin podía hacerse owner a sí mismo
+    // o a otro miembro) y nadie cambia su propio rol.
+    if (normalizedRole === 'owner') {
+      return NextResponse.json(
+        { error: 'La propiedad de la empresa no se asigna desde aquí. Escribe a soporte para transferirla.' },
+        { status: 403 }
+      );
+    }
+    if (userId === uid) {
+      return NextResponse.json({ error: 'No puedes cambiar tu propio rol.' }, { status: 403 });
+    }
     if (!normalizedRole) {
       return NextResponse.json({ error: 'Rol inválido.' }, { status: 400 });
     }
@@ -90,6 +102,8 @@ export async function PATCH(
 
     return NextResponse.json({ success: true, message: 'Rol actualizado.' });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     console.error('Error actualizando rol:', error);
     return NextResponse.json(
       { error: error.message || 'No se pudo actualizar el rol.' },
@@ -156,6 +170,8 @@ export async function DELETE(
 
     return NextResponse.json({ success: true, message: 'Miembro eliminado de la empresa.' });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     console.error('Error eliminando miembro:', error);
     return NextResponse.json(
       { error: error.message || 'No se pudo eliminar el miembro.' },

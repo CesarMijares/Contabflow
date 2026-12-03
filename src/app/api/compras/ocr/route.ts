@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { enforceRateLimit } from '@/lib/rate-limit';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { extractPurchaseInvoice } from '@/ai/flows/extract-purchase-invoice';
@@ -153,6 +155,7 @@ export async function POST(request: NextRequest) {
     }
 
     const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
+    await enforceRateLimit('ocr', decoded.uid);
     await requireActiveSession(request, decoded.uid);
     const formData = await request.formData();
     const companyId = String(formData.get('companyId') || '').trim();
@@ -177,6 +180,7 @@ export async function POST(request: NextRequest) {
       'Tu rol no permite analizar facturas de compra.'
     );
     await requireCompanyPlan(companyId, 'basic', 'Compras OCR', 'analizar facturas de compra');
+    await enforceRateLimit('ocrCompanyDay', companyId);
 
     const companyRef = adminDb.collection('companies').doc(companyId);
     const [providersSnap, productsSnap] = await Promise.all([
@@ -257,6 +261,8 @@ export async function POST(request: NextRequest) {
       warnings,
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo analizar la factura con OCR.' },
       { status: 500 }

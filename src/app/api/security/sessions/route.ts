@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { enforceRateLimit } from '@/lib/rate-limit';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
-import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { adminDb, rawAdminAuth } from '@/lib/firebase-admin';
 
 const DEFAULT_SECURITY_ALERTS = {
   notifyNewLogin: true,
@@ -41,7 +43,7 @@ async function requireUser(request: NextRequest) {
     throw new Error('No autorizado.');
   }
 
-  return adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
+  return rawAdminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
 }
 
 function getClientIp(request: NextRequest) {
@@ -375,6 +377,8 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ sessions, events });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo cargar sesiones.' },
       { status: error.message === 'No autorizado.' ? 401 : 500 }
@@ -398,6 +402,7 @@ export async function POST(request: NextRequest) {
     const securityContext = await getSecurityContext(decoded.uid);
 
     if (action === 'heartbeat') {
+      await enforceRateLimit('session', decoded.uid);
       const existingStatus = clean(sessionSnap.data()?.status);
       const lastSeenAt = toMillis(sessionSnap.data()?.lastSeenAt);
       if (existingStatus === 'revoked' || existingStatus === 'expired') {
@@ -562,6 +567,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ error: 'Accion no valida.' }, { status: 400 });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo actualizar la sesion.' },
       { status: error.message === 'No autorizado.' ? 401 : 500 }

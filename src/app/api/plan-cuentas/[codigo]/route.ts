@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import {
@@ -80,6 +81,8 @@ export async function GET(
       { status: 200 }
     );
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     console.error('Error en GET plan-cuentas/[codigo]:', error);
     return NextResponse.json(
       { error: error.message || 'Error interno del servidor' },
@@ -204,6 +207,8 @@ export async function PATCH(
       { status: 200 }
     );
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     console.error('Error en PATCH plan-cuentas/[codigo]:', error);
 
     if (error.code === 'auth/id-token-expired' || error.code === 'auth/invalid-id-token') {
@@ -297,6 +302,8 @@ export async function DELETE(
 
     return NextResponse.json({ success: true, message: 'Cuenta eliminada correctamente.' });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     console.error('Error en DELETE plan-cuentas/[codigo]:', error);
     return NextResponse.json(
       { error: error.message || 'Error interno del servidor' },

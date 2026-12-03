@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { randomBytes } from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -143,6 +144,8 @@ export async function GET(request: NextRequest) {
       members,
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     console.error('Error listando miembros:', error);
     return NextResponse.json(
       { error: error.message || 'No se pudo listar los miembros.' },
@@ -254,6 +257,8 @@ export async function POST(request: NextRequest) {
       passwordResetLink: links.passwordResetLink,
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     console.error('Error invitando usuario:', error);
     return NextResponse.json(
       { error: error.message || 'No se pudo invitar al usuario.' },

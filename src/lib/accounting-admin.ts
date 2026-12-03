@@ -29,6 +29,8 @@ export function throwAccountingError(
 ): never {
   const error = new Error(`Error Contable: ${message}`);
   (error as Error & { code?: string; details?: object }).code = code;
+  if (code === 'AUTH-001') (error as Error & { status?: number }).status = 401;
+  if (code === 'AUTH-002') (error as Error & { status?: number }).status = 403;
   (error as Error & { code?: string; details?: object }).details = details;
   throw error;
 }

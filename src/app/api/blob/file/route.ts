@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { get } from '@vercel/blob';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
-import { isAdminPanelEmail } from '@/lib/admin-access';
+import { isAdminPanelUser } from '@/lib/admin-access';
 
 async function requireAccess(request: NextRequest, companyId: string) {
   const authHeader = request.headers.get('authorization');
@@ -13,7 +14,7 @@ async function requireAccess(request: NextRequest, companyId: string) {
   const decoded = await adminAuth.verifyIdToken(token);
   const user = await adminAuth.getUser(decoded.uid);
 
-  if (isAdminPanelEmail(user.email)) {
+  if (isAdminPanelUser(user)) {
     return { uid: decoded.uid, isPlatformAdmin: true };
   }
 
@@ -89,6 +90,8 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo leer el archivo.' },
       { status: 500 }

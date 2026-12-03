@@ -311,8 +311,8 @@ export const adminDb = {
 export const users = new Map<string, { uid: string; email: string; displayName?: string }>();
 export const tokenFor = (uid: string) => `test-token:${uid}`;
 
-export const adminAuth = {
-  async verifyIdToken(token: string) {
+export const rawAdminAuth = {
+  async verifyIdToken(token: string, _checkRevoked?: boolean) {
     if (!token?.startsWith('test-token:')) throw new Error('Token inválido');
     const uid = token.slice('test-token:'.length);
     const user = users.get(uid);
@@ -322,12 +322,12 @@ export const adminAuth = {
   async getUser(uid: string) {
     const u = users.get(uid);
     if (!u) throw Object.assign(new Error('user-not-found'), { code: 'auth/user-not-found' });
-    return { ...u, providerData: [], customClaims: {}, metadata: {} };
+    return { ...u, emailVerified: true, providerData: [], customClaims: {}, metadata: {} };
   },
   async getUserByEmail(email: string) {
     const u = [...users.values()].find((x) => x.email === email);
     if (!u) throw Object.assign(new Error('user-not-found'), { code: 'auth/user-not-found' });
-    return { ...u, providerData: [], customClaims: {}, metadata: {} };
+    return { ...u, emailVerified: true, providerData: [], customClaims: {}, metadata: {} };
   },
   async createUser({ email, displayName }: { email: string; displayName?: string }) {
     const uid = newId();
@@ -338,6 +338,17 @@ export const adminAuth = {
   async generatePasswordResetLink() { return 'https://ejemplo.test/reset'; },
   async setCustomUserClaims() {},
   async revokeRefreshTokens() {},
+};
+
+/** Igual que en producción: adminAuth aplica la verificación en dos pasos; rawAdminAuth no. */
+export const adminAuth = {
+  ...rawAdminAuth,
+  async verifyIdToken(token: string) {
+    const decoded = await rawAdminAuth.verifyIdToken(token);
+    const { enforceMfaForCurrentRequest } = await import('@/lib/mfa-guard');
+    await enforceMfaForCurrentRequest(decoded);
+    return decoded;
+  },
 };
 
 const firestoreFn = Object.assign(() => adminDb, { FieldValue, Timestamp });

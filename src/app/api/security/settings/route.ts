@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -100,6 +101,8 @@ export async function GET(request: NextRequest) {
       canManagePolicy: ['owner', 'admin'].includes(role),
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo cargar configuracion de seguridad.' },
       { status: error.message === 'No autorizado.' ? 401 : 500 }
@@ -145,6 +148,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ error: 'Accion no valida.' }, { status: 400 });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo guardar configuracion de seguridad.' },
       { status: error.message === 'No autorizado.' ? 401 : 500 }

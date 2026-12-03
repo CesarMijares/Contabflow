@@ -26,7 +26,29 @@ if (!admin.apps.length) {
   }
 }
 
-export const adminAuth = admin.auth();
 export const adminDb = admin.firestore();
+
+/** Auth sin la verificación en dos pasos. Solo para rutas de login, sesiones y la propia 2FA. */
+export const rawAdminAuth = admin.auth();
+
+/**
+ * Auth con verificación en dos pasos: todas las rutas que llaman adminAuth.verifyIdToken()
+ * quedan protegidas sin tocarlas una por una. Si el usuario es dueño/administrador y su
+ * sesión no pasó la 2FA, verifyIdToken lanza 401 MFA_REQUIRED o 403 MFA_ENROLL_REQUIRED.
+ */
+async function verifyIdTokenWithMfa(token: string, checkRevoked?: boolean) {
+  const decoded = await rawAdminAuth.verifyIdToken(token, checkRevoked);
+  const { enforceMfaForCurrentRequest } = await import('@/lib/mfa-guard');
+  await enforceMfaForCurrentRequest(decoded);
+  return decoded;
+}
+
+export const adminAuth = new Proxy(rawAdminAuth, {
+  get(target, prop) {
+    if (prop === 'verifyIdToken') return verifyIdTokenWithMfa;
+    const value = Reflect.get(target, prop, target);
+    return typeof value === 'function' ? value.bind(target) : value;
+  },
+}) as typeof rawAdminAuth;
 
 export default admin;

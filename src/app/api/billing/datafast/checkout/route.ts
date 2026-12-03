@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import admin from 'firebase-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import {
@@ -151,6 +152,8 @@ export async function POST(request: NextRequest) {
       taxes,
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     const credentialError = isDatafastCredentialError(error);
     return NextResponse.json(
       {

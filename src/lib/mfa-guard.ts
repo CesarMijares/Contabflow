@@ -1,0 +1,193 @@
+import { Timestamp } from 'firebase-admin/firestore';
+import { adminDb } from '@/lib/firebase-admin';
+import { isAdminPanelUser } from '@/lib/admin-access';
+import { decryptSecret, encryptSecret } from '@/lib/secret-box';
+import { HttpError } from '@/lib/http-error';
+import { generateRecoveryCodes, hashRecoveryCode, verifyTotp } from '@/lib/totp';
+
+/**
+ * Verificación en dos pasos (TOTP) para dueños de empresa y administradores de la plataforma.
+ *
+ * - Obligatoria si el usuario es dueño (owner) de alguna empresa o administrador del panel.
+ * - Opcional para el resto; si alguien la activa, se le exige igual.
+ * - Se valida por SESIÓN (users/{uid}/sessions/{id}.mfaVerifiedAt) y vence a las MFA_SESSION_HOURS.
+ * - El secreto se guarda cifrado (secret-box) en users/{uid}/private/mfa, fuera del perfil.
+ *
+ * Desactivar en un entorno: MFA_ENFORCE=false (solo para emergencias; no hacerlo en producción).
+ */
+export const MFA_SESSION_HOURS = 12;
+const CACHE_MS = 60_000;
+
+type DecodedLike = { uid: string; email?: string; email_verified?: boolean };
+type MfaDoc = {
+  enabled?: boolean;
+  secret?: string;
+  pendingSecret?: string;
+  lastUsedStep?: number;
+  recoveryHashes?: string[];
+  enabledAt?: unknown;
+};
+
+const mfaRef = (uid: string) => adminDb.collection('users').doc(uid).collection('private').doc('mfa');
+const sessionRef = (uid: string, sessionId: string) =>
+  adminDb.collection('users').doc(uid).collection('sessions').doc(sessionId);
+
+const requirementCache = new Map<string, { value: { required: boolean; enabled: boolean }; until: number }>();
+const verifiedCache = new Map<string, number>();
+
+export function clearMfaCache(uid?: string) {
+  if (!uid) {
+    requirementCache.clear();
+    verifiedCache.clear();
+    return;
+  }
+  requirementCache.delete(uid);
+  for (const key of verifiedCache.keys()) if (key.startsWith(`${uid}:`)) verifiedCache.delete(key);
+}
+
+export async function getMfaDoc(uid: string): Promise<MfaDoc> {
+  const snap = await mfaRef(uid).get();
+  return (snap.exists ? snap.data() : {}) as MfaDoc;
+}
+
+/** ¿Debe este usuario usar verificación en dos pasos? (dueño de alguna empresa o admin de plataforma) */
+export async function isMfaRequired(decoded: DecodedLike) {
+  if (isAdminPanelUser({ email: decoded.email, emailVerified: decoded.email_verified })) return true;
+  const userSnap = await adminDb.collection('users').doc(decoded.uid).get();
+  const profile = (userSnap.data() || {}) as Record<string, any>;
+  if (profile.adminPanelAccess === true || profile.isAdmin === true || profile.isSuperAdmin === true) return true;
+  const companyIds: string[] = Array.isArray(profile.companyIds) ? profile.companyIds.map(String) : [];
+  if (profile.activeCompanyId && !companyIds.includes(String(profile.activeCompanyId))) {
+    companyIds.push(String(profile.activeCompanyId));
+  }
+  const memberships = await Promise.all(
+    companyIds.slice(0, 20).map((id) => adminDb.collection('companies').doc(id).collection('users').doc(decoded.uid).get())
+  );
+  return memberships.some((m) => m.exists && String(m.data()?.role || '').toLowerCase() === 'owner');
+}
+
+async function getRequirement(decoded: DecodedLike) {
+  const cached = requirementCache.get(decoded.uid);
+  if (cached && cached.until > Date.now()) return cached.value;
+  const [required, doc] = await Promise.all([isMfaRequired(decoded), getMfaDoc(decoded.uid)]);
+  const value = { required, enabled: doc.enabled === true };
+  requirementCache.set(decoded.uid, { value, until: Date.now() + CACHE_MS });
+  return value;
+}
+
+function toMillis(value: any) {
+  if (!value) return 0;
+  if (typeof value.toMillis === 'function') return value.toMillis();
+  if (value instanceof Date) return value.getTime();
+  return Number(value) || 0;
+}
+
+/** Lanza 401 MFA_REQUIRED o 403 MFA_ENROLL_REQUIRED si la sesión no cumple. */
+export async function enforceMfa(decoded: DecodedLike, sessionId: string | null) {
+  if (process.env.MFA_ENFORCE === 'false') return;
+  const { required, enabled } = await getRequirement(decoded);
+  if (!required && !enabled) return;
+
+  if (!enabled) {
+    throw new HttpError(
+      'Tu cuenta debe activar la verificación en dos pasos para continuar.',
+      403,
+      'MFA_ENROLL_REQUIRED'
+    );
+  }
+
+  const sid = String(sessionId || '').trim();
+  if (!sid) throw new HttpError('Ingresa el código de verificación en dos pasos.', 401, 'MFA_REQUIRED');
+
+  const key = `${decoded.uid}:${sid}`;
+  const cachedUntil = verifiedCache.get(key);
+  if (cachedUntil && cachedUntil > Date.now()) return;
+
+  const snap = await sessionRef(decoded.uid, sid).get();
+  const session = (snap.data() || {}) as Record<string, any>;
+  const verifiedAt = toMillis(session.mfaVerifiedAt);
+  const validUntil = verifiedAt + MFA_SESSION_HOURS * 3600_000;
+  if (!snap.exists || String(session.status || 'active') !== 'active' || !verifiedAt || validUntil < Date.now()) {
+    throw new HttpError('Ingresa el código de verificación en dos pasos.', 401, 'MFA_REQUIRED');
+  }
+  verifiedCache.set(key, Math.min(validUntil, Date.now() + CACHE_MS));
+}
+
+/** Usado por el wrapper de verifyIdToken: toma el id de sesión de la petición en curso. */
+export async function enforceMfaForCurrentRequest(decoded: DecodedLike) {
+  let sessionId: string | null = null;
+  try {
+    const { headers } = await import('next/headers');
+    sessionId = (await headers()).get('x-contabflow-session-id');
+  } catch {
+    // Fuera de una petición (scripts, pruebas sin contexto): no aplica.
+    const testHeaders = (globalThis as any).__contabflowTestHeaders as Headers | undefined;
+    if (!testHeaders) return;
+    sessionId = testHeaders.get('x-contabflow-session-id');
+  }
+  await enforceMfa(decoded, sessionId);
+}
+
+// ---------- Enrolamiento y verificación ----------
+
+export async function startEnrollment(uid: string, secret: string) {
+  await mfaRef(uid).set({ pendingSecret: encryptSecret(secret), pendingAt: Timestamp.now() }, { merge: true });
+}
+
+export async function confirmEnrollment(uid: string, code: string, sessionId: string | null) {
+  const doc = await getMfaDoc(uid);
+  if (!doc.pendingSecret) throw new HttpError('Primero genera el código QR.', 400, 'MFA_NO_PENDING');
+  const secret = decryptSecret(doc.pendingSecret);
+  const check = verifyTotp(secret, code);
+  if (!check.ok) throw new HttpError('El código no es válido. Revisa la hora del teléfono e intenta de nuevo.', 400, 'MFA_BAD_CODE');
+  const recoveryCodes = generateRecoveryCodes();
+  await mfaRef(uid).set({
+    enabled: true,
+    secret: encryptSecret(secret),
+    lastUsedStep: check.step,
+    recoveryHashes: recoveryCodes.map(hashRecoveryCode),
+    enabledAt: Timestamp.now(),
+  });
+  if (sessionId) await markSessionVerified(uid, sessionId);
+  clearMfaCache(uid);
+  return recoveryCodes;
+}
+
+export async function markSessionVerified(uid: string, sessionId: string) {
+  await sessionRef(uid, sessionId).set({ mfaVerifiedAt: Timestamp.now() }, { merge: true });
+  clearMfaCache(uid);
+}
+
+/** Verifica un código TOTP o de recuperación. Devuelve qué se usó y cuántos códigos de recuperación quedan. */
+export async function verifySecondFactor(uid: string, code: string) {
+  const ref = mfaRef(uid);
+  return adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const doc = (snap.data() || {}) as MfaDoc;
+    if (!doc.enabled || !doc.secret) throw new HttpError('La verificación en dos pasos no está activa.', 400, 'MFA_NOT_ENABLED');
+    const clean = String(code || '').trim();
+    if (/^\d{6}$/.test(clean.replace(/\s/g, ''))) {
+      const check = verifyTotp(decryptSecret(doc.secret), clean, Number(doc.lastUsedStep ?? -1));
+      if (!check.ok) throw new HttpError('Código incorrecto o ya usado.', 400, 'MFA_BAD_CODE');
+      tx.set(ref, { lastUsedStep: check.step }, { merge: true });
+      return { method: 'totp' as const, recoveryLeft: (doc.recoveryHashes || []).length };
+    }
+    const hash = hashRecoveryCode(clean);
+    const hashes = doc.recoveryHashes || [];
+    if (!hashes.includes(hash)) throw new HttpError('Código incorrecto o ya usado.', 400, 'MFA_BAD_CODE');
+    const remaining = hashes.filter((h) => h !== hash);
+    tx.set(ref, { recoveryHashes: remaining }, { merge: true });
+    return { method: 'recovery' as const, recoveryLeft: remaining.length };
+  });
+}
+
+export async function regenerateRecoveryCodes(uid: string) {
+  const codes = generateRecoveryCodes();
+  await mfaRef(uid).set({ recoveryHashes: codes.map(hashRecoveryCode) }, { merge: true });
+  return codes;
+}
+
+export async function disableMfa(uid: string) {
+  await mfaRef(uid).delete();
+  clearMfaCache(uid);
+}

@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { clientIp, enforceRateLimit } from '@/lib/rate-limit';
+import { accessDeniedResponse } from '@/lib/http-error';
 import admin from 'firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -83,6 +85,8 @@ export async function POST(request: NextRequest) {
     }
 
     const uid = decodedToken.uid;
+    await enforceRateLimit('companyCreate', uid);
+    await enforceRateLimit('companyCreateIp', clientIp(request));
     const companyData = await request.json();
     const companyName = String(companyData.companyName || '').trim();
     const legalName = String(companyData.legalName || '').trim();
@@ -175,6 +179,8 @@ export async function POST(request: NextRequest) {
       companyId,
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     console.error('Error creando empresa:', error);
     return NextResponse.json(
       { error: error.message || 'Error al crear la empresa' },

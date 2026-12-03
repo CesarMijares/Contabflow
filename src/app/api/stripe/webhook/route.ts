@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { headers } from 'next/headers';
 import admin from 'firebase-admin';
 import { adminDb } from '@/lib/firebase-admin';
@@ -34,6 +35,8 @@ export async function POST(request: NextRequest) {
       process.env.STRIPE_WEBHOOK_SECRET!
     );
   } catch (err: any) {
+    const accessDenied = accessDeniedResponse(err);
+    if (accessDenied) return accessDenied;
     console.error('Webhook signature verification failed:', err.message);
     return NextResponse.json({ error: err.message }, { status: 400 });
   }
@@ -138,6 +141,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ received: true });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     console.error('Error procesando webhook:', error);
     return NextResponse.json({ error: 'Webhook handler failed' }, { status: 500 });
   }

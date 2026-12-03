@@ -1,4 +1,5 @@
 import { fechaDeValor, hoyEcuador } from '@/lib/fecha-ecuador';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyRole } from '@/lib/api-access';
@@ -278,6 +279,8 @@ export async function GET(request: NextRequest) {
       monthlyChart,
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo cargar el dashboard.' },
       { status: 500 }

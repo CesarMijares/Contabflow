@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { accessDeniedResponse } from '@/lib/http-error';
 import admin from 'firebase-admin';
 import { analyzeSupportTicket } from '@/ai/flows/support-ticket-agent';
 import { adminDb } from '@/lib/firebase-admin';
@@ -60,6 +61,8 @@ export async function GET(request: NextRequest) {
       })),
     });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo cargar soporte.' },
       { status: error.status || 500 }
@@ -175,6 +178,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ analysis });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo ejecutar el agente IA.' },
       { status: error.status || 500 }
@@ -263,6 +268,8 @@ export async function PUT(request: NextRequest) {
 
     return NextResponse.json({ ok: true });
   } catch (error: any) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: error.message || 'No se pudo actualizar el ticket.' },
       { status: error.status || 500 }

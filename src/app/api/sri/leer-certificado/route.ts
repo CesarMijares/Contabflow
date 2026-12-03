@@ -1,4 +1,6 @@
 import { fechaEcuador } from '@/lib/fecha-ecuador';
+import { enforceRateLimit } from '@/lib/rate-limit';
+import { accessDeniedResponse } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyRole } from '@/lib/api-access';
 import { adminAuth } from '@/lib/firebase-admin';
@@ -20,6 +22,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
     }
     const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
+    await enforceRateLimit('certificate', decoded.uid);
 
     const body = await req.json();
     const companyId = String(body.companyId || '').trim();
@@ -67,6 +70,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ fecha_vigencia, propietario });
   } catch (error) {
+    const accessDenied = accessDeniedResponse(error);
+    if (accessDenied) return accessDenied;
     console.error('Error leyendo certificado:', error instanceof Error ? error.message : error);
     return NextResponse.json({ error: 'Error procesando certificado' }, { status: 500 });
   }
