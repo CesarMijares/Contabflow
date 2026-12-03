@@ -21,6 +21,7 @@ import {
 } from 'firebase/auth';
 import { useFirebase, useUser } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
+import { loginUrlWithNext, safeNextPath } from '@/lib/safe-next';
 
 const USER_PROFILE_UPDATED_EVENT = 'contabflow:user-profile-updated';
 const SESSION_ID_KEY = 'contabflow:session-id';
@@ -68,9 +69,14 @@ export type LoginAccess = {
   role: string | null;
 };
 
-/** Ruta a la que va el usuario después de iniciar sesión. */
-export function routeAfterLogin(access: LoginAccess | null) {
-  return access?.mode === 'renew' ? '/pricing?motivo=renovar' : '/dashboard';
+/**
+ * Ruta a la que va el usuario después de iniciar sesión: renovar si el plan venció; si no,
+ * la página de la que venía (`next`, solo rutas internas) o el dashboard.
+ */
+export function routeAfterLogin(access: LoginAccess | null, next?: string | null) {
+  if (access?.mode === 'renew') return '/pricing?motivo=renovar';
+  if (access?.mode === 'onboarding') return '/dashboard';
+  return safeNextPath(next) ?? '/dashboard';
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -377,7 +383,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!cancelled && response?.status === 403) {
         await signOut(auth).catch(() => undefined);
         setUserProfile(null);
-        router.replace('/login');
+        // Sesión revocada o vencida: al volver a entrar regresa a la misma página.
+        router.replace(loginUrlWithNext(`${window.location.pathname}${window.location.search}`));
       }
     };
 

@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 
-const workbook = XLSX.utils.book_new();
+const workbook = new ExcelJS.Workbook();
+workbook.creator = 'ContabFlow';
 
 const guideRows = [
   ['Carga masiva de Plan de Cuentas'],
@@ -28,23 +29,18 @@ const templateRows = [
   ['2100', 'Cuentas por pagar', 'Pasivo', '2000', 'Sí', 'Sí', 'Obligaciones con proveedores'],
 ];
 
-const guideSheet = XLSX.utils.aoa_to_sheet(guideRows);
-const templateSheet = XLSX.utils.aoa_to_sheet(templateRows);
+const guideSheet = workbook.addWorksheet('Guia');
+guideRows.forEach((row) => guideSheet.addRow(row));
+guideSheet.getColumn(1).width = 110;
+guideSheet.getRow(1).font = { bold: true, size: 14 };
 
-guideSheet['!cols'] = [{ wch: 110 }];
-templateSheet['!cols'] = [
-  { wch: 16 },
-  { wch: 28 },
-  { wch: 16 },
-  { wch: 18 },
-  { wch: 10 },
-  { wch: 20 },
-  { wch: 40 },
-];
-
-XLSX.utils.book_append_sheet(workbook, guideSheet, 'Guia');
-XLSX.utils.book_append_sheet(workbook, templateSheet, 'Plantilla');
+const templateSheet = workbook.addWorksheet('Plantilla');
+templateRows.forEach((row) => templateSheet.addRow(row));
+[16, 28, 16, 18, 10, 20, 40].forEach((width, i) => {
+  templateSheet.getColumn(i + 1).width = width;
+});
+templateSheet.getRow(1).font = { bold: true };
 
 const outputDir = path.resolve('public', 'plantillas');
 fs.mkdirSync(outputDir, { recursive: true });
-XLSX.writeFile(workbook, path.join(outputDir, 'plan-de-cuentas-template.xlsx'));
+await workbook.xlsx.writeFile(path.join(outputDir, 'plan-de-cuentas-template.xlsx'));

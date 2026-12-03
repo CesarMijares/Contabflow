@@ -331,21 +331,9 @@ export default function PlanDeCuentasPage() {
     setIsPreviewing(true);
 
     try {
-      const XLSX = await import('xlsx');
+      const { readSheetObjects } = await import('@/lib/excel');
       const buffer = await file.arrayBuffer();
-      const workbook = XLSX.read(buffer, { type: 'array' });
-      const sheetName =
-        workbook.SheetNames.find((name) => name.toLowerCase() === 'plantilla') ??
-        workbook.SheetNames[0];
-
-      if (!sheetName) {
-        throw new Error('El archivo no contiene hojas.');
-      }
-
-      const worksheet = workbook.Sheets[sheetName];
-      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, {
-        defval: '',
-      });
+      const rows = await readSheetObjects(buffer, { fileName: file.name, preferredSheet: 'plantilla' });
 
       if (!rows.length) {
         throw new Error('El archivo está vacío.');
@@ -676,7 +664,7 @@ export default function PlanDeCuentasPage() {
                     id="plan-cuentas-file"
                     ref={fileInputRef}
                     type="file"
-                    accept=".xlsx,.xls"
+                    accept=".xlsx"
                     className="hidden"
                     onChange={(event) => void handleFileSelection(event.target.files?.[0] ?? null)}
                   />

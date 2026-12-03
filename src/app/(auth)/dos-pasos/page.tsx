@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
+import { safeNextPath } from '@/lib/safe-next';
 
 type MfaStatus = {
   enabled: boolean;
@@ -23,8 +24,8 @@ type Setup = { secret: string; otpauthUri: string; qrDataUrl: string };
 
 /** Solo se permite volver a rutas internas (evita redirecciones abiertas). */
 function safeNext(value: string | null) {
-  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/dos-pasos')) return '/dashboard';
-  return value;
+  const next = safeNextPath(value);
+  return next && !next.startsWith('/dos-pasos') ? next : '/dashboard';
 }
 
 function DosPasos() {

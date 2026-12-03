@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import { format, parseISO, startOfMonth } from 'date-fns';
 import { es } from 'date-fns/locale';
-import * as XLSX from 'xlsx';
 import { Calendar as CalendarIcon, FileSpreadsheet, FileText, Printer } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
@@ -287,18 +286,43 @@ export default function ReportsPage() {
     }));
   };
 
-  const handleExportExcel = () => {
-    const rows = buildExportRows();
-    const workbook = XLSX.utils.book_new();
-    const worksheet = XLSX.utils.json_to_sheet([
-      { Reporte: REPORT_TITLES[reportType], Empresa: companyName },
-      { Desde: startDate ? format(startDate, 'dd/MM/yyyy') : '', Hasta: endDate ? format(endDate, 'dd/MM/yyyy') : '' },
-      {},
-      ...rows,
-    ]);
+  const handleExportExcel = async () => {
+    const rows = buildExportRows() as Record<string, unknown>[];
+    const ExcelJS = (await import('exceljs')).default;
+    const { downloadWorkbook } = await import('@/lib/excel');
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'ContabFlow';
+    const sheet = workbook.addWorksheet('Reporte');
 
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'Reporte');
-    XLSX.writeFile(workbook, `contabflow-${reportType}-${format(new Date(), 'yyyy-MM-dd')}.xlsx`);
+    sheet.addRow([REPORT_TITLES[reportType]]).font = { bold: true, size: 14 };
+    sheet.addRow(['Empresa', companyName]);
+    sheet.addRow([
+      'Periodo',
+      `${startDate ? format(startDate, 'dd/MM/yyyy') : '—'} a ${endDate ? format(endDate, 'dd/MM/yyyy') : '—'}`,
+    ]);
+    sheet.addRow([]);
+
+    const headers = Array.from(new Set(rows.flatMap((row) => Object.keys(row))));
+    if (headers.length) {
+      const headerRow = sheet.addRow(headers);
+      headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      headerRow.eachCell((cell) => {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B57B8' } };
+      });
+      for (const row of rows) {
+        sheet.addRow(headers.map((h) => (row[h] ?? '') as string | number));
+      }
+      sheet.columns.forEach((column, i) => {
+        const longest = Math.max(
+          String(headers[i] ?? '').length,
+          ...rows.map((row) => String(row[headers[i]] ?? '').length)
+        );
+        column.width = Math.min(60, Math.max(12, longest + 2));
+      });
+      sheet.views = [{ state: 'frozen', ySplit: 5 }];
+    }
+
+    await downloadWorkbook(workbook, `contabflow-${reportType}-${format(new Date(), 'yyyy-MM-dd')}.xlsx`);
   };
 
   return (
