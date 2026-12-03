@@ -122,7 +122,15 @@ export async function POST(
       !/^\d{3}$/.test(String(firma.punto_emision || '')) && 'punto de emisión (3 dígitos)',
     ].filter(Boolean);
 
-    if (faltantes.length) {
+    if (
+      faltantes.length ||
+      !certificatePathname ||
+      !firma.certificado_password ||
+      !firma.direccion_matriz ||
+      !firma.direccion_establecimiento ||
+      !firma.codigo_establecimiento ||
+      !firma.punto_emision
+    ) {
       return NextResponse.json(
         {
           error: `Completa en Configuración fiscal → Firma electrónica y pulsa Guardar: ${faltantes.join(', ')}.`,
