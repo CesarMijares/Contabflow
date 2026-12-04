@@ -1,8 +1,9 @@
+import { daysUntil } from '@/lib/certificate-expiry';
 import { isRetryableSriState, syncSriRetryAfterEmission } from '@/lib/sri-retry-queue';
 import { NextRequest, NextResponse } from 'next/server';
 import { enforceRateLimit } from '@/lib/rate-limit';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
-import { problemaFechaEmision } from '@/lib/fecha-ecuador';
+import { fechaEcuador, problemaFechaEmision } from '@/lib/fecha-ecuador';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { buildInvoiceXml, createAccessKey, sendToSri, signXml } from '@/lib/sri';
@@ -234,7 +235,8 @@ export async function POST(
       firma.certificado_password
     );
     const p12 = await readCertificate(companyId, certificatePathname);
-    await assertUsableCertificate(p12, certificatePassword);
+    const { notAfter: certificadoVence } = await assertUsableCertificate(p12, certificatePassword);
+    const diasFirma = daysUntil(fechaEcuador(certificadoVence));
 
     if (needsMigration) {
       // Contraseña guardada en texto plano por una versión anterior: se cifra ahora.
@@ -367,6 +369,9 @@ export async function POST(
       estadoSRI: sriResult.estado,
       numeroAutorizacion: 'numeroAutorizacion' in sriResult ? sriResult.numeroAutorizacion ?? null : null,
       fechaAutorizacion: 'fechaAutorizacion' in sriResult ? sriResult.fechaAutorizacion ?? null : null,
+      ...(diasFirma !== null && diasFirma <= 30
+        ? { avisoFirma: { dias: diasFirma, vence: fechaEcuador(certificadoVence) } }
+        : {}),
     });
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
