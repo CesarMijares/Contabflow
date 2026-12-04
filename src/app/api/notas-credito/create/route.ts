@@ -2,6 +2,7 @@ import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
+import { CREDIT_NOTE_COUNTER, formatCreditNoteNumber, reserveCounter } from '@/lib/document-counter';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -50,8 +51,6 @@ export async function POST(request: NextRequest) {
     }
 
     const year = hoyEcuador().slice(0, 4);
-    const existingSnap = await companyRef.collection('notasCredito').get();
-    const numero = `NC-${year}-${(existingSnap.size + 1).toString().padStart(3, '0')}`;
     const cliente = clienteSnap.data() || {};
     const fecha = clean(body.fecha) ? new Date(clean(body.fecha)) : new Date();
     const normalizedItems = items.map((item: any) => ({
@@ -64,26 +63,32 @@ export async function POST(request: NextRequest) {
     }));
 
     const notaRef = companyRef.collection('notasCredito').doc();
-    await notaRef.set({
-      numero,
-      fecha,
-      clienteId,
-      clienteNombre: clean(cliente.nombre),
-      clienteIdentificacion: clean(cliente.identificacion || cliente.ruc),
-      facturaRelacionada: clean(body.facturaRelacionada) || null,
-      concepto,
-      motivo,
-      items: normalizedItems,
-      subtotal: numberValue(body.subtotal),
-      descuentoTotal: numberValue(body.descuentoTotal),
-      baseImponible: numberValue(body.baseImponible),
-      ivaTotal: numberValue(body.ivaTotal),
-      total: numberValue(body.total),
-      estado,
-      notas: clean(body.notas),
-      companyId,
-      createdBy: decoded.uid,
-      createdAt: FieldValue.serverTimestamp(),
+    const numero = await adminDb.runTransaction(async (tx) => {
+      const counter = await reserveCounter(tx, companyRef, CREDIT_NOTE_COUNTER);
+      const numero = formatCreditNoteNumber(counter.value, year);
+      counter.commit();
+      tx.set(notaRef, {
+        numero,
+        fecha,
+        clienteId,
+        clienteNombre: clean(cliente.nombre),
+        clienteIdentificacion: clean(cliente.identificacion || cliente.ruc),
+        facturaRelacionada: clean(body.facturaRelacionada) || null,
+        concepto,
+        motivo,
+        items: normalizedItems,
+        subtotal: numberValue(body.subtotal),
+        descuentoTotal: numberValue(body.descuentoTotal),
+        baseImponible: numberValue(body.baseImponible),
+        ivaTotal: numberValue(body.ivaTotal),
+        total: numberValue(body.total),
+        estado,
+        notas: clean(body.notas),
+        companyId,
+        createdBy: decoded.uid,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      return numero;
     });
 
     await createAuditRecordAdmin({
