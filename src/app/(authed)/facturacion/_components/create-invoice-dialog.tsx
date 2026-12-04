@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { LocalScannerButton } from '@/components/documents/local-scanner-button';
-import { FileUp, Loader2, Plus, Send, Trash2 } from 'lucide-react';
+import { FileUp, Loader2, Plus, Save, Send, Trash2 } from 'lucide-react';
 import { FORMAS_PAGO, formatCurrency, type Cliente, type Empresa, type FacturaItem, type Producto } from '../_lib/invoice-utils';
 
 type CreateInvoiceDialogProps = {
@@ -39,12 +39,14 @@ type CreateInvoiceDialogProps = {
   isSaving: boolean;
   activeCompanyId?: string | null;
   handleSave: () => void;
+  /** Guarda y envía al SRI en un solo paso. */
+  handleSaveAndEmit: () => void;
 };
 
 export function CreateInvoiceDialog({
   open, onOpenChange, empresa, selectedClient, clientes, clienteId, setClienteId, fechaEmision, setFechaEmision,
   formaPago, setFormaPago, observaciones, setObservaciones, items, productos, updateItem, addItem, removeItem,
-  sourceDocumentFile, handleSourceDocumentChange, totals, isSaving, activeCompanyId, handleSave,
+  sourceDocumentFile, handleSourceDocumentChange, totals, isSaving, activeCompanyId, handleSave, handleSaveAndEmit,
 }: CreateInvoiceDialogProps) {
   return (
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -356,19 +358,28 @@ export function CreateInvoiceDialog({
               Cancelar
             </Button>
             <Button
+              variant="outline"
               onClick={handleSave}
+              disabled={isSaving || !activeCompanyId}
+              className="w-full sm:w-auto"
+            >
+              {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+              Guardar borrador
+            </Button>
+            <Button
+              onClick={handleSaveAndEmit}
               disabled={isSaving || !activeCompanyId}
               className="w-full bg-[#1e61f0] hover:bg-[#1e61f0]/90 sm:w-auto"
             >
               {isSaving ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Guardando...
+                  Procesando...
                 </>
               ) : (
                 <>
                   <Send className="mr-2 h-4 w-4" />
-                  Guardar borrador
+                  Guardar y emitir al SRI
                 </>
               )}
             </Button>

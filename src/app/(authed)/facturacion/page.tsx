@@ -344,7 +344,7 @@ export default function FacturacionPage() {
     };
   };
 
-  const handleSave = async () => {
+  const handleSave = async (emitir = false) => {
     if (!activeCompanyId || !user) {
       return;
     }
@@ -420,13 +420,17 @@ export default function FacturacionPage() {
         throw new Error(result.error || 'No se pudo guardar la factura.');
       }
 
-      toast({
-        title: 'Factura guardada y contabilizada',
-        description: `${result.numero} generó asiento automático ${result.entryId}.`,
-      });
-
       setIsCreateModalOpen(false);
       resetForm();
+      if (emitir && result.invoiceId) {
+        // Se guarda y se envía al SRI en un solo paso; si el SRI falla, queda como borrador.
+        await handleEmit(result.invoiceId);
+        return;
+      }
+      toast({
+        title: 'Factura guardada y contabilizada',
+        description: `${result.numero} generó asiento automático ${result.entryId}. Queda como borrador: usa "Emitir SRI" para enviarla.`,
+      });
       await loadData();
     } catch (error: any) {
       console.error('Error guardando factura:', error);
@@ -467,7 +471,13 @@ export default function FacturacionPage() {
 
       toast({
         title: 'Factura emitida',
-        description: `Estado SRI: ${result.estadoSRI}`,
+        description:
+          `Estado SRI: ${result.estadoSRI}.` +
+          (result.correo?.status === 'sent'
+            ? ' RIDE y XML enviados al cliente por correo.'
+            : result.correo?.reason
+              ? ` Correo no enviado: ${result.correo.reason}`
+              : ''),
       });
       if (result.avisoFirma) {
         toast({
@@ -770,7 +780,8 @@ export default function FacturacionPage() {
         totals={totals}
         isSaving={isSaving}
         activeCompanyId={activeCompanyId}
-        handleSave={handleSave}
+        handleSave={() => handleSave(false)}
+        handleSaveAndEmit={() => handleSave(true)}
       />
     </>
   );
