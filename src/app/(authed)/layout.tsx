@@ -394,7 +394,10 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
               )}
             </div>
 
-            <InteractiveTour manualOpenSignal={tourOpenSignal} />
+            <InteractiveTour
+              manualOpenSignal={tourOpenSignal}
+              blocked={needsLegalAcceptance}
+            />
             <LegalAcceptanceDialog
               open={needsLegalAcceptance}
               onAccept={acceptLegalDocuments}
