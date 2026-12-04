@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { HttpError, obtenerXmlAutorizado } from '@/lib/factura-autorizada';
 import { buildRidePdf, parseRide } from '@/lib/ride';
+import { readCompanyLogo } from '@/lib/company-logo';
+import { adminDb } from '@/lib/firebase-admin';
 
 type Params = { params: Promise<{ invoiceId: string }> };
 
@@ -9,8 +11,10 @@ type Params = { params: Promise<{ invoiceId: string }> };
 export async function GET(request: NextRequest, { params }: Params) {
   try {
     const { invoiceId } = await params;
-    const { xml, numero } = await obtenerXmlAutorizado(request, invoiceId);
-    const pdf = await buildRidePdf(parseRide(xml));
+    const { xml, numero, companyId } = await obtenerXmlAutorizado(request, invoiceId);
+    const firma = (await adminDb.collection('companies').doc(companyId).collection('config').doc('perfil_firma').get()).data();
+    const logo = await readCompanyLogo(companyId, firma?.logo_pathname);
+    const pdf = await buildRidePdf(parseRide(xml), { logo });
     return new NextResponse(Buffer.from(pdf), {
       headers: {
         'Content-Type': 'application/pdf',

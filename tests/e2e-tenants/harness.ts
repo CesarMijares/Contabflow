@@ -63,7 +63,10 @@ export async function call(route: string, method: string, opts: CallOptions = {}
   }
   for (const [k, v] of Object.entries(opts.headers ?? {})) headers.set(k, v);
   const init: any = { method, headers };
-  if (opts.body !== undefined && method !== 'GET') init.body = JSON.stringify(opts.body);
+  if (opts.body instanceof FormData) {
+    headers.delete('content-type'); // la pone NextRequest con el boundary del multipart
+    init.body = opts.body;
+  } else if (opts.body !== undefined && method !== 'GET') init.body = JSON.stringify(opts.body);
   const req = new NextRequest(url, init);
   (globalThis as any).__contabflowTestHeaders = headers;
   const ctx = { params: Promise.resolve(opts.params ?? {}) };
