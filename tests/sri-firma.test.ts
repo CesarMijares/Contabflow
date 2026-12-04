@@ -7,8 +7,9 @@ import forge from 'node-forge';
 import { DOMParser } from '@xmldom/xmldom';
 import { SignedXml } from 'xml-crypto';
 import { validateXML } from 'xmllint-wasm';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import { code128Values } from '../src/lib/code128';
+import { makePng } from './png-helper';
 import { buildRidePdf, formatFechaAutorizacion, parseRide } from '../src/lib/ride';
 
 import {
@@ -458,6 +459,21 @@ describe('XML autorizado y RIDE', () => {
     const largo = { ...r, detalles: Array.from({ length: 60 }, (_, i) => ({ ...r.detalles[0], codigo: `L${i}`, descripcion: 'Servicio con descripción larga '.repeat(3) })) };
     const pdfLargo = await PDFDocument.load(await buildRidePdf(largo));
     assert.ok(pdfLargo.getPageCount() >= 2);
+  });
+
+  it('el RIDE incluye el logo del emisor y sigue saliendo si el logo está dañado', async () => {
+    const r = parseRide(buildAuthorizedXml(respuestaAutorizacion(signed))!);
+    const imagenes = async (bytes: Uint8Array) => {
+      const doc = await PDFDocument.load(bytes);
+      const xobjects = doc.getPage(0).node.Resources()?.lookup(PDFName.of('XObject'));
+      return xobjects instanceof PDFDict ? xobjects.keys().length : 0;
+    };
+    assert.equal(await imagenes(await buildRidePdf(r)), 0);
+    const conLogo = await buildRidePdf(r, { logo: { bytes: makePng(400, 100), type: 'png' } });
+    assert.equal(await imagenes(conLogo), 1);
+    const danado = await buildRidePdf(r, { logo: { bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]), type: 'png' } });
+    assert.equal((await PDFDocument.load(danado)).getPageCount(), 1);
+    assert.equal(await imagenes(danado), 0);
   });
 
   it('código de barras Code 128 de la clave de acceso (49 dígitos)', () => {
