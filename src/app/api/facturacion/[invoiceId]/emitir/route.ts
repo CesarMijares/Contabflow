@@ -1,4 +1,5 @@
 import { daysUntil } from '@/lib/certificate-expiry';
+import { sendInvoiceEmailSafely } from '@/lib/invoice-email';
 import { ambienteDeClave } from '@/lib/sri-environment';
 import { isRetryableSriState, syncSriRetryAfterEmission } from '@/lib/sri-retry-queue';
 import { NextRequest, NextResponse } from 'next/server';
@@ -198,6 +199,7 @@ export async function POST(
         updatedAt: FieldValue.serverTimestamp(),
       });
       await syncSriRetryAfterEmission(companyId, invoiceId, reintento.estado);
+      const correoReintento = reintento.ok ? await sendInvoiceEmailSafely(companyId, invoiceId) : null;
       if (!reintento.ok) {
         return NextResponse.json(
           {
@@ -214,6 +216,7 @@ export async function POST(
         numero: invoice.numero,
         claveAcceso: invoice.claveAcceso,
         estadoSRI: reintento.estado,
+        correo: correoReintento,
         numeroAutorizacion: 'numeroAutorizacion' in reintento ? reintento.numeroAutorizacion ?? null : null,
       });
     }
@@ -342,6 +345,7 @@ export async function POST(
       updatedAt: FieldValue.serverTimestamp(),
     });
     await syncSriRetryAfterEmission(companyId, invoiceId, sriResult.estado);
+    const correo = sriResult.ok ? await sendInvoiceEmailSafely(companyId, invoiceId) : null;
 
     await createAuditRecordAdmin({
       companyId,
@@ -370,6 +374,7 @@ export async function POST(
       numero: numeroSri,
       claveAcceso: accessKey,
       estadoSRI: sriResult.estado,
+      correo,
       numeroAutorizacion: 'numeroAutorizacion' in sriResult ? sriResult.numeroAutorizacion ?? null : null,
       fechaAutorizacion: 'fechaAutorizacion' in sriResult ? sriResult.fechaAutorizacion ?? null : null,
       ...(diasFirma !== null && diasFirma <= 30

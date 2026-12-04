@@ -2,6 +2,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { sendToSri } from '@/lib/sri';
 import { ambienteDeClave } from '@/lib/sri-environment';
+import { sendInvoiceEmailSafely } from '@/lib/invoice-email';
 
 /**
  * Cola de reintentos de facturas que el SRI no respondió o dejó en proceso.
@@ -212,6 +213,7 @@ export async function processSriRetryQueue({
         description: `La factura ${numero} quedó AUTORIZADA en el reintento automático ${attempts}.`,
         createdAt: FieldValue.serverTimestamp(),
       });
+      await sendInvoiceEmailSafely(companyId, invoiceId);
       record(companyId, invoiceId, 'autorizada', result.estado);
     } else if (!isRetryableSriState(result.estado)) {
       await clearSriRetry(companyId, invoiceId);

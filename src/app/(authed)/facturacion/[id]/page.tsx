@@ -3,7 +3,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, ExternalLink, FileCode2, FileDown, FileSearch, Loader2, ReceiptText, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ExternalLink, FileCode2, FileDown, FileSearch, Loader2, Mail, ReceiptText, RotateCcw } from 'lucide-react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -49,6 +59,7 @@ type Invoice = {
   estado?: string;
   estadoPago?: string;
   estadoSRI?: string;
+  correo?: { estado?: 'enviado' | 'error' | 'omitido'; destinatario?: string; detalle?: string | null; at?: string };
   cobrosTotal?: number;
   saldoPendiente?: number;
   items?: InvoiceItem[];
@@ -135,6 +146,9 @@ export default function FacturaDetallePage() {
   const [linkedEntries, setLinkedEntries] = useState<JournalEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [descargando, setDescargando] = useState<'ride' | 'xml' | null>(null);
+  const [correoAbierto, setCorreoAbierto] = useState(false);
+  const [correoDestino, setCorreoDestino] = useState('');
+  const [enviandoCorreo, setEnviandoCorreo] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reversingPaymentId, setReversingPaymentId] = useState<string | null>(null);
 
@@ -258,6 +272,32 @@ export default function FacturaDetallePage() {
     }
   };
 
+  const enviarCorreo = async () => {
+    if (!companyId || !user || !invoiceId) return;
+    setEnviandoCorreo(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/facturacion/${invoiceId}/enviar-correo`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ companyId, to: correoDestino.trim() }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error || 'No se pudo enviar el correo.');
+      toast({ title: 'Factura enviada', description: `RIDE y XML enviados a ${correoDestino.trim()}.` });
+      setCorreoAbierto(false);
+      setInvoice((actual) =>
+        actual
+          ? { ...actual, correo: { estado: 'enviado', destinatario: correoDestino.trim(), at: new Date().toISOString() } }
+          : actual
+      );
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'No se envió', description: error.message });
+    } finally {
+      setEnviandoCorreo(false);
+    }
+  };
+
   return (
     <div className="flex h-full flex-col bg-background">
       <header className="flex h-16 shrink-0 items-center justify-between border-b bg-card px-6">
@@ -292,6 +332,23 @@ export default function FacturaDetallePage() {
               >
                 {descargando === 'xml' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileCode2 className="mr-2 h-4 w-4" />}
                 XML autorizado
+              </Button>
+              <Button
+                variant="outline"
+                className="rounded-[3px]"
+                disabled={enviandoCorreo}
+                title={
+                  invoice?.correo?.estado === 'enviado'
+                    ? `Enviada a ${invoice.correo.destinatario}`
+                    : invoice?.correo?.detalle || undefined
+                }
+                onClick={() => {
+                  setCorreoDestino(invoice?.correo?.destinatario || invoice?.clienteEmail || '');
+                  setCorreoAbierto(true);
+                }}
+              >
+                <Mail className="mr-2 h-4 w-4" />
+                {invoice?.correo?.estado === 'enviado' ? 'Reenviar por correo' : 'Enviar por correo'}
               </Button>
             </>
           )}
@@ -527,6 +584,42 @@ export default function FacturaDetallePage() {
           )}
         </div>
       </main>
+      <AlertDialog open={correoAbierto} onOpenChange={setCorreoAbierto}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Enviar factura por correo</AlertDialogTitle>
+            <AlertDialogDescription>
+              Se envían el RIDE (PDF) y el XML autorizado.
+              {invoice?.correo?.estado === 'enviado' && invoice.correo.destinatario
+                ? ` Ya se envió a ${invoice.correo.destinatario}.`
+                : invoice?.correo?.detalle
+                  ? ` Último intento: ${invoice.correo.detalle}`
+                  : ''}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <input
+            type="email"
+            value={correoDestino}
+            onChange={(event) => setCorreoDestino(event.target.value)}
+            placeholder="correo@cliente.com"
+            aria-label="Correo del destinatario"
+            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-ring"
+          />
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={enviandoCorreo}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={enviandoCorreo || !correoDestino.trim()}
+              onClick={(event) => {
+                event.preventDefault();
+                void enviarCorreo();
+              }}
+            >
+              {enviandoCorreo && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Enviar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
