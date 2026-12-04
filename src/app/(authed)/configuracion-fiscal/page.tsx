@@ -6,6 +6,16 @@ import { useAuth } from '@/contexts/auth-context'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import {
   FileCheck, AlertCircle, CheckCircle2,
   Shield, Save, RefreshCw, Receipt, Scale,
   ShoppingCart,
@@ -47,6 +57,10 @@ export default function ConfiguracionFiscalPage() {
   const [uploadingP12, setUploadingP12]   = useState(false)
   const [uploadingLogo, setUploadingLogo] = useState(false)
   const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null)
+  // Valores guardados: para detectar un cambio de ambiente SRI y no reenviar un secuencial viejo.
+  const [firmaGuardada, setFirmaGuardada] = useState<{ ambiente: string; secuencial: number }>({ ambiente: 'pruebas', secuencial: 0 })
+  const [confirmarAmbiente, setConfirmarAmbiente] = useState(false)
+  const [rucConfirmacion, setRucConfirmacion] = useState('')
   const p12Ref  = useRef<HTMLInputElement>(null)
   const logoRef = useRef<HTMLInputElement>(null)
 
@@ -73,6 +87,10 @@ export default function ConfiguracionFiscalPage() {
         }
 
         const companyData = result?.company ?? {}
+        setFirmaGuardada({
+          ambiente: result?.firma?.ambiente === 'produccion' ? 'produccion' : 'pruebas',
+          secuencial: Number(result?.firma?.secuencial_actual ?? 0) || 0,
+        })
         setFirma({
           ...DEFAULT_FIRMA,
           nombre_comercial: companyData.name || '',
@@ -229,12 +247,24 @@ export default function ConfiguracionFiscalPage() {
   }
 
   
-  async function guardar() {
+  async function guardar(confirmacionAmbiente?: string) {
     if (!companyId || !user) return
+    const cambiaAmbiente = tab === 'firma' && firma.ambiente !== firmaGuardada.ambiente
+    if (cambiaAmbiente && !confirmacionAmbiente) {
+      setRucConfirmacion('')
+      setConfirmarAmbiente(true)
+      return
+    }
     setGuardando(true)
     try {
+      // El secuencial solo se envía si el usuario lo cambió (otra pestaña pudo emitir mientras tanto).
+      const { secuencial_actual, ...firmaSinSecuencial } = firma
+      const firmaPayload = {
+        ...(secuencial_actual !== firmaGuardada.secuencial ? firma : firmaSinSecuencial),
+        ...(cambiaAmbiente ? { confirmacion_ambiente: confirmacionAmbiente } : {}),
+      }
       const payloadByTab = {
-        firma,
+        firma: firmaPayload,
         impuestos,
         obligaciones,
         facturacion_fisica: facturacionFisica,
@@ -255,6 +285,13 @@ export default function ConfiguracionFiscalPage() {
       const result = await response.json().catch(() => null)
       if (!response.ok) throw new Error(result?.error || 'Error al guardar')
       if (tab === 'firma') {
+        setFirmaGuardada({
+          ambiente: firma.ambiente,
+          secuencial: Number(result?.secuencial_actual ?? firma.secuencial_actual ?? 0) || 0,
+        })
+        if (typeof result?.secuencial_actual === 'number') {
+          setFirma(p => ({ ...p, secuencial_actual: result.secuencial_actual }))
+        }
         // La contraseña ya quedó cifrada en el servidor: se borra del formulario.
         setFirma(p => ({
           ...p,
@@ -383,7 +420,7 @@ export default function ConfiguracionFiscalPage() {
               }}>
               Restablecer
             </Button>
-            <Button onClick={guardar} disabled={guardando}
+            <Button onClick={() => guardar()} disabled={guardando}
               className="bg-blue-600 hover:bg-blue-700 text-white px-8">
               {guardando
                 ? <><RefreshCw className="h-4 w-4 mr-2 animate-spin" />Guardando...</>
@@ -393,6 +430,46 @@ export default function ConfiguracionFiscalPage() {
 
         </div>
       )}
+
+      <AlertDialog open={confirmarAmbiente} onOpenChange={setConfirmarAmbiente}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {firma.ambiente === 'produccion' ? 'Pasar a producción del SRI' : 'Volver al ambiente de pruebas'}
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm">
+                {firma.ambiente === 'produccion' ? (
+                  <>
+                    <p>Desde ahora las facturas que emitas tendrán <strong>validez fiscal</strong> ante el SRI.</p>
+                    <p>Requisitos: firma verificada y vigente, datos del emisor completos y al menos una factura autorizada en pruebas.</p>
+                  </>
+                ) : (
+                  <p>Las facturas nuevas irán al ambiente de pruebas y <strong>no tendrán validez fiscal</strong>.</p>
+                )}
+                <p>Solo el dueño o un administrador puede hacer este cambio. Para confirmar, escribe el RUC del emisor.</p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <input
+            value={rucConfirmacion}
+            onChange={e => setRucConfirmacion(e.target.value.replace(/\D/g, '').slice(0, 13))}
+            inputMode="numeric"
+            placeholder="RUC de 13 dígitos"
+            aria-label="RUC del emisor para confirmar"
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+          />
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={rucConfirmacion !== String(firma.ruc || '')}
+              onClick={() => { setConfirmarAmbiente(false); void guardar(rucConfirmacion) }}
+            >
+              Confirmar cambio
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
