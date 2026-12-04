@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, ExternalLink, FileCode2, FileDown, FileSearch, Loader2, Mail, ReceiptText, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ExternalLink, FileCode2, FileDown, FileSearch, Loader2, Mail, ReceiptText, RotateCcw, Send } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -149,6 +149,7 @@ export default function FacturaDetallePage() {
   const [correoAbierto, setCorreoAbierto] = useState(false);
   const [correoDestino, setCorreoDestino] = useState('');
   const [enviandoCorreo, setEnviandoCorreo] = useState(false);
+  const [emitiendo, setEmitiendo] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reversingPaymentId, setReversingPaymentId] = useState<string | null>(null);
 
@@ -272,6 +273,40 @@ export default function FacturaDetallePage() {
     }
   };
 
+  const emitir = async () => {
+    if (!companyId || !user || !invoiceId) return;
+    setEmitiendo(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/facturacion/${invoiceId}/emitir`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ companyId }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        const detalle = Array.isArray(result?.mensajes) && result.mensajes.length ? `\n${result.mensajes.join('\n')}` : '';
+        throw new Error(`${result?.error || 'No se pudo emitir la factura.'}${detalle}`);
+      }
+      toast({
+        title: 'Factura emitida',
+        description:
+          `Estado SRI: ${result.estadoSRI}.` +
+          (result.correo?.status === 'sent' ? ' RIDE y XML enviados al cliente por correo.' : ''),
+      });
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error al emitir',
+        description: <span className="whitespace-pre-line">{error.message}</span>,
+        duration: 20000,
+      });
+    } finally {
+      setEmitiendo(false);
+      await loadInvoice();
+    }
+  };
+
   const enviarCorreo = async () => {
     if (!companyId || !user || !invoiceId) return;
     setEnviandoCorreo(true);
@@ -313,6 +348,14 @@ export default function FacturaDetallePage() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {invoice && !autorizada && (
+            <Button className="rounded-[3px]" disabled={emitiendo} onClick={() => void emitir()}>
+              {emitiendo ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
+              {String(invoice.estadoSRI || '').toUpperCase() === 'NO ENVIADO' || !invoice.estadoSRI
+                ? 'Emitir al SRI'
+                : 'Reintentar envío al SRI'}
+            </Button>
+          )}
           {autorizada && (
             <>
               <Button
