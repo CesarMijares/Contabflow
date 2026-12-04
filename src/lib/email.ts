@@ -79,9 +79,11 @@ const resendTransport: EmailTransport = async (message) => {
     }),
     signal: AbortSignal.timeout(20_000),
   });
-  const body = (await response.json().catch(() => null)) as { id?: string; message?: string } | null;
+  const body = (await response.json().catch(() => null)) as { id?: string; message?: string; name?: string } | null;
   if (!response.ok || !body?.id) {
-    throw new Error(`Resend respondió ${response.status}: ${body?.message || 'sin detalle'}`);
+    const detalle = [body?.name, body?.message].filter(Boolean).join(': ') || 'sin detalle';
+    // Nunca incluye la clave: solo el código HTTP y el mensaje que devuelve Resend.
+    throw new Error(`Resend respondió ${response.status} (${detalle}). Remitente usado: ${message.from}`);
   }
   return { id: body.id };
 };
