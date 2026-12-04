@@ -49,5 +49,5 @@ export async function obtenerXmlAutorizado(request: NextRequest, invoiceId: stri
     await invoiceRef.update({ xmlAutorizado: xml, updatedAt: FieldValue.serverTimestamp() });
   }
 
-  return { xml, numero: String(invoice.numero || invoiceId), claveAcceso: String(invoice.claveAcceso || '') };
+  return { xml, companyId, numero: String(invoice.numero || invoiceId), claveAcceso: String(invoice.claveAcceso || '') };
 }

@@ -126,7 +126,8 @@ export default function ConfiguracionFiscalPage() {
       try {
         const token = await user.getIdToken()
         const response = await fetch(
-          `/api/blob/file?companyId=${encodeURIComponent(companyId)}&pathname=${encodeURIComponent(firma.logo_pathname)}`,
+          // Sirve tanto el logo guardado en Firestore como los antiguos de Blob.
+          `/api/configuracion-fiscal/logo?companyId=${encodeURIComponent(companyId)}`,
           {
             headers: {
               Authorization: `Bearer ${token}`,
@@ -215,9 +216,8 @@ export default function ConfiguracionFiscalPage() {
       const formData = new FormData()
       formData.append('file', file)
       formData.append('companyId', companyId)
-      formData.append('scope', 'company-logo')
 
-      const uploadResponse = await fetch('/api/blob/upload', {
+      const uploadResponse = await fetch('/api/configuracion-fiscal/logo', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -226,12 +226,10 @@ export default function ConfiguracionFiscalPage() {
       })
 
       if (!uploadResponse.ok) {
-        throw new Error('No se pudo cargar el logo')
+        const result = await uploadResponse.json().catch(() => null)
+        throw new Error(result?.error || 'No se pudo cargar el logo')
       }
 
-      const uploadResult = await uploadResponse.json()
-      const pathname = String(uploadResult.pathname || '')
-      const downloadPath = String(uploadResult.downloadPath || '')
       const localPreview = URL.createObjectURL(file)
 
       setLogoPreviewUrl(current => {
@@ -240,9 +238,10 @@ export default function ConfiguracionFiscalPage() {
         }
         return localPreview
       })
-      setFirma(p => ({ ...p, logo_url: downloadPath, logo_pathname: pathname }))
-      flash('Logo subido ✓')
-    } catch { flash('Error al subir el logo', false) }
+      // El servidor ya lo dejó guardado; el formulario queda con la misma referencia.
+      setFirma(p => ({ ...p, logo_url: '', logo_pathname: 'firestore:logo_emisor' }))
+      flash('Logo guardado ✓ · saldrá en el RIDE de las facturas')
+    } catch (error) { flash(error instanceof Error ? error.message : 'Error al subir el logo', false) }
     finally { setUploadingLogo(false) }
   }
 
