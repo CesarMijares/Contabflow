@@ -1,7 +1,11 @@
+import { daysUntil } from '@/lib/certificate-expiry';
+import { sendInvoiceEmailSafely } from '@/lib/invoice-email';
+import { ambienteDeClave } from '@/lib/sri-environment';
+import { isRetryableSriState, syncSriRetryAfterEmission } from '@/lib/sri-retry-queue';
 import { NextRequest, NextResponse } from 'next/server';
 import { enforceRateLimit } from '@/lib/rate-limit';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
-import { problemaFechaEmision } from '@/lib/fecha-ecuador';
+import { fechaEcuador, problemaFechaEmision } from '@/lib/fecha-ecuador';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { buildInvoiceXml, createAccessKey, sendToSri, signXml } from '@/lib/sri';
@@ -180,7 +184,9 @@ export async function POST(
       const reintento = await sendToSri({
         signedXml: invoice.xmlFirmado,
         accessKey: String(invoice.claveAcceso),
-        environment: firma.ambiente === 'produccion' ? 'produccion' : 'pruebas',
+        // Mismo ambiente en el que se firmó (dígito 24 de la clave), aunque la empresa haya cambiado después.
+        environment:
+          ambienteDeClave(invoice.claveAcceso) ?? (firma.ambiente === 'produccion' ? 'produccion' : 'pruebas'),
       });
       console.info('SRI reintento', invoice.numero, reintento.estado, reintento.mensajes);
       await invoiceRef.update({
@@ -192,9 +198,16 @@ export async function POST(
         xmlAutorizado: 'xmlAutorizado' in reintento ? reintento.xmlAutorizado ?? null : null,
         updatedAt: FieldValue.serverTimestamp(),
       });
+      await syncSriRetryAfterEmission(companyId, invoiceId, reintento.estado);
+      const correoReintento = reintento.ok ? await sendInvoiceEmailSafely(companyId, invoiceId) : null;
       if (!reintento.ok) {
         return NextResponse.json(
-          { error: `El SRI respondió ${reintento.estado}.`, estadoSRI: reintento.estado, mensajes: reintento.mensajes },
+          {
+            error: `El SRI respondió ${reintento.estado}.${isRetryableSriState(reintento.estado) ? ' Se volverá a intentar automáticamente.' : ''}`,
+            estadoSRI: reintento.estado,
+            mensajes: reintento.mensajes,
+            reintentoAutomatico: isRetryableSriState(reintento.estado),
+          },
           { status: 422 }
         );
       }
@@ -203,6 +216,7 @@ export async function POST(
         numero: invoice.numero,
         claveAcceso: invoice.claveAcceso,
         estadoSRI: reintento.estado,
+        correo: correoReintento,
         numeroAutorizacion: 'numeroAutorizacion' in reintento ? reintento.numeroAutorizacion ?? null : null,
       });
     }
@@ -227,7 +241,8 @@ export async function POST(
       firma.certificado_password
     );
     const p12 = await readCertificate(companyId, certificatePathname);
-    await assertUsableCertificate(p12, certificatePassword);
+    const { notAfter: certificadoVence } = await assertUsableCertificate(p12, certificatePassword);
+    const diasFirma = daysUntil(fechaEcuador(certificadoVence));
 
     if (needsMigration) {
       // Contraseña guardada en texto plano por una versión anterior: se cifra ahora.
@@ -329,6 +344,8 @@ export async function POST(
       xmlAutorizado: 'xmlAutorizado' in sriResult ? sriResult.xmlAutorizado ?? null : null,
       updatedAt: FieldValue.serverTimestamp(),
     });
+    await syncSriRetryAfterEmission(companyId, invoiceId, sriResult.estado);
+    const correo = sriResult.ok ? await sendInvoiceEmailSafely(companyId, invoiceId) : null;
 
     await createAuditRecordAdmin({
       companyId,
@@ -343,9 +360,10 @@ export async function POST(
     if (!sriResult.ok) {
       return NextResponse.json(
         {
-          error: `El SRI respondió ${sriResult.estado}.`,
+          error: `El SRI respondió ${sriResult.estado}.${isRetryableSriState(sriResult.estado) ? ' Se volverá a intentar automáticamente.' : ''}`,
           estadoSRI: sriResult.estado,
           mensajes: sriResult.mensajes,
+          reintentoAutomatico: isRetryableSriState(sriResult.estado),
         },
         { status: 422 }
       );
@@ -356,8 +374,12 @@ export async function POST(
       numero: numeroSri,
       claveAcceso: accessKey,
       estadoSRI: sriResult.estado,
+      correo,
       numeroAutorizacion: 'numeroAutorizacion' in sriResult ? sriResult.numeroAutorizacion ?? null : null,
       fechaAutorizacion: 'fechaAutorizacion' in sriResult ? sriResult.fechaAutorizacion ?? null : null,
+      ...(diasFirma !== null && diasFirma <= 30
+        ? { avisoFirma: { dias: diasFirma, vence: fechaEcuador(certificadoVence) } }
+        : {}),
     });
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);

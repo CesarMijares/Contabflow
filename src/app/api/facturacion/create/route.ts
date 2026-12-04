@@ -5,6 +5,8 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { requireActiveSession } from '@/lib/session-guard';
+import { HttpError } from '@/lib/http-error';
+import { INVOICE_DRAFT_COUNTER, formatInvoiceDraftNumber, reserveCounter } from '@/lib/document-counter';
 
 type AccountData = {
   id: string;
@@ -76,12 +78,6 @@ function validateEntry(lines: Array<{ debe: number; haber: number }>) {
   }
 
   return totals;
-}
-
-function buildInvoiceNumber(currentCount: number) {
-  const stamp = hoyEcuador().replace(/-/g, '');
-
-  return `FAC-${stamp}-${String(currentCount + 1).padStart(4, '0')}`;
 }
 
 export async function POST(request: NextRequest) {
@@ -188,11 +184,9 @@ export async function POST(request: NextRequest) {
     }
 
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const invoicesSnap = await companyRef.collection('facturas').get();
     const invoiceRef = companyRef.collection('facturas').doc();
     const entryRef = companyRef.collection('journal_entries').doc();
     const auditRef = companyRef.collection('auditoria').doc();
-    const numero = buildInvoiceNumber(invoicesSnap.size);
     const productGroups = new Map<
       string,
       { ref: FirebaseFirestore.DocumentReference; quantity: number; label: string }
@@ -259,7 +253,18 @@ export async function POST(request: NextRequest) {
     ];
     const totals = validateEntry(lines);
 
-    await adminDb.runTransaction(async (tx) => {
+    const numero = await adminDb.runTransaction(async (tx) => {
+      // Lecturas primero (regla de Firestore): contador y stock actualizado.
+      const counter = await reserveCounter(tx, companyRef, INVOICE_DRAFT_COUNTER);
+      const freshProductSnaps = await Promise.all(productRefs.map(({ ref }) => tx.get(ref)));
+      freshProductSnaps.forEach((snap, index) => {
+        if (!snap.exists || numberValue(snap.data()?.cantidad) + 0.000001 < productRefs[index].quantity) {
+          throw new HttpError(`No hay stock suficiente para facturar ${productRefs[index].label}.`, 400, 'STOCK_INSUFICIENTE');
+        }
+      });
+      const numero = formatInvoiceDraftNumber(counter.value, hoyEcuador().replace(/-/g, ''));
+      counter.commit();
+
       tx.set(invoiceRef, {
         numero,
         clienteId: cliente.id,
@@ -336,7 +341,7 @@ export async function POST(request: NextRequest) {
 
       productRefs.forEach(({ ref, quantity }, index) => {
         tx.update(ref, {
-          cantidad: numberValue(productSnaps[index].data()?.cantidad) - quantity,
+          cantidad: numberValue(freshProductSnaps[index].data()?.cantidad) - quantity,
           updated_at: new Date().toISOString(),
           updatedAt: FieldValue.serverTimestamp(),
         });
@@ -353,6 +358,8 @@ export async function POST(request: NextRequest) {
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
+
+      return numero;
     });
 
     return NextResponse.json({

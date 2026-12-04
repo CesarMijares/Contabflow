@@ -40,6 +40,10 @@ export type Factura = {
   estado: 'Borrador' | 'Emitida';
   estadoPago: 'Pendiente' | 'Pagada' | 'Anulada';
   estadoSRI: 'No enviado' | 'Pendiente' | 'Autorizado' | 'Anulado';
+  /** Próximo reintento automático ante el SRI (ISO), si la factura está en la cola. */
+  sriProximoReintento?: string | null;
+  /** Se agotaron los reintentos automáticos: hay que revisarla a mano. */
+  sriRequiereRevision?: boolean;
   documentoFuenteNombre?: string | null;
   documentoFuentePathname?: string | null;
 };

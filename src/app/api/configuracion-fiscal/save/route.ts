@@ -1,8 +1,10 @@
+import { FieldValue } from 'firebase-admin/firestore';
 import { fechaEcuador } from '@/lib/fecha-ecuador';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { validateFirmaChange } from '@/lib/sri-environment';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { encryptSecret, isEncryptedSecret } from '@/lib/secret-box';
 import {
@@ -42,6 +44,12 @@ function sanitizePayload(section: string, payload: Record<string, unknown>) {
         'certificado_verificado_para',
         'fecha_vigencia',
         'propietario',
+        // Los controla el cambio de ambiente (src/lib/sri-environment.ts).
+        'secuencial_por_ambiente',
+        'ambiente_cambiado_at',
+        'ambiente_cambiado_por',
+        'confirmacion_ambiente',
+        'aviso_vencimiento',
       ].includes(key)
   );
 
@@ -80,7 +88,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Empresa y seccion son obligatorias.' }, { status: 400 });
     }
 
-    await requireCompanyRole(
+    const { role } = await requireCompanyRole(
       companyId,
       decoded.uid,
       ['owner', 'admin', 'accountant', 'contador'],
@@ -95,6 +103,7 @@ export async function POST(request: NextRequest) {
         ? payload.certificado_password
         : '';
     const cleanPayload = sanitizePayload(section, payload);
+
 
     // Al guardar la firma, se abre el .p12 con la contraseña para avisar AHORA si
     // la contraseña es incorrecta o el certificado venció (no recién al emitir).
@@ -125,6 +134,22 @@ export async function POST(request: NextRequest) {
           certificado_verificado_para: pathname,
         });
       }
+    }
+
+    // Cambio de ambiente SRI y secuencial (después de verificar el .p12, para que un
+    // certificado recién subido cuente): reglas en src/lib/sri-environment.ts.
+    let environmentChange: Awaited<ReturnType<typeof validateFirmaChange>> | null = null;
+    if (section === 'firma') {
+      const currentFirma = (await companyRef.collection('config').doc('perfil_firma').get()).data() ?? {};
+      environmentChange = await validateFirmaChange({
+        companyRef,
+        current: currentFirma,
+        next: { ...cleanPayload, ambiente: cleanPayload.ambiente ?? currentFirma.ambiente },
+        role,
+        confirmacion: payload.confirmacion_ambiente,
+      });
+      Object.assign(cleanPayload, environmentChange.fields);
+      if (environmentChange.changed) cleanPayload.ambiente_cambiado_por = decoded.uid;
     }
 
     await companyRef.collection('config').doc(docId).set(
@@ -176,9 +201,33 @@ export async function POST(request: NextRequest) {
       description: descriptions[section] || 'Actualizo configuracion fiscal.',
     });
 
+    if (environmentChange?.changed) {
+      const destino = environmentChange.to === 'produccion' ? 'PRODUCCIÓN' : 'PRUEBAS';
+      await createAuditRecordAdmin({
+        companyId,
+        uid: decoded.uid,
+        action: 'CONFIGURAR',
+        module: 'Configuracion Fiscal',
+        description: `Cambio el ambiente SRI de ${environmentChange.from} a ${environmentChange.to}. Secuencial inicial ${String(cleanPayload.secuencial_actual)}.`,
+      });
+      await companyRef.collection('notifications').add({
+        title: `Facturación electrónica en ${destino}`,
+        description:
+          environmentChange.to === 'produccion'
+            ? `Desde ahora los comprobantes tienen validez fiscal ante el SRI. Cambio hecho por ${decoded.email || 'un administrador'}.`
+            : `Los comprobantes nuevos se envían al ambiente de pruebas del SRI y no tienen validez fiscal. Cambio hecho por ${decoded.email || 'un administrador'}.`,
+        href: '/configuracion-fiscal',
+        severity: 'warning',
+        isActive: true,
+        readBy: [],
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    }
+
     return NextResponse.json({
       success: true,
       section,
+      ...(environmentChange ? { ambiente: environmentChange.to, secuencial_actual: cleanPayload.secuencial_actual } : {}),
       certificado: certificateInfo
         ? {
             ...certificateInfo,

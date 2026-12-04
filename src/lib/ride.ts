@@ -201,7 +201,15 @@ const etiquetaIva = (codigo: string, tarifa: string) => {
   return `${Number(tarifa) || 0}%`;
 };
 
-export async function buildRidePdf(r: RideFactura): Promise<Uint8Array> {
+export type RideOptions = {
+  /** Logo del emisor (PNG o JPG). Si falla al incrustarlo, el RIDE sale sin logo. */
+  logo?: { bytes: Uint8Array; type: 'png' | 'jpg' } | null;
+};
+
+/** Tamaño máximo del logo dentro del recuadro del emisor (puntos PDF). */
+export const RIDE_LOGO_MAX = { w: 170, h: 60 };
+
+export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`RIDE Factura ${r.numero}`);
   pdf.setAuthor(r.razonSocial);
@@ -217,6 +225,20 @@ export async function buildRidePdf(r: RideFactura): Promise<Uint8Array> {
   const colDer = ancho - colIzq - 8;
   const xDer = M + colIzq + 8;
   let yi = y - 18;
+  if (options.logo) {
+    try {
+      const imagen =
+        options.logo.type === 'png' ? await pdf.embedPng(options.logo.bytes) : await pdf.embedJpg(options.logo.bytes);
+      const maxW = Math.min(RIDE_LOGO_MAX.w, colIzq - 16);
+      const escala = Math.min(1, maxW / imagen.width, RIDE_LOGO_MAX.h / imagen.height);
+      const w = imagen.width * escala;
+      const h = imagen.height * escala;
+      page.drawImage(imagen, { x: M + 8, y: y - 8 - h, width: w, height: h });
+      yi = y - 8 - h - 16;
+    } catch (error) {
+      console.warn('RIDE sin logo: no se pudo incrustar la imagen.', (error as Error).message);
+    }
+  }
   for (const linea of wrap(f.b, r.razonSocial, 11, colIzq - 16)) {
     text(page, f.b, linea, M + 8, yi, 11);
     yi -= 14;

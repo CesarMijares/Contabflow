@@ -469,6 +469,15 @@ export default function FacturacionPage() {
         title: 'Factura emitida',
         description: `Estado SRI: ${result.estadoSRI}`,
       });
+      if (result.avisoFirma) {
+        toast({
+          title:
+            result.avisoFirma.dias === 0
+              ? 'Tu firma electrónica vence hoy'
+              : `Tu firma electrónica vence en ${result.avisoFirma.dias} día${result.avisoFirma.dias === 1 ? '' : 's'}`,
+          description: `Vence el ${result.avisoFirma.vence}. Renuévala y súbela en Configuración fiscal.`,
+        });
+      }
 
       await loadData();
     } catch (error: any) {
@@ -640,6 +649,19 @@ export default function FacturacionPage() {
                               <Badge variant={String(factura.estadoSRI || '').toUpperCase() === 'AUTORIZADO' ? 'default' : 'outline'}>
                                 {factura.estadoSRI}
                               </Badge>
+                              {factura.sriProximoReintento && (
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                  Reintento automático{' '}
+                                  {new Date(factura.sriProximoReintento).toLocaleTimeString('es-EC', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    timeZone: 'America/Guayaquil',
+                                  })}
+                                </p>
+                              )}
+                              {factura.sriRequiereRevision && !factura.sriProximoReintento && (
+                                <p className="mt-1 text-xs font-medium text-destructive">Revisar: sin respuesta del SRI</p>
+                              )}
                             </TableCell>
                             <TableCell className="text-right">
                               <div className="flex justify-end gap-2">

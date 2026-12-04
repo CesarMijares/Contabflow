@@ -82,7 +82,14 @@ function setStoredDecision(value: 'completed' | 'dismissed') {
   window.localStorage.setItem(LOCAL_STORAGE_KEY, value);
 }
 
-export function InteractiveTour({ manualOpenSignal = 0 }: { manualOpenSignal?: number }) {
+export function InteractiveTour({
+  manualOpenSignal = 0,
+  blocked = false,
+}: {
+  manualOpenSignal?: number;
+  /** Mientras sea true (p. ej. falta aceptar Términos) el recorrido no se abre. */
+  blocked?: boolean;
+}) {
   const pathname = usePathname();
   const { user, userProfile } = useAuth();
 
@@ -97,12 +104,13 @@ export function InteractiveTour({ manualOpenSignal = 0 }: { manualOpenSignal?: n
   );
 
   const shouldAutoOpen = useMemo(() => {
+    if (blocked) return false;
     if (pathname !== '/dashboard') return false;
     if (!user || !userProfile) return false;
     if (hasStoredDecision()) return false;
     if (wizard?.interactiveTourDismissedAt || wizard?.interactiveTourCompletedAt) return false;
     return true;
-  }, [pathname, user, userProfile, wizard]);
+  }, [blocked, pathname, user, userProfile, wizard]);
 
   const resolveSteps = useCallback(() => {
     const nextSteps = TOUR_STEPS.map((step) => {
@@ -187,10 +195,19 @@ export function InteractiveTour({ manualOpenSignal = 0 }: { manualOpenSignal?: n
   }, [openTour, shouldAutoOpen]);
 
   useEffect(() => {
-    if (manualOpenSignal > 0) {
+    if (manualOpenSignal > 0 && !blocked) {
       openTour(true);
     }
+    // Solo reacciona al clic en Ayuda, no al cambio de `blocked`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [manualOpenSignal, openTour]);
+
+  useEffect(() => {
+    if (blocked) {
+      setIsOpen(false);
+      setIsManual(false);
+    }
+  }, [blocked]);
 
   useEffect(() => {
     if (!isOpen || resolvedSteps.length === 0) return;
