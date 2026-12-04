@@ -469,6 +469,15 @@ export default function FacturacionPage() {
         title: 'Factura emitida',
         description: `Estado SRI: ${result.estadoSRI}`,
       });
+      if (result.avisoFirma) {
+        toast({
+          title:
+            result.avisoFirma.dias === 0
+              ? 'Tu firma electrónica vence hoy'
+              : `Tu firma electrónica vence en ${result.avisoFirma.dias} día${result.avisoFirma.dias === 1 ? '' : 's'}`,
+          description: `Vence el ${result.avisoFirma.vence}. Renuévala y súbela en Configuración fiscal.`,
+        });
+      }
 
       await loadData();
     } catch (error: any) {
