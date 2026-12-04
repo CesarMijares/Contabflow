@@ -1,6 +1,7 @@
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { sendToSri } from '@/lib/sri';
+import { ambienteDeClave } from '@/lib/sri-environment';
 
 /**
  * Cola de reintentos de facturas que el SRI no respondió o dejó en proceso.
@@ -174,7 +175,10 @@ export async function processSriRetryQueue({
       continue;
     }
 
-    const environment = firmaSnap.data()?.ambiente === 'produccion' ? 'produccion' : 'pruebas';
+    // El ambiente sale de la clave de acceso: si la empresa cambió de ambiente después
+    // de emitir, el reintento va al mismo SRI donde se firmó el comprobante.
+    const environment =
+      ambienteDeClave(invoice.claveAcceso) ?? (firmaSnap.data()?.ambiente === 'produccion' ? 'produccion' : 'pruebas');
     let result: Awaited<ReturnType<SendToSri>>;
     try {
       result = await send({ signedXml: invoice.xmlFirmado, accessKey: String(invoice.claveAcceso), environment });

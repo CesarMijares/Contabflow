@@ -1,4 +1,5 @@
 import { daysUntil } from '@/lib/certificate-expiry';
+import { ambienteDeClave } from '@/lib/sri-environment';
 import { isRetryableSriState, syncSriRetryAfterEmission } from '@/lib/sri-retry-queue';
 import { NextRequest, NextResponse } from 'next/server';
 import { enforceRateLimit } from '@/lib/rate-limit';
@@ -182,7 +183,9 @@ export async function POST(
       const reintento = await sendToSri({
         signedXml: invoice.xmlFirmado,
         accessKey: String(invoice.claveAcceso),
-        environment: firma.ambiente === 'produccion' ? 'produccion' : 'pruebas',
+        // Mismo ambiente en el que se firmó (dígito 24 de la clave), aunque la empresa haya cambiado después.
+        environment:
+          ambienteDeClave(invoice.claveAcceso) ?? (firma.ambiente === 'produccion' ? 'produccion' : 'pruebas'),
       });
       console.info('SRI reintento', invoice.numero, reintento.estado, reintento.mensajes);
       await invoiceRef.update({
