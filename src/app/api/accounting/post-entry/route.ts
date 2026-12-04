@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { adminDb, adminAuth } from '@/lib/firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { requireActiveSession } from '@/lib/session-guard';
@@ -215,7 +215,7 @@ export async function POST(request: NextRequest) {
     }
     
     return NextResponse.json(
-      { error: error.message || 'Error al crear el asiento contable' },
+      { error: safeErrorMessage(error, 'Error al crear el asiento contable') },
       { status: 500 }
     );
   }

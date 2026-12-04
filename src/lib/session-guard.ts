@@ -25,11 +25,25 @@ function toMillis(value: any) {
   return 0;
 }
 
-export async function requireActiveSession(request: NextRequest, uid: string) {
-  const sessionId = clean(request.headers.get('x-contabflow-session-id'));
+/** Sesiones ya comprobadas en esta instancia (uid:sesión → válida hasta). Revocar tarda ≤30 s. */
+const verifiedSessions = new Map<string, number>();
+const SESSION_CACHE_MS = 30_000;
+
+export function clearSessionCache(uid?: string) {
+  if (!uid) return verifiedSessions.clear();
+  for (const key of verifiedSessions.keys()) if (key.startsWith(`${uid}:`)) verifiedSessions.delete(key);
+}
+
+/** Lanza 401 SESSION_REQUIRED si la sesión no existe, fue revocada o venció por inactividad. */
+export async function assertActiveSession(uid: string, rawSessionId: string | null | undefined) {
+  const sessionId = clean(rawSessionId);
   if (!sessionId) {
     throwSessionError('Sesion activa obligatoria.');
   }
+
+  const key = `${uid}:${sessionId}`;
+  const cachedUntil = verifiedSessions.get(key);
+  if (cachedUntil && cachedUntil > Date.now()) return { sessionId };
 
   const sessionSnap = await adminDb.collection('users').doc(uid).collection('sessions').doc(sessionId).get();
   if (!sessionSnap.exists) {
@@ -47,5 +61,10 @@ export async function requireActiveSession(request: NextRequest, uid: string) {
     throwSessionError('Sesion expirada por inactividad.');
   }
 
+  verifiedSessions.set(key, Date.now() + SESSION_CACHE_MS);
   return { sessionId };
+}
+
+export async function requireActiveSession(request: NextRequest, uid: string) {
+  return assertActiveSession(uid, request.headers.get('x-contabflow-session-id'));
 }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { enforceRateLimit } from '@/lib/rate-limit';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { put } from '@vercel/blob';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireActiveSession } from '@/lib/session-guard';
@@ -139,7 +139,7 @@ export async function POST(request: NextRequest) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
     return NextResponse.json(
-      { error: error.message || 'No se pudo cargar el archivo.' },
+      { error: safeErrorMessage(error, 'No se pudo cargar el archivo.') },
       { status: 500 }
     );
   }

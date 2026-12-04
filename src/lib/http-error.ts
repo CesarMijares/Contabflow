@@ -69,3 +69,37 @@ export function accessDeniedResponse(error: unknown): NextResponse | null {
     { status, headers: e?.headers }
   );
 }
+
+/**
+ * Mensajes que vienen de librerías o de la infraestructura (Firestore, gRPC, red, errores de
+ * JavaScript) y que no deben llegar al navegador: revelan estructura interna y no ayudan al usuario.
+ * Los mensajes de negocio escritos en la app (en español) sí se muestran.
+ */
+const INTERNAL_MESSAGE_PATTERNS = [
+  /^\d+\s+[A-Z_]+:/, // códigos gRPC de Firestore: "9 FAILED_PRECONDITION: ..."
+  /\b(TypeError|ReferenceError|SyntaxError|RangeError)\b/,
+  /\b(Cannot read|Cannot set|is not a function|is not defined|is not iterable|Unexpected token|undefined|null)\b/,
+  /\b(ECONN\w*|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|socket hang up|fetch failed|network)\b/i,
+  /\b(firestore|firebase|grpc|googleapis|deadline exceeded|PERMISSION_DENIED|FAILED_PRECONDITION|RESOURCE_EXHAUSTED|INTERNAL|UNAVAILABLE)\b/i,
+  /\bValue for argument\b|\bDocumentReference\b|\bFieldValue\b|\bcollection\(/,
+  /https?:\/\//i,
+  /(^|\s)\/(home|var|tmp|app|usr|opt|vercel)\//,
+  /\bat\s+\S+\s+\(/, // trazas de pila
+];
+
+export function isInternalErrorMessage(message: string) {
+  return INTERNAL_MESSAGE_PATTERNS.some((pattern) => pattern.test(message));
+}
+
+/**
+ * Mensaje para la respuesta JSON de un error. Si es interno, se registra completo en los logs
+ * del servidor con una referencia corta y el usuario ve `fallback (ref. XXXXXX)`.
+ */
+export function safeErrorMessage(error: unknown, fallback = 'Ocurrió un error inesperado.') {
+  const message = String((error as { message?: unknown } | null)?.message ?? '').trim();
+  if (!message) return fallback;
+  if (!isInternalErrorMessage(message) && message.length <= 300) return message;
+  const ref = Math.random().toString(36).slice(2, 8).toUpperCase();
+  console.error(`[error ref ${ref}]`, error);
+  return `${fallback} (ref. ${ref})`;
+}

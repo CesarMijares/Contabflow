@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { clientIp, enforceRateLimit } from '@/lib/rate-limit';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb, rawAdminAuth } from '@/lib/firebase-admin';
 import { LEGAL_DOCUMENTS } from '@/lib/legal';
@@ -91,7 +91,7 @@ export async function GET(request: NextRequest) {
     if (accessDenied) return accessDenied;
     const status = error.message === 'No autorizado.' ? 401 : 500;
     return NextResponse.json(
-      { error: error.message || 'No se pudo cargar el perfil.' },
+      { error: safeErrorMessage(error, 'No se pudo cargar el perfil.') },
       { status }
     );
   }
@@ -186,7 +186,7 @@ export async function POST(request: NextRequest) {
     if (accessDenied) return accessDenied;
     const status = error.message === 'No autorizado.' ? 401 : 500;
     return NextResponse.json(
-      { error: error.message || 'No se pudo actualizar el perfil.' },
+      { error: safeErrorMessage(error, 'No se pudo actualizar el perfil.') },
       { status }
     );
   }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { clientIp, enforceRateLimit } from '@/lib/rate-limit';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { adminAuth } from '@/lib/firebase-admin';
 import { provisionCompany } from '@/lib/company-provisioning';
 import { validateEcuadorRuc } from '@/lib/ecuador-ruc';
@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
     if (accessDenied) return accessDenied;
     console.error('Error creando empresa:', error);
     return NextResponse.json(
-      { error: error.message || 'Error al crear la empresa' },
+      { error: safeErrorMessage(error, 'Error al crear la empresa') },
       { status: 500 }
     );
   }

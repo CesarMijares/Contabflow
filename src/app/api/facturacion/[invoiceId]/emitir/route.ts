@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { enforceRateLimit } from '@/lib/rate-limit';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { problemaFechaEmision } from '@/lib/fecha-ecuador';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -364,7 +364,7 @@ export async function POST(
     if (accessDenied) return accessDenied;
     console.error('Error emitiendo factura al SRI:', error);
     return NextResponse.json(
-      { error: error.message || 'No se pudo emitir la factura al SRI.' },
+      { error: safeErrorMessage(error, 'No se pudo emitir la factura al SRI.') },
       { status: 500 }
     );
   }

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import {
@@ -85,7 +85,7 @@ export async function GET(
     if (accessDenied) return accessDenied;
     console.error('Error en GET plan-cuentas/[codigo]:', error);
     return NextResponse.json(
-      { error: error.message || 'Error interno del servidor' },
+      { error: safeErrorMessage(error, 'Error interno del servidor') },
       { status: 500 }
     );
   }
@@ -219,7 +219,7 @@ export async function PATCH(
     }
 
     return NextResponse.json(
-      { error: error.message || 'Error interno del servidor' },
+      { error: safeErrorMessage(error, 'Error interno del servidor') },
       { status: 500 }
     );
   }
@@ -306,7 +306,7 @@ export async function DELETE(
     if (accessDenied) return accessDenied;
     console.error('Error en DELETE plan-cuentas/[codigo]:', error);
     return NextResponse.json(
-      { error: error.message || 'Error interno del servidor' },
+      { error: safeErrorMessage(error, 'Error interno del servidor') },
       { status: 500 }
     );
   }

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { enforceRateLimit } from '@/lib/rate-limit';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
@@ -89,7 +89,7 @@ export async function POST(request: NextRequest) {
     const err = error as Error & { status?: number };
     console.error('Error cargando certificado:', err.message);
     return NextResponse.json(
-      { error: err.message || 'No se pudo cargar el certificado.' },
+      { error: safeErrorMessage(err, 'No se pudo cargar el certificado.') },
       { status: Number(err.status) || 500 }
     );
   }

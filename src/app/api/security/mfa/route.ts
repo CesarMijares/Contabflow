@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import QRCode from 'qrcode';
 import { rawAdminAuth } from '@/lib/firebase-admin';
-import { accessDeniedResponse, HttpError } from '@/lib/http-error';
+import { accessDeniedResponse, HttpError, safeErrorMessage } from '@/lib/http-error';
 import { enforceRateLimit } from '@/lib/rate-limit';
 import { requireActiveSession } from '@/lib/session-guard';
 import { generateTotpSecret, otpauthUri } from '@/lib/totp';
@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
-    return NextResponse.json({ error: (error as Error).message || 'No se pudo leer la verificación en dos pasos.' }, { status: 500 });
+    return NextResponse.json({ error: safeErrorMessage(error, 'No se pudo leer la verificación en dos pasos.') }, { status: 500 });
   }
 }
 

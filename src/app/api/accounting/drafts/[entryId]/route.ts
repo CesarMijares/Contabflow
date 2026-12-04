@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminDb } from '@/lib/firebase-admin';
@@ -43,7 +43,7 @@ export async function GET(request: NextRequest, { params }: Params) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
     return NextResponse.json(
-      { error: error.message || 'No se pudo cargar el borrador.' },
+      { error: safeErrorMessage(error, 'No se pudo cargar el borrador.') },
       { status: error.code ? 400 : 500 }
     );
   }
@@ -102,7 +102,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
     return NextResponse.json(
-      { error: error.message || 'No se pudo actualizar el borrador.' },
+      { error: safeErrorMessage(error, 'No se pudo actualizar el borrador.') },
       { status: error.code ? 400 : 500 }
     );
   }
@@ -147,7 +147,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
     return NextResponse.json(
-      { error: error.message || 'No se pudo eliminar el borrador.' },
+      { error: safeErrorMessage(error, 'No se pudo eliminar el borrador.') },
       { status: error.code ? 400 : 500 }
     );
   }

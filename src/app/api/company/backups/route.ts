@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -381,7 +381,7 @@ export async function GET(request: NextRequest) {
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
-    return jsonError(error.message || 'No se pudo generar el backup.', error.message === 'No autorizado.' ? 401 : 500);
+    return jsonError(safeErrorMessage(error, 'No se pudo generar el backup.'), error.message === 'No autorizado.' ? 401 : 500);
   }
 }
 
@@ -486,6 +486,6 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
-    return jsonError(error.message || 'No se pudo restaurar el backup.', error.message === 'No autorizado.' ? 401 : 500);
+    return jsonError(safeErrorMessage(error, 'No se pudo restaurar el backup.'), error.message === 'No autorizado.' ? 401 : 500);
   }
 }

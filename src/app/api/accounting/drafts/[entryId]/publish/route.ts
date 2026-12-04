@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminDb } from '@/lib/firebase-admin';
@@ -88,7 +88,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
     return NextResponse.json(
-      { error: error.message || 'No se pudo publicar el borrador.' },
+      { error: safeErrorMessage(error, 'No se pudo publicar el borrador.') },
       { status: error.code ? 400 : 500 }
     );
   }

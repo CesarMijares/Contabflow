@@ -131,6 +131,12 @@ export async function enforceMfaForCurrentRequest(decoded: DecodedLike) {
     if (!testHeaders) return;
     sessionId = testHeaders.get('x-contabflow-session-id');
   }
+  // Sesión activa en TODAS las rutas de datos: cerrar sesión en otro dispositivo o revocarla
+  // desde Seguridad deja de servir el token al instante (≤30 s por caché).
+  if (process.env.SESSION_ENFORCE !== 'false') {
+    const { assertActiveSession } = await import('@/lib/session-guard');
+    await assertActiveSession(decoded.uid, sessionId);
+  }
   await enforceMfa(decoded, sessionId);
 }
 
