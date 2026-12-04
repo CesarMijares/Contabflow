@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { buildOperationalNotifications, type StoredNotificationState } from '@/lib/notifications-admin';
@@ -93,7 +93,7 @@ export async function GET(request: NextRequest) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
     return NextResponse.json(
-      { error: error.message || 'No se pudo cargar la barra principal.' },
+      { error: safeErrorMessage(error, 'No se pudo cargar la barra principal.') },
       { status: 500 }
     );
   }

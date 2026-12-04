@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { enforceRateLimit } from '@/lib/rate-limit';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import admin from 'firebase-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyRole } from '@/lib/api-access';
@@ -83,7 +83,7 @@ export async function GET(request: NextRequest) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
     return NextResponse.json(
-      { error: error.message || 'No se pudieron cargar los tickets.' },
+      { error: safeErrorMessage(error, 'No se pudieron cargar los tickets.') },
       { status: error.status || 500 }
     );
   }
@@ -193,7 +193,7 @@ export async function POST(request: NextRequest) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
     return NextResponse.json(
-      { error: error.message || 'No se pudo crear el ticket.' },
+      { error: safeErrorMessage(error, 'No se pudo crear el ticket.') },
       { status: error.status || 500 }
     );
   }

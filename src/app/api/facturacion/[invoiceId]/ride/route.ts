@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { HttpError, obtenerXmlAutorizado } from '@/lib/factura-autorizada';
 import { buildRidePdf, parseRide } from '@/lib/ride';
 
@@ -23,6 +23,6 @@ export async function GET(request: NextRequest, { params }: Params) {
     if (accessDenied) return accessDenied;
     const status = error instanceof HttpError ? error.status : 500;
     console.error('Error generando RIDE:', (error as Error).message);
-    return NextResponse.json({ error: (error as Error).message || 'No se pudo generar el RIDE.' }, { status });
+    return NextResponse.json({ error: safeErrorMessage(error, 'No se pudo generar el RIDE.') }, { status });
   }
 }

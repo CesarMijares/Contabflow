@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { clearSessionCache } from '@/lib/session-guard';
 import { enforceRateLimit } from '@/lib/rate-limit';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb, rawAdminAuth } from '@/lib/firebase-admin';
 
@@ -380,7 +381,7 @@ export async function GET(request: NextRequest) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
     return NextResponse.json(
-      { error: error.message || 'No se pudo cargar sesiones.' },
+      { error: safeErrorMessage(error, 'No se pudo cargar sesiones.') },
       { status: error.message === 'No autorizado.' ? 401 : 500 }
     );
   }
@@ -477,6 +478,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'close') {
+      clearSessionCache(decoded.uid);
       await sessionRef.set(
         {
           uid: decoded.uid,
@@ -495,6 +497,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'revoke') {
+      clearSessionCache(decoded.uid);
       const targetSessionId = clean(body.targetSessionId);
       if (!targetSessionId) {
         return NextResponse.json({ error: 'Sesion a revocar obligatoria.' }, { status: 400 });
@@ -525,6 +528,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'revoke-others') {
+      clearSessionCache(decoded.uid);
       const snapshot = await adminDb.collection('users').doc(decoded.uid).collection('sessions').get();
       const batch = adminDb.batch();
       let revokedCount = 0;
@@ -570,7 +574,7 @@ export async function POST(request: NextRequest) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
     return NextResponse.json(
-      { error: error.message || 'No se pudo actualizar la sesion.' },
+      { error: safeErrorMessage(error, 'No se pudo actualizar la sesion.') },
       { status: error.message === 'No autorizado.' ? 401 : 500 }
     );
   }

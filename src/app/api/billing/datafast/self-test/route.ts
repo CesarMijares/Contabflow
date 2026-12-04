@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { isAdminPanelUser } from '@/lib/admin-access';
 import { HttpError } from '@/lib/http-error';
@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        error: error.message || 'No se pudo ejecutar el autodiagnostico Datafast.',
+        error: safeErrorMessage(error, 'No se pudo ejecutar el autodiagnostico Datafast.'),
         providerStatus: credentialError ? 'authorization_failed' : 'provider_error',
         diagnostics: getDatafastDiagnostics(),
       },

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { assertSeatAvailable, getCompanySeats } from '@/lib/plan-limits';
 import { randomBytes } from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
@@ -153,7 +153,7 @@ export async function GET(request: NextRequest) {
     if (accessDenied) return accessDenied;
     console.error('Error listando miembros:', error);
     return NextResponse.json(
-      { error: error.message || 'No se pudo listar los miembros.' },
+      { error: safeErrorMessage(error, 'No se pudo listar los miembros.') },
       { status: 500 }
     );
   }
@@ -269,7 +269,7 @@ export async function POST(request: NextRequest) {
     if (accessDenied) return accessDenied;
     console.error('Error invitando usuario:', error);
     return NextResponse.json(
-      { error: error.message || 'No se pudo invitar al usuario.' },
+      { error: safeErrorMessage(error, 'No se pudo invitar al usuario.') },
       { status: 500 }
     );
   }

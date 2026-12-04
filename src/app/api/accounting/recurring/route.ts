@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminDb } from '@/lib/firebase-admin';
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
     return NextResponse.json(
-      { error: error.message || 'No se pudieron cargar los asientos recurrentes.' },
+      { error: safeErrorMessage(error, 'No se pudieron cargar los asientos recurrentes.') },
       { status: error.code ? 400 : 500 }
     );
   }
@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
     return NextResponse.json(
-      { error: error.message || 'No se pudo guardar el asiento recurrente.' },
+      { error: safeErrorMessage(error, 'No se pudo guardar el asiento recurrente.') },
       { status: error.code ? 400 : 500 }
     );
   }

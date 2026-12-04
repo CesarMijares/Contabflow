@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import admin from 'firebase-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import {
@@ -115,7 +115,7 @@ export async function GET(request: NextRequest) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
     return NextResponse.json(
-      { error: error.message || 'No se pudieron cargar las solicitudes.' },
+      { error: safeErrorMessage(error, 'No se pudieron cargar las solicitudes.') },
       { status: 500 }
     );
   }
@@ -268,7 +268,7 @@ export async function POST(request: NextRequest) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
     return NextResponse.json(
-      { error: error.message || 'No se pudo registrar la solicitud de pago.' },
+      { error: safeErrorMessage(error, 'No se pudo registrar la solicitud de pago.') },
       { status: 500 }
     );
   }

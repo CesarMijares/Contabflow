@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
@@ -106,7 +106,7 @@ export async function PATCH(
     if (accessDenied) return accessDenied;
     console.error('Error actualizando rol:', error);
     return NextResponse.json(
-      { error: error.message || 'No se pudo actualizar el rol.' },
+      { error: safeErrorMessage(error, 'No se pudo actualizar el rol.') },
       { status: 500 }
     );
   }
@@ -174,7 +174,7 @@ export async function DELETE(
     if (accessDenied) return accessDenied;
     console.error('Error eliminando miembro:', error);
     return NextResponse.json(
-      { error: error.message || 'No se pudo eliminar el miembro.' },
+      { error: safeErrorMessage(error, 'No se pudo eliminar el miembro.') },
       { status: 500 }
     );
   }

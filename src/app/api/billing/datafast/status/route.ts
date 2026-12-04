@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import admin from 'firebase-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { normalizeBillingPlan } from '@/lib/billing';
@@ -221,7 +221,7 @@ export async function POST(request: NextRequest) {
     const credentialError = isDatafastCredentialError(error);
     return NextResponse.json(
       {
-        error: error.message || 'No se pudo consultar el pago Datafast.',
+        error: safeErrorMessage(error, 'No se pudo consultar el pago Datafast.'),
         providerStatus: credentialError ? 'authorization_failed' : 'provider_error',
         diagnostics: credentialError
           ? {

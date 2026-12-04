@@ -1,5 +1,7 @@
 {
   "projects": {
-    "default": "ventafacil-i85em"
+    "default": "ventafacil-i85em",
+    "production": "ventafacil-i85em",
+    "staging": "staging-contabflow"
   }
 }

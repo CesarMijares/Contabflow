@@ -1,6 +1,6 @@
 /** El script de cuentas de prueba crea 4 empresas (una por plan) con dueño y contador que pueden entrar. */
 process.env.MFA_ENFORCE = 'false';
-process.env.FIREBASE_SERVICE_ACCOUNT = '{}';
+process.env.FIREBASE_SERVICE_ACCOUNT = JSON.stringify({ project_id: 'staging-contabflow' });
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { adminDb, users } from '@/lib/firebase-admin';

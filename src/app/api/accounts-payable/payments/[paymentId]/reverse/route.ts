@@ -1,5 +1,5 @@
 import { hoyEcuador } from '@/lib/fecha-ecuador';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -173,7 +173,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
     return NextResponse.json(
-      { error: error.message || 'No se pudo reversar el pago.' },
+      { error: safeErrorMessage(error, 'No se pudo reversar el pago.') },
       { status: 500 }
     );
   }

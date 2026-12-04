@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse } from '@/lib/http-error';
+import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { ExcelReadError, readSheetObjects } from '@/lib/excel';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -146,7 +146,7 @@ export async function POST(request: NextRequest) {
     if (accessDenied) return accessDenied;
     console.error('Error en importación de plan de cuentas:', error);
     return NextResponse.json(
-      { error: error.message || 'No se pudo importar el archivo.' },
+      { error: safeErrorMessage(error, 'No se pudo importar el archivo.') },
       { status: 500 }
     );
   }

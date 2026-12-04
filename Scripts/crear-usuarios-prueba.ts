@@ -15,6 +15,8 @@
  * Credenciales de Firebase Admin, en este orden:
  *   1. --credenciales ruta\a\clave.json   (clave descargada de Firebase → Cuentas de servicio)
  *   2. FIREBASE_SERVICE_ACCOUNT en .env.local (por ejemplo, traída con `vercel env pull`)
+ * Por seguridad solo corre contra un proyecto cuyo id contiene "staging" (staging-contabflow);
+ * para producción hay que agregar --permitir-produccion.
  * Opcional:
  *   --desactivar-demos-antiguos   desactiva las cuentas *.demo@contabflow.app del script anterior
  *                                 (tenían una contraseña fija escrita en el repositorio)
@@ -93,6 +95,15 @@ async function main() {
       'Faltan credenciales de Firebase Admin. Usa --credenciales ruta\\clave.json o crea .env.local con FIREBASE_SERVICE_ACCOUNT.'
     );
   }
+
+  // Las cuentas de prueba van al proyecto de pruebas. En producción solo con permiso explícito.
+  const proyecto = String(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT).project_id || '');
+  if (!/staging/i.test(proyecto) && !process.argv.includes('--permitir-produccion')) {
+    throw new Error(
+      `Las credenciales son del proyecto "${proyecto}", que no es el de pruebas. Usa las de staging-contabflow, o agrega --permitir-produccion si de verdad quieres crearlas en producción.`
+    );
+  }
+  console.log(`Proyecto de Firebase: ${proyecto}`);
 
   const { adminDb, rawAdminAuth: auth } = await import('@/lib/firebase-admin');
   const { provisionCompany } = await import('@/lib/company-provisioning');
