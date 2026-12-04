@@ -1,0 +1,35 @@
+# Reintenta cada 15 minutos las facturas que el SRI dejó sin respuesta.
+# El plan Hobby de Vercel solo permite cron diario; este workflow cubre el resto.
+# Requiere en GitHub → Settings → Secrets and variables → Actions:
+#   - Secret   CRON_SECRET  (el mismo valor que la variable CRON_SECRET de Vercel, Production)
+#   - Variable APP_URL      (p. ej. https://contabflow.vercel.app)
+name: Reintentos SRI
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sri-reintentos
+  cancel-in-progress: false
+
+jobs:
+  reintentar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Procesar cola de reintentos
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          if [ -z "$CRON_SECRET" ] || [ -z "$APP_URL" ]; then
+            echo "Falta CRON_SECRET o APP_URL: no se ejecuta."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --max-time 90 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/sri-reintentos"

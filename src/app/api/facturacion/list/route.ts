@@ -80,6 +80,11 @@ export async function GET(request: NextRequest) {
         estado: data.estado ?? 'Borrador',
         estadoPago: data.estadoPago ?? 'Pendiente',
         estadoSRI: data.estadoSRI ?? 'No enviado',
+        sriProximoReintento:
+          typeof data.sriReintento?.proximo?.toDate === 'function'
+            ? data.sriReintento.proximo.toDate().toISOString()
+            : null,
+        sriRequiereRevision: data.sriRequiereRevision === true,
         documentoFuenteNombre: data.documentoFuenteNombre ?? null,
         documentoFuentePathname: data.documentoFuentePathname ?? null,
       };

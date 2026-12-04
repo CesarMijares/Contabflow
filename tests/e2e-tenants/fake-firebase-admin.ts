@@ -284,6 +284,8 @@ class Tx extends Batch {
   }
 }
 
+let txQueue: Promise<void> = Promise.resolve();
+
 export const adminDb = {
   collection: (name: string) => new CollRef(name),
   doc: (path: string) => new DocRef(path),
@@ -293,11 +295,21 @@ export const adminDb = {
     const b = new Batch();
     return { ...b, set: b.set.bind(b), update: b.update.bind(b), delete: b.delete.bind(b), create: b.create.bind(b), close: () => b.commit(), flush: () => b.commit() };
   },
+  // Las transacciones reales son serializables: se ejecutan una tras otra para que
+  // dos escrituras concurrentes no lean el mismo estado (como hace Firestore al reintentar).
   async runTransaction<T>(fn: (tx: Tx) => Promise<T>) {
-    const tx = new Tx();
-    const result = await fn(tx);
-    await tx.commit();
-    return result;
+    const previous = txQueue;
+    let release!: () => void;
+    txQueue = new Promise<void>((resolve) => (release = resolve));
+    await previous;
+    try {
+      const tx = new Tx();
+      const result = await fn(tx);
+      await tx.commit();
+      return result;
+    } finally {
+      release();
+    }
   },
   async getAll(...refs: DocRef[]) {
     return Promise.all(refs.map((r) => r.get()));

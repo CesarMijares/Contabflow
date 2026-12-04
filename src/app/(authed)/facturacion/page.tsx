@@ -640,6 +640,19 @@ export default function FacturacionPage() {
                               <Badge variant={String(factura.estadoSRI || '').toUpperCase() === 'AUTORIZADO' ? 'default' : 'outline'}>
                                 {factura.estadoSRI}
                               </Badge>
+                              {factura.sriProximoReintento && (
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                  Reintento automático{' '}
+                                  {new Date(factura.sriProximoReintento).toLocaleTimeString('es-EC', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    timeZone: 'America/Guayaquil',
+                                  })}
+                                </p>
+                              )}
+                              {factura.sriRequiereRevision && !factura.sriProximoReintento && (
+                                <p className="mt-1 text-xs font-medium text-destructive">Revisar: sin respuesta del SRI</p>
+                              )}
                             </TableCell>
                             <TableCell className="text-right">
                               <div className="flex justify-end gap-2">
