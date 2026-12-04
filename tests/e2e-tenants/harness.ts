@@ -39,6 +39,7 @@ export type CallOptions = {
   query?: Record<string, string>;
   body?: unknown;
   params?: Record<string, string>;
+  headers?: Record<string, string>;
 };
 
 export type CallResult = { status: number; text: string; json: any };
@@ -60,6 +61,7 @@ export async function call(route: string, method: string, opts: CallOptions = {}
     headers.set('authorization', `Bearer ${tokenFor(opts.user.uid)}`);
     headers.set('x-contabflow-session-id', opts.user.sessionId);
   }
+  for (const [k, v] of Object.entries(opts.headers ?? {})) headers.set(k, v);
   const init: any = { method, headers };
   if (opts.body !== undefined && method !== 'GET') init.body = JSON.stringify(opts.body);
   const req = new NextRequest(url, init);

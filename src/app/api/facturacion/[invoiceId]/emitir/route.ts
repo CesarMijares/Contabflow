@@ -1,3 +1,4 @@
+import { isRetryableSriState, syncSriRetryAfterEmission } from '@/lib/sri-retry-queue';
 import { NextRequest, NextResponse } from 'next/server';
 import { enforceRateLimit } from '@/lib/rate-limit';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
@@ -192,9 +193,15 @@ export async function POST(
         xmlAutorizado: 'xmlAutorizado' in reintento ? reintento.xmlAutorizado ?? null : null,
         updatedAt: FieldValue.serverTimestamp(),
       });
+      await syncSriRetryAfterEmission(companyId, invoiceId, reintento.estado);
       if (!reintento.ok) {
         return NextResponse.json(
-          { error: `El SRI respondió ${reintento.estado}.`, estadoSRI: reintento.estado, mensajes: reintento.mensajes },
+          {
+            error: `El SRI respondió ${reintento.estado}.${isRetryableSriState(reintento.estado) ? ' Se volverá a intentar automáticamente.' : ''}`,
+            estadoSRI: reintento.estado,
+            mensajes: reintento.mensajes,
+            reintentoAutomatico: isRetryableSriState(reintento.estado),
+          },
           { status: 422 }
         );
       }
@@ -329,6 +336,7 @@ export async function POST(
       xmlAutorizado: 'xmlAutorizado' in sriResult ? sriResult.xmlAutorizado ?? null : null,
       updatedAt: FieldValue.serverTimestamp(),
     });
+    await syncSriRetryAfterEmission(companyId, invoiceId, sriResult.estado);
 
     await createAuditRecordAdmin({
       companyId,
@@ -343,9 +351,10 @@ export async function POST(
     if (!sriResult.ok) {
       return NextResponse.json(
         {
-          error: `El SRI respondió ${sriResult.estado}.`,
+          error: `El SRI respondió ${sriResult.estado}.${isRetryableSriState(sriResult.estado) ? ' Se volverá a intentar automáticamente.' : ''}`,
           estadoSRI: sriResult.estado,
           mensajes: sriResult.mensajes,
+          reintentoAutomatico: isRetryableSriState(sriResult.estado),
         },
         { status: 422 }
       );

@@ -15,6 +15,15 @@
     },
     "src/app/api/tributos-sri/form102/export/route.ts": {
       "maxDuration": 60
+    },
+    "src/app/api/cron/sri-reintentos/route.ts": {
+      "maxDuration": 60
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/sri-reintentos",
+      "schedule": "0 14 * * *"
+    }
+  ]
 }
