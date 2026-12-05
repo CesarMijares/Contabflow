@@ -4,6 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { requireActiveSession } from '@/lib/session-guard';
+import { purchaseBalanceCents } from '@/lib/withholding';
 
 const numberValue = (value: unknown) => {
   const parsed = Number(value ?? 0);
@@ -158,7 +159,7 @@ export async function POST(request: NextRequest) {
     const saldoPendiente =
       compra.saldoPendiente != null
         ? Math.max(numberValue(compra.saldoPendiente), 0)
-        : Math.max(numberValue(compra.total) - numberValue(compra.pagosTotal), 0);
+        : purchaseBalanceCents(compra) / 100;
 
     if (amount - saldoPendiente > 0.01) {
       return NextResponse.json(
@@ -238,7 +239,8 @@ export async function POST(request: NextRequest) {
       .doc();
 
     const nextPaid = roundMoney(numberValue(compra.pagosTotal) + amount);
-    const nextBalance = Math.max(numberValue(compra.total) - nextPaid, 0);
+    // El saldo descuenta también la retención autorizada.
+    const nextBalance = purchaseBalanceCents({ ...compra, pagosTotal: nextPaid }) / 100;
 
     await adminDb.runTransaction(async (tx) => {
       tx.set(entryRef, {

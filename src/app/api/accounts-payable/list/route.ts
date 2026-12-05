@@ -47,6 +47,8 @@ export async function GET(request: NextRequest) {
         estado: clean(data.estado),
         total: Number(data.total ?? 0),
         pagosTotal: Number(data.pagosTotal ?? 0),
+        retencionesTotal: Number(data.retencionesTotal ?? 0),
+        retencionNumero: clean(data.retencionNumero) || null,
         saldoPendiente:
           data.saldoPendiente == null ? undefined : Number(data.saldoPendiente ?? 0),
         journalEntryId: clean(data.journalEntryId) || null,

@@ -5,6 +5,7 @@ import { ambienteDeClave } from '@/lib/sri-environment';
 import { onInvoiceAuthorizedSafely, onInvoiceRejectedSafely } from '@/lib/invoice-authorized';
 import { onCreditNoteAuthorizedSafely } from '@/lib/credit-note-authorized';
 import { onDebitNoteAuthorizedSafely } from '@/lib/debit-note-authorized';
+import { onWithholdingAuthorizedSafely, releaseWithholdingClaim } from '@/lib/withholding-authorized';
 
 /**
  * Cola de reintentos de comprobantes (facturas y notas de crédito) que el SRI no
@@ -30,13 +31,19 @@ export const isRetryableSriState = (estado: unknown) =>
   RETRYABLE_SRI_STATES.includes(String(estado ?? '').toUpperCase());
 
 /** Subcolección de la empresa donde vive el comprobante. */
-export type SriDocCollection = 'facturas' | 'notasCredito' | 'notasDebito';
+export type SriDocCollection = 'facturas' | 'notasCredito' | 'notasDebito' | 'retenciones';
 
-const DOC_LABEL: Record<SriDocCollection, string> = { facturas: 'factura', notasCredito: 'nota de crédito', notasDebito: 'nota de débito' };
+const DOC_LABEL: Record<SriDocCollection, string> = {
+  facturas: 'factura',
+  notasCredito: 'nota de crédito',
+  notasDebito: 'nota de débito',
+  retenciones: 'retención',
+};
 const DOC_MODULE: Record<SriDocCollection, { modulo: string; pantalla: string; href: string }> = {
   facturas: { modulo: 'Facturación', pantalla: 'Facturación', href: '/facturacion' },
   notasCredito: { modulo: 'Notas de credito', pantalla: 'Notas de crédito', href: '/notas-credito' },
   notasDebito: { modulo: 'Notas de Débito', pantalla: 'Notas de débito', href: '/notas-debito' },
+  retenciones: { modulo: 'Retenciones', pantalla: 'Retenciones', href: '/retenciones' },
 };
 
 const queueId = (companyId: string, docId: string, collection: SriDocCollection = 'facturas') =>
@@ -176,10 +183,9 @@ export async function processSriRetryQueue({
 
     const companyId = String(claimed.companyId);
     const invoiceId = String(claimed.invoiceId);
-    const collection: SriDocCollection = ['notasCredito', 'notasDebito'].includes(claimed.collection)
+    const collection: SriDocCollection = ['notasCredito', 'notasDebito', 'retenciones'].includes(claimed.collection)
       ? claimed.collection
       : 'facturas';
-    const esNota = collection !== 'facturas';
     const etiqueta = DOC_LABEL[collection];
     const { modulo, pantalla, href } = DOC_MODULE[collection];
     const attempts = Number(claimed.attempts ?? 0) + 1;
@@ -245,11 +251,13 @@ export async function processSriRetryQueue({
       });
       if (collection === 'notasCredito') await onCreditNoteAuthorizedSafely(companyId, invoiceId);
       else if (collection === 'notasDebito') await onDebitNoteAuthorizedSafely(companyId, invoiceId);
+      else if (collection === 'retenciones') await onWithholdingAuthorizedSafely(companyId, invoiceId);
       else await onInvoiceAuthorizedSafely(companyId, invoiceId);
       record(companyId, invoiceId, 'autorizada', result.estado);
     } else if (!isRetryableSriState(result.estado)) {
       await clearSriRetry(companyId, invoiceId, collection);
-      if (!esNota) await onInvoiceRejectedSafely(companyId, invoiceId);
+      if (collection === 'facturas') await onInvoiceRejectedSafely(companyId, invoiceId);
+      if (collection === 'retenciones') await releaseWithholdingClaim(companyId, String(invoice.compraId || ''), invoiceId);
       await notifyCompany(
         companyId,
         `El SRI no autorizó la ${etiqueta} ${numero}`,

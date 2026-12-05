@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { purchaseBalanceCents } from '@/lib/withholding';
 
 type Params = { params: Promise<{ providerId: string }> };
 
@@ -12,7 +13,7 @@ const numberValue = (value: unknown) => {
 
 const balance = (purchase: any) => {
   if (purchase.saldoPendiente != null) return Math.max(numberValue(purchase.saldoPendiente), 0);
-  return Math.max(numberValue(purchase.total) - numberValue(purchase.pagosTotal), 0);
+  return purchaseBalanceCents(purchase) / 100;
 };
 
 export async function GET(request: NextRequest, { params }: Params) {

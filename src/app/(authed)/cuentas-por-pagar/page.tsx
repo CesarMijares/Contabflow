@@ -59,6 +59,8 @@ type Purchase = {
   estado?: string;
   total?: number;
   pagosTotal?: number;
+  retencionesTotal?: number;
+  retencionNumero?: string | null;
   saldoPendiente?: number;
   journalEntryId?: string | null;
 };
@@ -118,7 +120,10 @@ const normalize = (value: string) =>
 const purchaseBalance = (purchase: Purchase) => {
   const explicitBalance = purchase.saldoPendiente;
   if (explicitBalance != null) return Math.max(roundMoney(explicitBalance), 0);
-  return Math.max(roundMoney(numberValue(purchase.total) - numberValue(purchase.pagosTotal)), 0);
+  return Math.max(
+    roundMoney(numberValue(purchase.total) - numberValue(purchase.pagosTotal) - numberValue(purchase.retencionesTotal)),
+    0
+  );
 };
 
 const createPaymentLine = (amount = ''): PaymentLine => ({
