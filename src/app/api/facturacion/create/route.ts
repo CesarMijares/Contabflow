@@ -29,22 +29,6 @@ const numberValue = (value: unknown) => {
 
 const roundMoney = (value: unknown) => Math.round(numberValue(value) * 100) / 100;
 
-function validateEntry(lines: Array<{ debe: number; haber: number }>) {
-  const totals = lines.reduce(
-    (sum, line) => ({
-      debe: sum.debe + roundMoney(line.debe),
-      haber: sum.haber + roundMoney(line.haber),
-    }),
-    { debe: 0, haber: 0 }
-  );
-
-  if (Math.abs(totals.debe - totals.haber) > 0.01) {
-    throw new Error('El asiento automatico de la factura esta descuadrado.');
-  }
-
-  return totals;
-}
-
 export async function POST(request: NextRequest) {
   try {
     const authHeader = request.headers.get('authorization');
@@ -150,7 +134,6 @@ export async function POST(request: NextRequest) {
 
     const companyRef = adminDb.collection('companies').doc(companyId);
     const invoiceRef = companyRef.collection('facturas').doc();
-    const entryRef = companyRef.collection('journal_entries').doc();
     const auditRef = companyRef.collection('auditoria').doc();
     const productGroups = new Map<
       string,
@@ -189,44 +172,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const lines = [
-      {
-        accountId: receivableAccount.id,
-        accountCode: receivableAccount.code || receivableAccount.id,
-        accountName: receivableAccount.name || 'Cuentas por Cobrar',
-        debe: total,
-        haber: 0,
-      },
-      {
-        accountId: salesAccount.id,
-        accountCode: salesAccount.code || salesAccount.id,
-        accountName: salesAccount.name || 'Ventas',
-        debe: 0,
-        haber: subtotal,
-      },
-      ...(ivaTotal > 0 && ivaAccount
-        ? [
-            {
-              accountId: ivaAccount.id,
-              accountCode: ivaAccount.code || ivaAccount.id,
-              accountName: ivaAccount.name || 'IVA en ventas',
-              debe: 0,
-              haber: ivaTotal,
-            },
-          ]
-        : []),
-    ];
-    const totals = validateEntry(lines);
-
     const numero = await adminDb.runTransaction(async (tx) => {
-      // Lecturas primero (regla de Firestore): contador y stock actualizado.
+      // El borrador no mueve stock ni contabiliza: el stock se reserva al emitir y el
+      // asiento se hace cuando el SRI autoriza (src/lib/invoice-authorized.ts).
       const counter = await reserveCounter(tx, companyRef, INVOICE_DRAFT_COUNTER);
-      const freshProductSnaps = await Promise.all(productRefs.map(({ ref }) => tx.get(ref)));
-      freshProductSnaps.forEach((snap, index) => {
-        if (!snap.exists || numberValue(snap.data()?.cantidad) + 0.000001 < productRefs[index].quantity) {
-          throw new HttpError(`No hay stock suficiente para facturar ${productRefs[index].label}.`, 400, 'STOCK_INSUFICIENTE');
-        }
-      });
       const numero = formatInvoiceDraftNumber(counter.value, hoyEcuador().replace(/-/g, ''));
       counter.commit();
 
@@ -245,7 +194,8 @@ export async function POST(request: NextRequest) {
         ivaTotal,
         total,
         cobrosTotal: 0,
-        saldoPendiente: total,
+        // Sin cuenta por cobrar hasta que el SRI autorice.
+        saldoPendiente: 0,
         estado: 'Borrador',
         estadoPago: 'Pendiente',
         estadoSRI: 'No enviado',
@@ -253,8 +203,9 @@ export async function POST(request: NextRequest) {
         documentoFuentePathname: documentoFuente.pathname || null,
         documentoFuenteNombre: documentoFuente.nombre || null,
         documentoFuenteContentType: documentoFuente.contentType || null,
-        accountingStatus: 'contabilizado',
-        journalEntryId: entryRef.id,
+        accountingStatus: 'pendiente_autorizacion',
+        journalEntryId: null,
+        stockReservado: false,
         items: validItems.map((item: InvoiceLine) => ({
           productoId: item.productoId || null,
           codigo: item.codigo,
@@ -273,45 +224,6 @@ export async function POST(request: NextRequest) {
         updatedAt: FieldValue.serverTimestamp(),
       });
 
-      tx.set(entryRef, {
-        companyId,
-        date: fechaEmision,
-        description: `Factura a cliente ${cliente.nombre || ''} ${numero}`,
-        status: 'POSTED',
-        reference: {
-          module: 'facturacion',
-          operationId: invoiceRef.id,
-        },
-        ref: {
-          module: 'facturacion',
-          operationId: invoiceRef.id,
-        },
-        totals,
-        lineCount: lines.length,
-        isBalanced: true,
-        validationErrors: [],
-        createdBy: decoded.uid,
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-
-      for (const line of lines) {
-        tx.set(companyRef.collection('journal_lines').doc(), {
-          entryId: entryRef.id,
-          ...line,
-          detalle: `Factura ${numero}`,
-          createdAt: FieldValue.serverTimestamp(),
-        });
-      }
-
-      productRefs.forEach(({ ref, quantity }, index) => {
-        tx.update(ref, {
-          cantidad: numberValue(freshProductSnaps[index].data()?.cantidad) - quantity,
-          updated_at: new Date().toISOString(),
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-      });
-
       tx.set(auditRef, {
         userId: decoded.uid,
         userName: decoded.email || 'Usuario',
@@ -319,7 +231,7 @@ export async function POST(request: NextRequest) {
         userAvatar: '',
         action: 'CREAR',
         module: 'Facturacion',
-        description: `Creo factura ${numero} para ${cliente.nombre || 'cliente'} por ${total.toFixed(2)} con asiento ${entryRef.id}.`,
+        description: `Creo el borrador de factura ${numero} para ${cliente.nombre || 'cliente'} por ${total.toFixed(2)}.`,
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -330,7 +242,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       invoiceId: invoiceRef.id,
-      entryId: entryRef.id,
       numero,
     });
   } catch (error: any) {

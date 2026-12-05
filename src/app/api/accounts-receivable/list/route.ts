@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { invoiceHasReceivable } from '@/lib/invoice-status';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -33,7 +34,8 @@ export async function GET(request: NextRequest) {
       companyRef.collection('chart_of_accounts').orderBy('code').get(),
     ]);
 
-    const invoices = invoicesSnap.docs.map((docSnap) => {
+    // Cartera: solo facturas con cuenta por cobrar (los borradores no son deuda).
+    const invoices = invoicesSnap.docs.filter((docSnap) => invoiceHasReceivable(docSnap.data())).map((docSnap) => {
       const data = docSnap.data();
 
       return {

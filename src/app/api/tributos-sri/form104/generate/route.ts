@@ -1,6 +1,7 @@
 import { fechaDeValor } from '@/lib/fecha-ecuador';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
+import { invoiceHasTaxEffect } from '@/lib/invoice-status';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
@@ -619,16 +620,6 @@ async function createForm104Drafts(params: {
   }
 
   return entries;
-}
-
-/** ¿La factura tiene efecto tributario en el período? */
-function invoiceHasTaxEffect(data: Record<string, any>) {
-  const estadoSri = String(data.estadoSRI || '').toUpperCase();
-  if (estadoSri === 'AUTORIZADO') return true;
-  // Facturas de POS o preimpresas: no se envían al SRI.
-  const tipo = String(data.tipo || '').toUpperCase();
-  const origen = String(data.origen || '').toLowerCase();
-  return estadoSri === 'NO APLICA' || tipo === 'POS' || origen === 'pos' || origen === 'fisica';
 }
 
 export async function POST(request: NextRequest) {

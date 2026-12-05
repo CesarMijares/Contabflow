@@ -2,7 +2,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { sendToSri } from '@/lib/sri';
 import { ambienteDeClave } from '@/lib/sri-environment';
-import { sendInvoiceEmailSafely } from '@/lib/invoice-email';
+import { onInvoiceAuthorizedSafely, onInvoiceRejectedSafely } from '@/lib/invoice-authorized';
 import { onCreditNoteAuthorizedSafely } from '@/lib/credit-note-authorized';
 
 /**
@@ -233,10 +233,11 @@ export async function processSriRetryQueue({
         createdAt: FieldValue.serverTimestamp(),
       });
       if (esNota) await onCreditNoteAuthorizedSafely(companyId, invoiceId);
-      else await sendInvoiceEmailSafely(companyId, invoiceId);
+      else await onInvoiceAuthorizedSafely(companyId, invoiceId);
       record(companyId, invoiceId, 'autorizada', result.estado);
     } else if (!isRetryableSriState(result.estado)) {
       await clearSriRetry(companyId, invoiceId, collection);
+      if (!esNota) await onInvoiceRejectedSafely(companyId, invoiceId);
       await notifyCompany(
         companyId,
         `El SRI no autorizó la ${etiqueta} ${numero}`,

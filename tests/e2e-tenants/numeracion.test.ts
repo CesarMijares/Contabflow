@@ -62,37 +62,7 @@ test('empresa antigua sin contador: sigue después del mayor número existente',
   assert.equal(sufijo(r.json.numero), 91);
 });
 
-test('stock insuficiente detectado dentro de la transacción responde 400, no 500', async () => {
-  // Simula que otra venta descontó el stock justo después de la validación previa:
-  // el pedido pasa el primer control pero la transacción lo rechaza.
-  const ref = company().collection('productos').doc(A.ids.productos[0]);
-  await ref.set({ cantidad: 3 }, { merge: true });
-  const original = adminDb.runTransaction.bind(adminDb);
-  (adminDb as any).runTransaction = async (fn: any) => {
-    (adminDb as any).runTransaction = original;
-    await ref.set({ cantidad: 1 }, { merge: true });
-    return original(fn);
-  };
-  try {
-    const r = await call('facturacion/create', 'POST', { user: A.contador, body: facturaBody(2) });
-    assert.equal(r.status, 400, r.text);
-    assert.match(r.json.error, /stock suficiente/);
-  } finally {
-    (adminDb as any).runTransaction = original;
-  }
-});
-
-test('dos facturas a la vez no pueden vender el mismo stock', async () => {
-  await company().collection('productos').doc(A.ids.productos[0]).set({ cantidad: 3 }, { merge: true });
-  const [a, b] = await Promise.all([
-    call('facturacion/create', 'POST', { user: A.contador, body: facturaBody(2) }),
-    call('facturacion/create', 'POST', { user: A.contador, body: facturaBody(2) }),
-  ]);
-  const estados = [a.status, b.status].sort();
-  assert.deepEqual(estados, [200, 400], `${a.text} | ${b.text}`);
-  const stock = (await company().collection('productos').doc(A.ids.productos[0]).get()).data()?.cantidad;
-  assert.equal(stock, 1);
-});
+// La reserva de stock ahora ocurre al emitir: ver tests/e2e-tenants/emision-autorizacion.test.ts.
 
 test('tres notas de crédito a la vez reciben números distintos', async () => {
   // La nota de crédito siempre modifica una factura AUTORIZADA.

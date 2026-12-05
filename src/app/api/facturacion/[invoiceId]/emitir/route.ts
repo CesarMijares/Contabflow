@@ -1,10 +1,15 @@
 import { daysUntil } from '@/lib/certificate-expiry';
-import { sendInvoiceEmailSafely } from '@/lib/invoice-email';
+import {
+  assertSalesAccountsReady,
+  onInvoiceAuthorizedSafely,
+  onInvoiceRejectedSafely,
+  reserveInvoiceStockInTx,
+} from '@/lib/invoice-authorized';
 import { ambienteDeClave } from '@/lib/sri-environment';
 import { isRetryableSriState, syncSriRetryAfterEmission } from '@/lib/sri-retry-queue';
 import { NextRequest, NextResponse } from 'next/server';
 import { enforceRateLimit } from '@/lib/rate-limit';
-import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
+import { HttpError, accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { fechaEcuador, problemaFechaEmision } from '@/lib/fecha-ecuador';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -199,7 +204,9 @@ export async function POST(
         updatedAt: FieldValue.serverTimestamp(),
       });
       await syncSriRetryAfterEmission(companyId, invoiceId, reintento.estado);
-      const correoReintento = reintento.ok ? await sendInvoiceEmailSafely(companyId, invoiceId) : null;
+      const autorizacionReintento = reintento.ok ? await onInvoiceAuthorizedSafely(companyId, invoiceId) : null;
+      if (!reintento.ok && !isRetryableSriState(reintento.estado)) await onInvoiceRejectedSafely(companyId, invoiceId);
+      const correoReintento = autorizacionReintento?.correo ?? null;
       if (!reintento.ok) {
         return NextResponse.json(
           {
@@ -248,6 +255,10 @@ export async function POST(
       // Contraseña guardada en texto plano por una versión anterior: se cifra ahora.
       await firmaRef.update({ certificado_password: encryptSecret(certificatePassword) });
     }
+
+    // Las cuentas de ventas deben existir ANTES de enviar: una vez autorizada por el SRI
+    // la factura tiene que poder contabilizarse.
+    await assertSalesAccountsReady(companyId, Number(invoice.ivaTotal ?? 0));
 
     const nextSequence = Number(firma.secuencial_actual ?? 0) + 1;
     const sequential = String(nextSequence).padStart(9, '0');
@@ -309,10 +320,14 @@ export async function POST(
     // emisión tomó el mismo número mientras tanto, se cancela para no duplicarlo.
     await adminDb.runTransaction(async (transaction) => {
       const currentFirma = await transaction.get(firmaRef);
+      const currentInvoice = (await transaction.get(invoiceRef)).data() ?? invoice;
+      // Reserva del stock antes de enviar: si no alcanza, no se envía al SRI.
+      const stock = await reserveInvoiceStockInTx(transaction, companyRef, currentInvoice);
       const currentSequence = Number(currentFirma.data()?.secuencial_actual ?? 0);
       if (currentSequence + 1 !== nextSequence) {
         throw new Error('Se emitió otra factura al mismo tiempo. Vuelve a intentarlo.');
       }
+      stock.apply(invoiceRef);
       transaction.update(firmaRef, {
         secuencial_actual: nextSequence,
         updated_at: new Date().toISOString(),
@@ -345,7 +360,9 @@ export async function POST(
       updatedAt: FieldValue.serverTimestamp(),
     });
     await syncSriRetryAfterEmission(companyId, invoiceId, sriResult.estado);
-    const correo = sriResult.ok ? await sendInvoiceEmailSafely(companyId, invoiceId) : null;
+    const autorizacion = sriResult.ok ? await onInvoiceAuthorizedSafely(companyId, invoiceId) : null;
+    if (!sriResult.ok && !isRetryableSriState(sriResult.estado)) await onInvoiceRejectedSafely(companyId, invoiceId);
+    const correo = autorizacion?.correo ?? null;
 
     await createAuditRecordAdmin({
       companyId,
@@ -375,6 +392,7 @@ export async function POST(
       claveAcceso: accessKey,
       estadoSRI: sriResult.estado,
       correo,
+      contabilizada: autorizacion?.contabilidad.contabilizada ?? false,
       numeroAutorizacion: 'numeroAutorizacion' in sriResult ? sriResult.numeroAutorizacion ?? null : null,
       fechaAutorizacion: 'fechaAutorizacion' in sriResult ? sriResult.fechaAutorizacion ?? null : null,
       ...(diasFirma !== null && diasFirma <= 30
@@ -384,6 +402,9 @@ export async function POST(
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
+    if (error instanceof HttpError && error.status >= 400 && error.status < 500) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    }
     console.error('Error emitiendo factura al SRI:', error);
     return NextResponse.json(
       { error: safeErrorMessage(error, 'No se pudo emitir la factura al SRI.') },
