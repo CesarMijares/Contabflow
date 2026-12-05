@@ -1,6 +1,7 @@
 import {
   signCreditNoteXml,
   signDebitNoteXml,
+  signDeliveryGuideXml,
   signInvoiceXml,
   signWithholdingCertificateXml,
   UnsuportedPkcs12Error,
@@ -762,6 +763,129 @@ export const buildWithholdingXml = ({
 </comprobanteRetencion>`;
 };
 
+export type DeliveryGuideData = {
+  numero: string;
+  dirPartida: string;
+  transportista: { razonSocial: string; tipoIdentificacion: string; identificacion: string; placa: string };
+  /** AAAA-MM-DD; la fecha de inicio es también la de la clave de acceso. */
+  fechaIniTransporte: string;
+  fechaFinTransporte: string;
+  destinatario: {
+    identificacion: string;
+    razonSocial: string;
+    direccion: string;
+    motivoTraslado: string;
+    ruta?: string;
+    codEstabDestino?: string;
+    docSustento?: { numero: string; numeroAutorizacion: string; fechaEmision: string } | null;
+    detalles: { codigo?: string; descripcion: string; cantidad: number }[];
+  };
+};
+
+/** Tabla 6: tipo de identificación (RUC, cédula o pasaporte). */
+export const tipoIdentificacionPersona = (identificacion: string) => {
+  const id = String(identificacion || '').trim();
+  if (/^\d{13}$/.test(id)) return '04';
+  if (/^\d{10}$/.test(id)) return '05';
+  return '06';
+};
+
+/**
+ * Arma el XML de la guía de remisión (esquema guiaRemision V1.1.0): traslado de mercadería
+ * con su transportista y un destinatario, opcionalmente sustentado en una factura.
+ */
+export const buildDeliveryGuideXml = ({
+  company,
+  firma,
+  obligaciones,
+  guia,
+  accessKey,
+}: {
+  company: CompanyData;
+  firma: FirmaConfig;
+  obligaciones: Obligaciones;
+  guia: DeliveryGuideData;
+  accessKey: string;
+}) => {
+  const ambienteCode = firma.ambiente === 'produccion' ? '2' : '1';
+  const obligadoContabilidad = obligaciones.obligado_contabilidad ? 'SI' : 'NO';
+  const resolucionEspecial = String(obligaciones.contribuyente_especial_resolucion || '').trim();
+  const contribuyenteEspecial =
+    obligaciones.contribuyente_especial && /^[A-Za-z0-9]{3,13}$/.test(resolucionEspecial)
+      ? `\n    <contribuyenteEspecial>${resolucionEspecial}</contribuyenteEspecial>`
+      : '';
+  const resolucionAgente = String(obligaciones.agente_retencion_resolucion || '').trim();
+  const agente = /^\d{1,8}$/.test(resolucionAgente) ? `\n    <agenteRetencion>${resolucionAgente}</agenteRetencion>` : '';
+  const rimpe = leyendaRimpe(obligaciones);
+
+  const d = guia.destinatario;
+  const detalles = d.detalles.filter((x) => String(x.descripcion || '').trim() && Number(x.cantidad) > 0);
+  if (!detalles.length) throw new Error('La guía de remisión necesita al menos un producto con cantidad.');
+  if (guia.fechaFinTransporte < guia.fechaIniTransporte) throw new Error('La fecha de fin del transporte es anterior a la de inicio.');
+  const sustento = d.docSustento;
+  if (sustento && !/^\d{3}-\d{3}-\d{9}$/.test(sustento.numero)) {
+    throw new Error('La factura que sustenta la guía no tiene un número del SRI válido (001-001-000000001).');
+  }
+  const secuencial = (guia.numero.split('-').pop() ?? '').padStart(9, '0');
+  const t = guia.transportista;
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<guiaRemision id="comprobante" version="1.1.0">
+  <infoTributaria>
+    <ambiente>${ambienteCode}</ambiente>
+    <tipoEmision>1</tipoEmision>
+    <razonSocial>${text(company.name)}</razonSocial>
+    <nombreComercial>${text(firma.nombre_comercial || company.name)}</nombreComercial>
+    <ruc>${onlyDigits(company.ruc)}</ruc>
+    <claveAcceso>${accessKey}</claveAcceso>
+    <codDoc>06</codDoc>
+    <estab>${firma.codigo_establecimiento}</estab>
+    <ptoEmi>${firma.punto_emision}</ptoEmi>
+    <secuencial>${secuencial}</secuencial>
+    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${agente}${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
+  </infoTributaria>
+  <infoGuiaRemision>
+    <dirEstablecimiento>${text(firma.direccion_establecimiento)}</dirEstablecimiento>
+    <dirPartida>${text(guia.dirPartida)}</dirPartida>
+    <razonSocialTransportista>${text(t.razonSocial)}</razonSocialTransportista>
+    <tipoIdentificacionTransportista>${t.tipoIdentificacion}</tipoIdentificacionTransportista>
+    <rucTransportista>${text(t.identificacion, 20)}</rucTransportista>
+    <obligadoContabilidad>${obligadoContabilidad}</obligadoContabilidad>${contribuyenteEspecial}
+    <fechaIniTransporte>${formatDateSri(guia.fechaIniTransporte)}</fechaIniTransporte>
+    <fechaFinTransporte>${formatDateSri(guia.fechaFinTransporte)}</fechaFinTransporte>
+    <placa>${text(t.placa, 20)}</placa>
+  </infoGuiaRemision>
+  <destinatarios>
+    <destinatario>
+      <identificacionDestinatario>${text(d.identificacion, 20)}</identificacionDestinatario>
+      <razonSocialDestinatario>${text(d.razonSocial)}</razonSocialDestinatario>
+      <dirDestinatario>${text(d.direccion)}</dirDestinatario>
+      <motivoTraslado>${text(d.motivoTraslado)}</motivoTraslado>${
+        d.codEstabDestino ? `\n      <codEstabDestino>${d.codEstabDestino}</codEstabDestino>` : ''
+      }${d.ruta ? `\n      <ruta>${text(d.ruta)}</ruta>` : ''}${
+        sustento
+          ? `
+      <codDocSustento>01</codDocSustento>
+      <numDocSustento>${sustento.numero}</numDocSustento>
+      <numAutDocSustento>${onlyDigits(sustento.numeroAutorizacion)}</numAutDocSustento>
+      <fechaEmisionDocSustento>${formatDateSri(sustento.fechaEmision)}</fechaEmisionDocSustento>`
+          : ''
+      }
+      <detalles>${detalles
+        .map(
+          (x) => `
+        <detalle>${x.codigo ? `\n          <codigoInterno>${text(x.codigo, 25)}</codigoInterno>` : ''}
+          <descripcion>${text(x.descripcion)}</descripcion>
+          <cantidad>${Number(x.cantidad).toFixed(2)}</cantidad>
+        </detalle>`
+        )
+        .join('')}
+      </detalles>
+    </destinatario>
+  </destinatarios>
+</guiaRemision>`;
+};
+
 /**
  * Firma la factura con XAdES-BES (enveloped, RSA-SHA1, C14N), según la ficha técnica
  * de comprobantes electrónicos del SRI. Usa ec-sri-invoice-signer, que canonicaliza con
@@ -778,7 +902,7 @@ export const signXml = ({
   xml: string;
   p12: Buffer;
   password: string;
-  tipo?: 'factura' | 'notaCredito' | 'notaDebito' | 'retencion';
+  tipo?: 'factura' | 'notaCredito' | 'notaDebito' | 'retencion' | 'guiaRemision';
 }) => {
   try {
     const sign =
@@ -788,7 +912,9 @@ export const signXml = ({
           ? signDebitNoteXml
           : tipo === 'retencion'
             ? signWithholdingCertificateXml
-            : signInvoiceXml;
+            : tipo === 'guiaRemision'
+              ? signDeliveryGuideXml
+              : signInvoiceXml;
     return sign(xml, p12, { pkcs12Password: password });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
@@ -798,7 +924,13 @@ export const signXml = ({
     if (error instanceof XmlFormatError) {
       throw new Error(
         `El XML ${
-          { factura: 'de la factura', notaCredito: 'de la nota de crédito', notaDebito: 'de la nota de débito', retencion: 'del comprobante de retención' }[tipo]
+          {
+            factura: 'de la factura',
+            notaCredito: 'de la nota de crédito',
+            notaDebito: 'de la nota de débito',
+            retencion: 'del comprobante de retención',
+            guiaRemision: 'de la guía de remisión',
+          }[tipo]
         } no tiene un formato válido para firmarse.`
       );
     }

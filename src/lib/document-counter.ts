@@ -85,6 +85,16 @@ export function formatWithholdingNumber(value: number, year: string) {
   return `RET-${year}-${String(value).padStart(3, '0')}`;
 }
 
+export const DELIVERY_GUIDE_COUNTER: CounterSpec = {
+  key: 'guiasRemision',
+  collection: 'guiasRemision',
+  parseExisting: suffixNumber(/^GR-\d{4}-(\d+)$/),
+};
+
+export function formatDeliveryGuideNumber(value: number, year: string) {
+  return `GR-${year}-${String(value).padStart(3, '0')}`;
+}
+
 export function formatInvoiceDraftNumber(value: number, fechaYYYYMMDD: string) {
   return `FAC-${fechaYYYYMMDD}-${String(value).padStart(4, '0')}`;
 }

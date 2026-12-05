@@ -21,7 +21,7 @@ export type InvoiceEmailOptions = {
   uid?: string;
 };
 
-export type EmailDocCollection = 'facturas' | 'notasCredito' | 'notasDebito' | 'retenciones';
+export type EmailDocCollection = 'facturas' | 'notasCredito' | 'notasDebito' | 'retenciones' | 'guiasRemision';
 
 export async function sendInvoiceEmail(companyId: string, invoiceId: string, options: InvoiceEmailOptions = {}) {
   return sendDocumentEmail(companyId, 'facturas', invoiceId, options);
@@ -35,11 +35,12 @@ export async function sendDocumentEmail(
   { force = false, to, uid }: InvoiceEmailOptions = {}
 ): Promise<EmailResult> {
   const esRetencion = collection === 'retenciones';
+  const esGuia = collection === 'guiasRemision';
   const esNota = collection === 'notasCredito' || collection === 'notasDebito';
   const esDebito = collection === 'notasDebito';
-  const nombreDoc = esRetencion ? 'retención' : esDebito ? 'nota de débito' : esNota ? 'nota de crédito' : 'factura';
+  const nombreDoc = esGuia ? 'guía de remisión' : esRetencion ? 'retención' : esDebito ? 'nota de débito' : esNota ? 'nota de crédito' : 'factura';
   const NombreDoc = esRetencion ? 'Comprobante de retención' : nombreDoc.charAt(0).toUpperCase() + nombreDoc.slice(1);
-  const slug = esRetencion ? 'retencion' : esDebito ? 'nota-debito' : esNota ? 'nota-credito' : 'factura';
+  const slug = esGuia ? 'guia-remision' : esRetencion ? 'retencion' : esDebito ? 'nota-debito' : esNota ? 'nota-credito' : 'factura';
   const companyRef = adminDb.collection('companies').doc(companyId);
   const invoiceRef = companyRef.collection(collection).doc(invoiceId);
   const [invoiceSnap, firmaSnap, companySnap] = await Promise.all([
@@ -56,11 +57,17 @@ export async function sendDocumentEmail(
     return { status: 'skipped', reason: `La ${nombreDoc} ya se envió por correo.` };
   }
 
-  const destinatario = String(to || (esRetencion ? invoice.proveedorEmail : invoice.clienteEmail) || '').trim();
+  const destinatario = String(
+    to || (esRetencion ? invoice.proveedorEmail : esGuia ? invoice.destinatarioEmail : invoice.clienteEmail) || ''
+  ).trim();
   if (!isValidEmail(destinatario)) {
     const result: EmailResult = {
       status: 'skipped',
-      reason: esRetencion ? 'El proveedor no tiene un correo válido.' : 'El cliente no tiene un correo válido.',
+      reason: esRetencion
+        ? 'El proveedor no tiene un correo válido.'
+        : esGuia
+          ? 'El destinatario no tiene un correo válido.'
+          : 'El cliente no tiene un correo válido.',
     };
     await record(invoiceRef, result, destinatario, uid);
     return result;
@@ -73,7 +80,10 @@ export async function sendDocumentEmail(
   const emisor = ride.nombreComercial || ride.razonSocial || companySnap.data()?.name || 'Tu proveedor';
   const numero = ride.numero || String(invoice.numero || invoiceId);
   const sustento = ride.retenciones?.[0]?.numero || '';
-  const resumen = esRetencion
+  const sustentoGuia = ride.guia?.destinatarios[0]?.sustento?.numero;
+  const resumen = esGuia
+    ? `${emisor} te envía la guía de remisión electrónica ${numero} del traslado que inicia el ${ride.guia?.fechaIni ?? ''}${sustentoGuia ? ` (factura ${sustentoGuia})` : ''}. Está autorizada por el SRI.`
+    : esRetencion
     ? `${emisor} te envía el comprobante de retención electrónico ${numero} por USD ${ride.importeTotal} sobre tu factura ${sustento}. Está autorizado por el SRI.`
     : esNota
       ? `${emisor} te envía la ${nombreDoc} electrónica ${numero} por USD ${ride.importeTotal}, que modifica la factura ${ride.docModificado?.numero || ''}. Está autorizada por el SRI.`
@@ -95,7 +105,9 @@ export async function sendDocumentEmail(
     html: `<div style="font-family:Arial,Helvetica,sans-serif;color:#0f172a;font-size:14px;line-height:1.5">
 <p>Hola ${escapeHtml(ride.comprador.razonSocial)},</p>
 <p>${
-   esRetencion
+   esGuia
+     ? `<strong>${escapeHtml(emisor)}</strong> te envía la guía de remisión electrónica <strong>${escapeHtml(numero)}</strong> del traslado que inicia el ${escapeHtml(ride.guia?.fechaIni)}${sustentoGuia ? ` (factura ${escapeHtml(sustentoGuia)})` : ''}. Está autorizada por el SRI.`
+     : esRetencion
      ? `<strong>${escapeHtml(emisor)}</strong> te envía el comprobante de retención electrónico <strong>${escapeHtml(numero)}</strong> por <strong>USD ${escapeHtml(ride.importeTotal)}</strong> sobre tu factura ${escapeHtml(sustento)}. Está autorizado por el SRI.`
      : `<strong>${escapeHtml(emisor)}</strong> te envía la ${nombreDoc} electrónica <strong>${escapeHtml(numero)}</strong> por <strong>USD ${escapeHtml(ride.importeTotal)}</strong>${esNota ? `, que modifica la factura ${escapeHtml(ride.docModificado?.numero)}` : ''}. Está autorizada por el SRI.`
  }</p>
@@ -124,7 +136,7 @@ export async function sendDocumentEmail(
       userId: uid || 'sistema',
       userName: uid ? 'Usuario' : 'Envío automático',
       action: 'ENVIAR',
-      module: esRetencion ? 'Retenciones' : esDebito ? 'Notas de Débito' : esNota ? 'Notas de credito' : 'Facturación',
+      module: esGuia ? 'Guías de remisión' : esRetencion ? 'Retenciones' : esDebito ? 'Notas de Débito' : esNota ? 'Notas de credito' : 'Facturación',
       description: `Envió la ${nombreDoc} ${numero} por correo a ${destinatario}.`,
       createdAt: FieldValue.serverTimestamp(),
     });
@@ -169,6 +181,15 @@ export async function sendCreditNoteEmailSafely(companyId: string, notaId: strin
     return await sendDocumentEmail(companyId, 'notasCredito', notaId);
   } catch (error) {
     console.error('No se pudo enviar la nota de crédito por correo:', (error as Error).message);
+    return { status: 'error', error: (error as Error).message } as EmailResult;
+  }
+}
+
+export async function sendGuideEmailSafely(companyId: string, guiaId: string) {
+  try {
+    return await sendDocumentEmail(companyId, 'guiasRemision', guiaId);
+  } catch (error) {
+    console.error('No se pudo enviar la guía de remisión por correo:', (error as Error).message);
     return { status: 'error', error: (error as Error).message } as EmailResult;
   }
 }

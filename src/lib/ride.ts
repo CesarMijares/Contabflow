@@ -9,7 +9,7 @@ import { code128Widths } from '@/lib/code128';
 
 type Dict = Record<string, unknown>;
 
-export type RideTipo = 'factura' | 'notaCredito' | 'notaDebito' | 'retencion';
+export type RideTipo = 'factura' | 'notaCredito' | 'notaDebito' | 'retencion' | 'guiaRemision';
 
 export type RideFactura = {
   /** Tipo de comprobante (por omisión, factura). */
@@ -51,7 +51,86 @@ export type RideFactura = {
     porcentaje: string;
     valorRetenido: string;
   }[];
+  /** Solo guía de remisión: datos del traslado y destinatarios con sus productos. */
+  guia?: {
+    dirPartida: string;
+    transportista: { razonSocial: string; identificacion: string; placa: string };
+    fechaIni: string;
+    fechaFin: string;
+    destinatarios: {
+      razonSocial: string;
+      identificacion: string;
+      direccion: string;
+      motivo: string;
+      ruta: string;
+      codEstabDestino: string;
+      sustento: { numero: string; fechaEmision: string; autorizacion: string } | null;
+      detalles: { codigo: string; descripcion: string; cantidad: string }[];
+    }[];
+  };
 };
+
+/** Guía de remisión 1.1.0: traslado, transportista y destinatarios. */
+function parseGuia(gr: Dict, autorizacion: Dict): RideFactura {
+  const it = (gr.infoTributaria ?? {}) as Dict;
+  const inf = (gr.infoGuiaRemision ?? {}) as Dict;
+  const destinatarios = asArray(((gr.destinatarios ?? {}) as Dict).destinatario as Dict | Dict[]).map((d) => ({
+    razonSocial: str(d.razonSocialDestinatario),
+    identificacion: str(d.identificacionDestinatario),
+    direccion: str(d.dirDestinatario),
+    motivo: str(d.motivoTraslado),
+    ruta: str(d.ruta),
+    codEstabDestino: str(d.codEstabDestino),
+    sustento: str(d.numDocSustento)
+      ? { numero: str(d.numDocSustento), fechaEmision: str(d.fechaEmisionDocSustento), autorizacion: str(d.numAutDocSustento) }
+      : null,
+    detalles: asArray(((d.detalles ?? {}) as Dict).detalle as Dict | Dict[]).map((x) => ({
+      codigo: str(x.codigoInterno) || str(x.codigoAdicional),
+      descripcion: str(x.descripcion),
+      cantidad: str(x.cantidad),
+    })),
+  }));
+  const primero = destinatarios[0];
+  return {
+    tipo: 'guiaRemision',
+    razonSocial: str(it.razonSocial),
+    nombreComercial: str(it.nombreComercial),
+    ruc: str(it.ruc),
+    dirMatriz: str(it.dirMatriz),
+    dirEstablecimiento: str(inf.dirEstablecimiento),
+    obligadoContabilidad: str(inf.obligadoContabilidad) || 'NO',
+    contribuyenteEspecial: str(inf.contribuyenteEspecial),
+    contribuyenteRimpe: str(it.contribuyenteRimpe),
+    numero: `${str(it.estab)}-${str(it.ptoEmi)}-${str(it.secuencial)}`,
+    claveAcceso: str(it.claveAcceso),
+    ambiente: str(it.ambiente) === '2' ? 'PRODUCCIÓN' : 'PRUEBAS',
+    fechaEmision: str(inf.fechaIniTransporte),
+    comprador: { razonSocial: primero?.razonSocial ?? '', identificacion: primero?.identificacion ?? '', direccion: primero?.direccion ?? '' },
+    detalles: [],
+    totales: [],
+    totalSinImpuestos: '0.00',
+    totalDescuento: '0.00',
+    propina: '0.00',
+    importeTotal: '0.00',
+    pagos: [],
+    adicionales: asArray(((gr.infoAdicional ?? {}) as Dict).campoAdicional as Dict | Dict[]).map((c) => ({
+      nombre: str((c as Dict)['@_nombre']),
+      valor: str(c),
+    })),
+    autorizacion: {
+      numero: str(autorizacion.numeroAutorizacion) || str(it.claveAcceso),
+      fecha: str(autorizacion.fechaAutorizacion),
+      estado: str(autorizacion.estado),
+    },
+    guia: {
+      dirPartida: str(inf.dirPartida),
+      transportista: { razonSocial: str(inf.razonSocialTransportista), identificacion: str(inf.rucTransportista), placa: str(inf.placa) },
+      fechaIni: str(inf.fechaIniTransporte),
+      fechaFin: str(inf.fechaFinTransporte),
+      destinatarios,
+    },
+  };
+}
 
 const IMPUESTO_RETENIDO: Record<string, string> = { '1': 'RENTA', '2': 'IVA', '6': 'ISD' };
 const DOC_SUSTENTO: Record<string, string> = { '01': 'FACTURA', '03': 'LIQ. COMPRA', '04': 'NOTA CRÉDITO', '05': 'NOTA DÉBITO' };
@@ -134,6 +213,7 @@ export function parseRide(xml: string): RideFactura {
   }
   const doc = parser.parse(comprobanteXml) as Dict;
   if (doc.comprobanteRetencion) return parseRetencion(doc.comprobanteRetencion as Dict, autorizacion);
+  if (doc.guiaRemision) return parseGuia(doc.guiaRemision as Dict, autorizacion);
   const tipo = (doc.notaCredito ? 'notaCredito' : doc.notaDebito ? 'notaDebito' : 'factura') as Exclude<RideTipo, 'retencion'>;
   const factura = (doc.factura ?? doc.notaCredito ?? doc.notaDebito) as Dict | undefined;
   if (!factura) throw new Error('El XML no contiene una factura ni una nota de crédito o débito.');
@@ -337,7 +417,9 @@ export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): P
   const nombreDoc =
     r.tipo === 'retencion'
       ? 'Comprobante de retención'
-      : r.tipo === 'notaDebito'
+      : r.tipo === 'guiaRemision'
+        ? 'Guía de remisión'
+        : r.tipo === 'notaDebito'
         ? 'Nota de débito'
         : esNota
           ? 'Nota de crédito'
@@ -442,6 +524,10 @@ export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): P
 
   if (r.tipo === 'retencion') {
     drawRetencionBody({ pdf, page, f, r, y, ancho, nombreDoc });
+    return finish(pdf, f);
+  }
+  if (r.tipo === 'guiaRemision') {
+    drawGuiaBody({ pdf, page, f, r, y, ancho, nombreDoc });
     return finish(pdf, f);
   }
 
@@ -688,5 +774,107 @@ function drawRetencionBody({
       text(page, f.b, `${c.nombre}:`, M + 6, y - 24 - i * 11, 7.5);
       text(page, f.r, wrap(f.r, c.valor, 7.5, anchoIzq - 100)[0] ?? '', M + 90, y - 24 - i * 11, 7.5);
     });
+  }
+}
+
+/** Cuerpo de la guía de remisión: traslado, transportista y, por destinatario, sus productos. */
+function drawGuiaBody({
+  pdf,
+  page: primera,
+  f,
+  r,
+  y: yInicial,
+  ancho,
+  nombreDoc,
+}: {
+  pdf: PDFDocument;
+  page: PDFPage;
+  f: Fonts;
+  r: RideFactura;
+  y: number;
+  ancho: number;
+  nombreDoc: string;
+}) {
+  const g = r.guia!;
+  let page = primera;
+  let y = yInicial;
+  const nuevaPagina = () => {
+    page = pdf.addPage([A4.w, A4.h]);
+    y = A4.h - M;
+    text(page, f.r, `${nombreDoc} ${r.numero} (continuación)`, M, y - 10, 8, GRIS);
+    y -= 20;
+  };
+  const fila = (etiqueta: string, valor: string, x: number, yy: number, anchoValor: number) => {
+    text(page, f.b, etiqueta, x, yy, 8);
+    text(page, f.r, wrap(f.r, valor || '-', 8, anchoValor)[0] ?? '', x + 130, yy, 8);
+  };
+
+  // Traslado y transportista
+  box(page, M, y, ancho, 72);
+  fila('Punto de partida:', g.dirPartida, M + 8, y - 14, ancho - 150);
+  fila('Transportista:', g.transportista.razonSocial, M + 8, y - 27, ancho * 0.45);
+  text(page, f.b, 'Identificación:', M + ancho * 0.62, y - 27, 8);
+  text(page, f.r, g.transportista.identificacion, M + ancho * 0.62 + 62, y - 27, 8);
+  fila('Placa:', g.transportista.placa, M + 8, y - 40, ancho * 0.45);
+  fila('Inicio del transporte:', g.fechaIni, M + 8, y - 53, 120);
+  text(page, f.b, 'Fin del transporte:', M + ancho * 0.62, y - 53, 8);
+  text(page, f.r, g.fechaFin, M + ancho * 0.62 + 78, y - 53, 8);
+  y -= 72 + 8;
+
+  const cols = [
+    { t: 'Cantidad', w: 70, a: 'r' as const },
+    { t: 'Descripción', w: ancho - 70 - 110, a: 'l' as const },
+    { t: 'Código', w: 110, a: 'l' as const },
+  ];
+  for (const d of g.destinatarios) {
+    const filas = (d.sustento ? 2 : 0) + 4;
+    const alto = 12 + filas * 13;
+    if (y - alto - 40 < M + 30) nuevaPagina();
+    box(page, M, y, ancho, alto);
+    let yy = y - 14;
+    if (d.sustento) {
+      fila('Comprobante de venta:', `FACTURA ${d.sustento.numero}`, M + 8, yy, ancho * 0.4);
+      text(page, f.b, 'Fecha de emisión:', M + ancho * 0.62, yy, 8);
+      text(page, f.r, d.sustento.fechaEmision, M + ancho * 0.62 + 72, yy, 8);
+      yy -= 13;
+      fila('Número de autorización:', d.sustento.autorizacion, M + 8, yy, ancho - 150);
+      yy -= 13;
+    }
+    fila('Motivo del traslado:', d.motivo, M + 8, yy, ancho - 150);
+    yy -= 13;
+    fila('Destinatario:', d.razonSocial, M + 8, yy, ancho * 0.4);
+    text(page, f.b, 'Identificación:', M + ancho * 0.62, yy, 8);
+    text(page, f.r, d.identificacion, M + ancho * 0.62 + 62, yy, 8);
+    yy -= 13;
+    fila('Destino:', d.direccion, M + 8, yy, ancho - 150);
+    yy -= 13;
+    fila('Ruta:', [d.ruta, d.codEstabDestino ? `Establecimiento destino ${d.codEstabDestino}` : ''].filter(Boolean).join(' · '), M + 8, yy, ancho - 150);
+    y -= alto;
+
+    const cabecera = () => {
+      page.drawRectangle({ x: M, y: y - 16, width: ancho, height: 16, color: rgb(0.92, 0.92, 0.92), borderColor: LINEA, borderWidth: 0.6 });
+      let x = M;
+      for (const c of cols) {
+        if (c.a === 'l') text(page, f.b, c.t, x + 4, y - 11, 7.5);
+        else textRight(page, f.b, c.t, x + c.w - 4, y - 11, 7.5);
+        x += c.w;
+      }
+      y -= 16;
+    };
+    cabecera();
+    for (const item of d.detalles) {
+      const lineas = wrap(f.r, item.descripcion, 7.5, cols[1].w - 8);
+      const altoFila = Math.max(1, lineas.length) * 9.5 + 6;
+      if (y - altoFila < M + 30) {
+        nuevaPagina();
+        cabecera();
+      }
+      page.drawRectangle({ x: M, y: y - altoFila, width: ancho, height: altoFila, borderColor: LINEA, borderWidth: 0.4 });
+      textRight(page, f.r, item.cantidad, M + cols[0].w - 4, y - 11, 7.5);
+      lineas.forEach((linea, i) => text(page, f.r, linea, M + cols[0].w + 4, y - 11 - i * 9.5, 7.5));
+      text(page, f.r, item.codigo, M + cols[0].w + cols[1].w + 4, y - 11, 7.5);
+      y -= altoFila;
+    }
+    y -= 12;
   }
 }
