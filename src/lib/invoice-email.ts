@@ -21,7 +21,7 @@ export type InvoiceEmailOptions = {
   uid?: string;
 };
 
-export type EmailDocCollection = 'facturas' | 'notasCredito';
+export type EmailDocCollection = 'facturas' | 'notasCredito' | 'notasDebito';
 
 export async function sendInvoiceEmail(companyId: string, invoiceId: string, options: InvoiceEmailOptions = {}) {
   return sendDocumentEmail(companyId, 'facturas', invoiceId, options);
@@ -34,8 +34,11 @@ export async function sendDocumentEmail(
   invoiceId: string,
   { force = false, to, uid }: InvoiceEmailOptions = {}
 ): Promise<EmailResult> {
-  const esNota = collection === 'notasCredito';
-  const nombreDoc = esNota ? 'nota de crédito' : 'factura';
+  const esNota = collection !== 'facturas';
+  const esDebito = collection === 'notasDebito';
+  const nombreDoc = esDebito ? 'nota de débito' : esNota ? 'nota de crédito' : 'factura';
+  const NombreDoc = nombreDoc.charAt(0).toUpperCase() + nombreDoc.slice(1);
+  const slug = esDebito ? 'nota-debito' : esNota ? 'nota-credito' : 'factura';
   const companyRef = adminDb.collection('companies').doc(companyId);
   const invoiceRef = companyRef.collection(collection).doc(invoiceId);
   const [invoiceSnap, firmaSnap, companySnap] = await Promise.all([
@@ -44,7 +47,7 @@ export async function sendDocumentEmail(
     companyRef.get(),
   ]);
   const invoice = invoiceSnap.data();
-  if (!invoice) return { status: 'skipped', reason: esNota ? 'Nota de crédito no encontrada.' : 'Factura no encontrada.' };
+  if (!invoice) return { status: 'skipped', reason: `${NombreDoc} no encontrada.` };
   if (String(invoice.estadoSRI || '').toUpperCase() !== 'AUTORIZADO' || typeof invoice.xmlAutorizado !== 'string') {
     return { status: 'skipped', reason: `La ${nombreDoc} todavía no está autorizada por el SRI.` };
   }
@@ -68,12 +71,12 @@ export async function sendDocumentEmail(
 
   const result = await sendEmail({
     to: destinatario,
-    subject: `${esNota ? 'Nota de crédito' : 'Factura'} ${numero} de ${emisor}`,
+    subject: `${NombreDoc} ${numero} de ${emisor}`,
     text: [
       `Hola ${ride.comprador.razonSocial || ''},`,
       '',
       esNota
-        ? `${emisor} te envía la nota de crédito electrónica ${numero} por USD ${ride.importeTotal}, que modifica la factura ${ride.docModificado?.numero || ''}. Está autorizada por el SRI.`
+        ? `${emisor} te envía la ${nombreDoc} electrónica ${numero} por USD ${ride.importeTotal}, que modifica la factura ${ride.docModificado?.numero || ''}. Está autorizada por el SRI.`
         : `${emisor} te envía la factura electrónica ${numero} por USD ${ride.importeTotal}, autorizada por el SRI.`,
       `Número de autorización: ${ride.autorizacion.numero}`,
       '',
@@ -89,9 +92,9 @@ export async function sendDocumentEmail(
 <p style="font-size:12px;color:#64748b">Enviado con ContabFlow.</p>
 </div>`,
     attachments: [
-      { filename: `RIDE-${esNota ? 'nota-credito' : 'factura'}-${numero}.pdf`, content: pdf, contentType: 'application/pdf' },
+      { filename: `RIDE-${slug}-${numero}.pdf`, content: pdf, contentType: 'application/pdf' },
       {
-        filename: `${esNota ? 'nota-credito' : 'factura'}-${numero}.xml`,
+        filename: `${slug}-${numero}.xml`,
         content: Buffer.from(invoice.xmlAutorizado, 'utf8'),
         contentType: 'application/xml',
       },
@@ -99,7 +102,7 @@ export async function sendDocumentEmail(
     // Las respuestas del cliente van a la empresa emisora, no a ContabFlow.
     replyTo: [firma.email, companySnap.data()?.email].find(isValidEmail) as string | undefined,
     // Un mismo envío automático no se duplica si se reintenta; un reenvío manual es otro envío.
-    idempotencyKey: force ? undefined : `${esNota ? 'nota-credito' : 'factura'}-${companyId}-${invoiceId}`,
+    idempotencyKey: force ? undefined : `${slug}-${companyId}-${invoiceId}`,
   });
 
   await record(invoiceRef, result, destinatario, uid);
@@ -109,7 +112,7 @@ export async function sendDocumentEmail(
       userId: uid || 'sistema',
       userName: uid ? 'Usuario' : 'Envío automático',
       action: 'ENVIAR',
-      module: esNota ? 'Notas de credito' : 'Facturación',
+      module: esDebito ? 'Notas de Débito' : esNota ? 'Notas de credito' : 'Facturación',
       description: `Envió la ${nombreDoc} ${numero} por correo a ${destinatario}.`,
       createdAt: FieldValue.serverTimestamp(),
     });

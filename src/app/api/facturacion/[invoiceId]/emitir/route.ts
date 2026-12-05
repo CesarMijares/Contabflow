@@ -1,4 +1,5 @@
 import { daysUntil } from '@/lib/certificate-expiry';
+import { sriPayment } from '@/lib/invoice-payment';
 import {
   assertSalesAccountsReady,
   onInvoiceAuthorizedSafely,
@@ -297,6 +298,7 @@ export async function POST(
         ivaTotal: Number(invoice.ivaTotal ?? 0),
         total: Number(invoice.total ?? 0),
         formaPago: String(invoice.formaPago || ''),
+        pago: sriPayment(invoice.pago, String(invoice.formaPago || '')),
         items: invoice.items.map((item: Record<string, any>) => ({
           codigo: String(item.codigo || 'SIN-CODIGO'),
           descripcion: String(item.descripcion || ''),

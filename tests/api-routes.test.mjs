@@ -1325,8 +1325,22 @@ describe('production security and observability contracts', () => {
       'src/app/api/produccion/orders/create/route.ts',
     ];
 
+    // La lógica atómica puede vivir en una librería que la ruta importa (src/lib/*.ts).
+    const withImportedLibs = (source) =>
+      [source]
+        .concat(
+          [...source.matchAll(/from '@\/lib\/([\w-]+)'/g)].map((match) => {
+            try {
+              return readFileSync(`src/lib/${match[1]}.ts`, 'utf8');
+            } catch {
+              return '';
+            }
+          })
+        )
+        .join('\n');
+
     for (const route of transactionalRoutes) {
-      const source = readFileSync(route, 'utf8');
+      const source = withImportedLibs(readFileSync(route, 'utf8'));
       assert.match(source, /adminDb\.runTransaction|adminDb\.batch\(|tx\./, `${route} debe aplicar cambios atomicos.`);
       assert.match(source, /auditoria|createAuditRecordAdmin|auditRef/, `${route} debe dejar trazabilidad administrativa.`);
     }

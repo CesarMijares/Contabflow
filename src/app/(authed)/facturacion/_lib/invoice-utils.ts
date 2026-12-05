@@ -59,11 +59,14 @@ export type FacturaItem = {
   tarifaIva: number;
 };
 
-export const FORMAS_PAGO = [
-  'SIN UTILIZACION DEL SISTEMA FINANCIERO',
-  'CON UTILIZACION DEL SISTEMA FINANCIERO',
-  'OTROS CON UTILIZACION DE TERCEROS',
-] as const;
+/** Forma de pago elegida en el formulario (condición, medio y plazo). */
+export type PagoForm = {
+  condicion: 'contado' | 'credito';
+  medio: 'efectivo' | 'tarjeta_debito' | 'tarjeta_credito' | 'transferencia' | 'cheque';
+  plazoDias: number;
+};
+
+export const PAGO_INICIAL: PagoForm = { condicion: 'contado', medio: 'efectivo', plazoDias: 30 };
 
 export const EMPTY_ITEM = (): FacturaItem => ({
   id: crypto.randomUUID(),

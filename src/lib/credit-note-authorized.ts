@@ -1,6 +1,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { findSalesAccounts } from '@/lib/sales-accounts';
+import { invoiceBalanceCents } from '@/lib/invoice-status';
 import { sendCreditNoteEmailSafely } from '@/lib/invoice-email';
 
 /**
@@ -127,7 +128,7 @@ export async function postCreditNoteAccounting(companyId: string, notaId: string
     if (facturaRef && facturaSnap?.exists) {
       const factura = facturaSnap.data() ?? {};
       const acreditado = toCents(factura.notasCreditoTotal) + total;
-      const saldo = Math.max(toCents(factura.total) - toCents(factura.cobrosTotal) - acreditado, 0);
+      const saldo = invoiceBalanceCents(factura, { notasCredito: total });
       tx.update(facturaRef, {
         notasCreditoTotal: fromCents(acreditado),
         saldoPendiente: fromCents(saldo),

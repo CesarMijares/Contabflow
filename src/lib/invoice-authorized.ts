@@ -1,8 +1,11 @@
 import { FieldValue, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { HttpError } from '@/lib/http-error';
+import { invoiceBalanceCents } from '@/lib/invoice-status';
 import { findSalesAccounts } from '@/lib/sales-accounts';
 import { sendInvoiceEmailSafely } from '@/lib/invoice-email';
+import { collectionMethod, type InvoicePayment } from '@/lib/invoice-payment';
+import { registerInvoiceCollection } from '@/lib/receivable-collection';
 
 /**
  * Ciclo de la factura electrónica (opción "asiento al autorizarse"):
@@ -196,7 +199,7 @@ export async function postInvoiceAccounting(companyId: string, invoiceId: string
       });
     });
 
-    const saldo = Math.max(total - toCents(invoice.cobrosTotal) - toCents(invoice.notasCreditoTotal), 0);
+    const saldo = invoiceBalanceCents(invoice);
     tx.update(invoiceRef, {
       journalEntryId: entryRef.id,
       accountingStatus: 'contabilizado',
@@ -225,8 +228,44 @@ export async function onInvoiceAuthorizedSafely(companyId: string, invoiceId: st
       .set({ accountingStatus: 'error', accountingError: (error as Error).message.slice(0, 300) }, { merge: true })
       .catch(() => undefined);
   }
+  const cobro = contabilidad.contabilizada ? await registerCashSaleCollection(companyId, invoiceId) : null;
   const correo = await sendInvoiceEmailSafely(companyId, invoiceId);
-  return { contabilidad, correo };
+  return { contabilidad, cobro, correo };
+}
+
+/**
+ * Venta de contado: al autorizarse se registra el cobro por el total con el medio
+ * elegido (efectivo → Caja; tarjeta, transferencia o cheque → Bancos). Una sola vez.
+ * Nunca lanza: si falla, la factura queda por cobrar y se puede cobrar a mano.
+ */
+export async function registerCashSaleCollection(companyId: string, invoiceId: string) {
+  try {
+    const invoice = (await adminDb.collection('companies').doc(companyId).collection('facturas').doc(invoiceId).get()).data();
+    const pago = invoice?.pago as InvoicePayment | undefined;
+    if (!invoice || pago?.condicion !== 'contado' || invoice.cobroContadoRegistrado) return null;
+    const pendiente = Number(invoice.saldoPendiente) || 0;
+    if (pendiente <= 0) return null;
+    return await registerInvoiceCollection({
+      companyId,
+      facturaId: invoiceId,
+      amount: pendiente,
+      date: String(invoice.fechaEmision || '').slice(0, 10),
+      method: collectionMethod(pago.medio),
+      reference: 'Cobro de contado al autorizarse la factura',
+      uid: 'sistema',
+      origen: 'contado',
+    });
+  } catch (error) {
+    console.error('No se pudo registrar el cobro de contado:', (error as Error).message);
+    await adminDb
+      .collection('companies')
+      .doc(companyId)
+      .collection('facturas')
+      .doc(invoiceId)
+      .set({ cobroContadoError: (error as Error).message.slice(0, 300) }, { merge: true })
+      .catch(() => undefined);
+    return null;
+  }
 }
 
 /** Tras un rechazo definitivo del SRI: libera el stock. Nunca lanza. */
