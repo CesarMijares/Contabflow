@@ -35,6 +35,8 @@ const TARIFAS_IVA = [15, 0, 5, 8, 12, 13, 14];
 
 interface ItemNC {
   id: string;
+  /** Producto del inventario (si la línea se cargó de la factura). */
+  productoId?: string | null;
   codigo: string;
   descripcion: string;
   cantidad: number;
@@ -163,6 +165,7 @@ export default function NuevaNotaCreditoPage() {
       const lineas = ((result?.invoice?.items ?? []) as any[]).map((item, index) => {
         const linea: ItemNC = {
           id: `${Date.now()}-${index}`,
+          productoId: item.productoId ? String(item.productoId) : null,
           codigo: String(item.codigo || ''),
           descripcion: String(item.descripcion || ''),
           cantidad: Number(item.cantidad || 0),
@@ -278,6 +281,7 @@ export default function NuevaNotaCreditoPage() {
           concepto,
           motivo,
           items: items.map((i) => ({
+            productoId: i.productoId || null,
             codigo: i.codigo,
             descripcion: i.descripcion,
             cantidad: i.cantidad,
@@ -446,6 +450,13 @@ export default function NuevaNotaCreditoPage() {
                     Cargar líneas de la factura
                   </Button>
                 </div>
+              )}
+
+              {(motivo === 'devolucion' || motivo === 'anulacion') && (
+                <p className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
+                  Al autorizarse, las líneas que vienen de productos de la factura regresan al inventario. No se puede
+                  devolver más cantidad de la vendida.
+                </p>
               )}
 
               <div className="space-y-2">

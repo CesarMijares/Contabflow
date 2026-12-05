@@ -59,6 +59,8 @@ export type MonthlyIvaSummary = {
   notasDebitoEmitidas: number;
   notasDebitoRecibidas: number;
   facturasCount: number;
+  facturasNoAutorizadas?: number;
+  ventasNoAutorizadas?: number;
   comprasCount: number;
   notasCreditoCount: number;
   notasDebitoCount: number;

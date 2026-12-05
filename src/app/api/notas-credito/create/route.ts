@@ -7,6 +7,8 @@ import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import {
+  NC_MOTIVOS_CON_DEVOLUCION,
+  assertReturnQuantities,
   assertInvoiceCreditable,
   assertWithinInvoiceTotal,
   creditNoteMotivoSri,
@@ -66,6 +68,10 @@ export async function POST(request: NextRequest) {
       const factura = facturaSnap.data();
       assertInvoiceCreditable(factura);
       const acreditado = await creditedCents(tx, companyRef, facturaId);
+      const devuelveInventario = NC_MOTIVOS_CON_DEVOLUCION.includes(motivo);
+      if (devuelveInventario) {
+        await assertReturnQuantities(tx, companyRef, factura!, facturaId, items);
+      }
       const clienteSnap = factura!.clienteId
         ? await tx.get(companyRef.collection('clientes').doc(String(factura!.clienteId)))
         : null;
@@ -100,6 +106,9 @@ export async function POST(request: NextRequest) {
         concepto,
         motivoSri,
         items,
+        // En devolución/anulación, al autorizarse regresa al inventario lo devuelto.
+        devuelveInventario,
+        inventarioDevuelto: false,
         subtotal: totales.subtotal,
         descuentoTotal: totales.descuentoTotal,
         baseImponible: totales.subtotal,

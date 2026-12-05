@@ -7,6 +7,7 @@ import { sendCreditNoteEmailSafely } from '@/lib/invoice-email';
  * Lo que pasa cuando el SRI autoriza una nota de crédito:
  * 1. Asiento contable que reversa la venta: Debe Ventas e IVA en ventas, Haber Cuentas por cobrar.
  * 2. La factura modificada baja su saldo (notasCreditoTotal y saldoPendiente).
+ * 2b. En devolución o anulación, los productos devueltos regresan al inventario.
  * 3. Se envía al cliente el RIDE y el XML por correo.
  *
  * Es idempotente: si la nota ya tiene asiento, no se vuelve a contabilizar (la emisión y
@@ -48,6 +49,21 @@ export async function postCreditNoteAccounting(companyId: string, notaId: string
 
     const facturaRef = nota.facturaId ? companyRef.collection('facturas').doc(String(nota.facturaId)) : null;
     const facturaSnap = facturaRef ? await tx.get(facturaRef) : null;
+
+    // Devolución de mercadería: se suma al stock lo devuelto (una sola vez).
+    const devoluciones = new Map<string, number>();
+    if (nota.devuelveInventario && !nota.inventarioDevuelto) {
+      for (const item of Array.isArray(nota.items) ? nota.items : []) {
+        const id = String(item?.productoId || '').trim();
+        if (id) devoluciones.set(id, (devoluciones.get(id) ?? 0) + (Number(item?.cantidad) || 0));
+      }
+    }
+    const productos = await Promise.all(
+      Array.from(devoluciones.keys()).map(async (id) => {
+        const ref = companyRef.collection('productos').doc(id);
+        return { id, ref, snap: await tx.get(ref) };
+      })
+    );
 
     const total = toCents(nota.total);
     const base = toCents(nota.subtotal);
@@ -121,7 +137,26 @@ export async function postCreditNoteAccounting(companyId: string, notaId: string
       });
     }
 
+    for (const { id, ref, snap } of productos) {
+      // Si el producto se borró, no se recrea: la devolución queda anotada en la nota.
+      if (!snap.exists) continue;
+      tx.update(ref, {
+        cantidad: (Number(snap.data()?.cantidad) || 0) + (devoluciones.get(id) ?? 0),
+        updated_at: new Date().toISOString(),
+      });
+    }
+
     tx.update(notaRef, {
+      ...(devoluciones.size
+        ? {
+            inventarioDevuelto: true,
+            inventarioDevueltoDetalle: productos.map(({ id, snap }) => ({
+              productoId: id,
+              cantidad: devoluciones.get(id) ?? 0,
+              aplicado: snap.exists,
+            })),
+          }
+        : {}),
       journalEntryId: entryRef.id,
       accountingStatus: 'contabilizado',
       accountingError: FieldValue.delete(),
