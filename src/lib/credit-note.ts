@@ -25,6 +25,8 @@ export const IVA_TARIFAS_PERMITIDAS = [0, 5, 8, 12, 13, 14, 15];
 const NC_ESTADOS_SIN_EFECTO = ['DEVUELTA', 'NO AUTORIZADO', 'RECHAZADA', 'ANULADA'];
 
 export type CreditNoteLine = {
+  /** Producto del inventario (solo si la línea viene de la factura). */
+  productoId: string | null;
   codigo: string;
   descripcion: string;
   cantidad: number;
@@ -44,6 +46,7 @@ export function normalizeCreditNoteLines(raw: unknown): CreditNoteLine[] {
   const lines = items
     .map((item: any, index: number) => {
       const linea = {
+        productoId: clean(item?.productoId) || null,
         codigo: clean(item?.codigo) || `ITEM-${index + 1}`,
         descripcion: clean(item?.descripcion),
         cantidad: num(item?.cantidad),
@@ -78,6 +81,62 @@ export function creditNoteMotivoSri(motivoKey: string, concepto: string) {
 }
 
 export const SRI_NUMERO = /^\d{3}-\d{3}-\d{9}$/;
+
+/** Motivos en los que la mercadería regresa al inventario. */
+export const NC_MOTIVOS_CON_DEVOLUCION = ['devolucion', 'anulacion'];
+
+/**
+ * En una devolución, cada producto no puede devolverse en más cantidad de la que se
+ * vendió en la factura, descontando lo que ya devolvieron otras notas vigentes.
+ */
+export async function assertReturnQuantities(
+  tx: Transaction,
+  companyRef: DocumentReference,
+  factura: Record<string, any>,
+  facturaId: string,
+  lines: CreditNoteLine[],
+  exceptNotaId?: string
+) {
+  const vendido = new Map<string, { cantidad: number; nombre: string }>();
+  for (const item of Array.isArray(factura.items) ? factura.items : []) {
+    const id = clean(item?.productoId);
+    if (!id) continue;
+    const actual = vendido.get(id) ?? { cantidad: 0, nombre: clean(item?.descripcion) || id };
+    actual.cantidad += Number(item?.cantidad) || 0;
+    vendido.set(id, actual);
+  }
+  const otras = await tx.get(companyRef.collection('notasCredito').where('facturaId', '==', facturaId));
+  const devuelto = new Map<string, number>();
+  for (const doc of otras.docs) {
+    if (doc.id === exceptNotaId) continue;
+    const data = doc.data();
+    if (!data.devuelveInventario) continue;
+    if (NC_ESTADOS_SIN_EFECTO.includes(String(data.estadoSRI || '').toUpperCase())) continue;
+    for (const item of Array.isArray(data.items) ? data.items : []) {
+      const id = clean(item?.productoId);
+      if (id) devuelto.set(id, (devuelto.get(id) ?? 0) + (Number(item?.cantidad) || 0));
+    }
+  }
+  const pedido = new Map<string, number>();
+  for (const line of lines) {
+    if (!line.productoId) continue;
+    if (!vendido.has(line.productoId)) {
+      throw new HttpError(`El producto de la línea "${line.descripcion}" no está en la factura.`, 400, 'NC_PRODUCTO');
+    }
+    pedido.set(line.productoId, (pedido.get(line.productoId) ?? 0) + line.cantidad);
+  }
+  for (const [id, cantidad] of pedido) {
+    const { cantidad: vendida, nombre } = vendido.get(id)!;
+    const disponible = vendida - (devuelto.get(id) ?? 0);
+    if (cantidad > disponible + 1e-6) {
+      throw new HttpError(
+        `No puedes devolver ${cantidad} de "${nombre}": en la factura quedan ${Math.max(disponible, 0)} por devolver.`,
+        400,
+        'NC_DEVOLUCION_EXCEDE'
+      );
+    }
+  }
+}
 
 /** Revisa que la factura pueda ser modificada por una nota de crédito. */
 export function assertInvoiceCreditable(factura: Record<string, any> | undefined) {

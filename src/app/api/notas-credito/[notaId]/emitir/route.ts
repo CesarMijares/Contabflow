@@ -12,7 +12,7 @@ import { assertUsableCertificate, encryptSecret, readCertificatePassword, resolv
 import { readCertificate } from '@/lib/sri-certificate-store';
 import { ambienteDeClave, normalizeAmbiente } from '@/lib/sri-environment';
 import { isRetryableSriState, syncSriRetryAfterEmission } from '@/lib/sri-retry-queue';
-import { assertInvoiceCreditable, assertWithinInvoiceTotal, creditedCents } from '@/lib/credit-note';
+import { assertInvoiceCreditable, assertReturnQuantities, assertWithinInvoiceTotal, creditedCents } from '@/lib/credit-note';
 import { onCreditNoteAuthorizedSafely } from '@/lib/credit-note-authorized';
 
 type Params = { params: Promise<{ notaId: string }> };
@@ -173,6 +173,9 @@ export async function POST(request: NextRequest, { params }: Params) {
     await adminDb.runTransaction(async (tx) => {
       const firmaActual = await tx.get(firmaRef);
       const acreditado = await creditedCents(tx, companyRef, String(nota.facturaId), notaId);
+      if (nota.devuelveInventario) {
+        await assertReturnQuantities(tx, companyRef, factura, String(nota.facturaId), nota.items ?? [], notaId);
+      }
       const enCurso = Number(firmaActual.data()?.secuencial_nc_por_ambiente?.[ambiente] ?? 0) || 0;
       if (enCurso !== actualNc) {
         throw Object.assign(new Error('Se emitió otra nota de crédito al mismo tiempo. Vuelve a intentarlo.'), { status: 409 });

@@ -297,3 +297,52 @@ test('el formulario 104 declara solo las notas de crédito autorizadas', async (
   assert.equal(r.status, 200, r.text);
   assert.equal(r.json.summary.notasCreditoEmitidas, 20);
 });
+
+test('devolución: el stock vuelve al autorizarse, una sola vez y sin exceder lo vendido', async () => {
+  const f = (await factura().get()).data()!;
+  const item = f.items[0];
+  const productoRef = company().collection('productos').doc(String(item.productoId));
+  const stockAntes = Number((await productoRef.get()).data()!.cantidad);
+  const linea = (cantidad: number) => ({
+    items: [{ productoId: item.productoId, codigo: item.codigo, descripcion: item.descripcion, cantidad, precioUnitario: item.precioUnitario, descuento: 0, tarifaIva: 15 }],
+  });
+
+  const excede = await crear(0, linea(Number(item.cantidad) + 1));
+  assert.equal(excede.status, 400);
+  assert.match(excede.json.error, /No puedes devolver/);
+
+  const creada = await crear(0, linea(2));
+  assert.equal(creada.status, 200, creada.text);
+  // En borrador todavía no regresa nada.
+  assert.equal(Number((await productoRef.get()).data()!.cantidad), stockAntes);
+
+  const r = await emitir(creada.json.notaId);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(Number((await productoRef.get()).data()!.cantidad), stockAntes + 2);
+  const nota = (await company().collection('notasCredito').doc(creada.json.notaId).get()).data()!;
+  assert.equal(nota.inventarioDevuelto, true);
+
+  // Repetir la contabilización no vuelve a sumar.
+  await postCreditNoteAccounting(A.companyId, creada.json.notaId);
+  assert.equal(Number((await productoRef.get()).data()!.cantidad), stockAntes + 2);
+
+  // Lo ya devuelto cuenta para la siguiente devolución.
+  const resto = await crear(0, linea(Number(item.cantidad) - 1));
+  assert.equal(resto.status, 400);
+  assert.match(resto.json.error, new RegExp(`quedan ${Number(item.cantidad) - 2}`));
+});
+
+test('un descuento con productos de la factura no toca el inventario', async () => {
+  const f = (await factura().get()).data()!;
+  const item = f.items[0];
+  const productoRef = company().collection('productos').doc(String(item.productoId));
+  const stockAntes = Number((await productoRef.get()).data()!.cantidad);
+  const creada = await crear(0, {
+    motivo: 'descuento',
+    concepto: 'Descuento por pronto pago',
+    items: [{ productoId: item.productoId, codigo: item.codigo, descripcion: item.descripcion, cantidad: 1, precioUnitario: 1, descuento: 0, tarifaIva: 15 }],
+  });
+  assert.equal(creada.status, 200, creada.text);
+  await emitir(creada.json.notaId);
+  assert.equal(Number((await productoRef.get()).data()!.cantidad), stockAntes);
+});
