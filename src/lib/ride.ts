@@ -9,7 +9,7 @@ import { code128Widths } from '@/lib/code128';
 
 type Dict = Record<string, unknown>;
 
-export type RideTipo = 'factura' | 'notaCredito';
+export type RideTipo = 'factura' | 'notaCredito' | 'notaDebito';
 
 export type RideFactura = {
   /** Tipo de comprobante (por omisión, factura). */
@@ -58,23 +58,35 @@ export function parseRide(xml: string): RideFactura {
     comprobanteXml = str(autorizacion.comprobante);
   }
   const doc = parser.parse(comprobanteXml) as Dict;
-  const tipo: RideTipo = doc.notaCredito ? 'notaCredito' : 'factura';
-  const factura = (doc.factura ?? doc.notaCredito) as Dict | undefined;
-  if (!factura) throw new Error('El XML no contiene una factura ni una nota de crédito.');
+  const tipo: RideTipo = doc.notaCredito ? 'notaCredito' : doc.notaDebito ? 'notaDebito' : 'factura';
+  const factura = (doc.factura ?? doc.notaCredito ?? doc.notaDebito) as Dict | undefined;
+  if (!factura) throw new Error('El XML no contiene una factura ni una nota de crédito o débito.');
   const it = (factura.infoTributaria ?? {}) as Dict;
-  const inf = (tipo === 'notaCredito' ? factura.infoNotaCredito : factura.infoFactura) as Dict ?? {};
-  const detallesXml = asArray(((factura.detalles ?? {}) as Dict).detalle as Dict | Dict[]);
+  const inf =
+    ((tipo === 'notaCredito' ? factura.infoNotaCredito : tipo === 'notaDebito' ? factura.infoNotaDebito : factura.infoFactura) as Dict) ?? {};
+  // En la nota de débito, cada motivo (razón y valor) se muestra como una línea del detalle.
+  const detallesXml =
+    tipo === 'notaDebito'
+      ? asArray(((factura.motivos ?? {}) as Dict).motivo as Dict | Dict[]).map((m): Dict => ({
+          codigoPrincipal: '',
+          cantidad: '1.00',
+          descripcion: str(m.razon),
+          precioUnitario: str(m.valor),
+          descuento: '0.00',
+          precioTotalSinImpuesto: str(m.valor),
+        }))
+      : asArray(((factura.detalles ?? {}) as Dict).detalle as Dict | Dict[]);
 
   return {
     tipo,
-    ...(tipo === 'notaCredito'
+    ...(tipo !== 'factura'
       ? {
           docModificado: {
             tipo: str(inf.codDocModificado) === '01' ? 'FACTURA' : str(inf.codDocModificado),
             numero: str(inf.numDocModificado),
             fechaEmision: str(inf.fechaEmisionDocSustento),
           },
-          motivo: str(inf.motivo),
+          motivo: tipo === 'notaDebito' ? 'Ver los motivos en el detalle' : str(inf.motivo),
         }
       : {}),
     razonSocial: str(it.razonSocial),
@@ -102,7 +114,11 @@ export function parseRide(xml: string): RideFactura {
       descuento: str(d.descuento),
       total: str(d.precioTotalSinImpuesto),
     })),
-    totales: asArray(((inf.totalConImpuestos ?? {}) as Dict).totalImpuesto as Dict | Dict[]).map((t) => ({
+    totales: asArray(
+      (tipo === 'notaDebito'
+        ? ((inf.impuestos ?? {}) as Dict).impuesto
+        : ((inf.totalConImpuestos ?? {}) as Dict).totalImpuesto) as Dict | Dict[]
+    ).map((t) => ({
       codigoPorcentaje: str(t.codigoPorcentaje),
       // La nota de crédito no trae <tarifa> en los totales: se deduce del código.
       tarifa: str(t.tarifa) || TARIFA_POR_CODIGO[str(t.codigoPorcentaje)] || '0',
@@ -114,7 +130,7 @@ export function parseRide(xml: string): RideFactura {
       str(inf.totalDescuento) ||
       detallesXml.reduce((sum, d) => sum + (Number(str(d.descuento)) || 0), 0).toFixed(2),
     propina: str(inf.propina) || '0.00',
-    importeTotal: str(inf.importeTotal) || str(inf.valorModificacion),
+    importeTotal: str(inf.importeTotal) || str(inf.valorModificacion) || str(inf.valorTotal),
     pagos: asArray(((inf.pagos ?? {}) as Dict).pago as Dict | Dict[]).map((p) => ({
       formaPago: str(p.formaPago),
       total: str(p.total),
@@ -241,8 +257,8 @@ export const RIDE_LOGO_MAX = { w: 170, h: 60 };
 
 export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  const esNota = r.tipo === 'notaCredito';
-  const nombreDoc = esNota ? 'Nota de crédito' : 'Factura';
+  const esNota = r.tipo !== 'factura';
+  const nombreDoc = r.tipo === 'notaDebito' ? 'Nota de débito' : esNota ? 'Nota de crédito' : 'Factura';
   pdf.setTitle(`RIDE ${nombreDoc} ${r.numero}`);
   pdf.setAuthor(r.razonSocial);
   pdf.setProducer('ContabFlow');
@@ -306,7 +322,7 @@ export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): P
   let yd = y - 18;
   text(page, f.b, `R.U.C.: ${r.ruc}`, xDer + 8, yd, 10);
   yd -= 18;
-  text(page, f.b, esNota ? 'NOTA DE CRÉDITO' : 'FACTURA', xDer + 8, yd, 13);
+  text(page, f.b, nombreDoc.toUpperCase(), xDer + 8, yd, 13);
   yd -= 15;
   text(page, f.r, `No. ${r.numero}`, xDer + 8, yd, 10);
   yd -= 16;
@@ -460,8 +476,8 @@ export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): P
     });
     yl -= alto + 8;
   }
-  if (!esNota) {
-    // La nota de crédito no lleva forma de pago.
+  if (r.pagos.length || !esNota) {
+    // La nota de crédito no lleva forma de pago; la factura y la nota de débito sí.
     const altoPagos = 30 + Math.max(r.pagos.length, 1) * 11;
     box(page, M, yl, anchoIzq, altoPagos);
     text(page, f.b, 'Forma de pago', M + 6, yl - 12, 8);

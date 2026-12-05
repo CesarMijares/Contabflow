@@ -422,7 +422,12 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
       haystack.includes('emitida') ||
       salesDocumentKeys.has(documentKey);
 
-    if (isPurchaseDebitNote && !isSaleDebitNote) {
+    // Una nota de débito emitida a un cliente solo se declara si el SRI la autorizó.
+    // Las recibidas de proveedores (compras) no pasan por nuestra emisión.
+    const esCompra = isPurchaseDebitNote && !isSaleDebitNote;
+    if (!esCompra && String(data.estadoSRI || '').toUpperCase() !== 'AUTORIZADO') return;
+
+    if (esCompra) {
       summary.compras15 += bases.taxable;
       summary.compras0 += bases.zero;
       summary.notasDebitoRecibidas += bases.taxable;

@@ -23,3 +23,25 @@ export const invoiceHasTaxEffect = (data: InvoiceLike) =>
  * antiguo que se contabilizó al crearse (antes de este cambio).
  */
 export const invoiceHasReceivable = (data: InvoiceLike) => Boolean(data.journalEntryId) || isPosOrPhysical(data);
+
+const cents = (value: unknown) => Math.round((Number(value) || 0) * 100);
+
+/**
+ * Saldo que el cliente debe por la factura, en centavos:
+ * total + notas de débito autorizadas − cobros − notas de crédito autorizadas.
+ * Se puede pasar un cambio (otro cobro o nota) para calcular el saldo resultante.
+ */
+export const invoiceBalanceCents = (
+  invoice: InvoiceLike,
+  cambio: { cobros?: number; notasCredito?: number; notasDebito?: number } = {}
+) =>
+  Math.max(
+    cents(invoice.total) +
+      cents(invoice.notasDebitoTotal) +
+      (cambio.notasDebito ?? 0) -
+      cents(invoice.cobrosTotal) -
+      (cambio.cobros ?? 0) -
+      cents(invoice.notasCreditoTotal) -
+      (cambio.notasCredito ?? 0),
+    0
+  );

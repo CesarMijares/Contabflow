@@ -1,6 +1,7 @@
 import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
+import { invoiceBalanceCents } from '@/lib/invoice-status';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
@@ -107,7 +108,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     const nextCollected = Math.max(fromCents(toCents(currentCollected) - toCents(amount)), 0);
     // Las notas de crédito autorizadas siguen descontando del saldo.
     const nextBalance = Math.max(
-      fromCents(toCents(invoice.total) - toCents(nextCollected) - toCents(invoice.notasCreditoTotal)),
+      fromCents(invoiceBalanceCents({ ...invoice, cobrosTotal: nextCollected })),
       0
     );
 

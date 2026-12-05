@@ -4,6 +4,7 @@ import { sendToSri } from '@/lib/sri';
 import { ambienteDeClave } from '@/lib/sri-environment';
 import { onInvoiceAuthorizedSafely, onInvoiceRejectedSafely } from '@/lib/invoice-authorized';
 import { onCreditNoteAuthorizedSafely } from '@/lib/credit-note-authorized';
+import { onDebitNoteAuthorizedSafely } from '@/lib/debit-note-authorized';
 
 /**
  * Cola de reintentos de comprobantes (facturas y notas de crédito) que el SRI no
@@ -29,9 +30,14 @@ export const isRetryableSriState = (estado: unknown) =>
   RETRYABLE_SRI_STATES.includes(String(estado ?? '').toUpperCase());
 
 /** Subcolección de la empresa donde vive el comprobante. */
-export type SriDocCollection = 'facturas' | 'notasCredito';
+export type SriDocCollection = 'facturas' | 'notasCredito' | 'notasDebito';
 
-const DOC_LABEL: Record<SriDocCollection, string> = { facturas: 'factura', notasCredito: 'nota de crédito' };
+const DOC_LABEL: Record<SriDocCollection, string> = { facturas: 'factura', notasCredito: 'nota de crédito', notasDebito: 'nota de débito' };
+const DOC_MODULE: Record<SriDocCollection, { modulo: string; pantalla: string; href: string }> = {
+  facturas: { modulo: 'Facturación', pantalla: 'Facturación', href: '/facturacion' },
+  notasCredito: { modulo: 'Notas de credito', pantalla: 'Notas de crédito', href: '/notas-credito' },
+  notasDebito: { modulo: 'Notas de Débito', pantalla: 'Notas de débito', href: '/notas-debito' },
+};
 
 const queueId = (companyId: string, docId: string, collection: SriDocCollection = 'facturas') =>
   collection === 'facturas' ? `${companyId}__${docId}` : `${companyId}__${collection}__${docId}`;
@@ -170,10 +176,12 @@ export async function processSriRetryQueue({
 
     const companyId = String(claimed.companyId);
     const invoiceId = String(claimed.invoiceId);
-    const collection: SriDocCollection = claimed.collection === 'notasCredito' ? 'notasCredito' : 'facturas';
-    const esNota = collection === 'notasCredito';
+    const collection: SriDocCollection = ['notasCredito', 'notasDebito'].includes(claimed.collection)
+      ? claimed.collection
+      : 'facturas';
+    const esNota = collection !== 'facturas';
     const etiqueta = DOC_LABEL[collection];
-    const modulo = esNota ? 'Notas de credito' : 'Facturación';
+    const { modulo, pantalla, href } = DOC_MODULE[collection];
     const attempts = Number(claimed.attempts ?? 0) + 1;
     const companyRef = adminDb.collection('companies').doc(companyId);
     const invoiceRef = companyRef.collection(collection).doc(invoiceId);
@@ -212,7 +220,10 @@ export async function processSriRetryQueue({
     }
 
     await invoiceRef.update({
-      estado: result.ok ? (esNota ? 'emitida' : 'Emitida') : invoice.estado ?? (esNota ? 'borrador' : 'Borrador'),
+      // Las notas de crédito usan estados en minúscula; facturas y notas de débito, en mayúscula.
+      estado: result.ok
+        ? collection === 'notasCredito' ? 'emitida' : 'Emitida'
+        : invoice.estado ?? (collection === 'notasCredito' ? 'borrador' : 'Borrador'),
       estadoSRI: result.estado,
       sriMensajes: result.mensajes,
       numeroAutorizacion: 'numeroAutorizacion' in result ? result.numeroAutorizacion ?? null : null,
@@ -232,7 +243,8 @@ export async function processSriRetryQueue({
         description: `La ${etiqueta} ${numero} quedó AUTORIZADA en el reintento automático ${attempts}.`,
         createdAt: FieldValue.serverTimestamp(),
       });
-      if (esNota) await onCreditNoteAuthorizedSafely(companyId, invoiceId);
+      if (collection === 'notasCredito') await onCreditNoteAuthorizedSafely(companyId, invoiceId);
+      else if (collection === 'notasDebito') await onDebitNoteAuthorizedSafely(companyId, invoiceId);
       else await onInvoiceAuthorizedSafely(companyId, invoiceId);
       record(companyId, invoiceId, 'autorizada', result.estado);
     } else if (!isRetryableSriState(result.estado)) {
@@ -241,8 +253,8 @@ export async function processSriRetryQueue({
       await notifyCompany(
         companyId,
         `El SRI no autorizó la ${etiqueta} ${numero}`,
-        `Estado ${result.estado}. Revisa los mensajes del SRI en ${esNota ? 'Notas de crédito' : 'Facturación'} y corrige antes de volver a emitir.`,
-        esNota ? '/notas-credito' : '/facturacion'
+        `Estado ${result.estado}. Revisa los mensajes del SRI en ${pantalla} y corrige antes de volver a emitir.`,
+        href
       );
       record(companyId, invoiceId, 'rechazada', result.estado);
     } else if (attempts >= SRI_RETRY_BACKOFF_MINUTES.length) {
@@ -251,8 +263,8 @@ export async function processSriRetryQueue({
       await notifyCompany(
         companyId,
         `La ${etiqueta} ${numero} sigue sin respuesta del SRI`,
-        `Se intentó ${attempts} veces en unos dos días. Revísala en ${esNota ? 'Notas de crédito' : 'Facturación'} o consulta el comprobante en el portal del SRI.`,
-        esNota ? '/notas-credito' : '/facturacion'
+        `Se intentó ${attempts} veces en unos dos días. Revísala en ${pantalla} o consulta el comprobante en el portal del SRI.`,
+        href
       );
       record(companyId, invoiceId, 'agotada', result.estado);
     } else {
