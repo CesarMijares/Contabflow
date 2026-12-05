@@ -428,8 +428,8 @@ export default function FacturacionPage() {
         return;
       }
       toast({
-        title: 'Factura guardada y contabilizada',
-        description: `${result.numero} generó asiento automático ${result.entryId}. Queda como borrador: usa "Emitir SRI" para enviarla.`,
+        title: 'Borrador guardado',
+        description: `${result.numero}. Se contabiliza y descuenta del inventario cuando el SRI lo autorice: usa "Emitir SRI".`,
       });
       await loadData();
     } catch (error: any) {
@@ -473,6 +473,7 @@ export default function FacturacionPage() {
         title: 'Factura emitida',
         description:
           `Estado SRI: ${result.estadoSRI}.` +
+          (result.contabilizada ? ' Asiento y cuenta por cobrar registrados.' : '') +
           (result.correo?.status === 'sent'
             ? ' RIDE y XML enviados al cliente por correo.'
             : result.correo?.reason

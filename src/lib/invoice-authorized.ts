@@ -1,0 +1,239 @@
+import { FieldValue, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
+import { adminDb } from '@/lib/firebase-admin';
+import { HttpError } from '@/lib/http-error';
+import { findSalesAccounts } from '@/lib/sales-accounts';
+import { sendInvoiceEmailSafely } from '@/lib/invoice-email';
+
+/**
+ * Ciclo de la factura electrónica (opción "asiento al autorizarse"):
+ *
+ * 1. Borrador: sin asiento, sin mover stock, sin cuenta por cobrar (saldoPendiente 0).
+ * 2. Emitir: antes de enviar al SRI se RESERVA el stock (si no alcanza, no se envía).
+ * 3. Autorizada (al emitir o por la cola de reintentos): asiento Cuentas por cobrar /
+ *    Ventas / IVA y nace la cuenta por cobrar. Idempotente.
+ * 4. Rechazada (DEVUELTA, NO AUTORIZADO): el stock reservado vuelve al inventario.
+ *
+ * Borradores antiguos (creados antes de este cambio) ya tienen asiento y ya descontaron
+ * stock: se reconocen por journalEntryId y no se vuelven a contabilizar ni a descontar.
+ */
+
+const toCents = (value: unknown) => Math.round((Number(value) || 0) * 100);
+const fromCents = (cents: number) => cents / 100;
+
+type StockGroup = { productoId: string; cantidad: number; nombre: string };
+
+export function invoiceStockGroups(items: unknown): StockGroup[] {
+  const groups = new Map<string, StockGroup>();
+  for (const item of Array.isArray(items) ? items : []) {
+    const id = String((item as any)?.productoId || '').trim();
+    if (!id) continue;
+    const group = groups.get(id) ?? { productoId: id, cantidad: 0, nombre: String((item as any)?.descripcion || id) };
+    group.cantidad += Number((item as any)?.cantidad) || 0;
+    groups.set(id, group);
+  }
+  return Array.from(groups.values());
+}
+
+/** Factura antigua ya contabilizada y con stock descontado al crearse. */
+export const isLegacyPostedDraft = (invoice: Record<string, any>) => Boolean(invoice.journalEntryId) && !invoice.stockReservado;
+
+/**
+ * Dentro de la transacción de emisión: lee el stock y devuelve la función que lo
+ * descuenta. Debe llamarse ANTES de cualquier escritura (regla de Firestore).
+ * Lanza HttpError 400 si no alcanza: así no se envía al SRI una venta sin mercadería.
+ */
+export async function reserveInvoiceStockInTx(
+  tx: Transaction,
+  companyRef: DocumentReference,
+  invoice: Record<string, any>
+): Promise<{ apply: (invoiceRef: DocumentReference) => void }> {
+  if (invoice.stockReservado || isLegacyPostedDraft(invoice)) return { apply: () => undefined };
+  const groups = invoiceStockGroups(invoice.items);
+  const snaps = await Promise.all(groups.map((g) => tx.get(companyRef.collection('productos').doc(g.productoId))));
+  snaps.forEach((snap, index) => {
+    const group = groups[index];
+    if (!snap.exists) {
+      throw new HttpError(`El producto ${group.nombre} ya no existe en el inventario.`, 400, 'STOCK_PRODUCTO');
+    }
+    if ((Number(snap.data()?.cantidad) || 0) + 1e-6 < group.cantidad) {
+      throw new HttpError(`No hay stock suficiente para emitir ${group.nombre}.`, 400, 'STOCK_INSUFICIENTE');
+    }
+  });
+  return {
+    apply: (invoiceRef) => {
+      snaps.forEach((snap, index) => {
+        tx.update(snap.ref, {
+          cantidad: (Number(snap.data()?.cantidad) || 0) - groups[index].cantidad,
+          updated_at: new Date().toISOString(),
+        });
+      });
+      tx.update(invoiceRef, { stockReservado: true, stockReservadoAt: new Date().toISOString() });
+    },
+  };
+}
+
+/** El SRI rechazó la factura: devuelve el stock reservado (una sola vez). */
+export async function releaseInvoiceStock(companyId: string, invoiceId: string) {
+  const companyRef = adminDb.collection('companies').doc(companyId);
+  const invoiceRef = companyRef.collection('facturas').doc(invoiceId);
+  await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(invoiceRef);
+    const invoice = snap.data();
+    if (!invoice?.stockReservado || invoice.journalEntryId) return;
+    const groups = invoiceStockGroups(invoice.items);
+    const productos = await Promise.all(groups.map((g) => tx.get(companyRef.collection('productos').doc(g.productoId))));
+    productos.forEach((producto, index) => {
+      if (!producto.exists) return;
+      tx.update(producto.ref, {
+        cantidad: (Number(producto.data()?.cantidad) || 0) + groups[index].cantidad,
+        updated_at: new Date().toISOString(),
+      });
+    });
+    tx.update(invoiceRef, { stockReservado: false, stockLiberadoAt: new Date().toISOString() });
+  });
+}
+
+/** Revisa que existan las cuentas antes de enviar al SRI (después ya no se puede frenar). */
+export async function assertSalesAccountsReady(companyId: string, ivaTotal: number) {
+  const accounts = await findSalesAccounts(companyId);
+  if (!accounts.receivable || !accounts.sales || (toCents(ivaTotal) > 0 && !accounts.iva)) {
+    throw new HttpError('Faltan cuentas contables para Cuentas por Cobrar, Ventas o IVA en ventas.', 400, 'CUENTAS_VENTAS');
+  }
+  return accounts;
+}
+
+/**
+ * Asiento de la factura autorizada y alta de la cuenta por cobrar. Idempotente.
+ * Si la factura no reservó stock (p. ej. autorizada sin pasar por "Emitir"), lo
+ * descuenta aquí aunque quede negativo: el SRI ya la autorizó.
+ */
+export async function postInvoiceAccounting(companyId: string, invoiceId: string) {
+  const companyRef = adminDb.collection('companies').doc(companyId);
+  const invoiceRef = companyRef.collection('facturas').doc(invoiceId);
+  const previa = (await invoiceRef.get()).data();
+  if (!previa) return { contabilizada: false, motivo: 'Factura no encontrada.' };
+  if (previa.journalEntryId) return { contabilizada: true, journalEntryId: previa.journalEntryId as string };
+
+  const accounts = await findSalesAccounts(companyId);
+  const entryRef = companyRef.collection('journal_entries').doc();
+  return adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(invoiceRef);
+    const invoice = snap.data();
+    if (!invoice) return { contabilizada: false, motivo: 'Factura no encontrada.' };
+    if (invoice.journalEntryId) return { contabilizada: true, journalEntryId: invoice.journalEntryId as string };
+
+    const groups = invoice.stockReservado ? [] : invoiceStockGroups(invoice.items);
+    const productos = await Promise.all(groups.map((g) => tx.get(companyRef.collection('productos').doc(g.productoId))));
+
+    const total = toCents(invoice.total);
+    const base = toCents(invoice.subtotal);
+    const iva = toCents(invoice.ivaTotal);
+    if (!accounts.receivable || !accounts.sales || (iva > 0 && !accounts.iva)) {
+      tx.update(invoiceRef, {
+        accountingStatus: 'error',
+        accountingError: 'Faltan cuentas contables para Cuentas por Cobrar, Ventas o IVA en ventas.',
+      });
+      return { contabilizada: false, motivo: 'Faltan cuentas contables de ventas.' };
+    }
+    if (base + iva !== total) throw new Error(`El asiento de la factura ${invoice.numero} está descuadrado.`);
+
+    const lines = [
+      {
+        accountId: accounts.receivable.id,
+        accountCode: accounts.receivable.code || accounts.receivable.id,
+        accountName: accounts.receivable.name || 'Cuentas por Cobrar',
+        debe: fromCents(total),
+        haber: 0,
+      },
+      {
+        accountId: accounts.sales.id,
+        accountCode: accounts.sales.code || accounts.sales.id,
+        accountName: accounts.sales.name || 'Ventas',
+        debe: 0,
+        haber: fromCents(base),
+      },
+      ...(iva > 0 && accounts.iva
+        ? [
+            {
+              accountId: accounts.iva.id,
+              accountCode: accounts.iva.code || accounts.iva.id,
+              accountName: accounts.iva.name || 'IVA en ventas',
+              debe: 0,
+              haber: fromCents(iva),
+            },
+          ]
+        : []),
+    ];
+
+    tx.set(entryRef, {
+      companyId,
+      date: invoice.fechaEmision,
+      description: `Factura a cliente ${invoice.clienteNombre || ''} ${invoice.numero}`,
+      status: 'POSTED',
+      reference: { module: 'facturacion', operationId: invoiceId },
+      ref: { module: 'facturacion', operationId: invoiceId },
+      totals: { debe: fromCents(total), haber: fromCents(total) },
+      lineCount: lines.length,
+      isBalanced: true,
+      validationErrors: [],
+      createdBy: 'sistema',
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    for (const line of lines) {
+      tx.set(companyRef.collection('journal_lines').doc(), {
+        entryId: entryRef.id,
+        ...line,
+        detalle: `Factura ${invoice.numero}`,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    }
+    productos.forEach((producto, index) => {
+      if (!producto.exists) return;
+      tx.update(producto.ref, {
+        cantidad: (Number(producto.data()?.cantidad) || 0) - groups[index].cantidad,
+        updated_at: new Date().toISOString(),
+      });
+    });
+
+    const saldo = Math.max(total - toCents(invoice.cobrosTotal) - toCents(invoice.notasCreditoTotal), 0);
+    tx.update(invoiceRef, {
+      journalEntryId: entryRef.id,
+      accountingStatus: 'contabilizado',
+      accountingError: FieldValue.delete(),
+      ...(groups.length ? { stockReservado: true } : {}),
+      saldoPendiente: fromCents(saldo),
+      estadoPago: saldo <= 1 ? 'Pagada' : 'Pendiente',
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return { contabilizada: true, journalEntryId: entryRef.id };
+  });
+}
+
+/** Tras la autorización (emisión o reintento): asiento y correo. Nunca lanza. */
+export async function onInvoiceAuthorizedSafely(companyId: string, invoiceId: string) {
+  let contabilidad: { contabilizada: boolean; journalEntryId?: string; motivo?: string } = { contabilizada: false };
+  try {
+    contabilidad = await postInvoiceAccounting(companyId, invoiceId);
+  } catch (error) {
+    console.error('No se pudo contabilizar la factura autorizada:', (error as Error).message);
+    await adminDb
+      .collection('companies')
+      .doc(companyId)
+      .collection('facturas')
+      .doc(invoiceId)
+      .set({ accountingStatus: 'error', accountingError: (error as Error).message.slice(0, 300) }, { merge: true })
+      .catch(() => undefined);
+  }
+  const correo = await sendInvoiceEmailSafely(companyId, invoiceId);
+  return { contabilidad, correo };
+}
+
+/** Tras un rechazo definitivo del SRI: libera el stock. Nunca lanza. */
+export async function onInvoiceRejectedSafely(companyId: string, invoiceId: string) {
+  try {
+    await releaseInvoiceStock(companyId, invoiceId);
+  } catch (error) {
+    console.error('No se pudo liberar el stock de la factura rechazada:', (error as Error).message);
+  }
+}

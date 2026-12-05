@@ -1,6 +1,7 @@
 import { fechaDeValor } from '@/lib/fecha-ecuador';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
+import { invoiceHasTaxEffect } from '@/lib/invoice-status';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 
@@ -167,6 +168,8 @@ export async function POST(request: NextRequest) {
       const data = item.data();
       if (!isDateInPeriod(data.fechaEmision ?? data.fecha ?? data.createdAt, year, monthNumber)) return;
       if (isCancelledDocument(data)) return;
+      // Como en el 104: solo ventas autorizadas por el SRI o de POS/físicas.
+      if (!invoiceHasTaxEffect(data)) return;
 
       const bases = splitBases(data);
       rows.push({

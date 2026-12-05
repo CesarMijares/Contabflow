@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { invoiceHasReceivable } from '@/lib/invoice-status';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -110,6 +111,14 @@ export async function POST(request: NextRequest) {
     const status = normalize(`${invoice.estado || ''} ${invoice.estadoPago || ''} ${invoice.estadoSRI || ''}`);
     if (status.includes('anulad')) {
       return NextResponse.json({ error: 'No se puede cobrar una factura anulada.' }, { status: 400 });
+    }
+    // Solo existe la cuenta por cobrar cuando la factura está contabilizada
+    // (autorizada por el SRI, de POS, o un borrador antiguo ya contabilizado).
+    if (!invoiceHasReceivable(invoice)) {
+      return NextResponse.json(
+        { error: 'La factura todavía no está autorizada por el SRI: emítela antes de registrar cobros.' },
+        { status: 400 }
+      );
     }
 
     const balance =
