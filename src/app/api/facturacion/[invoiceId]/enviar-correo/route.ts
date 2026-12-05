@@ -33,10 +33,16 @@ export async function POST(request: NextRequest, { params }: Params) {
 
     const result = await sendInvoiceEmail(companyId, invoiceId, { force: true, to: to || undefined, uid: decoded.uid });
     if (result.status === 'sent') return NextResponse.json({ success: true, id: result.id });
-    return NextResponse.json(
-      { error: result.status === 'error' ? 'El proveedor de correo no aceptó el envío. Intenta de nuevo en unos minutos.' : result.reason },
-      { status: result.status === 'error' ? 502 : 400 }
-    );
+    if (result.status === 'error') {
+      // El mensaje de Resend explica la causa (dominio sin verificar, remitente inválido…);
+      // no contiene secretos, así que se muestra para poder corregir la configuración.
+      console.warn('Correo de factura rechazado:', result.error);
+      return NextResponse.json(
+        { error: `El proveedor de correo no aceptó el envío. ${result.error}` },
+        { status: 502 }
+      );
+    }
+    return NextResponse.json({ error: result.reason }, { status: 400 });
   } catch (error) {
     const denied = accessDeniedResponse(error);
     if (denied) return denied;

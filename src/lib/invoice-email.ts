@@ -87,6 +87,7 @@ export async function sendInvoiceEmail(
   });
 
   await record(invoiceRef, result, destinatario, uid);
+  if (result.status === 'error') console.warn('Correo de factura rechazado:', result.error);
   if (result.status === 'sent') {
     await companyRef.collection('auditoria').add({
       userId: uid || 'sistema',
