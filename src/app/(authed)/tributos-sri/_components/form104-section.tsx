@@ -124,6 +124,12 @@ export function Form104Section({
                     ? 'Calculando compras, facturas y notas de credito...'
                     : `${monthlyIvaSummary.facturasCount} facturas, ${monthlyIvaSummary.comprasCount} compras y ${monthlyIvaSummary.notasCreditoCount} notas de credito cargadas.`}
                 </p>
+                {!loading104Data && (monthlyIvaSummary.facturasNoAutorizadas ?? 0) > 0 && (
+                  <p className="mt-1 text-amber-800">
+                    No se declaran {monthlyIvaSummary.facturasNoAutorizadas} factura(s) del mes sin autorizar por el SRI
+                    (base USD {(monthlyIvaSummary.ventasNoAutorizadas ?? 0).toFixed(2)}): emítelas en Facturación si corresponden a este período.
+                  </p>
+                )}
               </div>
               <Button
                 type="button"

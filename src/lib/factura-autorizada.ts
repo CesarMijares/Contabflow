@@ -11,11 +11,17 @@ export class HttpError extends Error {
 }
 
 /**
- * Devuelve el XML autorizado de una factura para el RIDE o la descarga.
+ * Devuelve el XML autorizado de una factura o nota de crédito para el RIDE o la descarga.
  * Si la factura se autorizó antes de que ContabFlow lo guardara, lo consulta al SRI
  * con la clave de acceso y lo guarda para la próxima vez.
  */
-export async function obtenerXmlAutorizado(request: NextRequest, invoiceId: string) {
+export async function obtenerXmlAutorizado(
+  request: NextRequest,
+  invoiceId: string,
+  collection: 'facturas' | 'notasCredito' = 'facturas'
+) {
+  const esNota = collection === 'notasCredito';
+  const etiqueta = esNota ? 'nota de crédito' : 'factura';
   const authHeader = request.headers.get('authorization');
   if (!authHeader?.startsWith('Bearer ')) throw new HttpError('No autorizado.', 401);
   const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
@@ -23,22 +29,27 @@ export async function obtenerXmlAutorizado(request: NextRequest, invoiceId: stri
   const companyId = String(request.nextUrl.searchParams.get('companyId') || '').trim();
   if (!companyId || !invoiceId) throw new HttpError('companyId e invoiceId son obligatorios.', 400);
 
-  await requireCompanyRole(companyId, decoded.uid, ['owner', 'admin', 'accountant', 'contador'], 'Tu rol no permite consultar facturas.');
-  await requireCompanyPlan(companyId, 'basic', 'Facturacion', 'descargar comprobantes');
+  await requireCompanyRole(
+    companyId,
+    decoded.uid,
+    ['owner', 'admin', 'accountant', 'contador'],
+    esNota ? 'Tu rol no permite consultar notas de credito.' : 'Tu rol no permite consultar facturas.'
+  );
+  await requireCompanyPlan(companyId, 'basic', esNota ? 'Notas de credito' : 'Facturacion', 'descargar comprobantes');
 
   const companyRef = adminDb.collection('companies').doc(companyId);
-  const invoiceRef = companyRef.collection('facturas').doc(invoiceId);
+  const invoiceRef = companyRef.collection(collection).doc(invoiceId);
   const snap = await invoiceRef.get();
-  if (!snap.exists) throw new HttpError('Factura no encontrada.', 404);
+  if (!snap.exists) throw new HttpError(esNota ? 'Nota de crédito no encontrada.' : 'Factura no encontrada.', 404);
   const invoice = snap.data() ?? {};
 
   if (String(invoice.estadoSRI || '').toUpperCase() !== 'AUTORIZADO') {
-    throw new HttpError('La factura todavía no está autorizada por el SRI.', 409);
+    throw new HttpError(`La ${etiqueta} todavía no está autorizada por el SRI.`, 409);
   }
 
   let xml = typeof invoice.xmlAutorizado === 'string' ? invoice.xmlAutorizado : '';
   if (!xml) {
-    if (!invoice.claveAcceso) throw new HttpError('La factura no tiene clave de acceso.', 409);
+    if (!invoice.claveAcceso) throw new HttpError(`La ${etiqueta} no tiene clave de acceso.`, 409);
     // El dígito 24 de la clave de acceso indica el ambiente (1 pruebas, 2 producción).
     const ambiente = String(invoice.claveAcceso).charAt(23) === '2' ? 'produccion' : 'pruebas';
     const resultado = await consultarAutorizacion({ accessKey: String(invoice.claveAcceso), environment: ambiente, intentos: 1 });

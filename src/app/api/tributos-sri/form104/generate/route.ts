@@ -34,6 +34,9 @@ type MonthlyIvaSummary = {
   notasDebitoEmitidas: number;
   notasDebitoRecibidas: number;
   facturasCount: number;
+  /** Facturas del período que NO se declaran: borradores, pendientes o rechazadas por el SRI. */
+  facturasNoAutorizadas: number;
+  ventasNoAutorizadas: number;
   comprasCount: number;
   notasCreditoCount: number;
   notasDebitoCount: number;
@@ -209,6 +212,8 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
     notasDebitoEmitidas: 0,
     notasDebitoRecibidas: 0,
     facturasCount: 0,
+    facturasNoAutorizadas: 0,
+    ventasNoAutorizadas: 0,
     comprasCount: 0,
     notasCreditoCount: 0,
     notasDebitoCount: 0,
@@ -280,6 +285,15 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
 
     if (!isDateInPeriod(data.fechaEmision ?? data.fecha ?? data.createdAt, year, monthNumber)) return;
 
+    // Solo se declaran las ventas con validez tributaria: facturas electrónicas AUTORIZADAS
+    // por el SRI y facturas físicas o de POS (que no pasan por el SRI). Un borrador, una
+    // factura pendiente o una rechazada no se declara; se informa aparte.
+    if (!invoiceHasTaxEffect(data)) {
+      summary.facturasNoAutorizadas += 1;
+      summary.ventasNoAutorizadas = money(summary.ventasNoAutorizadas + numberValue(data.subtotal));
+      return;
+    }
+
     const bases = splitTaxableAndZeroBases(data, tarifaIva);
     const ivaDocumento = numberValue(data.iva ?? data.ivaTotal);
     summary.ventas15 += bases.taxable;
@@ -318,6 +332,12 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
     const data = item.data();
     if (!isDateInPeriod(data.fecha ?? data.createdAt, year, monthNumber)) return;
     if (isCancelledDocument(data)) return;
+    // Solo cuentan las notas de crédito con efecto tributario: las autorizadas por el SRI
+    // (o las antiguas marcadas como emitidas antes de la emisión electrónica). Un borrador
+    // o una nota rechazada no se declara.
+    const estadoSri = String(data.estadoSRI || '').toUpperCase();
+    const vigente = estadoSri === 'AUTORIZADO' || (!data.claveAcceso && !data.facturaId && data.estado === 'emitida');
+    if (!vigente) return;
 
     const bases = splitTaxableAndZeroBases(data, tarifaIva);
     const haystack = normalize(
@@ -599,6 +619,16 @@ async function createForm104Drafts(params: {
   }
 
   return entries;
+}
+
+/** ¿La factura tiene efecto tributario en el período? */
+function invoiceHasTaxEffect(data: Record<string, any>) {
+  const estadoSri = String(data.estadoSRI || '').toUpperCase();
+  if (estadoSri === 'AUTORIZADO') return true;
+  // Facturas de POS o preimpresas: no se envían al SRI.
+  const tipo = String(data.tipo || '').toUpperCase();
+  const origen = String(data.origen || '').toLowerCase();
+  return estadoSri === 'NO APLICA' || tipo === 'POS' || origen === 'pos' || origen === 'fisica';
 }
 
 export async function POST(request: NextRequest) {

@@ -3,9 +3,11 @@ import { adminDb } from '@/lib/firebase-admin';
 import { sendToSri } from '@/lib/sri';
 import { ambienteDeClave } from '@/lib/sri-environment';
 import { sendInvoiceEmailSafely } from '@/lib/invoice-email';
+import { onCreditNoteAuthorizedSafely } from '@/lib/credit-note-authorized';
 
 /**
- * Cola de reintentos de facturas que el SRI no respondió o dejó en proceso.
+ * Cola de reintentos de comprobantes (facturas y notas de crédito) que el SRI no
+ * respondió o dejó en proceso.
  *
  * - Al emitir, si el SRI queda en un estado transitorio, la factura entra a la cola
  *   (sri_retry_queue/{companyId__invoiceId}) con su próximo intento.
@@ -26,7 +28,15 @@ const LOCK_MINUTES = 5;
 export const isRetryableSriState = (estado: unknown) =>
   RETRYABLE_SRI_STATES.includes(String(estado ?? '').toUpperCase());
 
-const queueId = (companyId: string, invoiceId: string) => `${companyId}__${invoiceId}`;
+/** Subcolección de la empresa donde vive el comprobante. */
+export type SriDocCollection = 'facturas' | 'notasCredito';
+
+const DOC_LABEL: Record<SriDocCollection, string> = { facturas: 'factura', notasCredito: 'nota de crédito' };
+
+const queueId = (companyId: string, docId: string, collection: SriDocCollection = 'facturas') =>
+  collection === 'facturas' ? `${companyId}__${docId}` : `${companyId}__${collection}__${docId}`;
+const docRefOf = (companyId: string, docId: string, collection: SriDocCollection) =>
+  adminDb.collection('companies').doc(companyId).collection(collection).doc(docId);
 const minutesFrom = (base: number, minutes: number) => Timestamp.fromMillis(base + minutes * 60_000);
 
 type SendToSri = typeof sendToSri;
@@ -35,14 +45,20 @@ type SendToSri = typeof sendToSri;
 export async function scheduleSriRetry(
   companyId: string,
   invoiceId: string,
-  { attempts = 0, estado = '', now = Date.now() }: { attempts?: number; estado?: string; now?: number } = {}
+  {
+    attempts = 0,
+    estado = '',
+    now = Date.now(),
+    collection = 'facturas',
+  }: { attempts?: number; estado?: string; now?: number; collection?: SriDocCollection } = {}
 ) {
   const wait = SRI_RETRY_BACKOFF_MINUTES[Math.min(attempts, SRI_RETRY_BACKOFF_MINUTES.length - 1)];
   const nextAttemptAt = minutesFrom(now, wait);
-  await adminDb.collection(QUEUE).doc(queueId(companyId, invoiceId)).set(
+  await adminDb.collection(QUEUE).doc(queueId(companyId, invoiceId, collection)).set(
     {
       companyId,
       invoiceId,
+      collection,
       attempts,
       lastEstado: estado,
       nextAttemptAt,
@@ -51,44 +67,43 @@ export async function scheduleSriRetry(
     },
     { merge: true }
   );
-  await adminDb
-    .collection('companies')
-    .doc(companyId)
-    .collection('facturas')
-    .doc(invoiceId)
-    .set({ sriReintento: { intentos: attempts, proximo: nextAttemptAt } }, { merge: true });
+  await docRefOf(companyId, invoiceId, collection).set(
+    { sriReintento: { intentos: attempts, proximo: nextAttemptAt } },
+    { merge: true }
+  );
   return nextAttemptAt;
 }
 
 /** Saca la factura de la cola (autorizada, rechazada o revisada a mano). */
-export async function clearSriRetry(companyId: string, invoiceId: string) {
-  await adminDb.collection(QUEUE).doc(queueId(companyId, invoiceId)).delete();
-  // update (no set): si la factura ya no existe, no se vuelve a crear.
-  await adminDb
-    .collection('companies')
-    .doc(companyId)
-    .collection('facturas')
-    .doc(invoiceId)
+export async function clearSriRetry(companyId: string, invoiceId: string, collection: SriDocCollection = 'facturas') {
+  await adminDb.collection(QUEUE).doc(queueId(companyId, invoiceId, collection)).delete();
+  // update (no set): si el comprobante ya no existe, no se vuelve a crear.
+  await docRefOf(companyId, invoiceId, collection)
     .update({ sriReintento: FieldValue.delete() })
     .catch(() => undefined);
 }
 
 /** Tras emitir o reintentar a mano: deja la cola coherente con el estado del SRI. */
-export async function syncSriRetryAfterEmission(companyId: string, invoiceId: string, estado: string) {
+export async function syncSriRetryAfterEmission(
+  companyId: string,
+  invoiceId: string,
+  estado: string,
+  collection: SriDocCollection = 'facturas'
+) {
   if (isRetryableSriState(estado)) {
-    const queued = await adminDb.collection(QUEUE).doc(queueId(companyId, invoiceId)).get();
+    const queued = await adminDb.collection(QUEUE).doc(queueId(companyId, invoiceId, collection)).get();
     const attempts = queued.exists ? Number(queued.data()?.attempts ?? 0) : 0;
-    await scheduleSriRetry(companyId, invoiceId, { attempts, estado });
+    await scheduleSriRetry(companyId, invoiceId, { attempts, estado, collection });
   } else {
-    await clearSriRetry(companyId, invoiceId);
+    await clearSriRetry(companyId, invoiceId, collection);
   }
 }
 
-async function notifyCompany(companyId: string, title: string, description: string) {
+async function notifyCompany(companyId: string, title: string, description: string, href = '/facturacion') {
   await adminDb.collection('companies').doc(companyId).collection('notifications').add({
     title,
     description,
-    href: '/facturacion',
+    href,
     severity: 'warning',
     isActive: true,
     readBy: [],
@@ -155,9 +170,13 @@ export async function processSriRetryQueue({
 
     const companyId = String(claimed.companyId);
     const invoiceId = String(claimed.invoiceId);
+    const collection: SriDocCollection = claimed.collection === 'notasCredito' ? 'notasCredito' : 'facturas';
+    const esNota = collection === 'notasCredito';
+    const etiqueta = DOC_LABEL[collection];
+    const modulo = esNota ? 'Notas de credito' : 'Facturación';
     const attempts = Number(claimed.attempts ?? 0) + 1;
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const invoiceRef = companyRef.collection('facturas').doc(invoiceId);
+    const invoiceRef = companyRef.collection(collection).doc(invoiceId);
     const [invoiceSnap, firmaSnap] = await Promise.all([
       invoiceRef.get(),
       companyRef.collection('config').doc('perfil_firma').get(),
@@ -171,7 +190,7 @@ export async function processSriRetryQueue({
       typeof invoice.xmlFirmado !== 'string' ||
       !isRetryableSriState(invoice.estadoSRI)
     ) {
-      await clearSriRetry(companyId, invoiceId);
+      await clearSriRetry(companyId, invoiceId, collection);
       record(companyId, invoiceId, 'descartada', invoice?.estadoSRI);
       continue;
     }
@@ -193,7 +212,7 @@ export async function processSriRetryQueue({
     }
 
     await invoiceRef.update({
-      estado: result.ok ? 'Emitida' : invoice.estado ?? 'Borrador',
+      estado: result.ok ? (esNota ? 'emitida' : 'Emitida') : invoice.estado ?? (esNota ? 'borrador' : 'Borrador'),
       estadoSRI: result.estado,
       sriMensajes: result.mensajes,
       numeroAutorizacion: 'numeroAutorizacion' in result ? result.numeroAutorizacion ?? null : null,
@@ -204,36 +223,39 @@ export async function processSriRetryQueue({
 
     const numero = String(invoice.numero || invoiceId);
     if (result.ok) {
-      await clearSriRetry(companyId, invoiceId);
+      await clearSriRetry(companyId, invoiceId, collection);
       await companyRef.collection('auditoria').add({
         userId: 'sistema',
         userName: 'Reintento automático SRI',
         action: 'EMITIR',
-        module: 'Facturación',
-        description: `La factura ${numero} quedó AUTORIZADA en el reintento automático ${attempts}.`,
+        module: modulo,
+        description: `La ${etiqueta} ${numero} quedó AUTORIZADA en el reintento automático ${attempts}.`,
         createdAt: FieldValue.serverTimestamp(),
       });
-      await sendInvoiceEmailSafely(companyId, invoiceId);
+      if (esNota) await onCreditNoteAuthorizedSafely(companyId, invoiceId);
+      else await sendInvoiceEmailSafely(companyId, invoiceId);
       record(companyId, invoiceId, 'autorizada', result.estado);
     } else if (!isRetryableSriState(result.estado)) {
-      await clearSriRetry(companyId, invoiceId);
+      await clearSriRetry(companyId, invoiceId, collection);
       await notifyCompany(
         companyId,
-        `El SRI no autorizó la factura ${numero}`,
-        `Estado ${result.estado}. Revisa los mensajes del SRI en Facturación y corrige antes de volver a emitir.`
+        `El SRI no autorizó la ${etiqueta} ${numero}`,
+        `Estado ${result.estado}. Revisa los mensajes del SRI en ${esNota ? 'Notas de crédito' : 'Facturación'} y corrige antes de volver a emitir.`,
+        esNota ? '/notas-credito' : '/facturacion'
       );
       record(companyId, invoiceId, 'rechazada', result.estado);
     } else if (attempts >= SRI_RETRY_BACKOFF_MINUTES.length) {
-      await clearSriRetry(companyId, invoiceId);
+      await clearSriRetry(companyId, invoiceId, collection);
       await invoiceRef.set({ sriRequiereRevision: true }, { merge: true });
       await notifyCompany(
         companyId,
-        `La factura ${numero} sigue sin respuesta del SRI`,
-        `Se intentó ${attempts} veces en unos dos días. Revisa la factura en Facturación o consulta el comprobante en el portal del SRI.`
+        `La ${etiqueta} ${numero} sigue sin respuesta del SRI`,
+        `Se intentó ${attempts} veces en unos dos días. Revísala en ${esNota ? 'Notas de crédito' : 'Facturación'} o consulta el comprobante en el portal del SRI.`,
+        esNota ? '/notas-credito' : '/facturacion'
       );
       record(companyId, invoiceId, 'agotada', result.estado);
     } else {
-      await scheduleSriRetry(companyId, invoiceId, { attempts, estado: result.estado, now });
+      await scheduleSriRetry(companyId, invoiceId, { attempts, estado: result.estado, now, collection });
       record(companyId, invoiceId, 'reprogramada', result.estado);
     }
   }

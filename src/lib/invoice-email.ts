@@ -5,7 +5,7 @@ import { readCompanyLogo } from '@/lib/company-logo';
 import { escapeHtml, isValidEmail, sendEmail, type EmailResult } from '@/lib/email';
 
 /**
- * Envía al cliente el RIDE (PDF) y el XML autorizado de una factura.
+ * Envía al cliente el RIDE (PDF) y el XML autorizado de una factura o nota de crédito.
  *
  * - Automático: al quedar AUTORIZADA (emisión o reintento). Si ya se envió, no repite.
  * - Manual: botón "Enviar por correo" (reenvía, opcionalmente a otro correo).
@@ -21,25 +21,35 @@ export type InvoiceEmailOptions = {
   uid?: string;
 };
 
-export async function sendInvoiceEmail(
+export type EmailDocCollection = 'facturas' | 'notasCredito';
+
+export async function sendInvoiceEmail(companyId: string, invoiceId: string, options: InvoiceEmailOptions = {}) {
+  return sendDocumentEmail(companyId, 'facturas', invoiceId, options);
+}
+
+/** Envía el RIDE y el XML autorizado de una factura o de una nota de crédito. */
+export async function sendDocumentEmail(
   companyId: string,
+  collection: EmailDocCollection,
   invoiceId: string,
   { force = false, to, uid }: InvoiceEmailOptions = {}
 ): Promise<EmailResult> {
+  const esNota = collection === 'notasCredito';
+  const nombreDoc = esNota ? 'nota de crédito' : 'factura';
   const companyRef = adminDb.collection('companies').doc(companyId);
-  const invoiceRef = companyRef.collection('facturas').doc(invoiceId);
+  const invoiceRef = companyRef.collection(collection).doc(invoiceId);
   const [invoiceSnap, firmaSnap, companySnap] = await Promise.all([
     invoiceRef.get(),
     companyRef.collection('config').doc('perfil_firma').get(),
     companyRef.get(),
   ]);
   const invoice = invoiceSnap.data();
-  if (!invoice) return { status: 'skipped', reason: 'Factura no encontrada.' };
+  if (!invoice) return { status: 'skipped', reason: esNota ? 'Nota de crédito no encontrada.' : 'Factura no encontrada.' };
   if (String(invoice.estadoSRI || '').toUpperCase() !== 'AUTORIZADO' || typeof invoice.xmlAutorizado !== 'string') {
-    return { status: 'skipped', reason: 'La factura todavía no está autorizada por el SRI.' };
+    return { status: 'skipped', reason: `La ${nombreDoc} todavía no está autorizada por el SRI.` };
   }
   if (!force && invoice.correo?.estado === 'enviado') {
-    return { status: 'skipped', reason: 'La factura ya se envió por correo.' };
+    return { status: 'skipped', reason: `La ${nombreDoc} ya se envió por correo.` };
   }
 
   const destinatario = String(to || invoice.clienteEmail || '').trim();
@@ -58,11 +68,13 @@ export async function sendInvoiceEmail(
 
   const result = await sendEmail({
     to: destinatario,
-    subject: `Factura ${numero} de ${emisor}`,
+    subject: `${esNota ? 'Nota de crédito' : 'Factura'} ${numero} de ${emisor}`,
     text: [
       `Hola ${ride.comprador.razonSocial || ''},`,
       '',
-      `${emisor} te envía la factura electrónica ${numero} por USD ${ride.importeTotal}, autorizada por el SRI.`,
+      esNota
+        ? `${emisor} te envía la nota de crédito electrónica ${numero} por USD ${ride.importeTotal}, que modifica la factura ${ride.docModificado?.numero || ''}. Está autorizada por el SRI.`
+        : `${emisor} te envía la factura electrónica ${numero} por USD ${ride.importeTotal}, autorizada por el SRI.`,
       `Número de autorización: ${ride.autorizacion.numero}`,
       '',
       'Adjuntamos el RIDE (PDF) y el comprobante electrónico (XML). Guarda el XML: es el documento con validez tributaria.',
@@ -71,19 +83,23 @@ export async function sendInvoiceEmail(
     ].join('\n'),
     html: `<div style="font-family:Arial,Helvetica,sans-serif;color:#0f172a;font-size:14px;line-height:1.5">
 <p>Hola ${escapeHtml(ride.comprador.razonSocial)},</p>
-<p><strong>${escapeHtml(emisor)}</strong> te envía la factura electrónica <strong>${escapeHtml(numero)}</strong> por <strong>USD ${escapeHtml(ride.importeTotal)}</strong>, autorizada por el SRI.</p>
+<p><strong>${escapeHtml(emisor)}</strong> te envía la ${nombreDoc} electrónica <strong>${escapeHtml(numero)}</strong> por <strong>USD ${escapeHtml(ride.importeTotal)}</strong>${esNota ? `, que modifica la factura ${escapeHtml(ride.docModificado?.numero)}` : ''}. Está autorizada por el SRI.</p>
 <p style="font-size:12px;color:#475569">Número de autorización: ${escapeHtml(ride.autorizacion.numero)}</p>
 <p>Adjuntamos el RIDE (PDF) y el comprobante electrónico (XML). Guarda el XML: es el documento con validez tributaria.</p>
 <p style="font-size:12px;color:#64748b">Enviado con ContabFlow.</p>
 </div>`,
     attachments: [
-      { filename: `RIDE-factura-${numero}.pdf`, content: pdf, contentType: 'application/pdf' },
-      { filename: `factura-${numero}.xml`, content: Buffer.from(invoice.xmlAutorizado, 'utf8'), contentType: 'application/xml' },
+      { filename: `RIDE-${esNota ? 'nota-credito' : 'factura'}-${numero}.pdf`, content: pdf, contentType: 'application/pdf' },
+      {
+        filename: `${esNota ? 'nota-credito' : 'factura'}-${numero}.xml`,
+        content: Buffer.from(invoice.xmlAutorizado, 'utf8'),
+        contentType: 'application/xml',
+      },
     ],
     // Las respuestas del cliente van a la empresa emisora, no a ContabFlow.
     replyTo: [firma.email, companySnap.data()?.email].find(isValidEmail) as string | undefined,
     // Un mismo envío automático no se duplica si se reintenta; un reenvío manual es otro envío.
-    idempotencyKey: force ? undefined : `factura-${companyId}-${invoiceId}`,
+    idempotencyKey: force ? undefined : `${esNota ? 'nota-credito' : 'factura'}-${companyId}-${invoiceId}`,
   });
 
   await record(invoiceRef, result, destinatario, uid);
@@ -93,8 +109,8 @@ export async function sendInvoiceEmail(
       userId: uid || 'sistema',
       userName: uid ? 'Usuario' : 'Envío automático',
       action: 'ENVIAR',
-      module: 'Facturación',
-      description: `Envió la factura ${numero} por correo a ${destinatario}.`,
+      module: esNota ? 'Notas de credito' : 'Facturación',
+      description: `Envió la ${nombreDoc} ${numero} por correo a ${destinatario}.`,
       createdAt: FieldValue.serverTimestamp(),
     });
   }
@@ -128,6 +144,16 @@ export async function sendInvoiceEmailSafely(companyId: string, invoiceId: strin
     return await sendInvoiceEmail(companyId, invoiceId);
   } catch (error) {
     console.error('No se pudo enviar la factura por correo:', (error as Error).message);
+    return { status: 'error', error: (error as Error).message } as EmailResult;
+  }
+}
+
+/** Igual que sendInvoiceEmailSafely, para notas de crédito. */
+export async function sendCreditNoteEmailSafely(companyId: string, notaId: string) {
+  try {
+    return await sendDocumentEmail(companyId, 'notasCredito', notaId);
+  } catch (error) {
+    console.error('No se pudo enviar la nota de crédito por correo:', (error as Error).message);
     return { status: 'error', error: (error as Error).message } as EmailResult;
   }
 }

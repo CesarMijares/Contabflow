@@ -9,7 +9,14 @@ import { code128Widths } from '@/lib/code128';
 
 type Dict = Record<string, unknown>;
 
+export type RideTipo = 'factura' | 'notaCredito';
+
 export type RideFactura = {
+  /** Tipo de comprobante (por omisión, factura). */
+  tipo: RideTipo;
+  /** Solo nota de crédito: comprobante que se modifica y razón. */
+  docModificado?: { tipo: string; numero: string; fechaEmision: string };
+  motivo?: string;
   razonSocial: string;
   nombreComercial: string;
   ruc: string;
@@ -34,6 +41,9 @@ export type RideFactura = {
   autorizacion: { numero: string; fecha: string; estado: string };
 };
 
+/** Tabla 17 del SRI: código de porcentaje de IVA → tarifa. */
+const TARIFA_POR_CODIGO: Record<string, string> = { '0': '0', '2': '12', '3': '14', '4': '15', '5': '5', '8': '8', '10': '13' };
+
 const asArray = <T,>(value: T | T[] | undefined | null): T[] => (value == null ? [] : Array.isArray(value) ? value : [value]);
 const str = (value: unknown) => (value == null ? '' : typeof value === 'object' ? String((value as Dict)['#text'] ?? '') : String(value)).trim();
 
@@ -48,12 +58,25 @@ export function parseRide(xml: string): RideFactura {
     comprobanteXml = str(autorizacion.comprobante);
   }
   const doc = parser.parse(comprobanteXml) as Dict;
-  const factura = doc.factura as Dict | undefined;
-  if (!factura) throw new Error('El XML no contiene una factura.');
+  const tipo: RideTipo = doc.notaCredito ? 'notaCredito' : 'factura';
+  const factura = (doc.factura ?? doc.notaCredito) as Dict | undefined;
+  if (!factura) throw new Error('El XML no contiene una factura ni una nota de crédito.');
   const it = (factura.infoTributaria ?? {}) as Dict;
-  const inf = (factura.infoFactura ?? {}) as Dict;
+  const inf = (tipo === 'notaCredito' ? factura.infoNotaCredito : factura.infoFactura) as Dict ?? {};
+  const detallesXml = asArray(((factura.detalles ?? {}) as Dict).detalle as Dict | Dict[]);
 
   return {
+    tipo,
+    ...(tipo === 'notaCredito'
+      ? {
+          docModificado: {
+            tipo: str(inf.codDocModificado) === '01' ? 'FACTURA' : str(inf.codDocModificado),
+            numero: str(inf.numDocModificado),
+            fechaEmision: str(inf.fechaEmisionDocSustento),
+          },
+          motivo: str(inf.motivo),
+        }
+      : {}),
     razonSocial: str(it.razonSocial),
     nombreComercial: str(it.nombreComercial),
     ruc: str(it.ruc),
@@ -71,8 +94,8 @@ export function parseRide(xml: string): RideFactura {
       identificacion: str(inf.identificacionComprador),
       direccion: str(inf.direccionComprador),
     },
-    detalles: asArray(((factura.detalles ?? {}) as Dict).detalle as Dict | Dict[]).map((d) => ({
-      codigo: str(d.codigoPrincipal),
+    detalles: detallesXml.map((d) => ({
+      codigo: str(d.codigoPrincipal) || str(d.codigoInterno),
       cantidad: str(d.cantidad),
       descripcion: str(d.descripcion),
       precioUnitario: str(d.precioUnitario),
@@ -81,14 +104,17 @@ export function parseRide(xml: string): RideFactura {
     })),
     totales: asArray(((inf.totalConImpuestos ?? {}) as Dict).totalImpuesto as Dict | Dict[]).map((t) => ({
       codigoPorcentaje: str(t.codigoPorcentaje),
-      tarifa: str(t.tarifa),
+      // La nota de crédito no trae <tarifa> en los totales: se deduce del código.
+      tarifa: str(t.tarifa) || TARIFA_POR_CODIGO[str(t.codigoPorcentaje)] || '0',
       baseImponible: str(t.baseImponible),
       valor: str(t.valor),
     })),
     totalSinImpuestos: str(inf.totalSinImpuestos),
-    totalDescuento: str(inf.totalDescuento),
+    totalDescuento:
+      str(inf.totalDescuento) ||
+      detallesXml.reduce((sum, d) => sum + (Number(str(d.descuento)) || 0), 0).toFixed(2),
     propina: str(inf.propina) || '0.00',
-    importeTotal: str(inf.importeTotal),
+    importeTotal: str(inf.importeTotal) || str(inf.valorModificacion),
     pagos: asArray(((inf.pagos ?? {}) as Dict).pago as Dict | Dict[]).map((p) => ({ formaPago: str(p.formaPago), total: str(p.total) })),
     adicionales: asArray(((factura.infoAdicional ?? {}) as Dict).campoAdicional as Dict | Dict[]).map((c) => ({
       nombre: str((c as Dict)['@_nombre']),
@@ -211,7 +237,9 @@ export const RIDE_LOGO_MAX = { w: 170, h: 60 };
 
 export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  pdf.setTitle(`RIDE Factura ${r.numero}`);
+  const esNota = r.tipo === 'notaCredito';
+  const nombreDoc = esNota ? 'Nota de crédito' : 'Factura';
+  pdf.setTitle(`RIDE ${nombreDoc} ${r.numero}`);
   pdf.setAuthor(r.razonSocial);
   pdf.setProducer('ContabFlow');
   const f: Fonts = { r: await pdf.embedFont(StandardFonts.Helvetica), b: await pdf.embedFont(StandardFonts.HelveticaBold) };
@@ -274,7 +302,7 @@ export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): P
   let yd = y - 18;
   text(page, f.b, `R.U.C.: ${r.ruc}`, xDer + 8, yd, 10);
   yd -= 18;
-  text(page, f.b, 'FACTURA', xDer + 8, yd, 13);
+  text(page, f.b, esNota ? 'NOTA DE CRÉDITO' : 'FACTURA', xDer + 8, yd, 13);
   yd -= 15;
   text(page, f.r, `No. ${r.numero}`, xDer + 8, yd, 10);
   yd -= 16;
@@ -309,8 +337,9 @@ export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): P
   box(page, xDer, y, colDer, altoCabecera);
   y -= altoCabecera + 8;
 
-  // --- Comprador ---
-  const altoComprador = 46;
+  // --- Comprador (y, en la nota de crédito, el comprobante que se modifica) ---
+  const lineasMotivo = esNota ? wrap(f.r, r.motivo || '-', 8, ancho - 160).slice(0, 3) : [];
+  const altoComprador = esNota ? 46 + 26 + lineasMotivo.length * 11 : 46;
   box(page, M, y, ancho, altoComprador);
   text(page, f.b, 'Razón social / Nombres y apellidos:', M + 8, y - 14, 8);
   text(page, f.r, wrap(f.r, r.comprador.razonSocial, 8, ancho * 0.42)[0] ?? '', M + 150, y - 14, 8);
@@ -318,8 +347,19 @@ export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): P
   text(page, f.r, r.comprador.identificacion, M + ancho * 0.7 + 62, y - 14, 8);
   text(page, f.b, 'Fecha de emisión:', M + 8, y - 27, 8);
   text(page, f.r, r.fechaEmision, M + 150, y - 27, 8);
-  text(page, f.b, 'Dirección:', M + 8, y - 40, 8);
-  text(page, f.r, wrap(f.r, r.comprador.direccion, 8, ancho - 160)[0] ?? '', M + 150, y - 40, 8);
+  if (esNota) {
+    const yNc = y - 40;
+    page.drawLine({ start: { x: M + 6, y: yNc + 7 }, end: { x: M + ancho - 6, y: yNc + 7 }, thickness: 0.4, color: LINEA });
+    text(page, f.b, 'Comprobante que se modifica:', M + 8, yNc - 6, 8);
+    text(page, f.r, `${r.docModificado?.tipo || 'FACTURA'} ${r.docModificado?.numero || ''}`, M + 150, yNc - 6, 8);
+    text(page, f.b, 'Fecha de emisión (comprobante a modificar):', M + ancho * 0.55, yNc - 6, 8);
+    text(page, f.r, r.docModificado?.fechaEmision || '', M + ancho - 60, yNc - 6, 8);
+    text(page, f.b, 'Razón de modificación:', M + 8, yNc - 19, 8);
+    lineasMotivo.forEach((linea, i) => text(page, f.r, linea, M + 150, yNc - 19 - i * 11, 8));
+  } else {
+    text(page, f.b, 'Dirección:', M + 8, y - 40, 8);
+    text(page, f.r, wrap(f.r, r.comprador.direccion, 8, ancho - 160)[0] ?? '', M + 150, y - 40, 8);
+  }
   y -= altoComprador + 8;
 
   // --- Detalle ---
@@ -349,7 +389,7 @@ export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): P
     if (y - alto < M + 40) {
       page = pdf.addPage([A4.w, A4.h]);
       y = A4.h - M;
-      text(page, f.r, `Factura ${r.numero} (continuación)`, M, y - 10, 8, GRIS);
+      text(page, f.r, `${nombreDoc} ${r.numero} (continuación)`, M, y - 10, 8, GRIS);
       y -= 20;
       cabeceraTabla();
     }
@@ -383,8 +423,8 @@ export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): P
   filasTotales.push(['TOTAL DESCUENTO', money(r.totalDescuento)]);
   for (const t of gravadas) filasTotales.push([`IVA ${etiquetaIva(t.codigoPorcentaje, t.tarifa)}`, money(t.valor)]);
   if (!gravadas.length) filasTotales.push(['IVA', '0.00']);
-  filasTotales.push(['PROPINA', money(r.propina)]);
-  filasTotales.push(['VALOR TOTAL', money(r.importeTotal)]);
+  if (!esNota) filasTotales.push(['PROPINA', money(r.propina)]);
+  filasTotales.push([esNota ? 'VALOR TOTAL DE LA NOTA' : 'VALOR TOTAL', money(r.importeTotal)]);
 
   const altoTotales = filasTotales.length * 13 + 6;
   const altoIzq = 20 + Math.max(r.adicionales.length, 1) * 11 + 30 + r.pagos.length * 11;
@@ -416,14 +456,17 @@ export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): P
     });
     yl -= alto + 8;
   }
-  const altoPagos = 30 + Math.max(r.pagos.length, 1) * 11;
-  box(page, M, yl, anchoIzq, altoPagos);
-  text(page, f.b, 'Forma de pago', M + 6, yl - 12, 8);
-  textRight(page, f.b, 'Valor', M + anchoIzq - 6, yl - 12, 8);
-  r.pagos.forEach((p, i) => {
-    text(page, f.r, `${p.formaPago} - ${FORMAS_PAGO[p.formaPago] ?? 'OTRA'}`, M + 6, yl - 26 - i * 11, 7.5);
-    textRight(page, f.r, money(p.total), M + anchoIzq - 6, yl - 26 - i * 11, 7.5);
-  });
+  if (!esNota) {
+    // La nota de crédito no lleva forma de pago.
+    const altoPagos = 30 + Math.max(r.pagos.length, 1) * 11;
+    box(page, M, yl, anchoIzq, altoPagos);
+    text(page, f.b, 'Forma de pago', M + 6, yl - 12, 8);
+    textRight(page, f.b, 'Valor', M + anchoIzq - 6, yl - 12, 8);
+    r.pagos.forEach((p, i) => {
+      text(page, f.r, `${p.formaPago} - ${FORMAS_PAGO[p.formaPago] ?? 'OTRA'}`, M + 6, yl - 26 - i * 11, 7.5);
+      textRight(page, f.r, money(p.total), M + anchoIzq - 6, yl - 26 - i * 11, 7.5);
+    });
+  }
 
   // Pie en todas las páginas
   const paginas = pdf.getPages();
