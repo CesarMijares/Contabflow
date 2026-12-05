@@ -39,9 +39,12 @@ export async function POST(request: NextRequest, { params }: Params) {
     }
 
     const nota = notaSnap.data() || {};
-    if (clean(nota.estado) === 'emitida') {
+    const estadoSri = clean(nota.estadoSRI).toUpperCase();
+    // Solo se borran las que el SRI nunca recibió o rechazó. Una autorizada o en proceso
+    // debe conservarse (trazabilidad tributaria y numeración).
+    if (clean(nota.estado) === 'emitida' || ['AUTORIZADO', 'PENDIENTE', 'EN PROCESO', 'RECIBIDA', 'SIN_CONEXION'].includes(estadoSri)) {
       return NextResponse.json(
-        { error: 'No se puede eliminar una nota emitida. Anulala para conservar trazabilidad tributaria.' },
+        { error: 'No se puede eliminar una nota de crédito autorizada o en proceso en el SRI.' },
         { status: 409 }
       );
     }

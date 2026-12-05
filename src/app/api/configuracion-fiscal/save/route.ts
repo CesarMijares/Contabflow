@@ -46,6 +46,7 @@ function sanitizePayload(section: string, payload: Record<string, unknown>) {
         'propietario',
         // Los controla el cambio de ambiente (src/lib/sri-environment.ts).
         'secuencial_por_ambiente',
+        'secuencial_nc_por_ambiente',
         'ambiente_cambiado_at',
         'ambiente_cambiado_por',
         'confirmacion_ambiente',

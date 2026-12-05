@@ -62,6 +62,26 @@ test('empresa antigua sin contador: sigue después del mayor número existente',
   assert.equal(sufijo(r.json.numero), 91);
 });
 
+test('stock insuficiente detectado dentro de la transacción responde 400, no 500', async () => {
+  // Simula que otra venta descontó el stock justo después de la validación previa:
+  // el pedido pasa el primer control pero la transacción lo rechaza.
+  const ref = company().collection('productos').doc(A.ids.productos[0]);
+  await ref.set({ cantidad: 3 }, { merge: true });
+  const original = adminDb.runTransaction.bind(adminDb);
+  (adminDb as any).runTransaction = async (fn: any) => {
+    (adminDb as any).runTransaction = original;
+    await ref.set({ cantidad: 1 }, { merge: true });
+    return original(fn);
+  };
+  try {
+    const r = await call('facturacion/create', 'POST', { user: A.contador, body: facturaBody(2) });
+    assert.equal(r.status, 400, r.text);
+    assert.match(r.json.error, /stock suficiente/);
+  } finally {
+    (adminDb as any).runTransaction = original;
+  }
+});
+
 test('dos facturas a la vez no pueden vender el mismo stock', async () => {
   await company().collection('productos').doc(A.ids.productos[0]).set({ cantidad: 3 }, { merge: true });
   const [a, b] = await Promise.all([
@@ -75,15 +95,18 @@ test('dos facturas a la vez no pueden vender el mismo stock', async () => {
 });
 
 test('tres notas de crédito a la vez reciben números distintos', async () => {
+  // La nota de crédito siempre modifica una factura AUTORIZADA.
+  const facturaId = A.ids.facturas[2];
+  await company().collection('facturas').doc(facturaId).set(
+    { estadoSRI: 'AUTORIZADO', numero: '001-001-000000009', claveAcceso: '0112202601179001234500110010010000000091234567810', total: 1000 },
+    { merge: true }
+  );
   const body = {
     companyId: A.companyId,
-    clienteId: A.ids.clientes[0],
-    motivo: 'Devolución',
+    facturaId,
+    motivo: 'devolucion',
     concepto: 'Prueba de numeración',
-    items: [{ descripcion: 'Ítem', cantidad: 1, precioUnitario: 10, descuento: 0, iva: 1.5, total: 11.5 }],
-    subtotal: 10,
-    ivaTotal: 1.5,
-    total: 11.5,
+    items: [{ codigo: 'I', descripcion: 'Ítem', cantidad: 1, precioUnitario: 10, descuento: 0, tarifaIva: 15 }],
   };
   const respuestas = await Promise.all(
     Array.from({ length: 3 }, () => call('notas-credito/create', 'POST', { user: A.contador, body }))

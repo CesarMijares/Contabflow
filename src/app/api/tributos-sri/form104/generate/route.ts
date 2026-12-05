@@ -318,6 +318,12 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
     const data = item.data();
     if (!isDateInPeriod(data.fecha ?? data.createdAt, year, monthNumber)) return;
     if (isCancelledDocument(data)) return;
+    // Solo cuentan las notas de crédito con efecto tributario: las autorizadas por el SRI
+    // (o las antiguas marcadas como emitidas antes de la emisión electrónica). Un borrador
+    // o una nota rechazada no se declara.
+    const estadoSri = String(data.estadoSRI || '').toUpperCase();
+    const vigente = estadoSri === 'AUTORIZADO' || (!data.claveAcceso && !data.facturaId && data.estado === 'emitida');
+    if (!vigente) return;
 
     const bases = splitTaxableAndZeroBases(data, tarifaIva);
     const haystack = normalize(

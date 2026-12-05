@@ -10,7 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { AlertCircle, ArrowLeft, Plus, Trash2, Save, FileText, Calculator } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Plus, Trash2, Save, FileText, Calculator, Download, Send, Loader2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { format } from 'date-fns';
 
@@ -20,8 +20,22 @@ interface Cliente {
   identificacion: string;
 }
 
+interface FacturaAutorizada {
+  id: string;
+  numero: string;
+  clienteId: string | null;
+  clienteIdentificacion: string;
+  fechaEmision: string;
+  total: number;
+  notasCreditoTotal: number;
+}
+
+/** Tarifas de IVA que acepta el SRI. */
+const TARIFAS_IVA = [15, 0, 5, 8, 12, 13, 14];
+
 interface ItemNC {
   id: string;
+  codigo: string;
   descripcion: string;
   cantidad: number;
   precioUnitario: number;
@@ -40,11 +54,14 @@ export default function NuevaNotaCreditoPage() {
   const [fecha, setFecha] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [motivo, setMotivo] = useState<string>('');
   const [concepto, setConcepto] = useState('');
-  const [facturaRelacionada, setFacturaRelacionada] = useState('');
+  const [facturas, setFacturas] = useState<FacturaAutorizada[]>([]);
+  const [facturaId, setFacturaId] = useState('');
+  const [cargandoLineas, setCargandoLineas] = useState(false);
   const [notas, setNotas] = useState('');
   const [items, setItems] = useState<ItemNC[]>([
     {
       id: '1',
+      codigo: '',
       descripcion: '',
       cantidad: 1,
       precioUnitario: 0,
@@ -90,17 +107,89 @@ export default function NuevaNotaCreditoPage() {
     }
   }, [toast, user, userProfile?.activeCompanyId]);
 
+  const loadFacturas = useCallback(async () => {
+    if (!userProfile?.activeCompanyId || !user) return;
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/facturacion/list?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudieron cargar las facturas');
+      setFacturas(
+        ((result?.facturas ?? []) as any[])
+          .filter((f) => String(f.estadoSRI || '').toUpperCase() === 'AUTORIZADO')
+          .map((f) => ({
+            id: String(f.id),
+            numero: String(f.numero),
+            clienteId: f.clienteId ? String(f.clienteId) : null,
+            clienteIdentificacion: String(f.clienteIdentificacion || ''),
+            fechaEmision: String(f.fechaEmision || ''),
+            total: Number(f.total || 0),
+            notasCreditoTotal: Number(f.notasCreditoTotal || 0),
+          }))
+      );
+    } catch (error) {
+      console.error('Error cargando facturas:', error);
+    }
+  }, [user, userProfile?.activeCompanyId]);
+
   useEffect(() => {
     if (userProfile?.activeCompanyId) {
       loadClientes();
+      loadFacturas();
     }
-  }, [loadClientes, userProfile?.activeCompanyId]);
+  }, [loadClientes, loadFacturas, userProfile?.activeCompanyId]);
+
+  const cliente = clientes.find((c) => c.id === clienteSeleccionado);
+  // Facturas autorizadas del cliente elegido (por id o, en facturas antiguas, por identificación).
+  const facturasCliente = facturas.filter(
+    (f) => f.clienteId === clienteSeleccionado || (!!cliente?.identificacion && f.clienteIdentificacion === cliente.identificacion)
+  );
+  const facturaElegida = facturas.find((f) => f.id === facturaId);
+  const disponible = facturaElegida ? Math.max(facturaElegida.total - facturaElegida.notasCreditoTotal, 0) : 0;
+
+  const cargarLineasFactura = async () => {
+    if (!facturaId || !user || !userProfile?.activeCompanyId) return;
+    setCargandoLineas(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/facturacion/${facturaId}/detail?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudo leer la factura');
+      const lineas = ((result?.invoice?.items ?? []) as any[]).map((item, index) => {
+        const linea: ItemNC = {
+          id: `${Date.now()}-${index}`,
+          codigo: String(item.codigo || ''),
+          descripcion: String(item.descripcion || ''),
+          cantidad: Number(item.cantidad || 0),
+          precioUnitario: Number(item.precioUnitario || 0),
+          descuento: Number(item.descuento || 0),
+          iva: Number(item.tarifaIva ?? 15),
+          total: 0,
+        };
+        const base = linea.cantidad * linea.precioUnitario * (1 - linea.descuento / 100);
+        linea.total = base + (base * linea.iva) / 100;
+        return linea;
+      });
+      if (lineas.length) setItems(lineas);
+      toast({ title: 'Líneas cargadas', description: 'Ajusta las cantidades o precios de lo que se acredita.' });
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Error', description: error.message });
+    } finally {
+      setCargandoLineas(false);
+    }
+  };
 
   const addItem = () => {
     setItems([
       ...items,
       {
         id: Date.now().toString(),
+        codigo: '',
         descripcion: '',
         cantidad: 1,
         precioUnitario: 0,
@@ -154,12 +243,20 @@ export default function NuevaNotaCreditoPage() {
 
   const totales = calcularTotales();
 
-  const handleSubmit = async (estado: 'borrador' | 'emitida') => {
-    if (!clienteSeleccionado || !motivo || !concepto.trim()) {
+  const handleSubmit = async (emitir: boolean) => {
+    if (!clienteSeleccionado || !facturaId || !motivo || !concepto.trim()) {
       toast({
         variant: 'destructive',
-        title: 'Error',
-        description: 'Completa todos los campos requeridos',
+        title: 'Faltan datos',
+        description: 'Elige el cliente, la factura autorizada, el motivo y describe la razón.',
+      });
+      return;
+    }
+    if (totales.total > disponible + 0.005) {
+      toast({
+        variant: 'destructive',
+        title: 'Valor mayor al disponible',
+        description: `Esta factura solo admite USD ${disponible.toFixed(2)} más en notas de crédito.`,
       });
       return;
     }
@@ -177,41 +274,56 @@ export default function NuevaNotaCreditoPage() {
         body: JSON.stringify({
           companyId: userProfile.activeCompanyId,
           fecha,
-        clienteId: clienteSeleccionado,
-        facturaRelacionada: facturaRelacionada || null,
-        concepto,
-        motivo,
-        items: items.map((i) => ({
-          descripcion: i.descripcion,
-          cantidad: i.cantidad,
-          precioUnitario: i.precioUnitario,
-          descuento: i.descuento,
-          iva: i.iva,
-          total: i.total,
-        })),
-        subtotal: totales.subtotal,
-        descuentoTotal: totales.descuentoTotal,
-        baseImponible: totales.baseImponible,
-        ivaTotal: totales.ivaTotal,
-        total: totales.total,
-        estado,
-        notas,
+          facturaId,
+          concepto,
+          motivo,
+          items: items.map((i) => ({
+            codigo: i.codigo,
+            descripcion: i.descripcion,
+            cantidad: i.cantidad,
+            precioUnitario: i.precioUnitario,
+            descuento: i.descuento,
+            tarifaIva: i.iva,
+          })),
+          notas,
         }),
       });
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(result?.error || 'No se pudo guardar');
 
-      toast({
-        title: 'Éxito',
-        description: `Nota de crédito ${estado === 'borrador' ? 'guardada' : 'emitida'} correctamente`,
-      });
+      if (emitir) {
+        const emision = await fetch(`/api/notas-credito/${result.notaId}/emitir`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ companyId: userProfile.activeCompanyId }),
+        });
+        const emitido = await emision.json().catch(() => null);
+        if (!emision.ok) {
+          const detalle = Array.isArray(emitido?.mensajes) && emitido.mensajes.length ? `\n${emitido.mensajes.join('\n')}` : '';
+          toast({
+            variant: 'destructive',
+            title: 'Guardada, pero el SRI no la autorizó',
+            description: <span className="whitespace-pre-line">{`${emitido?.error || 'No se pudo emitir.'}${detalle}`}</span>,
+            duration: 20000,
+          });
+        } else {
+          toast({
+            title: 'Nota de crédito autorizada',
+            description:
+              `${emitido.numero} · Estado SRI: ${emitido.estadoSRI}.` +
+              (emitido.correo?.status === 'sent' ? ' RIDE y XML enviados al cliente.' : ''),
+          });
+        }
+      } else {
+        toast({ title: 'Borrador guardado', description: `${result.numero}. Usa "Emitir SRI" para enviarla.` });
+      }
       router.push('/notas-credito');
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error guardando nota de crédito:', error);
       toast({
         variant: 'destructive',
         title: 'Error',
-        description: 'No se pudo guardar',
+        description: error.message || 'No se pudo guardar',
       });
     } finally {
       setLoading(false);
@@ -259,7 +371,13 @@ export default function NuevaNotaCreditoPage() {
                 </div>
                 <div className="space-y-2">
                   <Label>Cliente *</Label>
-                  <Select value={clienteSeleccionado} onValueChange={setClienteSeleccionado}>
+                  <Select
+                    value={clienteSeleccionado}
+                    onValueChange={(value) => {
+                      setClienteSeleccionado(value);
+                      setFacturaId('');
+                    }}
+                  >
                     <SelectTrigger>
                       <SelectValue placeholder="Seleccione cliente" />
                     </SelectTrigger>
@@ -291,17 +409,47 @@ export default function NuevaNotaCreditoPage() {
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label>Factura Relacionada</Label>
-                  <Input
-                    placeholder="FAC-2026-001"
-                    value={facturaRelacionada}
-                    onChange={(e) => setFacturaRelacionada(e.target.value)}
-                  />
+                  <Label>Factura que se modifica *</Label>
+                  <Select value={facturaId} onValueChange={setFacturaId} disabled={!clienteSeleccionado}>
+                    <SelectTrigger>
+                      <SelectValue
+                        placeholder={
+                          !clienteSeleccionado
+                            ? 'Primero elige el cliente'
+                            : facturasCliente.length
+                              ? 'Seleccione la factura autorizada'
+                              : 'El cliente no tiene facturas autorizadas'
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {facturasCliente.map((f) => (
+                        <SelectItem key={f.id} value={f.id}>
+                          {f.numero} · {f.fechaEmision} · ${f.total.toFixed(2)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
 
+              {facturaElegida && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+                  <span>
+                    Disponible para acreditar: <strong>${disponible.toFixed(2)}</strong>
+                    {facturaElegida.notasCreditoTotal > 0 && (
+                      <span className="text-muted-foreground"> (ya acreditado ${facturaElegida.notasCreditoTotal.toFixed(2)})</span>
+                    )}
+                  </span>
+                  <Button type="button" size="sm" variant="outline" onClick={cargarLineasFactura} disabled={cargandoLineas}>
+                    {cargandoLineas ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+                    Cargar líneas de la factura
+                  </Button>
+                </div>
+              )}
+
               <div className="space-y-2">
-                <Label>Concepto *</Label>
+                <Label>Razón de la modificación *</Label>
                 <Input
                   placeholder="Descripción"
                   value={concepto}
@@ -376,13 +524,18 @@ export default function NuevaNotaCreditoPage() {
                         />
                       </TableCell>
                       <TableCell>
-                        <Input
-                          type="number"
-                          min="0"
-                          max="100"
-                          value={item.iva}
-                          onChange={(e) => updateItem(item.id, 'iva', parseFloat(e.target.value) || 0)}
-                        />
+                        <Select value={String(item.iva)} onValueChange={(value) => updateItem(item.id, 'iva', Number(value))}>
+                          <SelectTrigger className="w-20">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {TARIFAS_IVA.map((tarifa) => (
+                              <SelectItem key={tarifa} value={String(tarifa)}>
+                                {tarifa}%
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </TableCell>
                       <TableCell className="font-semibold">${item.total.toFixed(2)}</TableCell>
                       <TableCell>
@@ -450,20 +603,15 @@ export default function NuevaNotaCreditoPage() {
             <div className="space-y-3 pt-4">
               <Button
                 className="w-full bg-gradient-to-r from-blue-600 to-blue-700"
-                onClick={() => handleSubmit('emitida')}
+                onClick={() => handleSubmit(true)}
                 disabled={loading}
               >
-                <Save className="mr-2 h-4 w-4" />
-                {loading ? 'Guardando...' : 'Emitir'}
+                {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}
+                {loading ? 'Procesando...' : 'Guardar y emitir al SRI'}
               </Button>
-              <Button
-                variant="outline"
-                className="w-full"
-                onClick={() => handleSubmit('borrador')}
-                disabled={loading}
-              >
-                <FileText className="mr-2 h-4 w-4" />
-                Borrador
+              <Button variant="outline" className="w-full" onClick={() => handleSubmit(false)} disabled={loading}>
+                <Save className="mr-2 h-4 w-4" />
+                Guardar borrador
               </Button>
               <Button variant="ghost" className="w-full" onClick={() => router.push('/notas-credito')} disabled={loading}>
                 Cancelar
