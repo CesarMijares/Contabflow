@@ -288,6 +288,12 @@ let txQueue: Promise<void> = Promise.resolve();
 
 export const adminDb = {
   collection: (name: string) => new CollRef(name),
+  /** Colecciones raíz con al menos un documento (como en Firestore real). */
+  async listCollections() {
+    const names = new Set<string>();
+    for (const key of store.keys()) names.add(key.split('/')[0]);
+    return [...names].sort().map((n) => new CollRef(n));
+  },
   doc: (path: string) => new DocRef(path),
   collectionGroup: (name: string) => new Query(name, [], [], undefined, 0, true),
   batch: () => new Batch(),

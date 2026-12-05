@@ -4,37 +4,12 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireActiveSession } from '@/lib/session-guard';
+import { BACKUP_COLLECTIONS, type BackupCollection } from '@/lib/company-backup-collections';
 
 const BACKUP_TYPE = 'contabflow-company-backup';
 const SCHEMA_VERSION = 1;
 const HIGH_CONFLICT_MIN_UPDATES = 10;
 const HIGH_CONFLICT_RATIO = 0.5;
-
-const BACKUP_COLLECTIONS = [
-  'chart_of_accounts',
-  'journal_entries',
-  'journal_lines',
-  'accounting_templates',
-  'accounting_recurring_entries',
-  'closed_periods',
-  'clientes',
-  'proveedores',
-  'productos',
-  'product_categories',
-  'compras',
-  'purchase_price_history',
-  'payments_payable',
-  'payments_receivable',
-  'facturas',
-  'notasCredito',
-  'notasDebito',
-  'production_orders',
-  'config',
-  'sri_forms',
-  'notifications',
-] as const;
-
-type BackupCollection = (typeof BACKUP_COLLECTIONS)[number];
 
 type BackupDocument = {
   id: string;
