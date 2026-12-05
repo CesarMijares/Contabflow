@@ -11,7 +11,7 @@ import { setSriSendForTests } from '@/lib/sri';
 import { setEmailTransportForTests } from '@/lib/email';
 import { encryptSecret } from '@/lib/secret-box';
 import { FIRESTORE_CERT_MARKER, encryptCertificate } from '@/lib/sri-certificate';
-import { postInvoiceAccounting } from '@/lib/invoice-authorized';
+import { postInvoiceAccounting, registerCashSaleCollection } from '@/lib/invoice-authorized';
 import { processSriRetryQueue } from '@/lib/sri-retry-queue';
 import { call } from './harness';
 import { seedTenant, PERFIL_A, type Tenant } from './seed';
@@ -71,7 +71,7 @@ beforeEach(async () => {
   await producto().set({ cantidad: 10 }, { merge: true });
 });
 
-async function borrador(cantidad = 2) {
+async function borrador(cantidad = 2, pago: Record<string, unknown> = { formaPago: 'credito' }) {
   const cliente = A.clientes[0];
   const r = await call('facturacion/create', 'POST', {
     user: A.contador,
@@ -79,7 +79,7 @@ async function borrador(cantidad = 2) {
       companyId: A.companyId,
       cliente: { id: A.ids.clientes[0], nombre: cliente.nombre, ruc: cliente.ruc, email: cliente.email, direccion: 'Dir' },
       fechaEmision: hoy(),
-      formaPago: 'credito',
+      ...pago,
       items: [{ productoId: A.ids.productos[0], codigo: A.producto.codigo, descripcion: A.producto.nombre, cantidad, precioUnitario: 10, descuento: 0, tarifaIva: 15 }],
     },
   });
@@ -212,4 +212,68 @@ test('el ATS no incluye borradores pero sí las autorizadas', async () => {
   const texto = JSON.stringify(r.json);
   assert.ok(!texto.includes(`venta-${id}`), 'el borrador no aparece en el ATS');
   assert.ok(texto.includes(`venta-${autorizada}`), 'la autorizada sí aparece');
+});
+
+const pagosDe = async (id: string) =>
+  (await company().collection('payments_receivable').where('facturaId', '==', id).get()).docs.map((d) => d.data());
+
+test('contado en efectivo: al autorizarse se cobra solo, a Caja, una sola vez', async () => {
+  const id = await borrador(1, { condicionPago: 'contado', medioPago: 'efectivo' });
+  const r = await emitir(id);
+  assert.equal(r.status, 200, r.text);
+  const f = await factura(id);
+  assert.equal(f.estadoPago, 'Pagada');
+  assert.equal(f.saldoPendiente, 0);
+  assert.equal(f.cobrosTotal, 11.5);
+  const pagos = await pagosDe(id);
+  assert.equal(pagos.length, 1);
+  assert.equal(pagos[0].origen, 'contado');
+  assert.equal(pagos[0].method, 'efectivo');
+  const lineas = (await company().collection('journal_lines').where('entryId', '==', pagos[0].journalEntryId).get()).docs.map((d) => d.data());
+  assert.ok(lineas.some((l) => l.debe === 11.5 && /caja|efectivo/i.test(String(l.accountName))));
+  await registerCashSaleCollection(A.companyId, id);
+  assert.equal((await pagosDe(id)).length, 1);
+});
+
+test('contado con transferencia va a Bancos; crédito queda por cobrar con vencimiento', async () => {
+  const contado = await borrador(1, { condicionPago: 'contado', medioPago: 'transferencia' });
+  await emitir(contado);
+  const pago = (await pagosDe(contado))[0];
+  const lineas = (await company().collection('journal_lines').where('entryId', '==', pago.journalEntryId).get()).docs.map((d) => d.data());
+  assert.ok(lineas.some((l) => l.debe === 11.5 && /banco/i.test(String(l.accountName))));
+
+  const credito = await borrador(1, { condicionPago: 'credito', medioPago: 'transferencia', plazoDias: 15 });
+  await emitir(credito);
+  const f = await factura(credito);
+  assert.equal(f.estadoPago, 'Pendiente');
+  assert.equal(f.saldoPendiente, 11.5);
+  assert.equal(f.formaPago, 'Crédito 15 días · Transferencia');
+  assert.equal((await pagosDe(credito)).length, 0);
+});
+
+test('plazo de crédito inválido se rechaza al crear', async () => {
+  const cliente = A.clientes[0];
+  const r = await call('facturacion/create', 'POST', {
+    user: A.contador,
+    body: {
+      companyId: A.companyId,
+      cliente: { id: A.ids.clientes[0], nombre: cliente.nombre, ruc: cliente.ruc },
+      fechaEmision: hoy(),
+      condicionPago: 'credito',
+      plazoDias: 0,
+      items: [{ codigo: 'X', descripcion: 'X', cantidad: 1, precioUnitario: 10, descuento: 0, tarifaIva: 15 }],
+    },
+  });
+  assert.equal(r.status, 400);
+  assert.match(r.json.error, /plazo/);
+});
+
+test('dos cobros a la vez no superan el saldo', async () => {
+  const id = await borrador(1);
+  await emitir(id);
+  const [a, b] = await Promise.all([cobrar(id, 8), cobrar(id, 8)]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 400], `${a.text} | ${b.text}`);
+  const f = await factura(id);
+  assert.equal(f.cobrosTotal, 8);
+  assert.equal(f.saldoPendiente, 3.5);
 });
