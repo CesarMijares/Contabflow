@@ -1,4 +1,11 @@
-import { signCreditNoteXml, signDebitNoteXml, signInvoiceXml, UnsuportedPkcs12Error, XmlFormatError } from 'ec-sri-invoice-signer';
+import {
+  signCreditNoteXml,
+  signDebitNoteXml,
+  signInvoiceXml,
+  signWithholdingCertificateXml,
+  UnsuportedPkcs12Error,
+  XmlFormatError,
+} from 'ec-sri-invoice-signer';
 
 type SriEnvironment = 'pruebas' | 'produccion';
 
@@ -23,6 +30,8 @@ type Obligaciones = {
   obligado_contabilidad?: boolean;
   contribuyente_rimpe?: boolean;
   negocio_popular?: boolean;
+  /** Número de la resolución que designa agente de retención (solo dígitos). */
+  agente_retencion_resolucion?: string;
 };
 
 type InvoiceItem = {
@@ -620,6 +629,139 @@ export const buildDebitNoteXml = ({
 </notaDebito>`;
 };
 
+export type WithholdingData = {
+  numero: string;
+  fechaEmision: string;
+  proveedorNombre: string;
+  proveedorIdentificacion: string;
+  parteRelacionada?: boolean;
+  docSustento: {
+    codSustento: string;
+    /** 15 dígitos: 001001000000123. */
+    numero: string;
+    fechaEmision: string;
+    numeroAutorizacion: string;
+    totalSinImpuestos: number;
+    importeTotal: number;
+    /** IVA de la factura del proveedor por tarifa. */
+    bases: { tarifa: number; base: number; iva: number }[];
+    formaPago: string;
+  };
+  retenciones: { impuesto: '1' | '2'; codigo: string; baseImponible: number; porcentaje: number; valorRetenido: number }[];
+};
+
+/**
+ * Arma el XML del comprobante de retención (esquema comprobanteRetencion V2.0.0):
+ * un documento sustento (la factura del proveedor) con sus retenciones de renta e IVA.
+ */
+export const buildWithholdingXml = ({
+  company,
+  firma,
+  obligaciones,
+  retencion,
+  accessKey,
+}: {
+  company: CompanyData;
+  firma: FirmaConfig;
+  obligaciones: Obligaciones;
+  retencion: WithholdingData;
+  accessKey: string;
+}) => {
+  const ambienteCode = firma.ambiente === 'produccion' ? '2' : '1';
+  const obligadoContabilidad = obligaciones.obligado_contabilidad ? 'SI' : 'NO';
+  const resolucionEspecial = String(obligaciones.contribuyente_especial_resolucion || '').trim();
+  const contribuyenteEspecial =
+    obligaciones.contribuyente_especial && /^[A-Za-z0-9]{3,13}$/.test(resolucionEspecial)
+      ? `\n    <contribuyenteEspecial>${resolucionEspecial}</contribuyenteEspecial>`
+      : '';
+  const resolucionAgente = String(obligaciones.agente_retencion_resolucion || '').trim();
+  const agente = /^\d{1,8}$/.test(resolucionAgente) ? `\n    <agenteRetencion>${resolucionAgente}</agenteRetencion>` : '';
+  const rimpe = leyendaRimpe(obligaciones);
+
+  const doc = retencion.docSustento;
+  if (!/^\d{15}$/.test(doc.numero)) throw new Error('El número de la factura del proveedor debe tener 15 dígitos.');
+  if (!/^\d{10,49}$/.test(doc.numeroAutorizacion)) throw new Error('Falta el número de autorización de la factura del proveedor.');
+  const lineas = retencion.retenciones.filter((r) => cents(r.baseImponible) > 0);
+  if (!lineas.length) throw new Error('El comprobante de retención necesita al menos una retención.');
+
+  const identificacion = onlyDigits(retencion.proveedorIdentificacion);
+  const tipoId = identificacion.length === 13 ? '04' : identificacion.length === 10 ? '05' : '';
+  if (!tipoId) throw new Error('El proveedor necesita RUC (13 dígitos) o cédula (10 dígitos).');
+  const [anio, mes] = retencion.fechaEmision.slice(0, 10).split('-');
+  const secuencial = (retencion.numero.split('-').pop() ?? '').padStart(9, '0');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<comprobanteRetencion id="comprobante" version="2.0.0">
+  <infoTributaria>
+    <ambiente>${ambienteCode}</ambiente>
+    <tipoEmision>1</tipoEmision>
+    <razonSocial>${text(company.name)}</razonSocial>
+    <nombreComercial>${text(firma.nombre_comercial || company.name)}</nombreComercial>
+    <ruc>${onlyDigits(company.ruc)}</ruc>
+    <claveAcceso>${accessKey}</claveAcceso>
+    <codDoc>07</codDoc>
+    <estab>${firma.codigo_establecimiento}</estab>
+    <ptoEmi>${firma.punto_emision}</ptoEmi>
+    <secuencial>${secuencial}</secuencial>
+    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${agente}${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
+  </infoTributaria>
+  <infoCompRetencion>
+    <fechaEmision>${formatDateSri(retencion.fechaEmision)}</fechaEmision>
+    <dirEstablecimiento>${text(firma.direccion_establecimiento)}</dirEstablecimiento>${contribuyenteEspecial}
+    <obligadoContabilidad>${obligadoContabilidad}</obligadoContabilidad>
+    <tipoIdentificacionSujetoRetenido>${tipoId}</tipoIdentificacionSujetoRetenido>
+    <parteRel>${retencion.parteRelacionada ? 'SI' : 'NO'}</parteRel>
+    <razonSocialSujetoRetenido>${text(retencion.proveedorNombre)}</razonSocialSujetoRetenido>
+    <identificacionSujetoRetenido>${identificacion}</identificacionSujetoRetenido>
+    <periodoFiscal>${mes}/${anio}</periodoFiscal>
+  </infoCompRetencion>
+  <docsSustento>
+    <docSustento>
+      <codSustento>${doc.codSustento}</codSustento>
+      <codDocSustento>01</codDocSustento>
+      <numDocSustento>${doc.numero}</numDocSustento>
+      <fechaEmisionDocSustento>${formatDateSri(doc.fechaEmision)}</fechaEmisionDocSustento>
+      <numAutDocSustento>${doc.numeroAutorizacion}</numAutDocSustento>
+      <pagoLocExt>01</pagoLocExt>
+      <totalSinImpuestos>${money(cents(doc.totalSinImpuestos))}</totalSinImpuestos>
+      <importeTotal>${money(cents(doc.importeTotal))}</importeTotal>
+      <impuestosDocSustento>${doc.bases
+        .map(
+          (b) => `
+        <impuestoDocSustento>
+          <codImpuestoDocSustento>2</codImpuestoDocSustento>
+          <codigoPorcentaje>${codigoPorcentajeIva(b.tarifa)}</codigoPorcentaje>
+          <baseImponible>${money(cents(b.base))}</baseImponible>
+          <tarifa>${Number(b.tarifa).toFixed(2)}</tarifa>
+          <valorImpuesto>${money(cents(b.iva))}</valorImpuesto>
+        </impuestoDocSustento>`
+        )
+        .join('')}
+      </impuestosDocSustento>
+      <retenciones>${lineas
+        .map(
+          (r) => `
+        <retencion>
+          <codigo>${r.impuesto}</codigo>
+          <codigoRetencion>${text(r.codigo, 5)}</codigoRetencion>
+          <baseImponible>${money(cents(r.baseImponible))}</baseImponible>
+          <porcentajeRetener>${Number(r.porcentaje).toFixed(2)}</porcentajeRetener>
+          <valorRetenido>${money(cents(r.valorRetenido))}</valorRetenido>
+        </retencion>`
+        )
+        .join('')}
+      </retenciones>
+      <pagos>
+        <pago>
+          <formaPago>${codigoFormaPago(doc.formaPago)}</formaPago>
+          <total>${money(cents(doc.importeTotal))}</total>
+        </pago>
+      </pagos>
+    </docSustento>
+  </docsSustento>
+</comprobanteRetencion>`;
+};
+
 /**
  * Firma la factura con XAdES-BES (enveloped, RSA-SHA1, C14N), según la ficha técnica
  * de comprobantes electrónicos del SRI. Usa ec-sri-invoice-signer, que canonicaliza con
@@ -636,10 +778,17 @@ export const signXml = ({
   xml: string;
   p12: Buffer;
   password: string;
-  tipo?: 'factura' | 'notaCredito' | 'notaDebito';
+  tipo?: 'factura' | 'notaCredito' | 'notaDebito' | 'retencion';
 }) => {
   try {
-    const sign = tipo === 'notaCredito' ? signCreditNoteXml : tipo === 'notaDebito' ? signDebitNoteXml : signInvoiceXml;
+    const sign =
+      tipo === 'notaCredito'
+        ? signCreditNoteXml
+        : tipo === 'notaDebito'
+          ? signDebitNoteXml
+          : tipo === 'retencion'
+            ? signWithholdingCertificateXml
+            : signInvoiceXml;
     return sign(xml, p12, { pkcs12Password: password });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
@@ -648,7 +797,9 @@ export const signXml = ({
     }
     if (error instanceof XmlFormatError) {
       throw new Error(
-        `El XML de la ${tipo === 'notaCredito' ? 'nota de crédito' : tipo === 'notaDebito' ? 'nota de débito' : 'factura'} no tiene un formato válido para firmarse.`
+        `El XML ${
+          { factura: 'de la factura', notaCredito: 'de la nota de crédito', notaDebito: 'de la nota de débito', retencion: 'del comprobante de retención' }[tipo]
+        } no tiene un formato válido para firmarse.`
       );
     }
     throw error;

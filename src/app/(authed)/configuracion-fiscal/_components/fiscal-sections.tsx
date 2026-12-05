@@ -463,6 +463,26 @@ export function FiscalObligationsSection({ obligaciones, setObligaciones }: Fisc
                 </div>
               )}
 
+              {obligaciones.agente_retencion && (
+                <div className="mt-4">
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                    N.º de resolución de agente de retención
+                  </label>
+                  <input
+                    value={obligaciones.agente_retencion_resolucion || ''}
+                    onChange={e => setObligaciones(p => ({
+                      ...p,
+                      agente_retencion_resolucion: e.target.value.replace(/\D/g, '').slice(0, 8),
+                    }))}
+                    placeholder="Ej.: 1"
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                  />
+                  <p className="text-xs text-gray-400 mt-1">
+                    Solo el número (hasta 8 dígitos). Sale en tus comprobantes como «Agente de Retención Resolución No.». Déjalo vacío si el SRI no te designó por resolución.
+                  </p>
+                </div>
+              )}
+
               <div className="mt-4 flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-700">
                 <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                 Estos datos afectan el XML generado para el SRI. Verifica con tu contador antes de cambiar.

@@ -16,6 +16,9 @@ type AtsTransaction = {
   iva: number;
   retIrPct: number;
   retIvaPct: number;
+  /** Valores retenidos exactos (comprobante de retención autorizado). */
+  retIrValor?: number;
+  retIvaValor?: number;
   sustento: string;
 };
 
@@ -160,6 +163,7 @@ export async function POST(request: NextRequest) {
         iva: money(numberValue(data.iva) || bases.iva),
         retIrPct: money(data.retIrPct ?? data.retencionIrPct),
         retIvaPct: money(data.retIvaPct ?? data.retencionIvaPct),
+        ...(data.retIrValor != null ? { retIrValor: money(data.retIrValor), retIvaValor: money(data.retIvaValor) } : {}),
         sustento: cleanId(data.sustentoTributario) || '01 - Credito tributario IVA',
       });
     });
@@ -195,8 +199,8 @@ export async function POST(request: NextRequest) {
         if (row.tipo === 'compra') total.compras += gross;
         if (row.tipo === 'venta') total.ventas += gross;
         total.iva += row.iva;
-        total.retIr += row.base15 * (row.retIrPct / 100);
-        total.retIva += row.iva * (row.retIvaPct / 100);
+        total.retIr += row.retIrValor ?? row.base15 * (row.retIrPct / 100);
+        total.retIva += row.retIvaValor ?? row.iva * (row.retIvaPct / 100);
         return total;
       },
       { compras: 0, ventas: 0, iva: 0, retIr: 0, retIva: 0 }
