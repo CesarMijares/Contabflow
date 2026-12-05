@@ -5,6 +5,7 @@
  */
 import { Timestamp } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
+import { postInvoiceAccounting } from '@/lib/invoice-authorized';
 import { call, createUser, ok, type TestUser } from './harness';
 
 export type TenantProfile = {
@@ -216,6 +217,18 @@ export async function seedTenant(p: TenantProfile): Promise<Tenant> {
     });
     const facturaId = r.invoiceId ?? r.facturaId ?? r.id;
     facturaIds.push(facturaId);
+    // El borrador no contabiliza: se simula la autorización del SRI (la fecha de 2025 ya
+    // no se podría emitir) y se corre el mismo paso que se ejecuta tras autorizar.
+    await adminDb.collection('companies').doc(companyId).collection('facturas').doc(facturaId).set(
+      {
+        numero: `001-001-${String(m).padStart(9, '0')}`,
+        estado: 'Emitida',
+        estadoSRI: 'AUTORIZADO',
+        claveAcceso: `1501${'2025'}01${p.ruc}1001001${String(m).padStart(9, '0')}12345678${'1'}0`.padEnd(49, '0').slice(0, 49),
+      },
+      { merge: true }
+    );
+    await postInvoiceAccounting(companyId, facturaId);
     const totalFactura = r2(p.ventasPorMes * p.producto.precio * 1.15);
     if (m < 12) {
       // diciembre queda por cobrar al cierre (saldo de cartera real)
