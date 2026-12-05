@@ -18,11 +18,11 @@ export class HttpError extends Error {
 export async function obtenerXmlAutorizado(
   request: NextRequest,
   invoiceId: string,
-  collection: 'facturas' | 'notasCredito' | 'notasDebito' | 'retenciones' | 'guiasRemision' = 'facturas'
+  collection: 'facturas' | 'notasCredito' | 'notasDebito' | 'retenciones' | 'guiasRemision' | 'liquidacionesCompra' = 'facturas'
 ) {
   const esNota = collection !== 'facturas';
   const etiqueta =
-    collection === 'guiasRemision' ? 'guía de remisión' : collection === 'retenciones' ? 'retención' : collection === 'notasDebito' ? 'nota de débito' : esNota ? 'nota de crédito' : 'factura';
+    collection === 'liquidacionesCompra' ? 'liquidación de compra' : collection === 'guiasRemision' ? 'guía de remisión' : collection === 'retenciones' ? 'retención' : collection === 'notasDebito' ? 'nota de débito' : esNota ? 'nota de crédito' : 'factura';
   const authHeader = request.headers.get('authorization');
   if (!authHeader?.startsWith('Bearer ')) throw new HttpError('No autorizado.', 401);
   const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
