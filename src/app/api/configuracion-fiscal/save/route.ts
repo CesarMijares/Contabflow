@@ -50,6 +50,7 @@ function sanitizePayload(section: string, payload: Record<string, unknown>) {
         'secuencial_nd_por_ambiente',
         'secuencial_ret_por_ambiente',
         'secuencial_gr_por_ambiente',
+        'secuencial_lc_por_ambiente',
         'ambiente_cambiado_at',
         'ambiente_cambiado_por',
         'confirmacion_ambiente',
