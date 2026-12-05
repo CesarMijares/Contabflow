@@ -95,6 +95,16 @@ export function formatDeliveryGuideNumber(value: number, year: string) {
   return `GR-${year}-${String(value).padStart(3, '0')}`;
 }
 
+export const PURCHASE_SETTLEMENT_COUNTER: CounterSpec = {
+  key: 'liquidacionesCompra',
+  collection: 'liquidacionesCompra',
+  parseExisting: suffixNumber(/^LC-\d{4}-(\d+)$/),
+};
+
+export function formatPurchaseSettlementNumber(value: number, year: string) {
+  return `LC-${year}-${String(value).padStart(3, '0')}`;
+}
+
 export function formatInvoiceDraftNumber(value: number, fechaYYYYMMDD: string) {
   return `FAC-${fechaYYYYMMDD}-${String(value).padStart(4, '0')}`;
 }

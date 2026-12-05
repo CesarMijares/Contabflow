@@ -9,7 +9,7 @@ import { code128Widths } from '@/lib/code128';
 
 type Dict = Record<string, unknown>;
 
-export type RideTipo = 'factura' | 'notaCredito' | 'notaDebito' | 'retencion' | 'guiaRemision';
+export type RideTipo = 'factura' | 'notaCredito' | 'notaDebito' | 'retencion' | 'guiaRemision' | 'liquidacionCompra';
 
 export type RideFactura = {
   /** Tipo de comprobante (por omisión, factura). */
@@ -214,12 +214,20 @@ export function parseRide(xml: string): RideFactura {
   const doc = parser.parse(comprobanteXml) as Dict;
   if (doc.comprobanteRetencion) return parseRetencion(doc.comprobanteRetencion as Dict, autorizacion);
   if (doc.guiaRemision) return parseGuia(doc.guiaRemision as Dict, autorizacion);
-  const tipo = (doc.notaCredito ? 'notaCredito' : doc.notaDebito ? 'notaDebito' : 'factura') as Exclude<RideTipo, 'retencion'>;
-  const factura = (doc.factura ?? doc.notaCredito ?? doc.notaDebito) as Dict | undefined;
-  if (!factura) throw new Error('El XML no contiene una factura ni una nota de crédito o débito.');
+  const tipo = (
+    doc.notaCredito ? 'notaCredito' : doc.notaDebito ? 'notaDebito' : doc.liquidacionCompra ? 'liquidacionCompra' : 'factura'
+  ) as Exclude<RideTipo, 'retencion' | 'guiaRemision'>;
+  const factura = (doc.factura ?? doc.notaCredito ?? doc.notaDebito ?? doc.liquidacionCompra) as Dict | undefined;
+  if (!factura) throw new Error('El XML no contiene un comprobante electrónico reconocido.');
   const it = (factura.infoTributaria ?? {}) as Dict;
   const inf =
-    ((tipo === 'notaCredito' ? factura.infoNotaCredito : tipo === 'notaDebito' ? factura.infoNotaDebito : factura.infoFactura) as Dict) ?? {};
+    ((tipo === 'notaCredito'
+      ? factura.infoNotaCredito
+      : tipo === 'notaDebito'
+        ? factura.infoNotaDebito
+        : tipo === 'liquidacionCompra'
+          ? factura.infoLiquidacionCompra
+          : factura.infoFactura) as Dict) ?? {};
   // En la nota de débito, cada motivo (razón y valor) se muestra como una línea del detalle.
   const detallesXml =
     tipo === 'notaDebito'
@@ -235,7 +243,7 @@ export function parseRide(xml: string): RideFactura {
 
   return {
     tipo,
-    ...(tipo !== 'factura'
+    ...(tipo === 'notaCredito' || tipo === 'notaDebito'
       ? {
           docModificado: {
             tipo: str(inf.codDocModificado) === '01' ? 'FACTURA' : str(inf.codDocModificado),
@@ -257,10 +265,11 @@ export function parseRide(xml: string): RideFactura {
     claveAcceso: str(it.claveAcceso),
     ambiente: str(it.ambiente) === '2' ? 'PRODUCCIÓN' : 'PRUEBAS',
     fechaEmision: str(inf.fechaEmision),
+    // En la liquidación de compra, el "comprador" del RIDE es el proveedor (vendedor sin factura).
     comprador: {
-      razonSocial: str(inf.razonSocialComprador),
-      identificacion: str(inf.identificacionComprador),
-      direccion: str(inf.direccionComprador),
+      razonSocial: str(inf.razonSocialComprador) || str(inf.razonSocialProveedor),
+      identificacion: str(inf.identificacionComprador) || str(inf.identificacionProveedor),
+      direccion: str(inf.direccionComprador) || str(inf.direccionProveedor),
     },
     detalles: detallesXml.map((d) => ({
       codigo: str(d.codigoPrincipal) || str(d.codigoInterno),
@@ -419,7 +428,9 @@ export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): P
       ? 'Comprobante de retención'
       : r.tipo === 'guiaRemision'
         ? 'Guía de remisión'
-        : r.tipo === 'notaDebito'
+        : r.tipo === 'liquidacionCompra'
+          ? 'Liquidación de compra'
+          : r.tipo === 'notaDebito'
         ? 'Nota de débito'
         : esNota
           ? 'Nota de crédito'
@@ -617,7 +628,7 @@ export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): P
   filasTotales.push(['TOTAL DESCUENTO', money(r.totalDescuento)]);
   for (const t of gravadas) filasTotales.push([`IVA ${etiquetaIva(t.codigoPorcentaje, t.tarifa)}`, money(t.valor)]);
   if (!gravadas.length) filasTotales.push(['IVA', '0.00']);
-  if (!esNota) filasTotales.push(['PROPINA', money(r.propina)]);
+  if (r.tipo === 'factura') filasTotales.push(['PROPINA', money(r.propina)]);
   filasTotales.push([esNota ? 'VALOR TOTAL DE LA NOTA' : 'VALOR TOTAL', money(r.importeTotal)]);
 
   const altoTotales = filasTotales.length * 13 + 6;

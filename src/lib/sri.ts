@@ -7,6 +7,9 @@ import {
   UnsuportedPkcs12Error,
   XmlFormatError,
 } from 'ec-sri-invoice-signer';
+// La librería firma liquidaciones de compra (acepta la raíz liquidacionCompra) pero no exporta
+// una función propia: se usa la genérica, la misma que usan signInvoiceXml y las demás.
+import { signDocumentXml } from 'ec-sri-invoice-signer/dist/src/signature/signature';
 
 type SriEnvironment = 'pruebas' | 'produccion';
 
@@ -638,6 +641,8 @@ export type WithholdingData = {
   parteRelacionada?: boolean;
   docSustento: {
     codSustento: string;
+    /** 01 factura, 03 liquidación de compra. */
+    codDocSustento?: '01' | '03';
     /** 15 dígitos: 001001000000123. */
     numero: string;
     fechaEmision: string;
@@ -719,7 +724,7 @@ export const buildWithholdingXml = ({
   <docsSustento>
     <docSustento>
       <codSustento>${doc.codSustento}</codSustento>
-      <codDocSustento>01</codDocSustento>
+      <codDocSustento>${doc.codDocSustento ?? '01'}</codDocSustento>
       <numDocSustento>${doc.numero}</numDocSustento>
       <fechaEmisionDocSustento>${formatDateSri(doc.fechaEmision)}</fechaEmisionDocSustento>
       <numAutDocSustento>${doc.numeroAutorizacion}</numAutDocSustento>
@@ -886,6 +891,156 @@ export const buildDeliveryGuideXml = ({
 </guiaRemision>`;
 };
 
+export type PurchaseSettlementData = {
+  numero: string;
+  fechaEmision: string;
+  proveedorNombre: string;
+  proveedorIdentificacion: string;
+  proveedorDireccion?: string;
+  items: Omit<InvoiceItem, 'total'>[];
+  /** Código SRI de forma de pago (tabla 24). */
+  formaPago: string;
+};
+
+/** Cantidad o precio con hasta 6 decimales (mínimo 2), sin ceros sobrantes. */
+const decimal6 = (value: number) => {
+  const fixed = (Math.round(Number(value) * 1e6) / 1e6).toFixed(6).replace(/0+$/, '');
+  const [entero, dec = ''] = fixed.split('.');
+  return `${entero}.${dec.padEnd(2, '0')}`;
+};
+
+/** Tipo de identificación del proveedor en la liquidación (04 RUC, 05 cédula, 06 pasaporte). */
+export const tipoIdentificacionProveedor = (identificacion: string) => {
+  const id = String(identificacion || '').trim();
+  if (/^\d{13}$/.test(id)) return '04';
+  if (/^\d{10}$/.test(id)) return '05';
+  return '06';
+};
+
+/** Totales de una liquidación de compra (en dólares, redondeados como en el XML). */
+export const purchaseSettlementTotals = (items: Omit<InvoiceItem, 'total'>[]) => creditNoteTotals(items);
+
+/**
+ * Arma el XML de la liquidación de compra de bienes y prestación de servicios
+ * (esquema liquidacionCompra V1.1.0): la emite el comprador cuando el vendedor no puede facturar.
+ */
+export const buildPurchaseSettlementXml = ({
+  company,
+  firma,
+  obligaciones,
+  liquidacion,
+  accessKey,
+}: {
+  company: CompanyData;
+  firma: FirmaConfig;
+  obligaciones: Obligaciones;
+  liquidacion: PurchaseSettlementData;
+  accessKey: string;
+}) => {
+  const ambienteCode = firma.ambiente === 'produccion' ? '2' : '1';
+  const obligadoContabilidad = obligaciones.obligado_contabilidad ? 'SI' : 'NO';
+  const resolucionEspecial = String(obligaciones.contribuyente_especial_resolucion || '').trim();
+  const contribuyenteEspecial =
+    obligaciones.contribuyente_especial && /^[A-Za-z0-9]{3,13}$/.test(resolucionEspecial)
+      ? `\n    <contribuyenteEspecial>${resolucionEspecial}</contribuyenteEspecial>`
+      : '';
+  const resolucionAgente = String(obligaciones.agente_retencion_resolucion || '').trim();
+  const agente = /^\d{1,8}$/.test(resolucionAgente) ? `\n    <agenteRetencion>${resolucionAgente}</agenteRetencion>` : '';
+  const rimpe = leyendaRimpe(obligaciones);
+
+  if (!liquidacion.items.length) throw new Error('La liquidación de compra no tiene líneas.');
+  const identificacion = String(liquidacion.proveedorIdentificacion || '').trim();
+  if (!identificacion) throw new Error('El proveedor necesita cédula, RUC o pasaporte.');
+
+  const lines = computeSriLines(liquidacion.items);
+  const groups = new Map<string, { tarifa: number; base: number; iva: number }>();
+  for (const line of lines) {
+    const group = groups.get(line.codigo) ?? { tarifa: line.tarifa, base: 0, iva: 0 };
+    group.base += line.base;
+    group.iva += line.iva;
+    groups.set(line.codigo, group);
+  }
+  const totalSinImpuestos = lines.reduce((sum, line) => sum + line.base, 0);
+  const totalDescuento = lines.reduce((sum, line) => sum + line.descuento, 0);
+  const totalIva = lines.reduce((sum, line) => sum + line.iva, 0);
+  const importeTotal = totalSinImpuestos + totalIva;
+  const secuencial = (liquidacion.numero.split('-').pop() ?? '').padStart(9, '0');
+  const direccion = String(liquidacion.proveedorDireccion || '').trim();
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<liquidacionCompra id="comprobante" version="1.1.0">
+  <infoTributaria>
+    <ambiente>${ambienteCode}</ambiente>
+    <tipoEmision>1</tipoEmision>
+    <razonSocial>${text(company.name)}</razonSocial>
+    <nombreComercial>${text(firma.nombre_comercial || company.name)}</nombreComercial>
+    <ruc>${onlyDigits(company.ruc)}</ruc>
+    <claveAcceso>${accessKey}</claveAcceso>
+    <codDoc>03</codDoc>
+    <estab>${firma.codigo_establecimiento}</estab>
+    <ptoEmi>${firma.punto_emision}</ptoEmi>
+    <secuencial>${secuencial}</secuencial>
+    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${agente}${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
+  </infoTributaria>
+  <infoLiquidacionCompra>
+    <fechaEmision>${formatDateSri(liquidacion.fechaEmision)}</fechaEmision>
+    <dirEstablecimiento>${text(firma.direccion_establecimiento)}</dirEstablecimiento>${contribuyenteEspecial}
+    <obligadoContabilidad>${obligadoContabilidad}</obligadoContabilidad>
+    <tipoIdentificacionProveedor>${tipoIdentificacionProveedor(identificacion)}</tipoIdentificacionProveedor>
+    <razonSocialProveedor>${text(liquidacion.proveedorNombre)}</razonSocialProveedor>
+    <identificacionProveedor>${text(identificacion, 20)}</identificacionProveedor>${
+      direccion ? `\n    <direccionProveedor>${text(direccion)}</direccionProveedor>` : ''
+    }
+    <totalSinImpuestos>${money(totalSinImpuestos)}</totalSinImpuestos>
+    <totalDescuento>${money(totalDescuento)}</totalDescuento>
+    <totalConImpuestos>${Array.from(groups.entries())
+      .map(
+        ([codigo, group]) => `
+      <totalImpuesto>
+        <codigo>2</codigo>
+        <codigoPorcentaje>${codigo}</codigoPorcentaje>
+        <baseImponible>${money(group.base)}</baseImponible>
+        <tarifa>${group.tarifa.toFixed(2)}</tarifa>
+        <valor>${money(group.iva)}</valor>
+      </totalImpuesto>`
+      )
+      .join('')}
+    </totalConImpuestos>
+    <importeTotal>${money(importeTotal)}</importeTotal>
+    <moneda>DOLAR</moneda>
+    <pagos>
+      <pago>
+        <formaPago>${liquidacion.formaPago}</formaPago>
+        <total>${money(importeTotal)}</total>
+      </pago>
+    </pagos>
+  </infoLiquidacionCompra>
+  <detalles>${lines
+    .map(
+      ({ item, base, descuento, tarifa, iva, codigo }) => `
+    <detalle>
+      <codigoPrincipal>${text(item.codigo || 'SIN-CODIGO', 25)}</codigoPrincipal>
+      <descripcion>${text(item.descripcion)}</descripcion>
+      <cantidad>${decimal6(item.cantidad)}</cantidad>
+      <precioUnitario>${decimal6(item.precioUnitario)}</precioUnitario>
+      <descuento>${money(descuento)}</descuento>
+      <precioTotalSinImpuesto>${money(base)}</precioTotalSinImpuesto>
+      <impuestos>
+        <impuesto>
+          <codigo>2</codigo>
+          <codigoPorcentaje>${codigo}</codigoPorcentaje>
+          <tarifa>${tarifa.toFixed(2)}</tarifa>
+          <baseImponible>${money(base)}</baseImponible>
+          <valor>${money(iva)}</valor>
+        </impuesto>
+      </impuestos>
+    </detalle>`
+    )
+    .join('')}
+  </detalles>
+</liquidacionCompra>`;
+};
+
 /**
  * Firma la factura con XAdES-BES (enveloped, RSA-SHA1, C14N), según la ficha técnica
  * de comprobantes electrónicos del SRI. Usa ec-sri-invoice-signer, que canonicaliza con
@@ -902,7 +1057,7 @@ export const signXml = ({
   xml: string;
   p12: Buffer;
   password: string;
-  tipo?: 'factura' | 'notaCredito' | 'notaDebito' | 'retencion' | 'guiaRemision';
+  tipo?: 'factura' | 'notaCredito' | 'notaDebito' | 'retencion' | 'guiaRemision' | 'liquidacionCompra';
 }) => {
   try {
     const sign =
@@ -914,7 +1069,10 @@ export const signXml = ({
             ? signWithholdingCertificateXml
             : tipo === 'guiaRemision'
               ? signDeliveryGuideXml
-              : signInvoiceXml;
+              : tipo === 'liquidacionCompra'
+                ? (doc: string, p12Data: Buffer, options?: { pkcs12Password?: string }) =>
+                    signDocumentXml(doc, p12Data, 'liquidacionCompra', options)
+                : signInvoiceXml;
     return sign(xml, p12, { pkcs12Password: password });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
@@ -930,6 +1088,7 @@ export const signXml = ({
             notaDebito: 'de la nota de débito',
             retencion: 'del comprobante de retención',
             guiaRemision: 'de la guía de remisión',
+            liquidacionCompra: 'de la liquidación de compra',
           }[tipo]
         } no tiene un formato válido para firmarse.`
       );

@@ -166,6 +166,8 @@ export async function POST(request: NextRequest) {
         parteRelacionada: body.parteRelacionada === true,
         docSustento: {
           codSustento,
+          // 03 si la compra está respaldada por una liquidación de compra; 01 si es factura.
+          codDocSustento: String(compra!.tipoComprobante || '').startsWith('03') ? '03' : '01',
           numero: supplierDocumentDigits(compra!.numeroDocumento),
           numeroVisible: clean(compra!.numeroDocumento),
           fechaEmision: fechaCompra,

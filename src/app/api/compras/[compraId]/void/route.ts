@@ -68,6 +68,15 @@ export async function POST(request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: 'La compra ya esta anulada.' }, { status: 400 });
     }
 
+    if (compra.liquidacionId || compra.liquidacionEnCursoId) {
+      return NextResponse.json(
+        {
+          error: `La compra está respaldada por la liquidación ${compra.liquidacionNumero || ''} ${compra.liquidacionId ? 'autorizada por el SRI' : 'en proceso en el SRI'}. Anúlala primero en el portal del SRI.`,
+        },
+        { status: 400 }
+      );
+    }
+
     // Una retención autorizada por el SRI no desaparece al anular la compra.
     if (compra.retencionId || Number(compra.retencionesTotal) > 0) {
       return NextResponse.json(
