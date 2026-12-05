@@ -19,6 +19,7 @@ export const SUPPORT_MODULES = [
   { key: 'notas-credito', label: 'Notas de Credito' },
   { key: 'notas-debito', label: 'Notas de Debito' },
   { key: 'retenciones', label: 'Retenciones' },
+  { key: 'guias-remision', label: 'Guias de remision' },
   { key: 'tesoreria', label: 'Tesoreria' },
   { key: 'conciliacion', label: 'Conciliacion Bancaria' },
   { key: 'tributos-sri', label: 'Tributos SRI' },
