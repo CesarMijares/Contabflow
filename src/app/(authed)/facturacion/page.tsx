@@ -56,7 +56,8 @@ import type { DateRange } from 'react-day-picker';
 
 import {
   EMPTY_ITEM,
-  FORMAS_PAGO,
+  PAGO_INICIAL,
+  type PagoForm,
   formatCurrency,
   formatDate,
   normalizeIva,
@@ -90,7 +91,7 @@ export default function FacturacionPage() {
   const [empresa, setEmpresa] = useState<Empresa | null>(null);
   const [clienteId, setClienteId] = useState('');
   const [fechaEmision, setFechaEmision] = useState(hoyEcuador());
-  const [formaPago, setFormaPago] = useState<(typeof FORMAS_PAGO)[number]>(FORMAS_PAGO[1]);
+  const [formaPago, setFormaPago] = useState<PagoForm>(PAGO_INICIAL);
   const [observaciones, setObservaciones] = useState('');
   const [items, setItems] = useState<FacturaItem[]>([EMPTY_ITEM()]);
   const [sourceDocumentFile, setSourceDocumentFile] = useState<File | null>(null);
@@ -238,7 +239,7 @@ export default function FacturacionPage() {
   const resetForm = () => {
     setClienteId('');
     setFechaEmision(hoyEcuador());
-    setFormaPago(FORMAS_PAGO[1]);
+    setFormaPago(PAGO_INICIAL);
     setObservaciones('');
     setItems([EMPTY_ITEM()]);
     setSourceDocumentFile(null);
@@ -394,7 +395,9 @@ export default function FacturacionPage() {
             direccion: selectedClient.direccion ?? '',
           },
           fechaEmision,
-          formaPago,
+          condicionPago: formaPago.condicion,
+          medioPago: formaPago.medio,
+          plazoDias: formaPago.condicion === 'credito' ? formaPago.plazoDias : null,
           observaciones: observaciones.trim(),
           subtotal: totals.subtotal,
           descuentoTotal: totals.totalDescuento,

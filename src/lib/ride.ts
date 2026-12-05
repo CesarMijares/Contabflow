@@ -36,7 +36,7 @@ export type RideFactura = {
   totalDescuento: string;
   propina: string;
   importeTotal: string;
-  pagos: { formaPago: string; total: string }[];
+  pagos: { formaPago: string; total: string; plazo?: string; unidadTiempo?: string }[];
   adicionales: { nombre: string; valor: string }[];
   autorizacion: { numero: string; fecha: string; estado: string };
 };
@@ -115,7 +115,11 @@ export function parseRide(xml: string): RideFactura {
       detallesXml.reduce((sum, d) => sum + (Number(str(d.descuento)) || 0), 0).toFixed(2),
     propina: str(inf.propina) || '0.00',
     importeTotal: str(inf.importeTotal) || str(inf.valorModificacion),
-    pagos: asArray(((inf.pagos ?? {}) as Dict).pago as Dict | Dict[]).map((p) => ({ formaPago: str(p.formaPago), total: str(p.total) })),
+    pagos: asArray(((inf.pagos ?? {}) as Dict).pago as Dict | Dict[]).map((p) => ({
+      formaPago: str(p.formaPago),
+      total: str(p.total),
+      ...(str(p.plazo) ? { plazo: str(p.plazo), unidadTiempo: str(p.unidadTiempo) || 'dias' } : {}),
+    })),
     adicionales: asArray(((factura.infoAdicional ?? {}) as Dict).campoAdicional as Dict | Dict[]).map((c) => ({
       nombre: str((c as Dict)['@_nombre']),
       valor: str(c),
@@ -463,7 +467,8 @@ export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): P
     text(page, f.b, 'Forma de pago', M + 6, yl - 12, 8);
     textRight(page, f.b, 'Valor', M + anchoIzq - 6, yl - 12, 8);
     r.pagos.forEach((p, i) => {
-      text(page, f.r, `${p.formaPago} - ${FORMAS_PAGO[p.formaPago] ?? 'OTRA'}`, M + 6, yl - 26 - i * 11, 7.5);
+      const plazo = p.plazo ? ` · PLAZO ${p.plazo} ${String(p.unidadTiempo || 'dias').toUpperCase()}` : '';
+      text(page, f.r, `${p.formaPago} - ${FORMAS_PAGO[p.formaPago] ?? 'OTRA'}${plazo}`, M + 6, yl - 26 - i * 11, 7.5);
       textRight(page, f.r, money(p.total), M + anchoIzq - 6, yl - 26 - i * 11, 7.5);
     });
   }

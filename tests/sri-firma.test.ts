@@ -245,6 +245,28 @@ function factura(
 const tag = (xml: string, name: string) => [...xml.matchAll(new RegExp(`<${name}>([^<]*)</${name}>`, 'g'))].map((m) => m[1]);
 
 describe('XML de la factura contra el esquema del SRI (factura V1.1.0)', () => {
+  it('venta a crédito: el pago lleva plazo y unidad de tiempo y cumple el XSD', async () => {
+    const accessKey = createAccessKey({
+      fechaEmision: '2026-12-02', ruc: '1760758613001', ambiente: 'pruebas',
+      establecimiento: '001', puntoEmision: '002', secuencial: '000000008',
+    });
+    const xml = buildInvoiceXml({
+      company: { name: 'MIJARES GUEVARA CESAR ENRIQUE', ruc: '1760758613001' },
+      firma: { ambiente: 'pruebas', codigo_establecimiento: '001', punto_emision: '002', direccion_matriz: 'Ambato', direccion_establecimiento: 'Ambato' },
+      obligaciones: {},
+      invoice: {
+        numero: '001-002-000000008', fechaEmision: '2026-12-02', clienteNombre: 'Cliente', clienteIdentificacion: '1712345678',
+        subtotal: 0, descuentoTotal: 0, ivaTotal: 0, total: 0,
+        pago: { formaPago: '20', plazo: 30, unidadTiempo: 'dias' },
+        items: [{ codigo: 'A', descripcion: 'A', cantidad: 1, precioUnitario: 10, descuento: 0, tarifaIva: 15, total: 0 }],
+      },
+      accessKey,
+    });
+    assert.match(xml, /<formaPago>20<\/formaPago>\s*<total>11.50<\/total>\s*<plazo>30<\/plazo>\s*<unidadTiempo>dias<\/unidadTiempo>/);
+    const r = await validarXsd(xml);
+    assert.equal(r.valid, true, JSON.stringify(r.errors));
+  });
+
   it('factura con IVA 15 % cumple el XSD y cuadra totales y pagos', async () => {
     const xml = factura([{ tarifaIva: 15, precioUnitario: 33.33, cantidad: 3, descuento: 10 }]);
     const result = await validarXsd(xml);

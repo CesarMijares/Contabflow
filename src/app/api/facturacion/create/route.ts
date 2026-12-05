@@ -8,6 +8,7 @@ import { requireActiveSession } from '@/lib/session-guard';
 import { HttpError } from '@/lib/http-error';
 import { INVOICE_DRAFT_COUNTER, formatInvoiceDraftNumber, reserveCounter } from '@/lib/document-counter';
 import { findAccount, normalizeText } from '@/lib/sales-accounts';
+import { PaymentError, dueDate, normalizeInvoicePayment, paymentLabel, type InvoicePayment } from '@/lib/invoice-payment';
 
 type InvoiceLine = {
   productoId: string | null;
@@ -44,7 +45,14 @@ export async function POST(request: NextRequest) {
     const companyId = String(body.companyId || '').trim();
     const cliente = body.cliente ?? {};
     const fechaEmision = String(body.fechaEmision || '').trim();
-    const formaPago = String(body.formaPago || '').trim();
+    let pago: InvoicePayment;
+    try {
+      pago = normalizeInvoicePayment(body);
+    } catch (error) {
+      if (error instanceof PaymentError) return NextResponse.json({ error: error.message }, { status: 400 });
+      throw error;
+    }
+    const formaPago = paymentLabel(pago);
     const observaciones = String(body.observaciones || '').trim();
     const documentoFuente = body.documentoFuente ?? {};
     const items = Array.isArray(body.items) ? body.items : [];
@@ -188,6 +196,9 @@ export async function POST(request: NextRequest) {
         clienteDireccion: cliente.direccion || '',
         fechaEmision,
         formaPago,
+        // Condición (contado/crédito), medio y plazo: van al XML y deciden el cobro automático.
+        pago,
+        fechaVencimiento: dueDate(fechaEmision, pago),
         observaciones,
         subtotal,
         descuentoTotal,

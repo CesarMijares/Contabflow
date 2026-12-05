@@ -11,8 +11,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { LocalScannerButton } from '@/components/documents/local-scanner-button';
+import { MEDIOS_PAGO } from '@/lib/invoice-payment';
 import { FileUp, Loader2, Plus, Save, Send, Trash2 } from 'lucide-react';
-import { FORMAS_PAGO, formatCurrency, type Cliente, type Empresa, type FacturaItem, type Producto } from '../_lib/invoice-utils';
+import { formatCurrency, type PagoForm, type Cliente, type Empresa, type FacturaItem, type Producto } from '../_lib/invoice-utils';
 
 type CreateInvoiceDialogProps = {
   open: boolean;
@@ -24,8 +25,8 @@ type CreateInvoiceDialogProps = {
   setClienteId: (value: string) => void;
   fechaEmision: string;
   setFechaEmision: (value: string) => void;
-  formaPago: (typeof FORMAS_PAGO)[number];
-  setFormaPago: (value: (typeof FORMAS_PAGO)[number]) => void;
+  formaPago: PagoForm;
+  setFormaPago: (value: PagoForm) => void;
   observaciones: string;
   setObservaciones: (value: string) => void;
   items: FacturaItem[];
@@ -207,20 +208,53 @@ export function CreateInvoiceDialog({
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="forma-pago">Forma de pago</Label>
-                        <Select value={formaPago} onValueChange={(value) => setFormaPago(value as (typeof FORMAS_PAGO)[number])}>
-                          <SelectTrigger id="forma-pago">
+                        <Label htmlFor="condicion-pago">Condición de pago</Label>
+                        <Select
+                          value={formaPago.condicion}
+                          onValueChange={(value) => setFormaPago({ ...formaPago, condicion: value as PagoForm['condicion'] })}
+                        >
+                          <SelectTrigger id="condicion-pago">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {FORMAS_PAGO.map((option) => (
-                              <SelectItem key={option} value={option}>
-                                {option}
+                            <SelectItem value="contado">Contado (se cobra al autorizarse)</SelectItem>
+                            <SelectItem value="credito">Crédito (queda por cobrar)</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="medio-pago">Medio de pago</Label>
+                        <Select
+                          value={formaPago.medio}
+                          onValueChange={(value) => setFormaPago({ ...formaPago, medio: value as PagoForm['medio'] })}
+                        >
+                          <SelectTrigger id="medio-pago">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {Object.entries(MEDIOS_PAGO).map(([key, medio]) => (
+                              <SelectItem key={key} value={key}>
+                                {medio.label}
                               </SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
                       </div>
+                      {formaPago.condicion === 'credito' && (
+                        <div className="space-y-2">
+                          <Label htmlFor="plazo-dias">Plazo (días)</Label>
+                          <Input
+                            id="plazo-dias"
+                            type="number"
+                            min={1}
+                            max={365}
+                            value={formaPago.plazoDias}
+                            onChange={(event) =>
+                              setFormaPago({ ...formaPago, plazoDias: Math.max(1, Math.min(365, Math.trunc(Number(event.target.value) || 1))) })
+                            }
+                          />
+                        </div>
+                      )}
                     </div>
                     <div className="mt-4 space-y-2">
                       <Label htmlFor="observaciones">Observaciones</Label>

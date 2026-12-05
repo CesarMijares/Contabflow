@@ -46,6 +46,8 @@ type InvoiceData = {
   ivaTotal: number;
   total: number;
   formaPago?: string;
+  /** Bloque <pago>: código SRI del medio y, para ventas a crédito, el plazo. */
+  pago?: { formaPago: string; plazo: number | null; unidadTiempo: string | null };
   items: InvoiceItem[];
 };
 
@@ -334,8 +336,12 @@ export const buildInvoiceXml = ({
     <moneda>DOLAR</moneda>
     <pagos>
       <pago>
-        <formaPago>${codigoFormaPago(invoice.formaPago)}</formaPago>
-        <total>${money(importeTotal)}</total>
+        <formaPago>${invoice.pago?.formaPago ?? codigoFormaPago(invoice.formaPago)}</formaPago>
+        <total>${money(importeTotal)}</total>${
+          invoice.pago?.plazo
+            ? `\n        <plazo>${invoice.pago.plazo}</plazo>\n        <unidadTiempo>${invoice.pago.unidadTiempo ?? 'dias'}</unidadTiempo>`
+            : ''
+        }
       </pago>
     </pagos>
   </infoFactura>
