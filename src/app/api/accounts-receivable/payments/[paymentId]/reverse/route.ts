@@ -105,7 +105,11 @@ export async function POST(request: NextRequest, { params }: Params) {
     const invoice = invoiceSnap.data() || {};
     const currentCollected = roundMoney(invoice.cobrosTotal);
     const nextCollected = Math.max(fromCents(toCents(currentCollected) - toCents(amount)), 0);
-    const nextBalance = Math.max(fromCents(toCents(invoice.total) - toCents(nextCollected)), 0);
+    // Las notas de crédito autorizadas siguen descontando del saldo.
+    const nextBalance = Math.max(
+      fromCents(toCents(invoice.total) - toCents(nextCollected) - toCents(invoice.notasCreditoTotal)),
+      0
+    );
 
     const entryRef = companyRef.collection('journal_entries').doc();
     const auditRef = companyRef.collection('auditoria').doc();

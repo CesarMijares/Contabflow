@@ -56,6 +56,17 @@ export async function GET(request: NextRequest) {
         concepto: clean(data.concepto),
         total: Number(data.total ?? 0),
         estado: clean(data.estado) || 'borrador',
+        estadoSRI: clean(data.estadoSRI) || 'No enviado',
+        facturaId: clean(data.facturaId) || null,
+        facturaNumero: clean(data.docModificado?.numero || data.facturaRelacionada) || null,
+        clienteEmail: clean(data.clienteEmail) || null,
+        sriMensajes: Array.isArray(data.sriMensajes) ? data.sriMensajes.slice(0, 5).map(String) : [],
+        sriProximoReintento:
+          typeof data.sriReintento?.proximo?.toDate === 'function' ? data.sriReintento.proximo.toDate().toISOString() : null,
+        correo: data.correo
+          ? { estado: clean(data.correo.estado), destinatario: clean(data.correo.destinatario), detalle: clean(data.correo.detalle) || null }
+          : null,
+        accountingStatus: clean(data.accountingStatus) || null,
       };
     });
 

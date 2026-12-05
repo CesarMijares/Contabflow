@@ -1,4 +1,4 @@
-import { signInvoiceXml, UnsuportedPkcs12Error, XmlFormatError } from 'ec-sri-invoice-signer';
+import { signCreditNoteXml, signInvoiceXml, UnsuportedPkcs12Error, XmlFormatError } from 'ec-sri-invoice-signer';
 
 type SriEnvironment = 'pruebas' | 'produccion';
 
@@ -135,6 +135,7 @@ export const createAccessKey = ({
   establecimiento,
   puntoEmision,
   secuencial,
+  codDoc = '01',
 }: {
   fechaEmision: string;
   ruc: string;
@@ -142,10 +143,11 @@ export const createAccessKey = ({
   establecimiento: string;
   puntoEmision: string;
   secuencial: string;
+  /** Tabla 3 del SRI: 01 factura, 04 nota de crédito, 05 nota de débito, 07 retención. */
+  codDoc?: '01' | '04' | '05' | '06' | '07';
 }) => {
   const [year, month, day] = fechaEmision.slice(0, 10).split('-');
   const fecha = `${day}${month}${year}`;
-  const codDoc = '01';
   const ambienteCode = ambiente === 'produccion' ? '2' : '1';
   const serie = `${establecimiento}${puntoEmision}`;
   const codigoNumerico = `${Math.floor(10000000 + Math.random() * 89999999)}`;
@@ -342,6 +344,158 @@ export const buildInvoiceXml = ({
 </factura>`;
 };
 
+export type CreditNoteData = {
+  numero: string;
+  fechaEmision: string;
+  clienteNombre: string;
+  clienteIdentificacion: string;
+  /** Razón de la modificación (máx. 300 caracteres). */
+  motivo: string;
+  docModificado: { numero: string; fechaEmision: string };
+  items: Omit<InvoiceItem, 'total'>[];
+};
+
+/** Líneas con base, descuento e IVA en centavos (mismo cálculo que la factura). */
+export const computeSriLines = (items: Omit<InvoiceItem, 'total'>[]) =>
+  items.map((item) => {
+    const bruto = cents(item.cantidad * item.precioUnitario);
+    const base = cents(item.cantidad * item.precioUnitario * (1 - (item.descuento || 0) / 100));
+    const descuento = Math.max(bruto - base, 0);
+    const tarifa = Number(item.tarifaIva) || 0;
+    const iva = Math.round((base * tarifa) / 100);
+    return { item, base, descuento, tarifa, iva, codigo: codigoPorcentajeIva(tarifa) };
+  });
+
+/** Totales de una nota de crédito (en dólares, redondeados como en el XML). */
+export const creditNoteTotals = (items: Omit<InvoiceItem, 'total'>[]) => {
+  const lines = computeSriLines(items);
+  const base = lines.reduce((sum, line) => sum + line.base, 0);
+  const iva = lines.reduce((sum, line) => sum + line.iva, 0);
+  const descuento = lines.reduce((sum, line) => sum + line.descuento, 0);
+  return { subtotal: base / 100, descuentoTotal: descuento / 100, ivaTotal: iva / 100, total: (base + iva) / 100 };
+};
+
+/**
+ * Arma el XML de la nota de crédito (esquema notaCredito V1.1.0 del SRI) que modifica
+ * una factura autorizada. Los totales se recalculan desde las líneas.
+ */
+export const buildCreditNoteXml = ({
+  company,
+  firma,
+  obligaciones,
+  nota,
+  accessKey,
+}: {
+  company: CompanyData;
+  firma: FirmaConfig;
+  obligaciones: Obligaciones;
+  nota: CreditNoteData;
+  accessKey: string;
+}) => {
+  const ambienteCode = firma.ambiente === 'produccion' ? '2' : '1';
+  const obligadoContabilidad = obligaciones.obligado_contabilidad ? 'SI' : 'NO';
+  const resolucionEspecial = String(obligaciones.contribuyente_especial_resolucion || '').trim();
+  const contribuyenteEspecial =
+    obligaciones.contribuyente_especial && /^[A-Za-z0-9]{3,13}$/.test(resolucionEspecial)
+      ? `\n    <contribuyenteEspecial>${resolucionEspecial}</contribuyenteEspecial>`
+      : '';
+  const rimpe = leyendaRimpe(obligaciones);
+
+  if (!nota.items.length) throw new Error('La nota de crédito no tiene líneas.');
+  if (!/^\d{3}-\d{3}-\d{9}$/.test(nota.docModificado.numero)) {
+    throw new Error('La factura que se modifica no tiene un número del SRI válido (001-001-000000001).');
+  }
+  const motivo = String(nota.motivo || '').trim();
+  if (!motivo) throw new Error('Indica la razón de la nota de crédito.');
+
+  const lines = computeSriLines(nota.items);
+  const groups = new Map<string, { base: number; iva: number }>();
+  for (const line of lines) {
+    const group = groups.get(line.codigo) ?? { base: 0, iva: 0 };
+    group.base += line.base;
+    group.iva += line.iva;
+    groups.set(line.codigo, group);
+  }
+  const totalSinImpuestos = lines.reduce((sum, line) => sum + line.base, 0);
+  const totalIva = lines.reduce((sum, line) => sum + line.iva, 0);
+  const valorModificacion = totalSinImpuestos + totalIva;
+
+  // En la nota de crédito, totalImpuesto no lleva <tarifa> (a diferencia de la factura).
+  const totalConImpuestos = Array.from(groups.entries())
+    .map(
+      ([codigo, group]) => `
+      <totalImpuesto>
+        <codigo>2</codigo>
+        <codigoPorcentaje>${codigo}</codigoPorcentaje>
+        <baseImponible>${money(group.base)}</baseImponible>
+        <valor>${money(group.iva)}</valor>
+      </totalImpuesto>`
+    )
+    .join('');
+
+  const detalles = lines
+    .map(
+      ({ item, base, descuento, tarifa, iva, codigo }) => `
+    <detalle>
+      <codigoInterno>${text(item.codigo || 'SIN-CODIGO', 25)}</codigoInterno>
+      <descripcion>${text(item.descripcion)}</descripcion>
+      <cantidad>${Number(item.cantidad).toFixed(2)}</cantidad>
+      <precioUnitario>${Number(item.precioUnitario).toFixed(2)}</precioUnitario>
+      <descuento>${money(descuento)}</descuento>
+      <precioTotalSinImpuesto>${money(base)}</precioTotalSinImpuesto>
+      <impuestos>
+        <impuesto>
+          <codigo>2</codigo>
+          <codigoPorcentaje>${codigo}</codigoPorcentaje>
+          <tarifa>${tarifa.toFixed(2)}</tarifa>
+          <baseImponible>${money(base)}</baseImponible>
+          <valor>${money(iva)}</valor>
+        </impuesto>
+      </impuestos>
+    </detalle>`
+    )
+    .join('');
+
+  const secuencial = (nota.numero.split('-').pop() ?? '').padStart(9, '0');
+  const identificacion = String(nota.clienteIdentificacion || '').trim();
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<notaCredito id="comprobante" version="1.1.0">
+  <infoTributaria>
+    <ambiente>${ambienteCode}</ambiente>
+    <tipoEmision>1</tipoEmision>
+    <razonSocial>${text(company.name)}</razonSocial>
+    <nombreComercial>${text(firma.nombre_comercial || company.name)}</nombreComercial>
+    <ruc>${onlyDigits(company.ruc)}</ruc>
+    <claveAcceso>${accessKey}</claveAcceso>
+    <codDoc>04</codDoc>
+    <estab>${firma.codigo_establecimiento}</estab>
+    <ptoEmi>${firma.punto_emision}</ptoEmi>
+    <secuencial>${secuencial}</secuencial>
+    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
+  </infoTributaria>
+  <infoNotaCredito>
+    <fechaEmision>${formatDateSri(nota.fechaEmision)}</fechaEmision>
+    <dirEstablecimiento>${text(firma.direccion_establecimiento)}</dirEstablecimiento>
+    <tipoIdentificacionComprador>${tipoIdentificacionComprador(identificacion)}</tipoIdentificacionComprador>
+    <razonSocialComprador>${text(nota.clienteNombre)}</razonSocialComprador>
+    <identificacionComprador>${text(identificacion, 20)}</identificacionComprador>${contribuyenteEspecial}
+    <obligadoContabilidad>${obligadoContabilidad}</obligadoContabilidad>
+    <codDocModificado>01</codDocModificado>
+    <numDocModificado>${nota.docModificado.numero}</numDocModificado>
+    <fechaEmisionDocSustento>${formatDateSri(nota.docModificado.fechaEmision)}</fechaEmisionDocSustento>
+    <totalSinImpuestos>${money(totalSinImpuestos)}</totalSinImpuestos>
+    <valorModificacion>${money(valorModificacion)}</valorModificacion>
+    <moneda>DOLAR</moneda>
+    <totalConImpuestos>${totalConImpuestos}
+    </totalConImpuestos>
+    <motivo>${text(motivo)}</motivo>
+  </infoNotaCredito>
+  <detalles>${detalles}
+  </detalles>
+</notaCredito>`;
+};
+
 /**
  * Firma la factura con XAdES-BES (enveloped, RSA-SHA1, C14N), según la ficha técnica
  * de comprobantes electrónicos del SRI. Usa ec-sri-invoice-signer, que canonicaliza con
@@ -353,26 +507,29 @@ export const signXml = ({
   xml,
   p12,
   password,
+  tipo = 'factura',
 }: {
   xml: string;
   p12: Buffer;
   password: string;
+  tipo?: 'factura' | 'notaCredito';
 }) => {
   try {
-    return signInvoiceXml(xml, p12, { pkcs12Password: password });
+    const sign = tipo === 'notaCredito' ? signCreditNoteXml : signInvoiceXml;
+    return sign(xml, p12, { pkcs12Password: password });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
     if (error instanceof UnsuportedPkcs12Error || /pkcs#?12|mac could not be verified|invalid password/i.test(message)) {
       throw new Error('No se pudo leer el certificado digital. Verifica la contraseña o vuelve a cargar el archivo .p12.');
     }
     if (error instanceof XmlFormatError) {
-      throw new Error('El XML de la factura no tiene un formato válido para firmarse.');
+      throw new Error(`El XML de la ${tipo === 'notaCredito' ? 'nota de crédito' : 'factura'} no tiene un formato válido para firmarse.`);
     }
     throw error;
   }
 };
 
-export const sendToSri = async ({
+const sendToSriReal = async ({
   signedXml,
   accessKey,
   environment,
@@ -433,6 +590,17 @@ export const sendToSri = async ({
   const autorizacion = await consultarAutorizacion({ accessKey, environment });
   return { ...autorizacion, rawRecepcion: recepcionXml };
 };
+
+type SendToSriFn = typeof sendToSriReal;
+let sendOverride: SendToSriFn | null = null;
+
+/** Solo para pruebas: reemplaza el envío al SRI. null restaura el real. */
+export function setSriSendForTests(fn: SendToSriFn | null) {
+  sendOverride = fn;
+}
+
+/** Envía el comprobante firmado al SRI (recepción y autorización). */
+export const sendToSri: SendToSriFn = (args) => (sendOverride ?? sendToSriReal)(args);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

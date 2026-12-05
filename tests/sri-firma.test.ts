@@ -3,13 +3,13 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, before } from 'node:test';
-import forge from 'node-forge';
 import { DOMParser } from '@xmldom/xmldom';
 import { SignedXml } from 'xml-crypto';
 import { validateXML } from 'xmllint-wasm';
 import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import { code128Values } from '../src/lib/code128';
 import { makePng } from './png-helper';
+import { makeP12 } from './p12-helper';
 import { buildRidePdf, formatFechaAutorizacion, parseRide } from '../src/lib/ride';
 
 import {
@@ -31,23 +31,6 @@ import {
   readCertificatePassword,
   resolveCertificatePathname,
 } from '../src/lib/sri-certificate';
-
-/** Certificado de prueba autofirmado (no es un certificado real del SRI). */
-function makeP12(password: string, { daysValid = 365, offsetDays = 0 } = {}) {
-  const keys = forge.pki.rsa.generateKeyPair(2048);
-  const cert = forge.pki.createCertificate();
-  cert.publicKey = keys.publicKey;
-  cert.serialNumber = '01';
-  const start = new Date(Date.now() + offsetDays * 864e5);
-  cert.validity.notBefore = start;
-  cert.validity.notAfter = new Date(start.getTime() + daysValid * 864e5);
-  const attrs = [{ name: 'commonName', value: 'PRUEBA CONTABFLOW' }, { name: 'countryName', value: 'EC' }];
-  cert.setSubject(attrs);
-  cert.setIssuer(attrs);
-  cert.sign(keys.privateKey, forge.md.sha256.create());
-  const asn1 = forge.pkcs12.toPkcs12Asn1(keys.privateKey, [cert], password, { algorithm: '3des' });
-  return Buffer.from(forge.asn1.toDer(asn1).getBytes(), 'binary');
-}
 
 function sampleInvoiceXml() {
   const accessKey = createAccessKey({

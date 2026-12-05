@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
     const balance =
       invoice.saldoPendiente != null
         ? Math.max(roundMoney(invoice.saldoPendiente), 0)
-        : Math.max(fromCents(toCents(invoice.total) - toCents(invoice.cobrosTotal)), 0);
+        : Math.max(fromCents(toCents(invoice.total) - toCents(invoice.cobrosTotal) - toCents(invoice.notasCreditoTotal)), 0);
 
     if (toCents(amount) > toCents(balance)) {
       return NextResponse.json(
@@ -189,7 +189,11 @@ export async function POST(request: NextRequest) {
       .doc();
 
     const nextCollected = fromCents(toCents(invoice.cobrosTotal) + toCents(amount));
-    const nextBalance = Math.max(fromCents(toCents(invoice.total) - toCents(nextCollected)), 0);
+    // Las notas de crédito autorizadas también reducen lo que el cliente debe.
+    const nextBalance = Math.max(
+      fromCents(toCents(invoice.total) - toCents(nextCollected) - toCents(invoice.notasCreditoTotal)),
+      0
+    );
 
     await adminDb.runTransaction(async (tx) => {
       tx.set(entryRef, {

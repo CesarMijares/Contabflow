@@ -73,8 +73,10 @@ export async function GET(request: NextRequest) {
       return {
         id: docSnap.id,
         numero: data.numero ?? docSnap.id,
+        clienteId: data.clienteId ?? null,
         clienteNombre: data.clienteNombre ?? 'Sin cliente',
         clienteIdentificacion: data.clienteIdentificacion ?? '',
+        notasCreditoTotal: toNumber(data.notasCreditoTotal),
         fechaEmision: toDateString(data.fechaEmision),
         total: toNumber(data.total),
         estado: data.estado ?? 'Borrador',

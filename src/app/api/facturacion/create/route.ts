@@ -7,15 +7,7 @@ import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { requireActiveSession } from '@/lib/session-guard';
 import { HttpError } from '@/lib/http-error';
 import { INVOICE_DRAFT_COUNTER, formatInvoiceDraftNumber, reserveCounter } from '@/lib/document-counter';
-
-type AccountData = {
-  id: string;
-  code?: string;
-  name?: string;
-  type?: string;
-  isActive?: boolean;
-  acceptsEntries?: boolean;
-};
+import { findAccount, normalizeText } from '@/lib/sales-accounts';
 
 type InvoiceLine = {
   productoId: string | null;
@@ -36,33 +28,6 @@ const numberValue = (value: unknown) => {
 };
 
 const roundMoney = (value: unknown) => Math.round(numberValue(value) * 100) / 100;
-
-const normalizeText = (value: string) =>
-  value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-
-async function findAccount(
-  companyId: string,
-  matcher: (account: AccountData) => boolean,
-  fallbackType?: string
-) {
-  const snap = await adminDb
-    .collection('companies')
-    .doc(companyId)
-    .collection('chart_of_accounts')
-    .get();
-
-  const accounts: AccountData[] = snap.docs
-    .map((item) => ({ id: item.id, ...(item.data() as Omit<AccountData, 'id'>) }))
-    .filter((account) => account.isActive !== false && account.acceptsEntries !== false);
-
-  const direct = accounts.find(matcher);
-  if (direct) return direct;
-  if (!fallbackType) return null;
-  return accounts.find((account) => account.type === fallbackType) ?? null;
-}
 
 function validateEntry(lines: Array<{ debe: number; haber: number }>) {
   const totals = lines.reduce(
@@ -371,6 +336,10 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
+    // Errores de negocio lanzados dentro de la transacción (p. ej. stock insuficiente).
+    if (error instanceof HttpError && error.status >= 400 && error.status < 500) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    }
     return NextResponse.json(
       { error: safeErrorMessage(error, 'No se pudo crear la factura.') },
       { status: 500 }
