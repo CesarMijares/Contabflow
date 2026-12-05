@@ -9,7 +9,7 @@ import { code128Widths } from '@/lib/code128';
 
 type Dict = Record<string, unknown>;
 
-export type RideTipo = 'factura' | 'notaCredito' | 'notaDebito';
+export type RideTipo = 'factura' | 'notaCredito' | 'notaDebito' | 'retencion';
 
 export type RideFactura = {
   /** Tipo de comprobante (por omisión, factura). */
@@ -39,7 +39,82 @@ export type RideFactura = {
   pagos: { formaPago: string; total: string; plazo?: string; unidadTiempo?: string }[];
   adicionales: { nombre: string; valor: string }[];
   autorizacion: { numero: string; fecha: string; estado: string };
+  /** Solo retención: período fiscal (MM/AAAA) y líneas retenidas con su comprobante sustento. */
+  periodoFiscal?: string;
+  retenciones?: {
+    comprobante: string;
+    numero: string;
+    fechaEmision: string;
+    impuesto: string;
+    codigo: string;
+    baseImponible: string;
+    porcentaje: string;
+    valorRetenido: string;
+  }[];
 };
+
+const IMPUESTO_RETENIDO: Record<string, string> = { '1': 'RENTA', '2': 'IVA', '6': 'ISD' };
+const DOC_SUSTENTO: Record<string, string> = { '01': 'FACTURA', '03': 'LIQ. COMPRA', '04': 'NOTA CRÉDITO', '05': 'NOTA DÉBITO' };
+
+/** Comprobante de retención 2.0.0: una o más facturas sustento con sus retenciones. */
+function parseRetencion(ret: Dict, autorizacion: Dict): RideFactura {
+  const it = (ret.infoTributaria ?? {}) as Dict;
+  const inf = (ret.infoCompRetencion ?? {}) as Dict;
+  const docs = asArray(((ret.docsSustento ?? {}) as Dict).docSustento as Dict | Dict[]);
+  const retenciones = docs.flatMap((d) => {
+    const num = str(d.numDocSustento);
+    const numero = /^\d{15}$/.test(num) ? `${num.slice(0, 3)}-${num.slice(3, 6)}-${num.slice(6)}` : num;
+    return asArray(((d.retenciones ?? {}) as Dict).retencion as Dict | Dict[]).map((r) => ({
+      comprobante: DOC_SUSTENTO[str(d.codDocSustento)] ?? str(d.codDocSustento),
+      numero,
+      fechaEmision: str(d.fechaEmisionDocSustento),
+      impuesto: IMPUESTO_RETENIDO[str(r.codigo)] ?? str(r.codigo),
+      codigo: str(r.codigoRetencion),
+      baseImponible: str(r.baseImponible),
+      porcentaje: str(r.porcentajeRetener),
+      valorRetenido: str(r.valorRetenido),
+    }));
+  });
+  const total = retenciones.reduce((sum, r) => sum + Math.round((Number(r.valorRetenido) || 0) * 100), 0);
+  return {
+    tipo: 'retencion',
+    razonSocial: str(it.razonSocial),
+    nombreComercial: str(it.nombreComercial),
+    ruc: str(it.ruc),
+    dirMatriz: str(it.dirMatriz),
+    dirEstablecimiento: str(inf.dirEstablecimiento),
+    obligadoContabilidad: str(inf.obligadoContabilidad) || 'NO',
+    contribuyenteEspecial: str(inf.contribuyenteEspecial),
+    contribuyenteRimpe: str(it.contribuyenteRimpe),
+    numero: `${str(it.estab)}-${str(it.ptoEmi)}-${str(it.secuencial)}`,
+    claveAcceso: str(it.claveAcceso),
+    ambiente: str(it.ambiente) === '2' ? 'PRODUCCIÓN' : 'PRUEBAS',
+    fechaEmision: str(inf.fechaEmision),
+    comprador: {
+      razonSocial: str(inf.razonSocialSujetoRetenido),
+      identificacion: str(inf.identificacionSujetoRetenido),
+      direccion: '',
+    },
+    detalles: [],
+    totales: [],
+    totalSinImpuestos: '0.00',
+    totalDescuento: '0.00',
+    propina: '0.00',
+    importeTotal: (total / 100).toFixed(2),
+    pagos: [],
+    adicionales: asArray(((ret.infoAdicional ?? {}) as Dict).campoAdicional as Dict | Dict[]).map((c) => ({
+      nombre: str((c as Dict)['@_nombre']),
+      valor: str(c),
+    })),
+    autorizacion: {
+      numero: str(autorizacion.numeroAutorizacion) || str(it.claveAcceso),
+      fecha: str(autorizacion.fechaAutorizacion),
+      estado: str(autorizacion.estado),
+    },
+    periodoFiscal: str(inf.periodoFiscal),
+    retenciones,
+  };
+}
 
 /** Tabla 17 del SRI: código de porcentaje de IVA → tarifa. */
 const TARIFA_POR_CODIGO: Record<string, string> = { '0': '0', '2': '12', '3': '14', '4': '15', '5': '5', '8': '8', '10': '13' };
@@ -58,7 +133,8 @@ export function parseRide(xml: string): RideFactura {
     comprobanteXml = str(autorizacion.comprobante);
   }
   const doc = parser.parse(comprobanteXml) as Dict;
-  const tipo: RideTipo = doc.notaCredito ? 'notaCredito' : doc.notaDebito ? 'notaDebito' : 'factura';
+  if (doc.comprobanteRetencion) return parseRetencion(doc.comprobanteRetencion as Dict, autorizacion);
+  const tipo = (doc.notaCredito ? 'notaCredito' : doc.notaDebito ? 'notaDebito' : 'factura') as Exclude<RideTipo, 'retencion'>;
   const factura = (doc.factura ?? doc.notaCredito ?? doc.notaDebito) as Dict | undefined;
   if (!factura) throw new Error('El XML no contiene una factura ni una nota de crédito o débito.');
   const it = (factura.infoTributaria ?? {}) as Dict;
@@ -257,8 +333,15 @@ export const RIDE_LOGO_MAX = { w: 170, h: 60 };
 
 export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  const esNota = r.tipo !== 'factura';
-  const nombreDoc = r.tipo === 'notaDebito' ? 'Nota de débito' : esNota ? 'Nota de crédito' : 'Factura';
+  const esNota = r.tipo === 'notaCredito' || r.tipo === 'notaDebito';
+  const nombreDoc =
+    r.tipo === 'retencion'
+      ? 'Comprobante de retención'
+      : r.tipo === 'notaDebito'
+        ? 'Nota de débito'
+        : esNota
+          ? 'Nota de crédito'
+          : 'Factura';
   pdf.setTitle(`RIDE ${nombreDoc} ${r.numero}`);
   pdf.setAuthor(r.razonSocial);
   pdf.setProducer('ContabFlow');
@@ -356,6 +439,11 @@ export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): P
   box(page, M, y, colIzq, altoCabecera);
   box(page, xDer, y, colDer, altoCabecera);
   y -= altoCabecera + 8;
+
+  if (r.tipo === 'retencion') {
+    drawRetencionBody({ pdf, page, f, r, y, ancho, nombreDoc });
+    return finish(pdf, f);
+  }
 
   // --- Comprador (y, en la nota de crédito, el comprobante que se modifica) ---
   const lineasMotivo = esNota ? wrap(f.r, r.motivo || '-', 8, ancho - 160).slice(0, 3) : [];
@@ -489,11 +577,116 @@ export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): P
     });
   }
 
-  // Pie en todas las páginas
+  return finish(pdf, f);
+}
+
+/** Pie en todas las páginas y bytes del PDF. */
+function finish(pdf: PDFDocument, f: Fonts) {
   const paginas = pdf.getPages();
   paginas.forEach((p, i) => {
     text(p, f.r, `Documento generado por ContabFlow a partir del XML autorizado por el SRI · Página ${i + 1} de ${paginas.length}`, M, 14, 6.5, GRIS);
   });
-
   return pdf.save();
+}
+
+/** Cuerpo del comprobante de retención: sujeto retenido, tabla de retenciones y total. */
+function drawRetencionBody({
+  pdf,
+  page: primera,
+  f,
+  r,
+  y: yInicial,
+  ancho,
+  nombreDoc,
+}: {
+  pdf: PDFDocument;
+  page: PDFPage;
+  f: Fonts;
+  r: RideFactura;
+  y: number;
+  ancho: number;
+  nombreDoc: string;
+}) {
+  let page = primera;
+  let y = yInicial;
+  box(page, M, y, ancho, 46);
+  text(page, f.b, 'Razón social / Nombres y apellidos:', M + 8, y - 14, 8);
+  text(page, f.r, wrap(f.r, r.comprador.razonSocial, 8, ancho * 0.42)[0] ?? '', M + 150, y - 14, 8);
+  text(page, f.b, 'Identificación:', M + ancho * 0.7, y - 14, 8);
+  text(page, f.r, r.comprador.identificacion, M + ancho * 0.7 + 62, y - 14, 8);
+  text(page, f.b, 'Fecha de emisión:', M + 8, y - 27, 8);
+  text(page, f.r, r.fechaEmision, M + 150, y - 27, 8);
+  text(page, f.b, 'Período fiscal:', M + ancho * 0.7, y - 27, 8);
+  text(page, f.r, r.periodoFiscal || '', M + ancho * 0.7 + 62, y - 27, 8);
+  y -= 46 + 8;
+
+  const cols = [
+    { t: 'Comprobante', w: 62, a: 'l' as const },
+    { t: 'Número', w: 92, a: 'l' as const },
+    { t: 'Fecha emisión', w: 60, a: 'l' as const },
+    { t: 'Impuesto', w: 48, a: 'l' as const },
+    { t: 'Código', w: 42, a: 'l' as const },
+    { t: 'Base imponible', w: 70, a: 'r' as const },
+    { t: '% retención', w: 55, a: 'r' as const },
+    { t: 'Valor retenido', w: ancho - 62 - 92 - 60 - 48 - 42 - 70 - 55, a: 'r' as const },
+  ];
+  const cabecera = () => {
+    page.drawRectangle({ x: M, y: y - 16, width: ancho, height: 16, color: rgb(0.92, 0.92, 0.92), borderColor: LINEA, borderWidth: 0.6 });
+    let x = M;
+    for (const c of cols) {
+      if (c.a === 'l') text(page, f.b, c.t, x + 4, y - 11, 7.5);
+      else textRight(page, f.b, c.t, x + c.w - 4, y - 11, 7.5);
+      x += c.w;
+    }
+    y -= 16;
+  };
+  cabecera();
+  for (const ret of r.retenciones ?? []) {
+    if (y - 16 < M + 60) {
+      page = pdf.addPage([A4.w, A4.h]);
+      y = A4.h - M;
+      text(page, f.r, `${nombreDoc} ${r.numero} (continuación)`, M, y - 10, 8, GRIS);
+      y -= 20;
+      cabecera();
+    }
+    page.drawRectangle({ x: M, y: y - 16, width: ancho, height: 16, borderColor: LINEA, borderWidth: 0.4 });
+    const valores = [ret.comprobante, ret.numero, ret.fechaEmision, ret.impuesto, ret.codigo, money(ret.baseImponible), money(ret.porcentaje), money(ret.valorRetenido)];
+    let x = M;
+    cols.forEach((c, i) => {
+      if (c.a === 'l') text(page, f.r, valores[i], x + 4, y - 11, 7.5);
+      else textRight(page, f.r, valores[i], x + c.w - 4, y - 11, 7.5);
+      x += c.w;
+    });
+    y -= 16;
+  }
+  y -= 10;
+
+  const totalPor = (impuesto: string) =>
+    (r.retenciones ?? []).filter((x) => x.impuesto === impuesto).reduce((s, x) => s + Math.round((Number(x.valorRetenido) || 0) * 100), 0) / 100;
+  const filas: [string, string][] = [
+    ['RETENCIÓN RENTA', totalPor('RENTA').toFixed(2)],
+    ['RETENCIÓN IVA', totalPor('IVA').toFixed(2)],
+    ['TOTAL RETENIDO', money(r.importeTotal)],
+  ];
+  if (y - 60 < M) {
+    page = pdf.addPage([A4.w, A4.h]);
+    y = A4.h - M;
+  }
+  const anchoTot = 200;
+  const xTot = M + ancho - anchoTot;
+  box(page, xTot, y, anchoTot, filas.length * 13 + 6);
+  filas.forEach(([etiqueta, valor], i) => {
+    const ultima = i === filas.length - 1;
+    text(page, ultima ? f.b : f.r, etiqueta, xTot + 6, y - 12 - i * 13, 7.5);
+    textRight(page, ultima ? f.b : f.r, valor, xTot + anchoTot - 6, y - 12 - i * 13, ultima ? 9 : 7.5);
+  });
+  if (r.adicionales.length) {
+    const anchoIzq = ancho - anchoTot - 10;
+    box(page, M, y, anchoIzq, 18 + r.adicionales.length * 11);
+    text(page, f.b, 'Información adicional', M + 6, y - 12, 8);
+    r.adicionales.forEach((c, i) => {
+      text(page, f.b, `${c.nombre}:`, M + 6, y - 24 - i * 11, 7.5);
+      text(page, f.r, wrap(f.r, c.valor, 7.5, anchoIzq - 100)[0] ?? '', M + 90, y - 24 - i * 11, 7.5);
+    });
+  }
 }

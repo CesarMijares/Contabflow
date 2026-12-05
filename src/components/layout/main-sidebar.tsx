@@ -28,6 +28,7 @@ import {
   History,
   FileMinus,
   FilePlus2,
+  Percent,
   HandCoins,
   Lock,
   Bell,
@@ -54,6 +55,7 @@ const contabilidadMenu = [
   { href: '/estados-financieros', label: 'Estados Financieros', icon: AreaChart },
   { href: '/notas-credito', label: 'Notas de Crédito', icon: FileMinus },
   { href: '/notas-debito', label: 'Notas de Débito', icon: FilePlus2 },
+  { href: '/retenciones', label: 'Retenciones', icon: Percent },
   { href: '/periodos', label: 'Períodos', icon: CalendarDays },
 ];
 const operacionesMenu = [

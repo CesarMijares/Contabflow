@@ -4,6 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireActiveSession } from '@/lib/session-guard';
+import { purchaseBalanceCents } from '@/lib/withholding';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -62,11 +63,10 @@ export async function POST(request: NextRequest) {
       const estado = normalize(purchase.estado);
       if (estado.includes('anulad')) return;
 
-      const totalCents = toCents(purchase.total);
-      const paidCents = toCents(purchase.pagosTotal);
       const storedBalanceCents =
         purchase.saldoPendiente == null ? null : Math.max(toCents(purchase.saldoPendiente), 0);
-      const computedBalanceCents = Math.max(totalCents - paidCents, 0);
+      // Total − pagos − retención autorizada.
+      const computedBalanceCents = purchaseBalanceCents(purchase);
       const isCredit =
         normalize(purchase.formaPago).includes('credito') ||
         computedBalanceCents > 0 ||
@@ -92,7 +92,7 @@ export async function POST(request: NextRequest) {
         nextBalance: fromCents(nextBalanceCents),
         reason: shouldCloseResidual
           ? 'Residuo de redondeo cerrado'
-          : 'Saldo sincronizado contra total y pagos',
+          : 'Saldo sincronizado contra total, pagos y retención',
       });
     });
 

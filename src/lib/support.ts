@@ -18,6 +18,7 @@ export const SUPPORT_MODULES = [
   { key: 'facturacion-fisica', label: 'POS Ventas / Facturacion fisica' },
   { key: 'notas-credito', label: 'Notas de Credito' },
   { key: 'notas-debito', label: 'Notas de Debito' },
+  { key: 'retenciones', label: 'Retenciones' },
   { key: 'tesoreria', label: 'Tesoreria' },
   { key: 'conciliacion', label: 'Conciliacion Bancaria' },
   { key: 'tributos-sri', label: 'Tributos SRI' },

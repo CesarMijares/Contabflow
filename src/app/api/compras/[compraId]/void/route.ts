@@ -68,6 +68,16 @@ export async function POST(request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: 'La compra ya esta anulada.' }, { status: 400 });
     }
 
+    // Una retención autorizada por el SRI no desaparece al anular la compra.
+    if (compra.retencionId || Number(compra.retencionesTotal) > 0) {
+      return NextResponse.json(
+        {
+          error: `La compra tiene la retención ${compra.retencionNumero || ''} autorizada por el SRI. Anúlala primero en el portal del SRI y regístralo antes de anular la compra.`,
+        },
+        { status: 400 }
+      );
+    }
+
     const paymentsSnap = await companyRef
       .collection('payments_payable')
       .where('compraId', '==', compraId)

@@ -41,6 +41,8 @@ export type Obligaciones = {
   contribuyente_especial:   boolean
   /** Número de resolución del SRI que califica como contribuyente especial. */
   contribuyente_especial_resolucion?: string
+  /** Número de la resolución que designa agente de retención (va en la retención electrónica). */
+  agente_retencion_resolucion?: string
   contribuyente_rimpe:      boolean
   negocio_popular:          boolean
   obligado_contabilidad:    boolean
@@ -104,7 +106,7 @@ export const TAX_FIELDS: Array<{
 ]
 
 export const OBLIGATION_FIELDS: Array<{
-  key: keyof Omit<Obligaciones, 'updated_at' | 'contribuyente_especial_resolucion'>;
+  key: keyof Omit<Obligaciones, 'updated_at' | 'contribuyente_especial_resolucion' | 'agente_retencion_resolucion'>;
   label: string;
   desc: string;
 }> = [

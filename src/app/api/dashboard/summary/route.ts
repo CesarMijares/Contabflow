@@ -3,6 +3,7 @@ import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyRole } from '@/lib/api-access';
+import { purchaseBalanceCents as computedPurchaseBalanceCents } from '@/lib/withholding';
 
 const numberValue = (value: unknown) => {
   const parsed = Number(value ?? 0);
@@ -137,7 +138,7 @@ export async function GET(request: NextRequest) {
     const purchaseBalanceCents = (purchase: FirebaseFirestore.DocumentData) =>
       purchase.saldoPendiente != null
         ? Math.max(toCents(purchase.saldoPendiente), 0)
-        : Math.max(toCents(purchase.total) - toCents(purchase.pagosTotal), 0);
+        : computedPurchaseBalanceCents(purchase);
 
     const receivablesCents = activeInvoices.reduce(
       (sum, invoice) => sum + invoiceBalanceCents(invoice),
