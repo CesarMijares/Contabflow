@@ -18,10 +18,10 @@ export class HttpError extends Error {
 export async function obtenerXmlAutorizado(
   request: NextRequest,
   invoiceId: string,
-  collection: 'facturas' | 'notasCredito' = 'facturas'
+  collection: 'facturas' | 'notasCredito' | 'notasDebito' = 'facturas'
 ) {
-  const esNota = collection === 'notasCredito';
-  const etiqueta = esNota ? 'nota de crédito' : 'factura';
+  const esNota = collection !== 'facturas';
+  const etiqueta = collection === 'notasDebito' ? 'nota de débito' : esNota ? 'nota de crédito' : 'factura';
   const authHeader = request.headers.get('authorization');
   if (!authHeader?.startsWith('Bearer ')) throw new HttpError('No autorizado.', 401);
   const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
@@ -33,14 +33,14 @@ export async function obtenerXmlAutorizado(
     companyId,
     decoded.uid,
     ['owner', 'admin', 'accountant', 'contador'],
-    esNota ? 'Tu rol no permite consultar notas de credito.' : 'Tu rol no permite consultar facturas.'
+    esNota ? 'Tu rol no permite consultar notas.' : 'Tu rol no permite consultar facturas.'
   );
-  await requireCompanyPlan(companyId, 'basic', esNota ? 'Notas de credito' : 'Facturacion', 'descargar comprobantes');
+  await requireCompanyPlan(companyId, 'basic', esNota ? 'Notas' : 'Facturacion', 'descargar comprobantes');
 
   const companyRef = adminDb.collection('companies').doc(companyId);
   const invoiceRef = companyRef.collection(collection).doc(invoiceId);
   const snap = await invoiceRef.get();
-  if (!snap.exists) throw new HttpError(esNota ? 'Nota de crédito no encontrada.' : 'Factura no encontrada.', 404);
+  if (!snap.exists) throw new HttpError(`${etiqueta.charAt(0).toUpperCase()}${etiqueta.slice(1)} no encontrada.`, 404);
   const invoice = snap.data() ?? {};
 
   if (String(invoice.estadoSRI || '').toUpperCase() !== 'AUTORIZADO') {

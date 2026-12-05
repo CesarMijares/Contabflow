@@ -65,6 +65,16 @@ export const CREDIT_NOTE_COUNTER: CounterSpec = {
   parseExisting: suffixNumber(/^NC-\d{4}-(\d+)$/),
 };
 
+export const DEBIT_NOTE_COUNTER: CounterSpec = {
+  key: 'notasDebito',
+  collection: 'notasDebito',
+  parseExisting: suffixNumber(/^ND-\d{4}-(\d+)$/),
+};
+
+export function formatDebitNoteNumber(value: number, year: string) {
+  return `ND-${year}-${String(value).padStart(3, '0')}`;
+}
+
 export function formatInvoiceDraftNumber(value: number, fechaYYYYMMDD: string) {
   return `FAC-${fechaYYYYMMDD}-${String(value).padStart(4, '0')}`;
 }

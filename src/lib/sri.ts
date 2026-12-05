@@ -1,4 +1,4 @@
-import { signCreditNoteXml, signInvoiceXml, UnsuportedPkcs12Error, XmlFormatError } from 'ec-sri-invoice-signer';
+import { signCreditNoteXml, signDebitNoteXml, signInvoiceXml, UnsuportedPkcs12Error, XmlFormatError } from 'ec-sri-invoice-signer';
 
 type SriEnvironment = 'pruebas' | 'produccion';
 
@@ -146,7 +146,7 @@ export const createAccessKey = ({
   puntoEmision: string;
   secuencial: string;
   /** Tabla 3 del SRI: 01 factura, 04 nota de crédito, 05 nota de débito, 07 retención. */
-  codDoc?: '01' | '04' | '05' | '06' | '07';
+  codDoc?: '01' | '03' | '04' | '05' | '06' | '07';
 }) => {
   const [year, month, day] = fechaEmision.slice(0, 10).split('-');
   const fecha = `${day}${month}${year}`;
@@ -502,6 +502,124 @@ export const buildCreditNoteXml = ({
 </notaCredito>`;
 };
 
+export type DebitNoteData = {
+  numero: string;
+  fechaEmision: string;
+  clienteNombre: string;
+  clienteIdentificacion: string;
+  docModificado: { numero: string; fechaEmision: string };
+  /** Razones del cargo y su valor sin IVA. */
+  motivos: { razon: string; valor: number }[];
+  /** Tarifa de IVA aplicada a los motivos. */
+  tarifaIva: number;
+  pago?: { formaPago: string; plazo: number | null; unidadTiempo: string | null };
+};
+
+/** Totales de una nota de débito (en dólares, como en el XML). */
+export const debitNoteTotals = (motivos: { valor: number }[], tarifaIva: number) => {
+  const base = motivos.reduce((sum, m) => sum + cents(m.valor), 0);
+  const iva = Math.round((base * (Number(tarifaIva) || 0)) / 100);
+  return { subtotal: base / 100, ivaTotal: iva / 100, total: (base + iva) / 100 };
+};
+
+/**
+ * Arma el XML de la nota de débito (esquema notaDebito V1.0.0 del SRI) que modifica
+ * una factura autorizada: intereses, costos, diferencias de precio o recargos.
+ */
+export const buildDebitNoteXml = ({
+  company,
+  firma,
+  obligaciones,
+  nota,
+  accessKey,
+}: {
+  company: CompanyData;
+  firma: FirmaConfig;
+  obligaciones: Obligaciones;
+  nota: DebitNoteData;
+  accessKey: string;
+}) => {
+  const ambienteCode = firma.ambiente === 'produccion' ? '2' : '1';
+  const obligadoContabilidad = obligaciones.obligado_contabilidad ? 'SI' : 'NO';
+  const resolucionEspecial = String(obligaciones.contribuyente_especial_resolucion || '').trim();
+  const contribuyenteEspecial =
+    obligaciones.contribuyente_especial && /^[A-Za-z0-9]{3,13}$/.test(resolucionEspecial)
+      ? `\n    <contribuyenteEspecial>${resolucionEspecial}</contribuyenteEspecial>`
+      : '';
+  const rimpe = leyendaRimpe(obligaciones);
+
+  const motivos = nota.motivos.filter((m) => String(m.razon || '').trim() && cents(m.valor) > 0);
+  if (!motivos.length) throw new Error('La nota de débito necesita al menos un motivo con valor.');
+  if (!/^\d{3}-\d{3}-\d{9}$/.test(nota.docModificado.numero)) {
+    throw new Error('La factura que se modifica no tiene un número del SRI válido (001-001-000000001).');
+  }
+  const tarifa = Number(nota.tarifaIva) || 0;
+  if (rimpe && obligaciones.negocio_popular && tarifa > 0) {
+    throw new Error('Un Negocio Popular RIMPE no cobra IVA: usa tarifa 0%.');
+  }
+  const base = motivos.reduce((sum, m) => sum + cents(m.valor), 0);
+  const iva = Math.round((base * tarifa) / 100);
+  const total = base + iva;
+  const secuencial = (nota.numero.split('-').pop() ?? '').padStart(9, '0');
+  const identificacion = String(nota.clienteIdentificacion || '').trim();
+  const pago = nota.pago ?? { formaPago: '20', plazo: null, unidadTiempo: null };
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<notaDebito id="comprobante" version="1.0.0">
+  <infoTributaria>
+    <ambiente>${ambienteCode}</ambiente>
+    <tipoEmision>1</tipoEmision>
+    <razonSocial>${text(company.name)}</razonSocial>
+    <nombreComercial>${text(firma.nombre_comercial || company.name)}</nombreComercial>
+    <ruc>${onlyDigits(company.ruc)}</ruc>
+    <claveAcceso>${accessKey}</claveAcceso>
+    <codDoc>05</codDoc>
+    <estab>${firma.codigo_establecimiento}</estab>
+    <ptoEmi>${firma.punto_emision}</ptoEmi>
+    <secuencial>${secuencial}</secuencial>
+    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
+  </infoTributaria>
+  <infoNotaDebito>
+    <fechaEmision>${formatDateSri(nota.fechaEmision)}</fechaEmision>
+    <dirEstablecimiento>${text(firma.direccion_establecimiento)}</dirEstablecimiento>
+    <tipoIdentificacionComprador>${tipoIdentificacionComprador(identificacion)}</tipoIdentificacionComprador>
+    <razonSocialComprador>${text(nota.clienteNombre)}</razonSocialComprador>
+    <identificacionComprador>${text(identificacion, 20)}</identificacionComprador>${contribuyenteEspecial}
+    <obligadoContabilidad>${obligadoContabilidad}</obligadoContabilidad>
+    <codDocModificado>01</codDocModificado>
+    <numDocModificado>${nota.docModificado.numero}</numDocModificado>
+    <fechaEmisionDocSustento>${formatDateSri(nota.docModificado.fechaEmision)}</fechaEmisionDocSustento>
+    <totalSinImpuestos>${money(base)}</totalSinImpuestos>
+    <impuestos>
+      <impuesto>
+        <codigo>2</codigo>
+        <codigoPorcentaje>${codigoPorcentajeIva(tarifa)}</codigoPorcentaje>
+        <tarifa>${tarifa.toFixed(2)}</tarifa>
+        <baseImponible>${money(base)}</baseImponible>
+        <valor>${money(iva)}</valor>
+      </impuesto>
+    </impuestos>
+    <valorTotal>${money(total)}</valorTotal>
+    <pagos>
+      <pago>
+        <formaPago>${pago.formaPago}</formaPago>
+        <total>${money(total)}</total>${pago.plazo ? `\n        <plazo>${pago.plazo}</plazo>\n        <unidadTiempo>${pago.unidadTiempo ?? 'dias'}</unidadTiempo>` : ''}
+      </pago>
+    </pagos>
+  </infoNotaDebito>
+  <motivos>${motivos
+    .map(
+      (m) => `
+    <motivo>
+      <razon>${text(m.razon)}</razon>
+      <valor>${money(cents(m.valor))}</valor>
+    </motivo>`
+    )
+    .join('')}
+  </motivos>
+</notaDebito>`;
+};
+
 /**
  * Firma la factura con XAdES-BES (enveloped, RSA-SHA1, C14N), según la ficha técnica
  * de comprobantes electrónicos del SRI. Usa ec-sri-invoice-signer, que canonicaliza con
@@ -518,10 +636,10 @@ export const signXml = ({
   xml: string;
   p12: Buffer;
   password: string;
-  tipo?: 'factura' | 'notaCredito';
+  tipo?: 'factura' | 'notaCredito' | 'notaDebito';
 }) => {
   try {
-    const sign = tipo === 'notaCredito' ? signCreditNoteXml : signInvoiceXml;
+    const sign = tipo === 'notaCredito' ? signCreditNoteXml : tipo === 'notaDebito' ? signDebitNoteXml : signInvoiceXml;
     return sign(xml, p12, { pkcs12Password: password });
   } catch (error) {
     const message = error instanceof Error ? error.message : '';
@@ -529,7 +647,9 @@ export const signXml = ({
       throw new Error('No se pudo leer el certificado digital. Verifica la contraseña o vuelve a cargar el archivo .p12.');
     }
     if (error instanceof XmlFormatError) {
-      throw new Error(`El XML de la ${tipo === 'notaCredito' ? 'nota de crédito' : 'factura'} no tiene un formato válido para firmarse.`);
+      throw new Error(
+        `El XML de la ${tipo === 'notaCredito' ? 'nota de crédito' : tipo === 'notaDebito' ? 'nota de débito' : 'factura'} no tiene un formato válido para firmarse.`
+      );
     }
     throw error;
   }

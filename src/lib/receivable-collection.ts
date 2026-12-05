@@ -1,7 +1,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { HttpError } from '@/lib/http-error';
-import { invoiceHasReceivable } from '@/lib/invoice-status';
+import { invoiceBalanceCents, invoiceHasReceivable } from '@/lib/invoice-status';
 import { findAccount, normalizeText } from '@/lib/sales-accounts';
 
 /**
@@ -83,11 +83,11 @@ export async function registerInvoiceCollection(input: CollectionInput) {
     const balance =
       invoice.saldoPendiente != null
         ? Math.max(toCents(invoice.saldoPendiente), 0)
-        : Math.max(toCents(invoice.total) - toCents(invoice.cobrosTotal) - toCents(invoice.notasCreditoTotal), 0);
+        : invoiceBalanceCents(invoice);
     if (amountCents > balance) throw new HttpError('El cobro no puede superar el saldo pendiente.', 400);
 
     const nextCollected = toCents(invoice.cobrosTotal) + amountCents;
-    const nextBalance = Math.max(toCents(invoice.total) - nextCollected - toCents(invoice.notasCreditoTotal), 0);
+    const nextBalance = invoiceBalanceCents(invoice, { cobros: amountCents });
     const lines = [
       { accountId: collectionAccount.id, accountCode: collectionAccount.code, accountName: collectionAccount.name, debe: amount, haber: 0 },
       { accountId: receivable.id, accountCode: receivable.code, accountName: receivable.name, debe: 0, haber: amount },

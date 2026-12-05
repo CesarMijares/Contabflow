@@ -1,6 +1,7 @@
 import { FieldValue, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { HttpError } from '@/lib/http-error';
+import { invoiceBalanceCents } from '@/lib/invoice-status';
 import { findSalesAccounts } from '@/lib/sales-accounts';
 import { sendInvoiceEmailSafely } from '@/lib/invoice-email';
 import { collectionMethod, type InvoicePayment } from '@/lib/invoice-payment';
@@ -198,7 +199,7 @@ export async function postInvoiceAccounting(companyId: string, invoiceId: string
       });
     });
 
-    const saldo = Math.max(total - toCents(invoice.cobrosTotal) - toCents(invoice.notasCreditoTotal), 0);
+    const saldo = invoiceBalanceCents(invoice);
     tx.update(invoiceRef, {
       journalEntryId: entryRef.id,
       accountingStatus: 'contabilizado',
