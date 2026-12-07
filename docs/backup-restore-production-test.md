@@ -24,31 +24,12 @@ Controles obligatorios:
 - Si la vista previa detecta muchas actualizaciones sobre documentos existentes, exige una segunda confirmacion:
   `CONFIRMAR {N} ACTUALIZACIONES`.
 
-Colecciones incluidas:
+Colecciones incluidas: la lista vive en `src/lib/company-backup-collections.ts` (`BACKUP_COLLECTIONS`),
+junto con las excluidas a propósito y su motivo (`auditoria`, `users`, `counters`). Una prueba
+automática falla si aparece una subcolección de empresa sin clasificar.
 
-```text
-chart_of_accounts
-journal_entries
-journal_lines
-accounting_templates
-accounting_recurring_entries
-closed_periods
-clientes
-proveedores
-productos
-product_categories
-compras
-purchase_price_history
-payments_payable
-payments_receivable
-facturas
-notasCredito
-notasDebito
-production_orders
-config
-sri_forms
-notifications
-```
+Este respaldo es por empresa y lo genera el cliente. Los respaldos de toda la plataforma
+(PITR, respaldo diario y exportación a Cloud Storage) están en `docs/infra/respaldos-firestore.md`.
 
 ## Preparacion
 

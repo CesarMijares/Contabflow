@@ -851,11 +851,12 @@ describe('critical accounting API contracts', () => {
     assert.match(route, /const SCHEMA_VERSION = 1/);
     assert.match(route, /HIGH_CONFLICT_MIN_UPDATES/);
     assert.match(route, /HIGH_CONFLICT_RATIO/);
-    assert.match(route, /const BACKUP_COLLECTIONS = \[/);
-    assert.match(route, /'journal_entries'/);
-    assert.match(route, /'compras'/);
-    assert.match(route, /'facturas'/);
-    assert.match(route, /'sri_forms'/);
+    const collections = readFileSync('src/lib/company-backup-collections.ts', 'utf8');
+    assert.match(route, /BACKUP_COLLECTIONS/);
+    assert.match(collections, /export const BACKUP_COLLECTIONS = \[/);
+    for (const name of ['journal_entries', 'compras', 'facturas', 'sri_forms', 'retenciones', 'guiasRemision', 'liquidacionesCompra']) {
+      assert.match(collections, new RegExp(`'${name}'`));
+    }
     assert.match(route, /requireCompanyRole\(companyId, decoded\.uid, \['owner', 'admin'\]/);
     assert.match(route, /confirmation !== 'RESTORE'/);
     assert.match(route, /BACKUP_EXPORTED/);

@@ -1,4 +1,6 @@
 import admin from 'firebase-admin';
+import { getFirestore } from 'firebase-admin/firestore';
+import { firestoreDatabaseId } from '@/lib/firestore-database';
 
 let serviceAccount: Record<string, unknown>;
 
@@ -26,7 +28,12 @@ if (!admin.apps.length) {
   }
 }
 
-export const adminDb = admin.firestore();
+/**
+ * Base de Firestore. Por defecto "(default)". En una recuperación, Google restaura siempre en
+ * una base NUEVA: FIRESTORE_DATABASE_ID permite apuntar la app a esa copia y volver a
+ * desplegar, sin borrar la original (ver docs/infra/respaldos-firestore.md).
+ */
+export const adminDb = getFirestore(admin.app(), firestoreDatabaseId());
 
 /** Auth sin la verificación en dos pasos. Solo para rutas de login, sesiones y la propia 2FA. */
 export const rawAdminAuth = admin.auth();
