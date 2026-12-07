@@ -2,10 +2,12 @@
 
 Cubre los puntos 11 (registro de errores) y 12 (monitor de disponibilidad) de la lista de lanzamiento. Usa el plan gratuito Developer de Sentry: 1 usuario y 5 000 errores al mes.
 
-- Organización: `iatalenthub-1l`
+- Organización: `iatalenthub` (la que muestra la dirección `iatalenthub.sentry.io`)
 - Proyecto: `contabflow`
 
-Los dos nombres están en `src/lib/sentry-options.ts`; no son secretos.
+Los dos nombres están en `src/lib/sentry-options.ts`; no son secretos. Las variables `SENTRY_ORG` y `SENTRY_PROJECT` de Vercel, si existen, mandan sobre ellos.
+
+No hace falta correr el asistente `npx @sentry/wizard` que sugiere Sentry: este PR ya hace lo mismo a mano. Correrlo duplicaría archivos.
 
 ## Qué se envía y qué no
 
@@ -36,7 +38,7 @@ El navegador no habla con Sentry directamente: envía a `/api/monitoring` en el 
    curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://contabflow-git-staging-cesars-projects-317f968a.vercel.app/api/cron/sentry-prueba
    ```
 
-   Responde `{"ok":true,"eventId":"…","entorno":"staging"}` y el error aparece en Sentry → Issues en menos de un minuto. Si responde 503, falta la DSN en ese entorno.
+   Responde `{"ok":true,"eventId":"…","entorno":"staging"}` y el error aparece en Sentry → Issues en menos de un minuto. Si responde 503, falta la DSN en ese entorno. Esta ruta reemplaza la `/sentry-example-page` y el `myUndefinedFunction()` que propone Sentry en su página de verificación.
 4. **Alertas:** Sentry crea por defecto la alerta "nuevo problema → correo". Revisa en Alerts que llegue a tu correo. En el plan gratuito solo hay alertas por correo.
 5. **Monitor de disponibilidad (punto 12):** Sentry → Uptime → *Add Uptime Monitor*:
    - URL `https://<dominio de producción>/api/health`

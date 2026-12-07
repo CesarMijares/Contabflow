@@ -10,9 +10,12 @@
 /** Ruta propia por la que el navegador manda los eventos (la CSP solo permite 'self'). */
 export const SENTRY_TUNNEL_PATH = '/api/monitoring';
 
-/** Organización y proyecto en Sentry (no son secretos). */
-export const SENTRY_ORG = 'iatalenthub-1l';
-export const SENTRY_PROJECT = 'contabflow';
+/**
+ * Organización y proyecto en Sentry (no son secretos). La integración de Vercel crea
+ * SENTRY_ORG y SENTRY_PROJECT; si existen, mandan sobre estos valores.
+ */
+export const SENTRY_ORG = process.env.SENTRY_ORG || 'iatalenthub';
+export const SENTRY_PROJECT = process.env.SENTRY_PROJECT || 'contabflow';
 
 const PATRONES: [RegExp, string][] = [
   // Tokens JWT (Firebase ID tokens) y llaves tipo Bearer.
