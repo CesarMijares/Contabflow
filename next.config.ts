@@ -1,4 +1,6 @@
 import type {NextConfig} from 'next';
+import {withSentryConfig} from '@sentry/nextjs/config';
+import {SENTRY_ORG, SENTRY_PROJECT} from './src/lib/sentry-options';
 
 /**
  * Cabeceras de seguridad. La Content-Security-Policy NO va aquí: la arma src/middleware.ts en
@@ -67,4 +69,16 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+/**
+ * Sentry: sube los mapas de código al compilar en Vercel (con SENTRY_AUTH_TOKEN) y los borra del
+ * despliegue para no publicar el código fuente. Sin el token, compila igual y solo lo avisa.
+ */
+export default withSentryConfig(nextConfig, {
+  org: SENTRY_ORG,
+  project: SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  telemetry: false,
+  widenClientFileUpload: true,
+  sourcemaps: { deleteSourcemapsAfterUpload: true },
+});
