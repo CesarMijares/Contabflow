@@ -5,6 +5,8 @@ import robots from '../src/app/robots';
 import sitemap from '../src/app/sitemap';
 import { siteUrl } from '../src/lib/site-url';
 
+const env = (values: Record<string, string>) => values as unknown as NodeJS.ProcessEnv;
+
 const original = { VERCEL_ENV: process.env.VERCEL_ENV, NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL };
 afterEach(() => {
   for (const [k, v] of Object.entries(original)) {
@@ -34,15 +36,15 @@ test('en producción, el mapa lista solo páginas públicas con la URL de la app
 });
 
 test('la URL por defecto es la de Vercel', () => {
-  assert.equal(siteUrl({} as NodeJS.ProcessEnv), 'https://contabflow.vercel.app');
+  assert.equal(siteUrl(env({})), 'https://contabflow.vercel.app');
 });
 
 test('acepta la URL sin https y nunca devuelve una URL inválida', () => {
-  assert.equal(siteUrl({ APP_URL: 'contabflow.vercel.app' } as NodeJS.ProcessEnv), 'https://contabflow.vercel.app');
-  assert.equal(siteUrl({ NEXT_PUBLIC_APP_URL: ' "https://app.ejemplo.ec/" ' } as NodeJS.ProcessEnv), 'https://app.ejemplo.ec');
-  assert.equal(siteUrl({ NEXT_PUBLIC_APP_URL: 'http://[mal', APP_URL: 'app.ejemplo.ec' } as NodeJS.ProcessEnv), 'https://app.ejemplo.ec');
-  assert.equal(siteUrl({ NEXT_PUBLIC_APP_URL: 'http://[mal' } as NodeJS.ProcessEnv), 'https://contabflow.vercel.app');
+  assert.equal(siteUrl(env({ APP_URL: 'contabflow.vercel.app' })), 'https://contabflow.vercel.app');
+  assert.equal(siteUrl(env({ NEXT_PUBLIC_APP_URL: ' "https://app.ejemplo.ec/" ' })), 'https://app.ejemplo.ec');
+  assert.equal(siteUrl(env({ NEXT_PUBLIC_APP_URL: 'http://[mal', APP_URL: 'app.ejemplo.ec' })), 'https://app.ejemplo.ec');
+  assert.equal(siteUrl(env({ NEXT_PUBLIC_APP_URL: 'http://[mal' })), 'https://contabflow.vercel.app');
   for (const value of ['contabflow.vercel.app', 'https://x.ec/', '  ', 'http://[mal']) {
-    assert.doesNotThrow(() => new URL(siteUrl({ APP_URL: value } as NodeJS.ProcessEnv)));
+    assert.doesNotThrow(() => new URL(siteUrl(env({ APP_URL: value }))));
   }
 });
