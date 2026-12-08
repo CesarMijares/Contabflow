@@ -78,10 +78,18 @@ export function LegalAcceptanceDialog({
               <ShieldCheck className="h-5 w-5" />
               Ver política de protección de datos
             </Link>
+            <Link
+              href={LEGAL_DOCUMENTS.dpaUrl}
+              target="_blank"
+              className="flex items-center gap-3 rounded-md border p-3 text-blue-700 hover:bg-blue-50 sm:col-span-2"
+            >
+              <FileText className="h-5 w-5" />
+              Ver acuerdo de encargo del tratamiento de datos
+            </Link>
           </div>
 
           <p className="text-xs text-muted-foreground">
-            Al aceptar confirmas que tienes autorización para vincular a tu empresa, que usarás la plataforma conforme a la normativa ecuatoriana aplicable y que entiendes las reglas de conservación, baja y eliminación de datos.
+            Al aceptar confirmas que tienes autorización para vincular a tu empresa, que aceptas el acuerdo de encargo del tratamiento de datos en nombre de ella, que usarás la plataforma conforme a la normativa ecuatoriana aplicable y que entiendes las reglas de conservación, baja y eliminación de datos.
           </p>
         </div>
 

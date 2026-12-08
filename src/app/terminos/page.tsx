@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { PublicLegalLayout } from '@/components/legal/public-legal-layout';
 import { LEGAL_TERMS_VERSION } from '@/lib/legal';
 
@@ -95,6 +96,13 @@ export default function TermsPage() {
         accesos, conservar únicamente registros necesarios para obligaciones legales, auditoría,
         seguridad, defensa de derechos, facturación o trazabilidad, y eliminar o anonimizar los datos
         operativos cuando corresponda conforme a la ley aplicable.
+      </p>
+
+      <p>
+        Respecto de los datos personales que el cliente registra para su propia operación,
+        ContabFlow actúa como encargado del tratamiento conforme al{' '}
+        <Link href="/acuerdo-encargo">Acuerdo de Encargo del Tratamiento de Datos Personales</Link>, que
+        forma parte de estos términos y se acepta junto con ellos.
       </p>
 
       <h2>8. Disponibilidad, mantenimiento y terceros</h2>
