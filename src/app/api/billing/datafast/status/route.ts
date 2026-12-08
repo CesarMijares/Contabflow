@@ -198,7 +198,7 @@ export async function POST(request: NextRequest) {
         plan: normalizeBillingPlan(transaction.requestedPlan),
         amount: Number(rawStatus.amount || transaction.amount || 0),
         medio: medioFromDatafast(rawStatus.paymentBrand),
-        periodStart: planWindow.activatedAt,
+        periodStart: planWindow.periodStart,
         periodEnd: planWindow.expiresAt,
         reference: rawStatus.resultDetails?.AuthCode || rawStatus.id || null,
       });

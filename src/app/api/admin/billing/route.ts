@@ -266,7 +266,7 @@ export async function PUT(request: NextRequest) {
         plan: requestedPlan,
         amount: Number(manualRequest.amount || manualRequest.requestedPlanPrice || 0),
         medio: medioFromManualPayment(),
-        periodStart: planWindow.activatedAt,
+        periodStart: planWindow.periodStart,
         periodEnd: planWindow.expiresAt,
         reference: manualRequest.referenceNumber ? String(manualRequest.referenceNumber) : null,
       });
