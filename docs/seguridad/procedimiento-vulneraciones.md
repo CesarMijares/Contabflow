@@ -2,6 +2,8 @@
 
 Versión 1 — 8 de diciembre de 2026. Revisión legal pendiente.
 
+Para caídas, errores del SRI y otras fallas del servicio sin datos personales afectados, ver `docs/operacion/procedimiento-incidentes.md`.
+
 Este procedimiento dice qué hacer cuando se sospecha o se confirma que datos personales tratados por ContabFlow se vieron expuestos, alterados, perdidos o quedaron inaccesibles. Aplica a la aplicación, a sus proveedores y a cualquier persona con acceso administrativo.
 
 > **Regla de oro:** el plazo legal empieza a correr desde que **tenemos constancia** del incidente, no desde que terminamos de investigarlo. Ante la duda, se abre el incidente y se empieza a contar.
