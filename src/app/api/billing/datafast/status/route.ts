@@ -4,6 +4,7 @@ import admin from 'firebase-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { normalizeBillingPlan } from '@/lib/billing';
 import { applyBillingPlanToUserAndCompanies } from '@/lib/billing-admin';
+import { createSubscriptionInvoiceDraftSafely, medioFromDatafast } from '@/lib/platform-billing';
 import {
   getDatafastDiagnostics,
   getDatafastPaymentStatus,
@@ -186,6 +187,22 @@ export async function POST(request: NextRequest) {
     }
 
     await transactionRef.set(updatePayload, { merge: true });
+
+    if (approved && !alreadyApplied && planWindow) {
+      // Factura propia de ContabFlow por este cobro (queda en borrador para emitirla).
+      await createSubscriptionInvoiceDraftSafely({
+        source: 'datafast',
+        paymentId: transactionId,
+        customerCompanyId: companyId,
+        customerUserId: String(transaction.userId || uid),
+        plan: normalizeBillingPlan(transaction.requestedPlan),
+        amount: Number(rawStatus.amount || transaction.amount || 0),
+        medio: medioFromDatafast(rawStatus.paymentBrand),
+        periodStart: planWindow.activatedAt,
+        periodEnd: planWindow.expiresAt,
+        reference: rawStatus.resultDetails?.AuthCode || rawStatus.id || null,
+      });
+    }
 
     await adminDb.collection('billing_audit_log').add({
       category: 'DATAFAST',
