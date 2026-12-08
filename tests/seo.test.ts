@@ -36,3 +36,13 @@ test('en producción, el mapa lista solo páginas públicas con la URL de la app
 test('la URL por defecto es la de Vercel', () => {
   assert.equal(siteUrl({} as NodeJS.ProcessEnv), 'https://contabflow.vercel.app');
 });
+
+test('acepta la URL sin https y nunca devuelve una URL inválida', () => {
+  assert.equal(siteUrl({ APP_URL: 'contabflow.vercel.app' } as NodeJS.ProcessEnv), 'https://contabflow.vercel.app');
+  assert.equal(siteUrl({ NEXT_PUBLIC_APP_URL: ' "https://app.ejemplo.ec/" ' } as NodeJS.ProcessEnv), 'https://app.ejemplo.ec');
+  assert.equal(siteUrl({ NEXT_PUBLIC_APP_URL: 'http://[mal', APP_URL: 'app.ejemplo.ec' } as NodeJS.ProcessEnv), 'https://app.ejemplo.ec');
+  assert.equal(siteUrl({ NEXT_PUBLIC_APP_URL: 'http://[mal' } as NodeJS.ProcessEnv), 'https://contabflow.vercel.app');
+  for (const value of ['contabflow.vercel.app', 'https://x.ec/', '  ', 'http://[mal']) {
+    assert.doesNotThrow(() => new URL(siteUrl({ APP_URL: value } as NodeJS.ProcessEnv)));
+  }
+});

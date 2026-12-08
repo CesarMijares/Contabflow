@@ -1,6 +1,23 @@
-/** URL pública de la app (sin barra final). Se usa en el mapa del sitio, robots y metadatos. */
+const DEFAULT_SITE_URL = 'https://contabflow.vercel.app';
+
+/**
+ * URL pública de la app (sin barra final). Se usa en el mapa del sitio, robots y metadatos.
+ * Acepta la variable con o sin "https://" (p. ej. "contabflow.vercel.app") y, si el valor
+ * no es una URL válida, usa la de Vercel: un valor mal escrito nunca debe romper la compilación.
+ */
 export function siteUrl(env: NodeJS.ProcessEnv = process.env) {
-  return String(env.NEXT_PUBLIC_APP_URL || env.APP_URL || 'https://contabflow.vercel.app').replace(/\/+$/, '');
+  for (const candidate of [env.NEXT_PUBLIC_APP_URL, env.APP_URL]) {
+    const raw = String(candidate ?? '').trim().replace(/^['"]|['"]$/g, '');
+    if (!raw) continue;
+    const withScheme = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    try {
+      const url = new URL(withScheme);
+      return `${url.protocol}//${url.host}${url.pathname}`.replace(/\/+$/, '');
+    } catch {
+      // Valor inválido: se prueba el siguiente.
+    }
+  }
+  return DEFAULT_SITE_URL;
 }
 
 /** Solo producción se deja indexar: staging y vistas previas nunca deben aparecer en Google. */
