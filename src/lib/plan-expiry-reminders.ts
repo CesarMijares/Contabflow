@@ -4,6 +4,7 @@ import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { BILLING_PLANS, normalizeBillingPlan, parsePlanExpiration } from '@/lib/billing';
 import { daysUntil } from '@/lib/certificate-expiry';
 import { escapeHtml, sendEmail } from '@/lib/email';
+import { siteUrl } from '@/lib/site-url';
 
 /**
  * Avisos por correo del vencimiento del plan (sección 7 de la lista de lanzamiento).
@@ -25,8 +26,8 @@ const CANCELLED_REMINDER_DAYS: readonly number[] = [0, -3];
 /** Días para descargar los datos después de terminar el servicio (Acuerdo de encargo, punto 11). */
 export const EXPORT_WINDOW_DAYS = 30;
 
-const appUrl = () =>
-  String(process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://contabflow.vercel.app').replace(/\/+$/, '');
+/** Siempre con https:// aunque la variable venga sin esquema (enlaces de los correos). */
+const appUrl = () => siteUrl();
 
 const fechaLarga = (fecha: string) => {
   const [y, m, d] = fecha.split('-');
