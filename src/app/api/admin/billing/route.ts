@@ -10,6 +10,7 @@ import {
   normalizeBillingPlan,
 } from '@/lib/billing';
 import { applyBillingPlanToUserAndCompanies } from '@/lib/billing-admin';
+import { createSubscriptionInvoiceDraftSafely, medioFromManualPayment } from '@/lib/platform-billing';
 
 async function requireAdmin(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
@@ -256,6 +257,20 @@ export async function PUT(request: NextRequest) {
         );
       }
 
+      // Factura propia de ContabFlow por este cobro (queda en borrador para emitirla).
+      const facturaSuscripcion = await createSubscriptionInvoiceDraftSafely({
+        source: 'manual',
+        paymentId: requestId,
+        customerCompanyId: String(manualRequest.companyId || ''),
+        customerUserId: manualRequest.userId ? String(manualRequest.userId) : null,
+        plan: requestedPlan,
+        amount: Number(manualRequest.amount || manualRequest.requestedPlanPrice || 0),
+        medio: medioFromManualPayment(),
+        periodStart: planWindow.activatedAt,
+        periodEnd: planWindow.expiresAt,
+        reference: manualRequest.referenceNumber ? String(manualRequest.referenceNumber) : null,
+      });
+
       await createBillingAuditEntry({
         category: 'MANUAL_REQUEST',
         action: 'APPROVED',
@@ -274,7 +289,7 @@ export async function PUT(request: NextRequest) {
         planExpiresAt: admin.firestore.Timestamp.fromDate(planWindow.expiresAt),
       });
 
-      return NextResponse.json({ success: true });
+      return NextResponse.json({ success: true, facturaSuscripcion });
     }
 
     if (action === 'OBSERVE') {
