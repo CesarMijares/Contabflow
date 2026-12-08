@@ -734,8 +734,8 @@ export function SriFormCenter({
           persistencia por empresa donde aplica.
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-5 px-5 pb-5 pt-3 xl:grid-cols-[240px_minmax(0,1fr)] 2xl:grid-cols-[260px_minmax(0,1fr)]">
-        <div className="space-y-3 xl:sticky xl:top-5 xl:self-start">
+      <CardContent className="grid grid-cols-[minmax(0,1fr)] gap-5 px-3 pb-5 pt-3 sm:px-5 xl:grid-cols-[240px_minmax(0,1fr)] 2xl:grid-cols-[260px_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-3 xl:sticky xl:top-5 xl:self-start">
           {groupedForms.map(([category, definitions]) => (
             <div key={category} className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
@@ -767,10 +767,12 @@ export function SriFormCenter({
           ))}
         </div>
 
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border bg-muted/20 px-5 py-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
+        {/* min-w-0: las tablas anchas de un módulo no deben estirar la columna (ni la lista) en el celular;
+            si no caben, se desplazan dentro de esta columna. */}
+        <div className="min-w-0 space-y-4 overflow-x-auto">
+          <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border bg-muted/20 px-4 py-4 sm:px-5">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">
                   {selectedOperationalForm?.code ?? selectedOfficialForm?.code}
                 </Badge>
@@ -781,7 +783,7 @@ export function SriFormCenter({
                   {selectedOperationalForm ? 'Integrado con ContabFlow' : 'Hoja de trabajo SRI'}
                 </Badge>
               </div>
-              <h3 className="text-xl font-semibold text-foreground">
+              <h3 className="break-words text-xl font-semibold text-foreground">
                 {selectedOperationalForm?.title ?? selectedOfficialForm?.title}
               </h3>
               <p className="text-sm text-muted-foreground">
