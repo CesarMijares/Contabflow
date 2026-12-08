@@ -1,3 +1,4 @@
+import { proximosVencimientos } from '@/lib/tax-calendar';
 import type { DocumentReference } from 'firebase-admin/firestore';
 import { getRemainingPlanDays, isPlanExpired, formatPlanDate } from '@/lib/billing';
 
@@ -176,6 +177,26 @@ export async function buildOperationalNotifications({
         severity: 'warning',
       })
     );
+  }
+
+  // Vencimientos tributarios por noveno dígito: se avisa desde 5 días antes.
+  const ruc = clean(company.ruc || firma.ruc);
+  if (ruc) {
+    const fechaCorta = (fecha: string) => fecha.split('-').reverse().join('/');
+    for (const vencimiento of proximosVencimientos({ ...firma, ruc }, { horizonteDias: 5 })) {
+      notifications.push(
+        buildNotification(storedById, {
+          id: `system-tax-${vencimiento.id}`,
+          title:
+            vencimiento.diasRestantes === 0
+              ? 'Vence hoy una declaración'
+              : `Vence en ${vencimiento.diasRestantes} día${vencimiento.diasRestantes === 1 ? '' : 's'}`,
+          description: `${vencimiento.titulo}: vence el ${fechaCorta(vencimiento.vence)} según el noveno dígito de tu RUC. Confirma la fecha en SRI en línea.`,
+          href: '/tributos-sri',
+          severity: vencimiento.diasRestantes <= 1 ? 'critical' : 'warning',
+        })
+      );
+    }
   }
 
   return notifications.filter((notification) => notification.isActive !== false);
