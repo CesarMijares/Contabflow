@@ -1,0 +1,51 @@
+# Integración continua: cada PR hacia main o staging, y cada fusión a main, debe
+# pasar la revisión de tipos, ESLint y las tres suites de pruebas. Las pruebas usan
+# Firestore, Auth, el SRI y Resend simulados: no necesitan secretos ni tocan datos reales.
+name: Pruebas
+
+on:
+  pull_request:
+    branches: [main, staging]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pruebas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    name: Tipos, ESLint y pruebas
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Revisión de tipos
+        run: npm run typecheck
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Pruebas contables y de API
+        run: npm run test:accounting
+
+      - name: Pruebas del SRI
+        run: npm run test:sri
+
+      - name: Pruebas de empresas aisladas (e2e)
+        run: npm run test:tenants

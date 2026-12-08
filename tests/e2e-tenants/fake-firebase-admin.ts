@@ -202,8 +202,7 @@ class Query {
     return this;
   }
   count() {
-    const q = this;
-    return { get: async () => { const snap = await q.get(); return { data: () => ({ count: snap.size }) }; } };
+    return { get: async () => { const snap = await this.get(); return { data: () => ({ count: snap.size }) }; } };
   }
   private matches(data: Data, f: Filter) {
     const v = comparable(getField(data, f.field));
