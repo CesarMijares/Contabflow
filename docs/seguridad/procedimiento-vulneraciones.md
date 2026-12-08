@@ -87,6 +87,7 @@ Elegir solo lo que aplique al incidente:
 |---|---|
 | Llave o secreto expuesto | Rotarlo **ya** en su proveedor y actualizar la variable en Vercel (Production y Preview), luego redesplegar desde `main`. Variables críticas: `FIREBASE_SERVICE_ACCOUNT`, `CRON_SECRET`, `RESEND_API_KEY`, `SENTRY_AUTH_TOKEN`, llaves de Stripe y Datafast, llave de Gemini. Revocar después la llave vieja. |
 | Cuenta de usuario comprometida | Deshabilitar el usuario en Firebase Authentication, revocar sus sesiones y obligar a cambiar contraseña y a reinscribir 2FA. |
+| Sesiones posiblemente robadas (llave de Firebase expuesta, equipo perdido, acceso indebido) | Revocar todas las sesiones del alcance con `npx tsx scripts/seguridad/revocar-sesiones.ts --proyecto ventafacil-i85em --produccion --todos --motivo "CF-AAAA-NN"` (o `--empresa <id>` / `--usuario <uid>`). Correrlo primero **sin** `--confirmar` para ver cuántas sesiones afecta. Las APIs las rechazan en máximo 30 s; el token actual de Firebase vence en máximo 1 hora. Todos los usuarios afectados tendrán que volver a iniciar sesión. |
 | Acceso indebido en curso | Activar el modo de ataque o bloquear IPs en el firewall de Vercel; si hace falta, pausar el proyecto en Vercel (deja la app fuera de línea). |
 | Certificado de firma electrónica (.p12) expuesto | Avisar al cliente para que revoque la firma con su entidad certificadora y suba una nueva. |
 | Fallo de un proveedor | Seguir el aviso del proveedor y pedirle el detalle por escrito. |
@@ -239,6 +240,5 @@ Estas limitaciones están identificadas y tienen punto propio en la lista de lan
 
 1. **Respaldos:** sin el plan Blaze no hay recuperación administrada de Firestore (puntos 8 a 10).
 2. **Retención de logs:** Vercel Hobby guarda los logs de funciones solo 1 hora. Hace falta un destino de logs con más retención para poder investigar.
-3. **Revocación masiva de sesiones:** no existe todavía un script para revocar las sesiones de todos los usuarios de una vez.
-4. **Contrato de encargo con los clientes (punto 28):** debe incluir el compromiso de avisar en 2 días y el medio de aviso.
-5. **Simulacro:** hacer una prueba en seco de este procedimiento antes del lanzamiento.
+3. **Contrato de encargo con los clientes (punto 28):** debe incluir el compromiso de avisar en 2 días y el medio de aviso.
+4. **Simulacro:** hacer una prueba en seco de este procedimiento antes del lanzamiento.
