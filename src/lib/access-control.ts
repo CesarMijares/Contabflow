@@ -81,6 +81,7 @@ const ROUTE_RULES: RouteRule[] = [
   { prefix: '/scanner-diagnostico', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Scanner Local' },
   { prefix: '/settings', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Configuracion General' },
   { prefix: '/pricing', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Planes' },
+  { prefix: '/mi-suscripcion', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Mi suscripción' },
   { prefix: '/payment-success', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Pago' },
 ];
 
@@ -130,7 +131,7 @@ export function getRouteRule(pathname: string): RouteRule {
  * Rutas que deben seguir abiertas aunque el plan haya vencido o la suscripción
  * esté pausada: sin ellas el dueño no puede renovar ni pedir ayuda.
  */
-export const RENEWAL_ROUTES = ['/pricing', '/payment-success', '/soporte'] as const;
+export const RENEWAL_ROUTES = ['/pricing', '/payment-success', '/soporte', '/mi-suscripcion'] as const;
 
 export function isRenewalRoute(pathname: string) {
   return RENEWAL_ROUTES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));

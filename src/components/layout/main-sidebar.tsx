@@ -87,6 +87,7 @@ const configuracionMenu = [
   { href: '/auditoria', label: 'Auditoría', icon: History },
   { href: '/settings', label: 'Configuración General', icon: Settings },
   { href: '/pricing', label: 'Planes', icon: CreditCard },
+  { href: '/mi-suscripcion', label: 'Mi suscripción', icon: CreditCard },
 ];
 
 const getPlanColor = (plan?: string | null) => {

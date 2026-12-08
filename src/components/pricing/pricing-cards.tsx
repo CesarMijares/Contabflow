@@ -136,6 +136,9 @@ function useVerticalPricingCarousel() {
   return isVertical;
 }
 
+/** Con Datafast en producción, el botón principal paga con Datafast y permite renovar el plan actual. */
+const DATAFAST_PRODUCCION = process.env.NEXT_PUBLIC_DATAFAST_ENV === 'production';
+
 export function PricingCards() {
   const { user, userProfile } = useAuth();
   const router = useRouter();
@@ -166,7 +169,7 @@ export function PricingCards() {
       return;
     }
 
-    if (planId === currentPlan) {
+    if (planId === currentPlan && !DATAFAST_PRODUCCION) {
       toast({
         title: 'Plan actual',
         description: 'Ese ya es tu plan activo.',
@@ -180,6 +183,12 @@ export function PricingCards() {
         title: 'Cambio no permitido',
         description: 'Solo puedes avanzar a un plan superior desde esta pantalla.',
       });
+      return;
+    }
+
+    if (DATAFAST_PRODUCCION) {
+      // Renovar el mismo plan suma 30 días a la fecha de vencimiento actual.
+      router.push(`/pricing/datafast-test?plan=${planId}`);
       return;
     }
 
@@ -336,14 +345,16 @@ export function PricingCards() {
                   <CardFooter className="mt-auto flex-col gap-2 pt-0">
                     <Button
                       className={`h-12 w-full text-base font-semibold transition-all ${
-                        isCurrentPlan
+                        isCurrentPlan && !DATAFAST_PRODUCCION
                           ? 'cursor-not-allowed bg-gray-100 text-gray-400'
+                          : isCurrentPlan
+                            ? 'border border-blue-600 bg-white text-blue-700 hover:bg-blue-50'
                           : isNextUpgrade
                             ? 'bg-gradient-to-r from-violet-600 to-pink-600 text-white shadow-lg hover:from-violet-700 hover:to-pink-700'
                             : 'bg-gradient-to-r from-blue-600 to-blue-700 text-white hover:from-blue-700 hover:to-blue-800'
                       }`}
                       onClick={() => handleSelectPlan(plan.id)}
-                      disabled={loading === plan.id || isCurrentPlan}
+                      disabled={loading === plan.id || (isCurrentPlan && !DATAFAST_PRODUCCION)}
                     >
                       {loading === plan.id ? (
                         <>
@@ -351,7 +362,7 @@ export function PricingCards() {
                           Procesando...
                         </>
                       ) : isCurrentPlan ? (
-                        'Plan actual'
+                        DATAFAST_PRODUCCION ? 'Renovar 30 días' : 'Plan actual'
                       ) : (
                         <>
                           {plan.buttonText}
@@ -359,7 +370,7 @@ export function PricingCards() {
                         </>
                       )}
                     </Button>
-                    {!isCurrentPlan ? (
+                    {!isCurrentPlan && !DATAFAST_PRODUCCION ? (
                       plan.id === 'enterprise' ? (
                         <Button className="h-11 w-full" variant="outline" disabled>
                           Datafast prueba hasta $50
