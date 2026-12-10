@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  FileSpreadsheet,
   CreditCard,
   Users,
   ShoppingCart,
@@ -52,6 +53,7 @@ const principalMenu = [
 ];
 const contabilidadMenu = [
   { href: '/plan-de-cuentas', label: 'Plan de Cuentas', icon: BookCopy, tourId: 'sidebar-plan-cuentas' },
+  { href: '/saldos-iniciales', label: 'Saldos iniciales', icon: FileSpreadsheet },
   { href: '/libro-diario', label: 'Libro Diario', icon: BookOpen, tourId: 'sidebar-libro-diario' },
   { href: '/libro-mayor', label: 'Libro Mayor', icon: Book },
   { href: '/asientos', label: 'Asientos', icon: ClipboardPlus },
