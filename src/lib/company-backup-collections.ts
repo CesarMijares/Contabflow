@@ -29,6 +29,7 @@ export const BACKUP_COLLECTIONS = [
   'production_orders',
   'config',
   'sri_forms',
+  'conciliaciones_tributarias',
   'notifications',
 ] as const;
 

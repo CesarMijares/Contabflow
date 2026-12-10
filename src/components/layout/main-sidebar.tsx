@@ -37,6 +37,7 @@ import {
   ScanLine,
   FileText,
   LifeBuoy,
+  Calculator,
   type LucideIcon,
 } from 'lucide-react';
 import { useCompanyAccess } from '@/hooks/use-company-access';
@@ -82,6 +83,7 @@ const configuracionMenu = [
   { href: '/configuracion-fiscal', label: 'Configuración Fiscal', icon: ReceiptText },
   { href: '/scanner-diagnostico', label: 'Scanner Local', icon: ScanLine },
   { href: '/tributos-sri', label: 'Módulos Tributarios', icon: ClipboardList },
+  { href: '/conciliacion-tributaria', label: 'Conciliación tributaria', icon: Calculator },
   { href: '/seguridad', label: 'Seguridad', icon: Shield },
   { href: '/terminos', label: 'Términos y Privacidad', icon: FileText },
   { href: '/auditoria', label: 'Auditoría', icon: History },
