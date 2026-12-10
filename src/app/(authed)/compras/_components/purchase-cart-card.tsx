@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
+import { CostCenterSelect, type useCostCenter } from '@/components/cost-center-select'
 
 type PurchaseLine = {
   id: string
@@ -99,6 +100,16 @@ type PurchaseCartCardProps = {
     value: number,
   ) => void
   guardarCompra: () => void | Promise<void>
+  /** Ítem 65: compra de mercadería (inventario) o de gasto (cuenta de gasto con centro de costo). */
+  gasto?: {
+    tipo: 'mercaderia' | 'gasto'
+    setTipo: (value: 'mercaderia' | 'gasto') => void
+    expenseAccountId: string
+    setExpenseAccountId: (value: string) => void
+    expenseAccounts: Array<{ id: string; code: string; name: string }>
+    costCenter: ReturnType<typeof useCostCenter>
+    addConcept: (nombre: string) => void
+  }
 }
 
 export function PurchaseCartCard({
@@ -120,7 +131,10 @@ export function PurchaseCartCard({
   removeLine,
   updateLine,
   guardarCompra,
+  gasto,
 }: PurchaseCartCardProps) {
+  const esGasto = gasto?.tipo === 'gasto'
+  const [concepto, setConcepto] = useState('')
   const [banks, setBanks] = useState(DEFAULT_ECUADOR_BANKS)
   const [bankDialogOpen, setBankDialogOpen] = useState(false)
   const [newBankName, setNewBankName] = useState('')
@@ -204,9 +218,87 @@ export function PurchaseCartCard({
           </div>
         )}
 
+        {gasto ? (
+          <div className="space-y-3 rounded-[5px] border p-3">
+            <div>
+              <span className="mb-1 block text-xs font-medium text-muted-foreground">Tipo de compra</span>
+              <div className="inline-flex overflow-hidden rounded-md border text-sm" role="radiogroup" aria-label="Tipo de compra">
+                {(
+                  [
+                    ['mercaderia', 'Mercadería → Inventario'],
+                    ['gasto', 'Gasto o servicio'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={gasto.tipo === value}
+                    onClick={() => gasto.setTipo(value)}
+                    className={`px-3 py-2 ${gasto.tipo === value ? 'bg-[#1e61f0] font-semibold text-white' : 'hover:bg-muted'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {esGasto ? (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block text-sm">
+                    <span className="mb-1 block font-medium">Cuenta de gasto</span>
+                    <select
+                      aria-label="Cuenta de gasto"
+                      className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                      value={gasto.expenseAccountId}
+                      onChange={(event) => gasto.setExpenseAccountId(event.target.value)}
+                    >
+                      <option value="">Elige la cuenta</option>
+                      {gasto.expenseAccounts.map((cuenta) => (
+                        <option key={cuenta.id} value={cuenta.id}>
+                          {cuenta.code} {cuenta.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <CostCenterSelect state={gasto.costCenter} />
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    aria-label="Concepto del gasto"
+                    placeholder="Concepto (arriendo, honorarios, luz…)"
+                    value={concepto}
+                    onChange={(event) => setConcepto(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && concepto.trim()) {
+                        gasto.addConcept(concepto.trim())
+                        setConcepto('')
+                      }
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="rounded-[3px]"
+                    disabled={!concepto.trim()}
+                    onClick={() => {
+                      gasto.addConcept(concepto.trim())
+                      setConcepto('')
+                    }}
+                  >
+                    <Plus className="mr-2 h-4 w-4" />
+                    Concepto
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">Va a la cuenta de gasto con su centro de costo. No crea productos ni mueve stock.</p>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+
         {lineas.length === 0 ? (
           <div className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">
-            Agrega productos del proveedor para registrar la compra.
+            {esGasto ? 'Agrega los conceptos de la factura del proveedor.' : 'Agrega productos del proveedor para registrar la compra.'}
           </div>
         ) : (
           <div className="space-y-3">
@@ -215,17 +307,21 @@ export function PurchaseCartCard({
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="truncate font-semibold">{linea.nombre}</p>
-                    {linea.isNewProduct && (
+                    {linea.isNewProduct && !esGasto && (
                       <Badge variant="outline" className="mt-1 border-blue-200 bg-blue-50 text-blue-800">
                         Nuevo en inventario
                       </Badge>
                     )}
-                    <p className="text-xs text-muted-foreground">
-                      {linea.codigo || 'Sin código'} | stock actual {linea.stockActual.toLocaleString('es-EC')} {linea.unidad}
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Último costo: {formatCurrency(linea.ultimoPrecioCompra)} | Última compra: {linea.ultimaCompra || 'sin registro'}
-                    </p>
+                    {esGasto ? null : (
+                      <>
+                        <p className="text-xs text-muted-foreground">
+                          {linea.codigo || 'Sin código'} | stock actual {linea.stockActual.toLocaleString('es-EC')} {linea.unidad}
+                        </p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Último costo: {formatCurrency(linea.ultimoPrecioCompra)} | Última compra: {linea.ultimaCompra || 'sin registro'}
+                        </p>
+                      </>
+                    )}
                   </div>
                   <Button
                     type="button"
@@ -250,7 +346,7 @@ export function PurchaseCartCard({
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="text-xs font-medium text-muted-foreground">Precio compra</span>
+                    <span className="text-xs font-medium text-muted-foreground">{esGasto ? 'Valor unitario' : 'Precio compra'}</span>
                     <Input
                       type="number"
                       min="0"
@@ -259,16 +355,18 @@ export function PurchaseCartCard({
                       onChange={(event) => updateLine(linea.id, 'precioCompra', Number(event.target.value) || 0)}
                     />
                   </label>
-                  <label className="space-y-1">
-                    <span className="text-xs font-medium text-muted-foreground">Precio venta</span>
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={linea.precioVenta}
-                      onChange={(event) => updateLine(linea.id, 'precioVenta', Number(event.target.value) || 0)}
-                    />
-                  </label>
+                  {esGasto ? null : (
+                    <label className="space-y-1">
+                      <span className="text-xs font-medium text-muted-foreground">Precio venta</span>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={linea.precioVenta}
+                        onChange={(event) => updateLine(linea.id, 'precioVenta', Number(event.target.value) || 0)}
+                      />
+                    </label>
+                  )}
                   <label className="space-y-1">
                     <span className="text-xs font-medium text-muted-foreground">IVA %</span>
                     <Input
@@ -312,7 +410,15 @@ export function PurchaseCartCard({
         <Button
           onClick={guardarCompra}
           className="w-full rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90"
-          disabled={!canWritePurchases || loading || saving || ocrLoading || !hasProviderSelected || lineas.length === 0}
+          disabled={
+            !canWritePurchases ||
+            loading ||
+            saving ||
+            ocrLoading ||
+            !hasProviderSelected ||
+            lineas.length === 0 ||
+            (esGasto && !gasto?.expenseAccountId)
+          }
         >
           {saving ? (
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />

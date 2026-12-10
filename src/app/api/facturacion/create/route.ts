@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { checkDocumentCenter } from '@/lib/cost-centers-admin';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { FieldValue } from 'firebase-admin/firestore';
@@ -108,6 +109,10 @@ export async function POST(request: NextRequest) {
     await requireCompanyRole(companyId, decoded.uid, ['owner', 'admin', 'accountant', 'contador'], 'Tu rol no permite crear facturas.');
     await requireCompanyPlan(companyId, 'basic', 'Facturacion', 'crear facturas');
 
+    // Centro de costo de la venta (ítem 65): sin dato, el de por defecto; '' = sin centro.
+    const centro = await checkDocumentCenter(companyId, 'sales', body.centroCostoId);
+    if ('error' in centro) return NextResponse.json({ error: centro.error }, { status: 400 });
+
     const receivableAccount = await findAccount(
       companyId,
       (account) => {
@@ -196,6 +201,7 @@ export async function POST(request: NextRequest) {
         clienteDireccion: cliente.direccion || '',
         fechaEmision,
         formaPago,
+        centroCostoId: centro.id,
         // Condición (contado/crédito), medio y plazo: van al XML y deciden el cobro automático.
         pago,
         fechaVencimiento: dueDate(fechaEmision, pago),

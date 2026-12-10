@@ -144,6 +144,8 @@ export async function POST(request: NextRequest, { params }: Params) {
           debe: roundMoney(line.haber),
           haber: roundMoney(line.debe),
           detalle: `Reverso compra ${compra.numeroDocumento || compraId}`,
+          // El reverso resta del mismo centro de costo que sumó la compra.
+          ...(line.centroCostoId ? { centroCostoId: String(line.centroCostoId) } : {}),
         };
       }) ?? [];
     const totals = reverseLines.reduce(

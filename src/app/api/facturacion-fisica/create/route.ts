@@ -1,6 +1,7 @@
 import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
+import { checkDocumentCenter } from '@/lib/cost-centers-admin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -119,6 +120,10 @@ export async function POST(request: NextRequest) {
     );
     await requireCompanyPlan(companyId, 'basic', 'POS Ventas', 'registrar ventas POS');
 
+    // Centro de costo de la venta (ítem 65): sin dato, el de por defecto; '' = sin centro.
+    const centro = await checkDocumentCenter(companyId, 'sales', body.centroCostoId);
+    if ('error' in centro) return NextResponse.json({ error: centro.error }, { status: 400 });
+
     const subtotal = money(cart.reduce((sum, item) => sum + item.cantidad * item.precioUnitario, 0));
     const iva = money(
       cart.reduce((sum, item) => sum + item.cantidad * item.precioUnitario * (item.ivaPorcentaje / 100), 0)
@@ -211,6 +216,7 @@ export async function POST(request: NextRequest) {
           accountName: revenueAccount.name || 'Ventas',
           debe: 0,
           haber: subtotal,
+          ...(centro.id ? { centroCostoId: centro.id } : {}),
         },
         ...(iva > 0 && ivaAccount
           ? [
