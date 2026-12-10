@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { useCompanyAccess } from '@/hooks/use-company-access';
 import { formatPlanDate, getRemainingPlanDays, isPlanExpired } from '@/lib/billing';
+import { ProximoVencimientoHero } from '@/components/tributos-sri/calendario-tributario';
 
 type DashboardMetric = {
   monthlyTransactions: number;
@@ -255,6 +256,8 @@ export default function DashboardPage() {
               </div>
             </CardContent>
           </Card>
+
+          <ProximoVencimientoHero />
 
           {showPlanWarning && company?.planExpiresAt ? (
             <Card className="border-amber-200 bg-amber-50">

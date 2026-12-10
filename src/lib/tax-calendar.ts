@@ -101,48 +101,88 @@ const addMonths = (anio: number, mes: number, n: number) => {
   return { anio: Math.floor(total / 12), mes: (total % 12) + 1 };
 };
 
-/** Vencimientos de los próximos `horizonteDias` días (incluye los de hoy). */
-export function proximosVencimientos(perfil: TaxProfile, { hoy = new Date(), horizonteDias = 45 } = {}): Deadline[] {
+/** Vencimientos cuya fecha cae en un mes (1–12). `diasRestantes` es negativo si ya pasó. */
+export function vencimientosDelMes(perfil: TaxProfile, anio: number, mes: number, { hoy = new Date() } = {}): Deadline[] {
   const digito = novenoDigito(perfil.ruc);
-  if (digito === null) return [];
+  if (digito === null || anio > ULTIMO_ANIO_CON_FERIADOS) return [];
   const hoyIso = hoyEcuador(hoy);
-  const [anioHoy, mesHoy] = hoyIso.split('-').map(Number);
+  const vence = fechaVencimiento(anio, mes, digito);
+  const diasRestantes = Math.round((toDate(vence).getTime() - toDate(hoyIso).getTime()) / DAY_MS);
   const result: Deadline[] = [];
-
-  const add = (kind: ObligationKind, titulo: string, periodo: string, anio: number, mes: number) => {
-    if (anio > ULTIMO_ANIO_CON_FERIADOS) return;
-    const vence = fechaVencimiento(anio, mes, digito);
-    const diasRestantes = Math.round((toDate(vence).getTime() - toDate(hoyIso).getTime()) / DAY_MS);
-    if (diasRestantes < 0 || diasRestantes > horizonteDias) return;
+  const add = (kind: ObligationKind, titulo: string, periodo: string) =>
     result.push({ id: `${kind}-${periodo.replace(/\s+/g, '-')}`, kind, titulo, periodo, vence, diasRestantes });
-  };
 
   for (const kind of obligaciones(perfil)) {
-    for (let n = 0; n <= 2; n += 1) {
-      const venc = addMonths(anioHoy, mesHoy, n);
-      if (kind === 'iva_mensual' || kind === 'retenciones') {
-        const per = addMonths(venc.anio, venc.mes, -1);
-        const periodo = `${MESES[per.mes - 1]} ${per.anio}`;
-        add(kind, kind === 'iva_mensual' ? `Declaración de IVA (104) de ${periodo}` : `Retenciones en la fuente (103) de ${periodo}`, periodo, venc.anio, venc.mes);
-      } else if (kind === 'ats_mensual') {
-        const per = addMonths(venc.anio, venc.mes, -2);
-        const periodo = `${MESES[per.mes - 1]} ${per.anio}`;
-        add(kind, `Anexo Transaccional Simplificado (ATS) de ${periodo}`, periodo, venc.anio, venc.mes);
-      } else if (kind === 'iva_semestral' && (venc.mes === 1 || venc.mes === 7)) {
-        const periodo = venc.mes === 7 ? `enero–junio ${venc.anio}` : `julio–diciembre ${venc.anio - 1}`;
-        add(kind, `Declaración semestral de IVA de ${periodo}`, periodo, venc.anio, venc.mes);
-      } else if (kind === 'ats_semestral' && (venc.mes === 2 || venc.mes === 8)) {
-        const periodo = venc.mes === 8 ? `enero–junio ${venc.anio}` : `julio–diciembre ${venc.anio - 1}`;
-        add(kind, `ATS semestral de ${periodo}`, periodo, venc.anio, venc.mes);
-      } else if (kind === 'renta') {
-        const mesRenta = esSociedad(perfil.ruc) || perfil.contribuyente_rimpe || perfil.negocio_popular ? 4 : 3;
-        if (venc.mes === mesRenta) {
-          const periodo = `ejercicio ${venc.anio - 1}`;
-          add(kind, `Impuesto a la renta del ${periodo}`, periodo, venc.anio, venc.mes);
-        }
+    if (kind === 'iva_mensual' || kind === 'retenciones') {
+      const per = addMonths(anio, mes, -1);
+      const periodo = `${MESES[per.mes - 1]} ${per.anio}`;
+      add(kind, kind === 'iva_mensual' ? `Declaración de IVA (104) de ${periodo}` : `Retenciones en la fuente (103) de ${periodo}`, periodo);
+    } else if (kind === 'ats_mensual') {
+      const per = addMonths(anio, mes, -2);
+      const periodo = `${MESES[per.mes - 1]} ${per.anio}`;
+      add(kind, `Anexo Transaccional Simplificado (ATS) de ${periodo}`, periodo);
+    } else if (kind === 'iva_semestral' && (mes === 1 || mes === 7)) {
+      const periodo = mes === 7 ? `enero–junio ${anio}` : `julio–diciembre ${anio - 1}`;
+      add(kind, `Declaración semestral de IVA de ${periodo}`, periodo);
+    } else if (kind === 'ats_semestral' && (mes === 2 || mes === 8)) {
+      const periodo = mes === 8 ? `enero–junio ${anio}` : `julio–diciembre ${anio - 1}`;
+      add(kind, `ATS semestral de ${periodo}`, periodo);
+    } else if (kind === 'renta') {
+      const mesRenta = esSociedad(perfil.ruc) || perfil.contribuyente_rimpe || perfil.negocio_popular ? 4 : 3;
+      if (mes === mesRenta) {
+        const periodo = `ejercicio ${anio - 1}`;
+        add(kind, `Impuesto a la renta del ${periodo}`, periodo);
       }
     }
   }
+  return result;
+}
 
+/** Vencimientos de los próximos `horizonteDias` días (incluye los de hoy). */
+export function proximosVencimientos(perfil: TaxProfile, { hoy = new Date(), horizonteDias = 45 } = {}): Deadline[] {
+  const [anioHoy, mesHoy] = hoyEcuador(hoy).split('-').map(Number);
+  const result: Deadline[] = [];
+  for (let n = 0; n <= 2; n += 1) {
+    const { anio, mes } = addMonths(anioHoy, mesHoy, n);
+    for (const v of vencimientosDelMes(perfil, anio, mes, { hoy })) {
+      if (v.diasRestantes >= 0 && v.diasRestantes <= horizonteDias) result.push(v);
+    }
+  }
   return result.sort((a, b) => a.vence.localeCompare(b.vence));
+}
+
+/** Feriados nacionales de un mes (1–12), como AAAA-MM-DD. */
+export function feriadosDelMes(anio: number, mes: number): string[] {
+  const prefijo = `${anio}-${String(mes).padStart(2, '0')}-`;
+  return [...FERIADOS_NACIONALES].filter((f) => f.startsWith(prefijo)).sort();
+}
+
+/** Si la fecha ordinaria se movió, explica por qué (fin de semana o feriado). */
+export function motivoTraslado(anio: number, mes: number, digito: number): string | null {
+  const dia = diaOrdinario(digito);
+  const ordinaria = iso(anio, mes, dia);
+  const vence = fechaVencimiento(anio, mes, digito);
+  if (vence === ordinaria) return null;
+  const dow = toDate(ordinaria).getUTCDay();
+  const causa = dow === 0 ? 'cae domingo' : dow === 6 ? 'cae sábado' : 'es feriado';
+  const destino = `${DIAS[toDate(vence).getUTCDay()]} ${Number(vence.slice(8, 10))}`;
+  return `El ${dia} ${causa}: el SRI lo pasa al ${destino}.`;
+}
+
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+/** Nombre corto para etiquetas: «IVA (104) nov». */
+export function tituloCorto(v: Pick<Deadline, 'kind' | 'periodo'>): string {
+  const mesCorto = (periodo: string) => {
+    const m = MESES.findIndex((nombre) => periodo.startsWith(nombre));
+    return m >= 0 ? ` ${MESES[m].slice(0, 3)}` : '';
+  };
+  switch (v.kind) {
+    case 'iva_mensual': return `IVA (104)${mesCorto(v.periodo)}`;
+    case 'retenciones': return `Retenciones (103)${mesCorto(v.periodo)}`;
+    case 'ats_mensual': return `ATS${mesCorto(v.periodo)}`;
+    case 'iva_semestral': return 'IVA semestral';
+    case 'ats_semestral': return 'ATS semestral';
+    default: return 'Impuesto a la renta';
+  }
 }
