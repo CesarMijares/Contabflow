@@ -225,7 +225,15 @@ export function CierreEjercicio() {
                     detalle={
                       c.laborShare || c.incomeTax
                         ? `Encontramos participación $ ${money(c.laborShare)} e impuesto a la renta $ ${money(c.incomeTax)}.`
-                        : 'No encontramos movimientos. Regístralos antes de cerrar: no los calculamos aquí.'
+                        : (
+                            <>
+                              No encontramos movimientos. Calcúlalos y regístralos en{' '}
+                              <Link className="font-semibold underline" href="/conciliacion-tributaria">
+                                Conciliación tributaria
+                              </Link>{' '}
+                              antes de cerrar.
+                            </>
+                          )
                     }
                   />
                   <Check

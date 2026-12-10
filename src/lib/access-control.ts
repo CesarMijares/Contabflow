@@ -74,6 +74,7 @@ const ROUTE_RULES: RouteRule[] = [
   { prefix: '/produccion', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Produccion' },
   { prefix: '/conciliacion', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Conciliacion Bancaria' },
   { prefix: '/tributos-sri', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Modulos Tributarios' },
+  { prefix: '/conciliacion-tributaria', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Conciliacion tributaria' },
   { prefix: '/auditoria', minPlan: 'pro', roles: ['owner', 'admin'], label: 'Auditoria' },
   { prefix: '/seguridad', minPlan: 'pro', roles: ['owner', 'admin'], label: 'Seguridad' },
   { prefix: '/usuarios-roles', minPlan: 'basic', roles: ['owner', 'admin'], label: 'Usuarios y Roles' },
