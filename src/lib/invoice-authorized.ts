@@ -1,3 +1,5 @@
+import { loadCostCenters } from '@/lib/cost-centers-admin';
+import { centerForPosting } from '@/lib/cost-centers';
 import { FieldValue, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { HttpError } from '@/lib/http-error';
@@ -117,7 +119,7 @@ export async function postInvoiceAccounting(companyId: string, invoiceId: string
   if (!previa) return { contabilizada: false, motivo: 'Factura no encontrada.' };
   if (previa.journalEntryId) return { contabilizada: true, journalEntryId: previa.journalEntryId as string };
 
-  const accounts = await findSalesAccounts(companyId);
+  const [accounts, costCenters] = await Promise.all([findSalesAccounts(companyId), loadCostCenters(companyId)]);
   const entryRef = companyRef.collection('journal_entries').doc();
   return adminDb.runTransaction(async (tx) => {
     const snap = await tx.get(invoiceRef);
@@ -139,6 +141,8 @@ export async function postInvoiceAccounting(companyId: string, invoiceId: string
       return { contabilizada: false, motivo: 'Faltan cuentas contables de ventas.' };
     }
     if (base + iva !== total) throw new Error(`El asiento de la factura ${invoice.numero} está descuadrado.`);
+    // Centro de costo (ítem 65): el que guardó la factura o el de por defecto; nunca bloquea la autorización.
+    const centroCostoId = centerForPosting(costCenters.centers, costCenters.defaults, 'sales', invoice.centroCostoId);
 
     const lines = [
       {
@@ -154,6 +158,7 @@ export async function postInvoiceAccounting(companyId: string, invoiceId: string
         accountName: accounts.sales.name || 'Ventas',
         debe: 0,
         haber: fromCents(base),
+        ...(centroCostoId ? { centroCostoId } : {}),
       },
       ...(iva > 0 && accounts.iva
         ? [
@@ -202,6 +207,7 @@ export async function postInvoiceAccounting(companyId: string, invoiceId: string
     const saldo = invoiceBalanceCents(invoice);
     tx.update(invoiceRef, {
       journalEntryId: entryRef.id,
+      centroCostoId,
       accountingStatus: 'contabilizado',
       accountingError: FieldValue.delete(),
       ...(groups.length ? { stockReservado: true } : {}),

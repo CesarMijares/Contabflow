@@ -12,10 +12,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { LocalScannerButton } from '@/components/documents/local-scanner-button';
 import { MEDIOS_PAGO } from '@/lib/invoice-payment';
+import { CostCenterSelect, type useCostCenter } from '@/components/cost-center-select';
 import { FileUp, Loader2, Plus, Save, Send, Trash2 } from 'lucide-react';
 import { formatCurrency, type PagoForm, type Cliente, type Empresa, type FacturaItem, type Producto } from '../_lib/invoice-utils';
 
 type CreateInvoiceDialogProps = {
+  /** Centro de costo de la venta (ítem 65). */
+  costCenter?: ReturnType<typeof useCostCenter>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   empresa: Empresa | null;
@@ -45,7 +48,7 @@ type CreateInvoiceDialogProps = {
 };
 
 export function CreateInvoiceDialog({
-  open, onOpenChange, empresa, selectedClient, clientes, clienteId, setClienteId, fechaEmision, setFechaEmision,
+  costCenter, open, onOpenChange, empresa, selectedClient, clientes, clienteId, setClienteId, fechaEmision, setFechaEmision,
   formaPago, setFormaPago, observaciones, setObservaciones, items, productos, updateItem, addItem, removeItem,
   sourceDocumentFile, handleSourceDocumentChange, totals, isSaving, activeCompanyId, handleSave, handleSaveAndEmit,
 }: CreateInvoiceDialogProps) {
@@ -256,6 +259,7 @@ export function CreateInvoiceDialog({
                         </div>
                       )}
                     </div>
+                    {costCenter ? <CostCenterSelect state={costCenter} className="mt-4" /> : null}
                     <div className="mt-4 space-y-2">
                       <Label htmlFor="observaciones">Observaciones</Label>
                       <Textarea

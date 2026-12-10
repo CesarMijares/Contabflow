@@ -1,5 +1,6 @@
 ﻿'use client';
 
+import { useCostCenter } from '@/components/cost-center-select';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
 import Link from 'next/link';
@@ -93,6 +94,7 @@ export default function FacturacionPage() {
   const [fechaEmision, setFechaEmision] = useState(hoyEcuador());
   const [formaPago, setFormaPago] = useState<PagoForm>(PAGO_INICIAL);
   const [observaciones, setObservaciones] = useState('');
+  const costCenter = useCostCenter('sales');
   const [items, setItems] = useState<FacturaItem[]>([EMPTY_ITEM()]);
   const [sourceDocumentFile, setSourceDocumentFile] = useState<File | null>(null);
 
@@ -241,6 +243,7 @@ export default function FacturacionPage() {
     setFechaEmision(hoyEcuador());
     setFormaPago(PAGO_INICIAL);
     setObservaciones('');
+    costCenter.reset();
     setItems([EMPTY_ITEM()]);
     setSourceDocumentFile(null);
   };
@@ -399,6 +402,7 @@ export default function FacturacionPage() {
           medioPago: formaPago.medio,
           plazoDias: formaPago.condicion === 'credito' ? formaPago.plazoDias : null,
           observaciones: observaciones.trim(),
+          ...costCenter.payload,
           subtotal: totals.subtotal,
           descuentoTotal: totals.totalDescuento,
           ivaTotal: totals.iva,
@@ -761,6 +765,7 @@ export default function FacturacionPage() {
       </div>
 
       <CreateInvoiceDialog
+        costCenter={costCenter}
         open={isCreateModalOpen}
         onOpenChange={setIsCreateModalOpen}
         empresa={empresa}

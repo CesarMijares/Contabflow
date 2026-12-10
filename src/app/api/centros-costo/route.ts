@@ -5,7 +5,7 @@ import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireActiveSession } from '@/lib/session-guard';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
-import { validateCenterInput } from '@/lib/cost-centers';
+import { usableCenter, validateCenterInput } from '@/lib/cost-centers';
 import { loadCostCenters } from '@/lib/cost-centers-admin';
 
 /** Catálogo de centros de costo y la opción de exigirlos (ítem 42). */
@@ -49,10 +49,11 @@ export async function GET(request: NextRequest) {
     const companyId = clean(request.nextUrl.searchParams.get('companyId'));
     if (!companyId) return NextResponse.json({ error: 'Empresa obligatoria.' }, { status: 400 });
     await authorize(request, companyId, false);
-    const { centers, required } = await loadCostCenters(companyId);
+    const { centers, required, defaults } = await loadCostCenters(companyId);
     const used = await usage(companyId);
     return NextResponse.json({
       required,
+      defaults,
       centers: centers.map((c) => ({ ...c, lines: used.get(c.id) ?? 0 })).sort((a, b) => a.code.localeCompare(b.code)),
     });
   } catch (error: any) {
@@ -89,6 +90,30 @@ export async function PATCH(request: NextRequest) {
     if (!companyId) return NextResponse.json({ error: 'Empresa obligatoria.' }, { status: 400 });
     const uid = await authorize(request, companyId, true);
     const companyRef = adminDb.collection('companies').doc(companyId);
+
+    // Centros por defecto en ventas y compras de gasto (ítem 65). '' = sin centro por defecto.
+    if (body.defaults && typeof body.defaults === 'object' && !body.id) {
+      const { centers } = await loadCostCenters(companyId);
+      const pick = (value: unknown) => clean(value);
+      const sales = pick(body.defaults.sales);
+      const purchases = pick(body.defaults.purchases);
+      for (const id of [sales, purchases]) {
+        if (id && !usableCenter(centers, id)) return NextResponse.json({ error: 'El centro por defecto debe existir y estar activo.' }, { status: 400 });
+      }
+      await companyRef
+        .collection('config')
+        .doc('centros_costo')
+        .set({ defaultSalesCenterId: sales, defaultPurchasesCenterId: purchases, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      const label = (id: string) => centers.find((c) => c.id === id)?.code ?? 'ninguno';
+      await createAuditRecordAdmin({
+        companyId,
+        uid,
+        action: 'update',
+        module: 'centros-costo',
+        description: `Centro por defecto: ventas ${label(sales)}, compras de gasto ${label(purchases)}.`,
+      });
+      return NextResponse.json({ success: true });
+    }
 
     if (typeof body.required === 'boolean' && !body.id) {
       await companyRef.collection('config').doc('centros_costo').set({ required: body.required, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
