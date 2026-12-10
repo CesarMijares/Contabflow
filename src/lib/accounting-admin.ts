@@ -9,6 +9,7 @@ export type AccountingLineInput = {
   debe: number;
   haber: number;
   detalle?: string;
+  centroCostoId?: string;
 };
 
 export type AccountingPayload = {
@@ -69,6 +70,7 @@ export function normalizeLines(lines: AccountingLineInput[]) {
     debe: Number(line.debe || 0),
     haber: Number(line.haber || 0),
     detalle: String(line.detalle || '').trim(),
+    centroCostoId: String(line.centroCostoId || '').trim(),
   }));
 }
 
@@ -257,6 +259,7 @@ export async function writePostedEntry(
         detalle: line.detalle,
         debe: line.debe,
         haber: line.haber,
+        ...(line.centroCostoId ? { centroCostoId: line.centroCostoId } : {}),
         createdAt: FieldValue.serverTimestamp(),
       });
     });

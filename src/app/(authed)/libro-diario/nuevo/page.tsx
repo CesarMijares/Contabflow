@@ -43,6 +43,7 @@ type Partida = {
   debe: number;
   haber: number;
   detalle: string;
+  centroCostoId?: string;
 };
 
 type FirestoreAccount = {
@@ -69,6 +70,7 @@ type SourceLine = {
   debe: number;
   haber: number;
   detalle?: string;
+  centroCostoId?: string;
 };
 
 type EntrySource = {
@@ -117,6 +119,8 @@ export default function NuevoAsientoPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [rawAccounts, setRawAccounts] = useState<FirestoreAccount[]>([]);
   const [isLoadingAccounts, setIsLoadingAccounts] = useState(true);
+  const [centros, setCentros] = useState<Array<{ id: string; code: string; name: string; active: boolean }>>([]);
+  const [centroObligatorio, setCentroObligatorio] = useState(false);
   const [partidas, setPartidas] = useState<Partida[]>([
     {
       id: 1,
@@ -190,6 +194,28 @@ export default function NuevoAsientoPage() {
     () => new Map(cuentasDisponibles.map((cuenta) => [cuenta.value, cuenta])),
     [cuentasDisponibles]
   );
+
+  // Centros de costo: solo se piden en líneas de ingresos y gastos (ítem 42).
+  const tipoPorCuenta = useMemo(() => new Map(rawAccounts.map((cuenta) => [cuenta.id, String(cuenta.type ?? '')])), [rawAccounts]);
+  const esDeResultados = (accountId: string) => ['INCOME', 'EXPENSE'].includes(tipoPorCuenta.get(accountId) ?? '');
+  useEffect(() => {
+    const companyId = userProfile?.activeCompanyId;
+    if (!companyId) return;
+    (async () => {
+      try {
+        const { initializeFirebase } = await import('@/firebase/init');
+        const token = await initializeFirebase().auth.currentUser?.getIdToken();
+        if (!token) return;
+        const res = await fetch(`/api/centros-costo?companyId=${encodeURIComponent(companyId)}`, { headers: { Authorization: `Bearer ${token}` } });
+        if (!res.ok) return;
+        const data = await res.json();
+        setCentros(data.centers ?? []);
+        setCentroObligatorio(Boolean(data.required));
+      } catch {
+        // Sin centros de costo el asiento se registra igual.
+      }
+    })();
+  }, [userProfile?.activeCompanyId]);
 
   const getPreferredAmountField = (accountCode: string): 'debe' | 'haber' => {
     const account = cuentasDisponiblesMap.get(accountCode);
@@ -272,6 +298,7 @@ export default function NuevoAsientoPage() {
             debe: Number(line.debe || 0),
             haber: Number(line.haber || 0),
             detalle: line.detalle || '',
+            centroCostoId: line.centroCostoId || '',
           }))
         );
         setCurrentDraftId(sourceType === 'draft' ? source.id : null);
@@ -378,6 +405,7 @@ export default function NuevoAsientoPage() {
         debe: partida.debe,
         haber: partida.haber,
         detalle: partida.detalle,
+        centroCostoId: esDeResultados(partida.accountId) ? partida.centroCostoId || '' : '',
       })),
     };
   };
@@ -660,6 +688,23 @@ export default function NuevoAsientoPage() {
                       }
                     />
                   </div>
+
+                  {centros.some((c) => c.active) && esDeResultados(partida.accountId) ? (
+                    <div className="space-y-2 md:col-span-2">
+                      <Label>Centro de costo {centroObligatorio ? '' : '(opcional)'}</Label>
+                      <SearchableSelect
+                        items={[
+                          ...(centroObligatorio ? [] : [{ value: '', label: 'Sin centro' }]),
+                          ...centros
+                            .filter((c) => c.active || c.id === partida.centroCostoId)
+                            .map((c) => ({ value: c.id, label: `${c.code} · ${c.name}`, keywords: `${c.code} ${c.name}` })),
+                        ]}
+                        value={partida.centroCostoId || ''}
+                        onValueChange={(value) => handlePartidaChange(partida.id, 'centroCostoId', value)}
+                        placeholder="Elegir centro de costo"
+                      />
+                    </div>
+                  ) : null}
 
                   <div className="space-y-2 md:col-span-2">
                     <Label>Detalle (opcional)</Label>

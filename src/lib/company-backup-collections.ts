@@ -10,6 +10,7 @@ export const BACKUP_COLLECTIONS = [
   'journal_entries',
   'journal_lines',
   'accounting_templates',
+  'centros_costo',
   'accounting_recurring_entries',
   'closed_periods',
   'clientes',

@@ -3,6 +3,7 @@ import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { adminDb, adminAuth } from '@/lib/firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { requireActiveSession } from '@/lib/session-guard';
+import { applyCostCentersAdmin } from '@/lib/cost-centers-admin';
 
 // Internal accounting error for clear logging
 function throwAccountingError(code: string, message: string, details?: object): never {
@@ -152,6 +153,7 @@ export async function POST(request: NextRequest) {
     validateEntry(lines);
     await validateAccounts(companyId, lines);
     await validateFiscalRules(companyId, date, lines);
+    const linesWithCenters = await applyCostCentersAdmin(companyId, lines as Array<{ accountId: string; accountCode: string; accountName: string; debe: number; haber: number; centroCostoId?: string }>);
 
     // 4. CREAR ASIENTO
     const entryRef = adminDb
@@ -182,7 +184,7 @@ export async function POST(request: NextRequest) {
         createdAt: FieldValue.serverTimestamp(),
       });
 
-      for (const line of lines) {
+      for (const line of linesWithCenters) {
         const lineRef = adminDb
           .collection("companies")
           .doc(companyId)
@@ -195,6 +197,7 @@ export async function POST(request: NextRequest) {
           accountName: line.accountName,
           debe: line.debe,
           haber: line.haber,
+          ...(line.centroCostoId ? { centroCostoId: line.centroCostoId } : {}),
           createdAt: FieldValue.serverTimestamp(),
         });
       }
