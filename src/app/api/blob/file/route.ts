@@ -3,6 +3,8 @@ import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { get } from '@vercel/blob';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { isAdminPanelUser } from '@/lib/admin-access';
+import { requireActiveSession } from '@/lib/session-guard';
+import { isCertificatePath, pathnameBelongsToCompany, safeFileHeaders } from '@/lib/blob-files';
 
 async function requireAccess(request: NextRequest, companyId: string) {
   const authHeader = request.headers.get('authorization');
@@ -18,6 +20,9 @@ async function requireAccess(request: NextRequest, companyId: string) {
     return { uid: decoded.uid, isPlatformAdmin: true };
   }
 
+  // Igual que el resto de la API de la empresa: una sesión revocada ya no lee archivos.
+  await requireActiveSession(request, decoded.uid);
+
   const membershipSnap = await adminDb
     .collection('companies')
     .doc(companyId)
@@ -32,14 +37,6 @@ async function requireAccess(request: NextRequest, companyId: string) {
   return { uid: decoded.uid, isPlatformAdmin: false };
 }
 
-/** Prefijos con los que /api/blob/upload guarda archivos de una empresa. */
-function pathnameBelongsToCompany(pathname: string, companyId: string) {
-  if (!companyId || /[\\]|(^|\/)\.\.?(\/|$)/.test(pathname) || pathname.startsWith('/')) return false;
-  return ['company-assets', 'billing-proofs', 'uploads'].some((root) =>
-    pathname.startsWith(`${root}/${companyId}/`)
-  );
-}
-
 export async function GET(request: NextRequest) {
   try {
     const pathname = request.nextUrl.searchParams.get('pathname');
@@ -50,6 +47,11 @@ export async function GET(request: NextRequest) {
         { error: 'pathname y companyId son obligatorios.' },
         { status: 400 }
       );
+    }
+
+    // El .p12 de firma solo lo lee el servidor al firmar; no se entrega a nadie.
+    if (isCertificatePath(pathname)) {
+      return NextResponse.json({ error: 'El certificado de firma electrónica no se descarga.' }, { status: 403 });
     }
 
     const { isPlatformAdmin } = await requireAccess(request, companyId);
@@ -82,12 +84,7 @@ export async function GET(request: NextRequest) {
     }
 
     return new NextResponse(result.stream, {
-      headers: {
-        'Content-Type': result.blob.contentType,
-        'X-Content-Type-Options': 'nosniff',
-        ETag: result.blob.etag,
-        'Cache-Control': 'private, no-store',
-      },
+      headers: { ...safeFileHeaders(result.blob.contentType, pathname), ETag: result.blob.etag },
     });
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);

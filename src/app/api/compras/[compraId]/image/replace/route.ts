@@ -6,11 +6,13 @@ import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { requireActiveSession } from '@/lib/session-guard';
+import { pathnameBelongsToCompany } from '@/lib/blob-files';
 
 type Params = { params: Promise<{ compraId: string }> };
 
-const safeDeleteBlob = async (pathname?: string | null) => {
-  if (!pathname) return;
+const safeDeleteBlob = async (pathname: string | null | undefined, companyId: string) => {
+  // Solo borra archivos de esa empresa, aunque el dato guardado venga alterado.
+  if (!pathname || !pathnameBelongsToCompany(String(pathname), companyId, ['company-assets'])) return;
   try {
     await del(pathname);
   } catch {
@@ -41,7 +43,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       );
     }
 
-    if (!pathname.startsWith(`company-assets/${companyId}/`)) {
+    if (!pathnameBelongsToCompany(pathname, companyId, ['company-assets'])) {
       return NextResponse.json(
         { error: 'La imagen no pertenece a la empresa indicada.' },
         { status: 403 }
@@ -78,7 +80,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     });
 
     if (oldPathname && oldPathname !== pathname) {
-      await safeDeleteBlob(oldPathname);
+      await safeDeleteBlob(oldPathname, companyId);
     }
 
     await createAuditRecordAdmin({
