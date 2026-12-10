@@ -13,6 +13,8 @@ export const BACKUP_COLLECTIONS = [
   'centros_costo',
   'accounting_recurring_entries',
   'closed_periods',
+  'activos_fijos',
+  'depreciaciones',
   'clientes',
   'proveedores',
   'productos',

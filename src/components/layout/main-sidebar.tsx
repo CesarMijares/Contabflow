@@ -6,6 +6,7 @@ import {
   CreditCard,
   Users,
   ShoppingCart,
+  Warehouse,
   ClipboardList,
   Wallet,
   Network,
@@ -62,6 +63,7 @@ const contabilidadMenu = [
   { href: '/retenciones', label: 'Retenciones', icon: Percent },
   { href: '/guias-remision', label: 'Guías de remisión', icon: Truck },
   { href: '/liquidaciones-compra', label: 'Liquidaciones de compra', icon: FileSignature },
+  { href: '/activos-fijos', label: 'Activos fijos', icon: Warehouse },
   { href: '/periodos', label: 'Períodos', icon: CalendarDays },
 ];
 const operacionesMenu = [
