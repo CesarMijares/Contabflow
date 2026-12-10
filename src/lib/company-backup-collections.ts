@@ -20,6 +20,7 @@ export const BACKUP_COLLECTIONS = [
   'purchase_price_history',
   'payments_payable',
   'payments_receivable',
+  'conciliaciones',
   'facturas',
   'notasCredito',
   'notasDebito',
