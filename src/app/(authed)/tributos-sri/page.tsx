@@ -1117,7 +1117,7 @@ export default function TributosSriPage() {
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto p-6">
+      <main className="min-w-0 flex-1 overflow-y-auto p-3 sm:p-6">
         <div className="mx-auto max-w-7xl space-y-6">
           <CalendarioTributario />
           <TaxWorkbenchOverview
