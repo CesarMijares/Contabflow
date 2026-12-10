@@ -38,6 +38,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { useCompanyAccess } from '@/hooks/use-company-access';
 import { cn } from '@/lib/utils';
+import { CierreEjercicio } from './_components/cierre-ejercicio';
 
 type ClosedPeriod = {
   id: string;
@@ -497,6 +498,8 @@ export default function PeriodosPage() {
               </div>
             </CardContent>
           </Card>
+
+          <CierreEjercicio />
         </div>
       </main>
     </div>

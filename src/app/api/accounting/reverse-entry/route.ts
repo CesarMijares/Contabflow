@@ -109,6 +109,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (entryData?.reference?.module === 'cierre') {
+      return NextResponse.json(
+        { error: 'El cierre del ejercicio se revierte desde Periodos, con la misma fecha del cierre.' },
+        { status: 400 }
+      );
+    }
     if (entryData?.reference?.module === 'reversal') {
       return NextResponse.json(
         { error: "No se puede revertir un asiento de reversión." },

@@ -1,3 +1,4 @@
+import { countsInBooks } from '@/lib/fiscal-year-close';
 import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -140,7 +141,7 @@ export async function GET(request: NextRequest) {
     const entries = entriesSnap.docs.map((item) => ({
       id: item.id,
       ...(item.data() as Omit<LedgerEntry, 'id'>),
-    })).filter((entry) => (entry.status ?? 'POSTED') === 'POSTED');
+    })).filter((entry) => countsInBooks(entry.status));
     const postedEntryIds = new Set(entries.map((entry) => entry.id));
     const postedLines = lines.filter((line) => postedEntryIds.has(line.entryId));
 
