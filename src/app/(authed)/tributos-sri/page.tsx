@@ -10,6 +10,7 @@ import { Form104Section } from './_components/form104-section';
 import { Form102Section } from './_components/form102-section';
 import { SriFormCenter } from './_components/sri-form-center';
 import { TaxWorkbenchOverview } from './_components/tax-workbench-overview';
+import { CalendarioTributario } from '@/components/tributos-sri/calendario-tributario';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { calcularFormulario104 } from '@/lib/form104';
@@ -1118,6 +1119,7 @@ export default function TributosSriPage() {
 
       <main className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto max-w-7xl space-y-6">
+          <CalendarioTributario />
           <TaxWorkbenchOverview
             missingTaxAccounts={missingTaxAccounts}
             creatingAccounts={creatingAccounts}
@@ -1125,7 +1127,9 @@ export default function TributosSriPage() {
             tasaIrBase={tasaIrBase}
             onCreateSuggestedTaxAccounts={createSuggestedTaxAccounts}
           />
-          <SriFormCenter companyId={companyId} operationalForms={operationalForms} />
+          <div id="centro-formularios" className="scroll-mt-4">
+            <SriFormCenter companyId={companyId} operationalForms={operationalForms} />
+          </div>
         </div>
       </main>
     </div>
