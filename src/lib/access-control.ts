@@ -52,6 +52,7 @@ const ROUTE_RULES: RouteRule[] = [
   { prefix: '/libro-mayor', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Libro Mayor' },
   { prefix: '/asientos', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Asientos' },
   { prefix: '/balance-comprobacion', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Balance de Comprobacion' },
+  { prefix: '/activos-fijos', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Activos fijos' },
   { prefix: '/periodos', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Periodos' },
   { prefix: '/clientes', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Clientes' },
   { prefix: '/cuentas-por-cobrar', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Cuentas por Cobrar' },

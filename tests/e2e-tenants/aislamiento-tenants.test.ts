@@ -287,6 +287,8 @@ test('toda ruta que recibe companyId verifica la membresía del usuario', () => 
     /requireSupportAdmin\(/,
     /requireAdmin\(/,
     /requireAccess\(/,
+    // Activos fijos: src/lib/fixed-assets-admin.ts llama a requireCompanyRole.
+    /authorizeAssets\(/,
     /\.collection\(['"]users['"]\)\s*\.doc\((decoded\.uid|uid|userId|decodedToken\.uid)\)\s*\.get\(\)/,
   ];
   const sinGuarda: string[] = [];

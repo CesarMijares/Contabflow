@@ -12,6 +12,8 @@ export const BACKUP_COLLECTIONS = [
   'accounting_templates',
   'accounting_recurring_entries',
   'closed_periods',
+  'activos_fijos',
+  'depreciaciones',
   'clientes',
   'proveedores',
   'productos',
