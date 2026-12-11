@@ -115,8 +115,9 @@ export async function buildOperationalNotifications({
   }
 
   const [invoicesSnap, purchasesSnap, firmaSnap] = await Promise.all([
-    companyRef.collection('facturas').get(),
-    companyRef.collection('compras').get(),
+    // Ítem 47: solo documentos con saldo; borradores y pagados tienen saldo 0.
+    companyRef.collection('facturas').where('saldoPendiente', '>', 0).get(),
+    companyRef.collection('compras').where('saldoPendiente', '>', 0).get(),
     companyRef.collection('config').doc('perfil_firma').get(),
   ]);
 
