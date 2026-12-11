@@ -57,3 +57,11 @@ functions/lib/
 GOOGLE_CLIENT_ID="43455610429-sd4lfspfvm7k50vui1n672sd01i7aeo5.apps.googleusercontent.com"
 GOOGLE_CLIENT_SECRET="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"
 tests/e2e-tenants/out/
+
+# Pruebas de navegador
+/test-results/
+/playwright-report/
+tests/browser/.semilla.json
+
+# Pruebas de navegador
+next-e2e.log
