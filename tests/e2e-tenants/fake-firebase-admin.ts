@@ -177,26 +177,29 @@ class Query {
     protected orders: { field: string; dir: string }[] = [],
     protected max?: number,
     protected skip = 0,
-    protected group = false
+    protected group = false,
+    protected after?: string
   ) {}
   where(field: any, op: string, value: any) {
     const f = typeof field === 'string' ? field : String(field);
-    return new Query(this.path, [...this.filters, { field: f, op, value }], this.orders, this.max, this.skip, this.group);
+    return new Query(this.path, [...this.filters, { field: f, op, value }], this.orders, this.max, this.skip, this.group, this.after);
   }
   orderBy(field: string, dir = 'asc') {
-    return new Query(this.path, this.filters, [...this.orders, { field, dir }], this.max, this.skip, this.group);
+    return new Query(this.path, this.filters, [...this.orders, { field, dir }], this.max, this.skip, this.group, this.after);
   }
   limit(n: number) {
-    return new Query(this.path, this.filters, this.orders, n, this.skip, this.group);
+    return new Query(this.path, this.filters, this.orders, n, this.skip, this.group, this.after);
   }
   limitToLast(n: number) {
     return this.limit(n);
   }
   offset(n: number) {
-    return new Query(this.path, this.filters, this.orders, this.max, n, this.group);
+    return new Query(this.path, this.filters, this.orders, this.max, n, this.group, this.after);
   }
-  startAfter() {
-    return this;
+  /** Como Firestore con un documento: sigue después de él en el orden de la consulta. */
+  startAfter(snap?: any) {
+    const path = snap?.ref?.path;
+    return path ? new Query(this.path, this.filters, this.orders, this.max, this.skip, this.group, path) : this;
   }
   select() {
     return this;
@@ -239,6 +242,10 @@ class Query {
         const c = va === vb ? 0 : va === undefined ? -1 : vb === undefined ? 1 : va < vb ? -1 : 1;
         return o.dir === 'desc' ? -c : c;
       });
+    }
+    if (this.after) {
+      const index = docs.findIndex((d: any) => d.ref?.path === this.after);
+      docs = index >= 0 ? docs.slice(index + 1) : docs;
     }
     docs = docs.slice(this.skip, this.max !== undefined ? this.skip + this.max : undefined);
     return new QuerySnap(docs);
