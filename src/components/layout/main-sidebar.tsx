@@ -41,12 +41,14 @@ import {
   FileText,
   LifeBuoy,
   Calculator,
+  Briefcase,
   HelpCircle,
   Inbox,
   UserRoundCheck,
   type LucideIcon,
 } from 'lucide-react';
 import { useCompanyAccess } from '@/hooks/use-company-access';
+import { useAuth } from '@/contexts/auth-context';
 import { Skeleton } from '../ui/skeleton';
 import { evaluateAccess, formatPlanName } from '@/lib/access-control';
 
@@ -223,6 +225,10 @@ function NavGroup({
 export function MainSidebar({}: { onClose?: () => void }) {
   const pathname = usePathname();
   const { company, plan, role, subscriptionStatus, companyStatus, isLoading } = useCompanyAccess();
+  const { userProfile } = useAuth();
+  // Vista para estudios contables (ítem 52): solo con acceso a 2 o más empresas.
+  const esEstudio = (userProfile?.companyIds?.length ?? 0) >= 2;
+  const principal = esEstudio ? [principalMenu[0], { href: '/estudio', label: 'Mi estudio', icon: Briefcase }, ...principalMenu.slice(1)] : principalMenu;
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -253,7 +259,7 @@ export function MainSidebar({}: { onClose?: () => void }) {
       <nav className="flex-1 overflow-y-auto py-2">
         <NavGroup
           label="Principal"
-          items={principalMenu.map((item) => ({
+          items={principal.map((item) => ({
             ...item,
             tourId: item.href === '/dashboard' ? 'sidebar-dashboard' : undefined,
           }))}
