@@ -90,6 +90,8 @@ type OperationalFormDefinition = {
   frequency: string;
   category: 'Módulos operativos';
   content: ReactNode;
+  /** Códigos de formularios manuales que este módulo reemplaza (se ocultan de la lista). */
+  replaces?: string[];
 };
 
 const monthOptions = [
@@ -567,7 +569,7 @@ export function SriFormCenter({
   const [workbenchStatus, setWorkbenchStatus] = useState<WorkbenchStatus | null>(null);
 
   const officialDefinitions = useMemo(() => {
-    const operationalCodes = new Set(operationalForms.map((form) => form.code));
+    const operationalCodes = new Set(operationalForms.flatMap((form) => [form.code, ...(form.replaces ?? [])]));
     return formDefinitions.filter((definition) => !operationalCodes.has(definition.code));
   }, [operationalForms]);
 

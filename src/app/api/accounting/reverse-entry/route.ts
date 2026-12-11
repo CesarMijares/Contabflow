@@ -121,6 +121,9 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    if (entryData?.reference?.module === 'f103-pago') {
+      return NextResponse.json({ error: 'El pago del formulario 103 se anula desde Módulos tributarios.' }, { status: 400 });
+    }
     if (entryData?.reference?.module === 'nomina' || entryData?.reference?.module === 'nomina-pago') {
       return NextResponse.json(
         { error: 'Los asientos de nómina se revierten desde Nómina (anular la aprobación del rol).' },
