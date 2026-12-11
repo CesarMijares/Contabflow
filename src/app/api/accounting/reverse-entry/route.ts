@@ -121,6 +121,12 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    if (entryData?.reference?.module === 'nomina' || entryData?.reference?.module === 'nomina-pago') {
+      return NextResponse.json(
+        { error: 'Los asientos de nómina se revierten desde Nómina (anular la aprobación del rol).' },
+        { status: 400 }
+      );
+    }
     if (entryData?.reference?.module === 'reversal') {
       return NextResponse.json(
         { error: "No se puede revertir un asiento de reversión." },

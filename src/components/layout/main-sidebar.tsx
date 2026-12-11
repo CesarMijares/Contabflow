@@ -41,6 +41,7 @@ import {
   FileText,
   LifeBuoy,
   Calculator,
+  UserRoundCheck,
   type LucideIcon,
 } from 'lucide-react';
 import { useCompanyAccess } from '@/hooks/use-company-access';
@@ -80,6 +81,7 @@ const operacionesMenu = [
   { href: '/facturacion', label: 'Fact. Electrónica', icon: ClipboardList },
   { href: '/facturacion-fisica', label: 'POS Ventas', icon: BadgeDollarSign },
   { href: '/tesoreria', label: 'Tesorería', icon: Wallet },
+  { href: '/nomina', label: 'Nómina e IESS', icon: UserRoundCheck },
   { href: '/conciliacion', label: 'Conciliación Bancaria', icon: ArrowRightLeft },
 ];
 const reportesMenu = [{ href: '/reports', label: 'Reportes', icon: BarChart3 }];

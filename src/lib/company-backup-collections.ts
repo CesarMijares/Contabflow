@@ -34,6 +34,9 @@ export const BACKUP_COLLECTIONS = [
   'config',
   'sri_forms',
   'conciliaciones_tributarias',
+  'empleados',
+  'roles_pago',
+  'nomina_pagos',
   'notifications',
 ] as const;
 

@@ -291,6 +291,8 @@ test('toda ruta que recibe companyId verifica la membresía del usuario', () => 
     /requirePlatformAdmin\(/,
     // Activos fijos: src/lib/fixed-assets-admin.ts llama a requireCompanyRole.
     /authorizeAssets\(/,
+    // Nómina: src/lib/payroll-http.ts llama a requireCompanyRole.
+    /authorizePayroll\(/,
     /\.collection\(['"]users['"]\)\s*\.doc\((decoded\.uid|uid|userId|decodedToken\.uid)\)\s*\.get\(\)/,
   ];
   const sinGuarda: string[] = [];
