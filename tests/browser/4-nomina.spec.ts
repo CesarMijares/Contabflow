@@ -16,7 +16,7 @@ test('nómina: ficha nueva y rol aprobado con su asiento', async ({ page }) => {
   await expect(page.getByText('Empleado creado').first()).toBeVisible({ timeout: 30_000 });
 
   await page.getByRole('tab', { name: /Rol del mes/ }).click();
-  await expect(page.getByRole('button', { name: 'Empleada Navegador E2E' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Empleada Navegador E2E', exact: true })).toBeVisible();
   await page.getByRole('button', { name: /Aprobar rol y contabilizar/ }).click();
   await page.getByRole('button', { name: 'Aprobar y contabilizar' }).click();
   await expect(page.getByText('Rol aprobado').first()).toBeVisible({ timeout: 60_000 });
