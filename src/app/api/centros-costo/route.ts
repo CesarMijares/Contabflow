@@ -34,14 +34,15 @@ function failure(error: any, fallback: string) {
   return NextResponse.json({ error: safeErrorMessage(error, fallback) }, { status: 500 });
 }
 
-async function usage(companyId: string) {
-  const snap = await adminDb.collection('companies').doc(companyId).collection('journal_lines').get();
-  const count = new Map<string, number>();
-  for (const d of snap.docs) {
-    const id = clean(d.data().centroCostoId);
-    if (id) count.set(id, (count.get(id) ?? 0) + 1);
-  }
-  return count;
+/**
+ * Cuántas líneas usa cada centro. Ítem 47: conteo agregado por centro (1 lectura por cada 1.000
+ * líneas contadas) en vez de leer todas las líneas de asientos de la empresa.
+ */
+async function usage(companyId: string, centerIds?: string[]) {
+  const lines = adminDb.collection('companies').doc(companyId).collection('journal_lines');
+  const ids = centerIds ?? (await loadCostCenters(companyId)).centers.map((c) => c.id);
+  const counts = await Promise.all(ids.map(async (id) => [id, (await lines.where('centroCostoId', '==', id).count().get()).data().count] as const));
+  return new Map(counts.filter(([, n]) => n > 0));
 }
 
 export async function GET(request: NextRequest) {
@@ -50,7 +51,7 @@ export async function GET(request: NextRequest) {
     if (!companyId) return NextResponse.json({ error: 'Empresa obligatoria.' }, { status: 400 });
     await authorize(request, companyId, false);
     const { centers, required, defaults } = await loadCostCenters(companyId);
-    const used = await usage(companyId);
+    const used = await usage(companyId, centers.map((c) => c.id));
     return NextResponse.json({
       required,
       defaults,
@@ -146,7 +147,7 @@ export async function DELETE(request: NextRequest) {
     const { centers } = await loadCostCenters(companyId);
     const current = centers.find((c) => c.id === id);
     if (!current) return NextResponse.json({ error: 'El centro de costo no existe.' }, { status: 404 });
-    if ((await usage(companyId)).get(id)) {
+    if ((await usage(companyId, [id])).get(id)) {
       return NextResponse.json({ error: `${current.code} tiene movimientos: desactívalo en lugar de borrarlo.` }, { status: 409 });
     }
     await adminDb.collection('companies').doc(companyId).collection('centros_costo').doc(id).delete();

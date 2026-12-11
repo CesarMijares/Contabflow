@@ -68,14 +68,6 @@ export async function GET(request: NextRequest) {
     await requireCompanyRole(companyId, decoded.uid, ['owner', 'admin', 'accountant', 'contador'], 'Tu rol no permite consultar el dashboard.');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const [entriesSnap, invoicesSnap, purchasesSnap, receivablePaymentsSnap, payablePaymentsSnap] =
-      await Promise.all([
-        companyRef.collection('journal_entries').get(),
-        companyRef.collection('facturas').get(),
-        companyRef.collection('compras').get(),
-        companyRef.collection('payments_receivable').get(),
-        companyRef.collection('payments_payable').get(),
-      ]);
 
     // "Hoy" en Ecuador, con la misma convención que parseLocalDate (medianoche local del servidor).
     const now = new Date(`${hoyEcuador()}T00:00:00`);
@@ -84,6 +76,18 @@ export async function GET(request: NextRequest) {
     const previousMonthDate = new Date(currentYear, currentMonth - 1, 1);
     const previousMonth = previousMonthDate.getMonth();
     const previousYear = previousMonthDate.getFullYear();
+    // Ítem 47: solo lo que el Resumen muestra. El gráfico cubre 6 meses; los saldos, solo documentos
+    // con saldo pendiente (las facturas en borrador y las pagadas tienen saldo 0).
+    const windowStart = `${monthKey(new Date(currentYear, currentMonth - 5, 1))}-01`;
+    const [entriesSnap, recentSnap, invoicesSnap, purchasesSnap, receivablePaymentsSnap, payablePaymentsSnap] =
+      await Promise.all([
+        companyRef.collection('journal_entries').where('date', '>=', windowStart).get(),
+        companyRef.collection('journal_entries').orderBy('date', 'desc').limit(20).get(),
+        companyRef.collection('facturas').where('saldoPendiente', '>', 0).get(),
+        companyRef.collection('compras').where('saldoPendiente', '>', 0).get(),
+        companyRef.collection('payments_receivable').where('date', '>=', windowStart).get(),
+        companyRef.collection('payments_payable').where('date', '>=', windowStart).get(),
+      ]);
 
     const entries = entriesSnap.docs.map((item) => item.data());
     const currentMonthEntries = entries.filter((entry) => {
@@ -244,7 +248,7 @@ export async function GET(request: NextRequest) {
       currentMonthIncome: currentMonthVolume,
       currentMonthExpenses,
       currentMonthBalance: currentMonthVolume - currentMonthExpenses,
-      recentTransactions: entriesSnap.docs
+      recentTransactions: recentSnap.docs
         .map((item) => {
           const entry = item.data();
           return {

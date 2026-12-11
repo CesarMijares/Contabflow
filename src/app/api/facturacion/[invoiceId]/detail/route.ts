@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getByIds, whereIn } from '@/lib/firestore-batches';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
@@ -55,8 +56,14 @@ export async function GET(request: NextRequest, { params }: Params) {
         .filter((entryId: unknown): entryId is string => typeof entryId === 'string' && entryId.length > 0)
     );
 
-    const entriesSnap = await companyRef.collection('journal_entries').get();
-    const linkedEntries = entriesSnap.docs
+    // Ítem 47: solo los asientos de esta factura (por referencia) y de sus cobros (por id).
+    const numero = String((invoice as any).numero ?? '');
+    const [byReference, byPayment] = await Promise.all([
+      whereIn(companyRef.collection('journal_entries'), 'reference.operationId', [invoiceId, numero]),
+      getByIds(companyRef.collection('journal_entries'), [...paymentEntryIds]),
+    ]);
+    const unique = new Map([...byReference, ...byPayment].map((item) => [item.id, item]));
+    const linkedEntries = [...unique.values()]
       .map((item) => ({ id: item.id, ...item.data() }))
       .filter((entry: any) => {
         const operationId = entry.reference?.operationId;

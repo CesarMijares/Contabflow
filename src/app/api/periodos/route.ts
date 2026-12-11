@@ -38,7 +38,8 @@ export async function GET(request: NextRequest) {
     const companyRef = adminDb.collection('companies').doc(companyId);
     const [closedPeriodsSnap, entriesSnap] = await Promise.all([
       companyRef.collection('closed_periods').orderBy('periodId', 'desc').get(),
-      companyRef.collection('journal_entries').get(),
+      // Solo fecha y estado: es lo que usa la pantalla (menos datos por la red).
+      companyRef.collection('journal_entries').select('date', 'status').get(),
     ]);
 
     return NextResponse.json({
