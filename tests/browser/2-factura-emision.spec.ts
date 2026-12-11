@@ -10,7 +10,7 @@ test('factura: se crea desde el formulario y queda AUTORIZADA', async ({ page })
   await expect(dialogo.getByText('Nueva Factura')).toBeVisible();
 
   await elegir(page, dialogo.getByRole('combobox').filter({ hasText: 'Seleccionar cliente' }), s.cliente);
-  await elegir(page, dialogo.getByRole('combobox').filter({ hasText: 'Seleccionar producto' }), s.producto);
+  await elegir(page, dialogo.getByRole('combobox').filter({ hasText: 'Línea manual' }), s.producto);
 
   await dialogo.getByRole('button', { name: /Guardar y emitir al SRI/ }).click();
   await expect(page.getByText(/Estado SRI: AUTORIZADO/).first()).toBeVisible({ timeout: 60_000 });

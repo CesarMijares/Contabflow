@@ -12,9 +12,11 @@ export async function entrar(page: Page) {
     }
   });
   await page.goto('/login');
-  await page.locator('#email').fill(s.email);
-  await page.locator('#password').fill(s.password);
-  await page.locator('button[type="submit"]').click();
+  // La pantalla de entrada puede montar el formulario dos veces (escritorio y móvil): se usa el visible.
+  const form = page.locator('form').filter({ has: page.locator('#email:visible') }).first();
+  await form.locator('#email').fill(s.email);
+  await form.locator('#password').fill(s.password);
+  await form.locator('button[type="submit"]').click();
   await expect(page).not.toHaveURL(/\/login/, { timeout: 30_000 });
   return s;
 }
