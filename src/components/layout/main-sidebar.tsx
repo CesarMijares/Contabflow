@@ -41,6 +41,7 @@ import {
   FileText,
   LifeBuoy,
   Calculator,
+  Inbox,
   UserRoundCheck,
   type LucideIcon,
 } from 'lucide-react';
@@ -75,6 +76,7 @@ const operacionesMenu = [
   { href: '/cuentas-por-cobrar', label: 'Cuentas por Cobrar', icon: HandCoins },
   { href: '/proveedores', label: 'Proveedores', icon: ShoppingCart },
   { href: '/compras', label: 'Compras', icon: ShoppingCart },
+  { href: '/comprobantes-recibidos', label: 'Comprobantes recibidos', icon: Inbox },
   { href: '/cuentas-por-pagar', label: 'Cuentas por Pagar', icon: HandCoins },
   { href: '/inventario', label: 'Inventario', icon: Package, tourId: 'sidebar-inventario' },
   { href: '/produccion', label: 'Producción', icon: FlaskConical },

@@ -295,6 +295,8 @@ test('toda ruta que recibe companyId verifica la membresía del usuario', () => 
     /authorizePayroll\(/,
     // Formularios 103 y RDEP: src/lib/f103-rdep-admin.ts llama a requireCompanyRole.
     /authorizeTaxForms\(/,
+    // Comprobantes recibidos: src/lib/received-docs-admin.ts llama a requireCompanyRole.
+    /authorizeReceived\(/,
     /\.collection\(['"]users['"]\)\s*\.doc\((decoded\.uid|uid|userId|decodedToken\.uid)\)\s*\.get\(\)/,
   ];
   const sinGuarda: string[] = [];
