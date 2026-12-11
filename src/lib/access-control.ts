@@ -44,6 +44,7 @@ const DEFAULT_RULE: RouteRule = {
 const ROUTE_RULES: RouteRule[] = [
   { prefix: '/dashboard', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Resumen' },
   { prefix: '/notificaciones', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Notificaciones' },
+  { prefix: '/estudio', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Mi estudio' },
   { prefix: '/ayuda', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Ayuda' },
   { prefix: '/soporte', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Soporte' },
   { prefix: '/accounts', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Plan de Cuentas' },
@@ -138,7 +139,7 @@ export function getRouteRule(pathname: string): RouteRule {
  * Rutas que deben seguir abiertas aunque el plan haya vencido o la suscripción
  * esté pausada: sin ellas el dueño no puede renovar ni pedir ayuda.
  */
-export const RENEWAL_ROUTES = ['/pricing', '/payment-success', '/soporte', '/ayuda', '/mi-suscripcion'] as const;
+export const RENEWAL_ROUTES = ['/pricing', '/payment-success', '/soporte', '/ayuda', '/estudio', '/mi-suscripcion'] as const;
 
 export function isRenewalRoute(pathname: string) {
   return RENEWAL_ROUTES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
