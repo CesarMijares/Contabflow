@@ -41,6 +41,7 @@ import {
   FileText,
   LifeBuoy,
   Calculator,
+  HelpCircle,
   Inbox,
   UserRoundCheck,
   type LucideIcon,
@@ -52,6 +53,7 @@ import { evaluateAccess, formatPlanName } from '@/lib/access-control';
 const principalMenu = [
   { href: '/dashboard', label: 'Resumen', icon: Home },
   { href: '/notificaciones', label: 'Notificaciones', icon: Bell },
+  { href: '/ayuda', label: 'Ayuda', icon: HelpCircle },
   { href: '/soporte', label: 'Soporte', icon: LifeBuoy },
 ];
 const contabilidadMenu = [

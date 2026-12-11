@@ -68,7 +68,7 @@ const TOUR_STEPS: TourStep[] = [
     selector: '[data-tour="header-help"]',
     title: 'Ayuda rapida',
     description:
-      'Si necesitas volver a ver esta visita despues, puedes abrirla manualmente desde este boton.',
+      'Tu guía de primeros pasos está en el Resumen y se marca sola. Para cualquier duda usa el botón «?» de abajo a la derecha: abre la ayuda de la pantalla donde estás. Esta visita puedes repetirla desde este botón.',
   },
 ];
 

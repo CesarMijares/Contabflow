@@ -16,6 +16,7 @@ import { LockScreen } from '@/components/auth/lock-screen';
 import { MainSidebar } from '@/components/layout/main-sidebar';
 import { UserNav } from '@/components/layout/user-nav';
 import { InteractiveTour } from '@/components/onboarding/interactive-tour';
+import { HelpCenter } from '@/components/help/help-center';
 import { LegalAcceptanceDialog } from '@/components/legal/legal-acceptance-dialog';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -412,6 +413,7 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
               )}
             </div>
 
+            {!needsLegalAcceptance ? <HelpCenter /> : null}
             <InteractiveTour
               manualOpenSignal={tourOpenSignal}
               blocked={needsLegalAcceptance}

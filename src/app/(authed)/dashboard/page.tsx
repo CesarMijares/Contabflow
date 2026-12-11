@@ -34,6 +34,7 @@ import {
 import { useCompanyAccess } from '@/hooks/use-company-access';
 import { formatPlanDate, getRemainingPlanDays, isPlanExpired } from '@/lib/billing';
 import { ProximoVencimientoHero } from '@/components/tributos-sri/calendario-tributario';
+import { FirstSteps } from '@/components/onboarding/first-steps';
 
 type DashboardMetric = {
   monthlyTransactions: number;
@@ -256,6 +257,8 @@ export default function DashboardPage() {
               </div>
             </CardContent>
           </Card>
+
+          <FirstSteps />
 
           <ProximoVencimientoHero />
 
