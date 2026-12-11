@@ -15,8 +15,9 @@ export async function get(pathname: string, _opts?: any) {
     headers: new Headers({ 'content-type': b.contentType }),
   };
 }
-export async function del(pathname: string) {
-  blobs.delete(pathname);
+export async function del(pathname: string | string[]) {
+  // Igual que @vercel/blob: acepta una ruta o una lista.
+  for (const p of Array.isArray(pathname) ? pathname : [pathname]) blobs.delete(p);
 }
 export async function head(pathname: string) {
   return blobs.has(pathname) ? { pathname } : null;

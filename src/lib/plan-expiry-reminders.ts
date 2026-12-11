@@ -1,6 +1,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
+import { EXPORT_WINDOW_DAYS } from '@/lib/account-deletion';
 import { BILLING_PLANS, normalizeBillingPlan, parsePlanExpiration } from '@/lib/billing';
 import { daysUntil } from '@/lib/certificate-expiry';
 import { escapeHtml, sendEmail } from '@/lib/email';
@@ -24,7 +25,7 @@ export type PlanReminderDay = (typeof PLAN_REMINDER_DAYS)[number];
 const CANCELLED_REMINDER_DAYS: readonly number[] = [0, -3];
 
 /** Días para descargar los datos después de terminar el servicio (Acuerdo de encargo, punto 11). */
-export const EXPORT_WINDOW_DAYS = 30;
+export { EXPORT_WINDOW_DAYS };
 
 /** Siempre con https:// aunque la variable venga sin esquema (enlaces de los correos). */
 const appUrl = () => siteUrl();

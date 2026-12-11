@@ -381,6 +381,11 @@ export default function AdminBillingPage() {
           <p className="text-muted-foreground">
             Revisa Stripe, pagos manuales y movimientos bancarios fuera del flujo normal de la app.
           </p>
+          <p className="text-sm">
+            <a className="text-primary underline" href="/admin/cuentas-canceladas">
+              Cuentas canceladas por borrar
+            </a>
+          </p>
         </div>
 
         <BillingSummaryCards
