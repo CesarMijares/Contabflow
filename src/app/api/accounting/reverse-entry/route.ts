@@ -115,6 +115,12 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    if (entryData?.reference?.module === 'conciliacion-tributaria') {
+      return NextResponse.json(
+        { error: 'La provisión de participación e impuesto a la renta se revierte desde Conciliación tributaria.' },
+        { status: 400 }
+      );
+    }
     if (entryData?.reference?.module === 'reversal') {
       return NextResponse.json(
         { error: "No se puede revertir un asiento de reversión." },
