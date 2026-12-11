@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { pageByDate, parsePageParams } from '@/lib/paged-list';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
@@ -29,14 +30,26 @@ export async function GET(request: NextRequest) {
     await requireCompanyPlan(companyId, 'basic', 'Compras', 'consultar compras');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const [proveedoresSnap, productosSnap, cuentasSnap, comprasSnap] = await Promise.all([
-      companyRef.collection('proveedores').orderBy('nombre').get(),
-      companyRef.collection('productos').orderBy('nombre').get(),
-      companyRef.collection('chart_of_accounts').orderBy('code').get(),
-      companyRef.collection('compras').orderBy('createdAt', 'desc').get(),
-    ]);
+    // Ítem 48: compras por período (campo fecha) en páginas de 50; número exacto en toda la base.
+    // solo=lista: siguiente página o cambio de fechas, sin volver a leer catálogos.
+    const params = parsePageParams(request.nextUrl.searchParams);
+    const numero = String(request.nextUrl.searchParams.get('numero') || '').trim();
+    const soloLista = request.nextUrl.searchParams.get('solo') === 'lista';
+    const comprasRef = companyRef.collection('compras');
+    const page = numero
+      ? { docs: (await comprasRef.where('numeroDocumento', '==', numero).get()).docs, nextCursor: null }
+      : await pageByDate(comprasRef, 'fecha', params);
+    const comprasSnap = { docs: page.docs };
+    const [proveedoresSnap, productosSnap, cuentasSnap] = soloLista
+      ? [{ docs: [] }, { docs: [] }, { docs: [] }]
+      : await Promise.all([
+          companyRef.collection('proveedores').orderBy('nombre').get(),
+          companyRef.collection('productos').orderBy('nombre').get(),
+          companyRef.collection('chart_of_accounts').orderBy('code').get(),
+        ]);
 
     return NextResponse.json({
+      nextCursor: page.nextCursor,
       proveedores: proveedoresSnap.docs.map((docSnap) => {
         const data = docSnap.data();
         return {

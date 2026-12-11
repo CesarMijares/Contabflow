@@ -29,7 +29,8 @@ export async function GET(request: NextRequest) {
 
     const companyRef = adminDb.collection('companies').doc(companyId);
     const [purchasesSnap, accountsSnap] = await Promise.all([
-      companyRef.collection('compras').orderBy('createdAt', 'desc').get(),
+      // Ítem 48: la pantalla muestra solo compras con saldo; las pagadas tienen saldo 0.
+      companyRef.collection('compras').where('saldoPendiente', '>', 0).get(),
       companyRef.collection('chart_of_accounts').orderBy('code').get(),
     ]);
 

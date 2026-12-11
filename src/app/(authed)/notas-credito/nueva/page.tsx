@@ -1,5 +1,6 @@
 'use client';
 
+import { fetchInvoicesForNotes } from '@/components/period-list';
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
@@ -113,13 +114,10 @@ export default function NuevaNotaCreditoPage() {
     if (!userProfile?.activeCompanyId || !user) return;
     try {
       const token = await user.getIdToken();
-      const response = await fetch(`/api/facturacion/list?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const result = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(result?.error || 'No se pudieron cargar las facturas');
+      // Ítem 48: facturas de los últimos 12 meses (todas las páginas).
+      const lista = await fetchInvoicesForNotes(userProfile.activeCompanyId, token);
       setFacturas(
-        ((result?.facturas ?? []) as any[])
+        (lista as any[])
           .filter((f) => String(f.estadoSRI || '').toUpperCase() === 'AUTORIZADO')
           .map((f) => ({
             id: String(f.id),

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { pageByDate, parsePageParams } from '@/lib/paged-list';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -38,12 +39,13 @@ export async function GET(request: NextRequest) {
     );
     await requireCompanyPlan(companyId, 'basic', 'Notas de credito', 'consultar notas de credito');
 
-    const snap = await adminDb
-      .collection('companies')
-      .doc(companyId)
-      .collection('notasCredito')
-      .orderBy('fecha', 'desc')
-      .get();
+    // Ítem 48: notas por período (fechaEmision) en páginas de 50.
+    const page = await pageByDate(
+      adminDb.collection('companies').doc(companyId).collection('notasCredito'),
+      'fechaEmision',
+      parsePageParams(request.nextUrl.searchParams)
+    );
+    const snap = { docs: page.docs };
 
     const notas = snap.docs.map((docSnap) => {
       const data = docSnap.data();
@@ -70,7 +72,7 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    return NextResponse.json({ notas });
+    return NextResponse.json({ notas, nextCursor: page.nextCursor });
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;

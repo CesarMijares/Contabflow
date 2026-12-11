@@ -1,6 +1,7 @@
 'use client';
 
 import { useCostCenter } from '@/components/cost-center-select';
+import { LoadMore } from '@/components/period-list';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FileCheck2,
@@ -257,6 +258,13 @@ export default function ComprasPage() {
   const [historialEstado, setHistorialEstado] = useState('todos');
   const [historialFechaDesde, setHistorialFechaDesde] = useState(() => getCurrentMonthRange().from);
   const [historialFechaHasta, setHistorialFechaHasta] = useState(() => getCurrentMonthRange().to);
+  // Ítem 48: las fechas del historial las filtra el servidor, en páginas de 50.
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const rangoHistorial = useMemo(
+    () => `from=${encodeURIComponent(historialFechaDesde)}&to=${encodeURIComponent(historialFechaHasta)}`,
+    [historialFechaDesde, historialFechaHasta]
+  );
   const [historialMontoMin, setHistorialMontoMin] = useState('');
   const [historialMontoMax, setHistorialMontoMax] = useState('');
   const [compraDetalle, setCompraDetalle] = useState<CompraHistorica | null>(null);
@@ -297,7 +305,7 @@ export default function ComprasPage() {
     try {
       const token = await user.getIdToken();
       const response = await fetch(
-        `/api/compras/list?companyId=${encodeURIComponent(companyId)}`,
+        `/api/compras/list?companyId=${encodeURIComponent(companyId)}&${rangoHistorial}`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
       const result = await response.json();
@@ -305,6 +313,7 @@ export default function ComprasPage() {
         throw new Error(result.error || 'No se pudo cargar compras.');
       }
 
+      setNextCursor(result.nextCursor ?? null);
       setProveedores(result.proveedores ?? []);
       setProductos((result.productos ?? []) as Producto[]);
       setCuentas(result.cuentas ?? []);
@@ -319,11 +328,57 @@ export default function ComprasPage() {
     } finally {
       setLoading(false);
     }
+    // Solo al entrar o cambiar de empresa; el cambio de fechas recarga solo la lista (abajo).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companyId, toast, user]);
 
   useEffect(() => {
     void cargar();
   }, [cargar]);
+
+  const pedirLista = useCallback(
+    async (cursor: string | null) => {
+      if (!companyId || !user) return;
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/compras/list?companyId=${encodeURIComponent(companyId)}&${rangoHistorial}&solo=lista${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo cargar compras.');
+      return result as { compras: CompraHistorica[]; nextCursor: string | null };
+    },
+    [companyId, user, rangoHistorial]
+  );
+
+  // Cambio de fechas del historial: vuelve a pedir la primera página de ese rango.
+  const [rangoCargado, setRangoCargado] = useState(rangoHistorial);
+  useEffect(() => {
+    if (rangoHistorial === rangoCargado) return;
+    setRangoCargado(rangoHistorial);
+    void pedirLista(null)
+      .then((result) => {
+        if (!result) return;
+        setComprasHistoricas(result.compras ?? []);
+        setNextCursor(result.nextCursor ?? null);
+      })
+      .catch((error: any) => toast({ variant: 'destructive', title: 'Compras', description: error?.message }));
+  }, [rangoHistorial, rangoCargado, pedirLista, toast]);
+
+  const cargarMas = async () => {
+    if (!nextCursor) return;
+    setLoadingMore(true);
+    try {
+      const result = await pedirLista(nextCursor);
+      if (!result) return;
+      setComprasHistoricas((current) => [...current, ...(result.compras ?? [])]);
+      setNextCursor(result.nextCursor ?? null);
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Compras', description: error?.message });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     return () => {
@@ -1145,6 +1200,15 @@ export default function ComprasPage() {
               }}
               onViewDetail={setCompraDetalle}
             />
+            {comprasHistoricas.length > 0 ? (
+              <LoadMore
+                count={comprasHistoricas.length}
+                period={{ key: 'custom', from: historialFechaDesde, to: historialFechaHasta }}
+                hasMore={Boolean(nextCursor)}
+                loading={loadingMore}
+                onClick={() => void cargarMas()}
+              />
+            ) : null}
           </div>
 
           <div className="space-y-6">

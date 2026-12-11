@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { pageByDate, parsePageParams } from '@/lib/paged-list';
 import { FieldValue } from 'firebase-admin/firestore';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
@@ -28,8 +29,15 @@ export async function GET(request: NextRequest) {
     const companyId = clean(request.nextUrl.searchParams.get('companyId'));
     if (!companyId) return NextResponse.json({ error: 'companyId es obligatorio.' }, { status: 400 });
     await authorize(request, companyId);
-    const snapshot = await adminDb.collection('companies').doc(companyId).collection('notasDebito').orderBy('createdAt', 'desc').get();
+    // Ítem 48: notas por período (fechaEmision) en páginas de 50.
+    const page = await pageByDate(
+      adminDb.collection('companies').doc(companyId).collection('notasDebito'),
+      'fechaEmision',
+      parsePageParams(request.nextUrl.searchParams)
+    );
+    const snapshot = { docs: page.docs };
     return NextResponse.json({
+      nextCursor: page.nextCursor,
       notas: snapshot.docs.map((docSnap) => {
         const d = docSnap.data();
         return {

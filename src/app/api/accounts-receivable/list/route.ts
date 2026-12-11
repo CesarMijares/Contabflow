@@ -30,7 +30,8 @@ export async function GET(request: NextRequest) {
 
     const companyRef = adminDb.collection('companies').doc(companyId);
     const [invoicesSnap, accountsSnap] = await Promise.all([
-      companyRef.collection('facturas').orderBy('createdAt', 'desc').get(),
+      // Ítem 48: la pantalla muestra solo facturas con saldo; borradores y pagadas tienen saldo 0.
+      companyRef.collection('facturas').where('saldoPendiente', '>', 0).get(),
       companyRef.collection('chart_of_accounts').orderBy('code').get(),
     ]);
 
