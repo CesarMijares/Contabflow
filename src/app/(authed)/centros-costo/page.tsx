@@ -32,6 +32,7 @@ export default function CentrosCostoPage() {
 
   const [centers, setCenters] = useState<Center[]>([]);
   const [required, setRequired] = useState(false);
+  const [defaults, setDefaults] = useState({ sales: '', purchases: '' });
   const [nuevo, setNuevo] = useState<{ code: string; name: string } | null>(null);
   const [editando, setEditando] = useState<{ id: string; name: string } | null>(null);
   const [from, setFrom] = useState(`${hoy.slice(0, 4)}-01-01`);
@@ -51,6 +52,7 @@ export default function CentrosCostoPage() {
     }
     setCenters(data.centers ?? []);
     setRequired(Boolean(data.required));
+    setDefaults({ sales: data.defaults?.sales ?? '', purchases: data.defaults?.purchases ?? '' });
   }, [user, companyId, headers, toast]);
 
   const cargarReporte = useCallback(async () => {
@@ -218,10 +220,50 @@ export default function CentrosCostoPage() {
                 </div>
 
                 <div className="space-y-2 border-t pt-4 text-sm">
+                  <b>Por defecto</b>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {(
+                      [
+                        ['sales', 'Ventas (facturas, POS, notas de débito)'],
+                        ['purchases', 'Compras registradas como gasto'],
+                      ] as const
+                    ).map(([kind, label]) => (
+                      <label key={kind} className="text-xs text-muted-foreground">
+                        <span className="mb-1 block">{label}</span>
+                        <select
+                          className="h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground"
+                          value={defaults[kind]}
+                          disabled={busy}
+                          onChange={async (e) => {
+                            const next = { ...defaults, [kind]: e.target.value };
+                            const prev = defaults;
+                            setDefaults(next);
+                            if (!(await llamar('PATCH', { defaults: next }, 'Centro por defecto guardado'))) setDefaults(prev);
+                          }}
+                        >
+                          <option value="">Sin centro por defecto</option>
+                          {centers
+                            .filter((c) => c.active || c.id === defaults[kind])
+                            .map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.code} · {c.name}
+                                {c.active ? '' : ' (inactivo)'}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Se precarga en cada documento nuevo y puedes cambiarlo antes de guardar. Una nota de crédito usa el centro de la factura que corrige.
+                  </p>
+                </div>
+
+                <div className="space-y-2 border-t pt-4 text-sm">
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <b>Exigir centro de costo</b>
-                      <div className="text-xs text-muted-foreground">En las líneas de ingresos y gastos de los asientos manuales.</div>
+                      <div className="text-xs text-muted-foreground">En los asientos manuales, las facturas, el POS y las compras de gasto.</div>
                     </div>
                     <Switch checked={required} disabled={busy || !centers.some((c) => c.active)} onCheckedChange={(v) => llamar('PATCH', { required: v }, v ? 'Centro de costo obligatorio' : 'Centro de costo opcional')} />
                   </div>

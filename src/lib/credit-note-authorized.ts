@@ -69,6 +69,8 @@ export async function postCreditNoteAccounting(companyId: string, notaId: string
     const total = toCents(nota.total);
     const base = toCents(nota.subtotal);
     const iva = toCents(nota.ivaTotal);
+    // Misma venta, mismo centro (ítem 65): la devolución resta del centro de la factura que corrige.
+    const centroCostoId = String(facturaSnap?.data()?.centroCostoId ?? '').trim();
     const lines = [
       {
         accountId: accounts.sales!.id,
@@ -76,6 +78,7 @@ export async function postCreditNoteAccounting(companyId: string, notaId: string
         accountName: accounts.sales!.name || 'Ventas',
         debe: fromCents(base),
         haber: 0,
+        ...(centroCostoId ? { centroCostoId } : {}),
       },
       ...(iva > 0
         ? [

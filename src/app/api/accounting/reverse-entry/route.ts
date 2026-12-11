@@ -148,6 +148,8 @@ export async function POST(request: NextRequest) {
         accountName: l.accountName,
         debe: l.haber, // Swap debe and haber
         haber: l.debe,
+        // Mismo centro de costo que el original, para que el reporte por centro quede en cero.
+        ...(l.centroCostoId ? { centroCostoId: String(l.centroCostoId) } : {}),
       });
     });
 

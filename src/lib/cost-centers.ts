@@ -15,6 +15,51 @@ export function validateCenterInput(input: Record<string, unknown>): { center: O
   return { center: { code, name, active: input.active === undefined ? true : Boolean(input.active) } };
 }
 
+/* ---------- Centro por defecto en ventas y compras (ítem 65) ---------- */
+
+export type CenterKind = 'sales' | 'purchases';
+export type CenterDefaults = Record<CenterKind, string>;
+
+/** El id si el centro existe y está activo; si no, ''. */
+export function usableCenter(centers: CostCenter[], id: unknown): string {
+  const value = String(id ?? '').trim();
+  return value && centers.some((c) => c.id === value && c.active) ? value : '';
+}
+
+/**
+ * Centro que lleva un documento que el usuario está guardando (factura, POS, compra de gasto).
+ * Sin valor (undefined/null) = el de por defecto; '' = sin centro a propósito.
+ */
+export function centerForDocument(
+  centers: CostCenter[],
+  defaults: CenterDefaults,
+  kind: CenterKind,
+  requested: unknown,
+  required: boolean
+): { id: string } | { error: string } {
+  let id: string;
+  if (requested === undefined || requested === null) id = usableCenter(centers, defaults[kind]);
+  else {
+    const value = String(requested).trim();
+    if (value && !usableCenter(centers, value)) {
+      const center = centers.find((c) => c.id === value);
+      return { error: center ? `El centro de costo ${center.code} está inactivo.` : 'El centro de costo elegido no existe.' };
+    }
+    id = value;
+  }
+  if (!id && required) return { error: 'Tu empresa exige centro de costo en ingresos y gastos: elige uno.' };
+  return { id };
+}
+
+/**
+ * Centro para un asiento automático (autorización del SRI): nunca bloquea. Usa el pedido si
+ * sigue activo; si no hay pedido, el de por defecto; si nada sirve, sin centro.
+ */
+export function centerForPosting(centers: CostCenter[], defaults: CenterDefaults, kind: CenterKind, requested: unknown): string {
+  if (requested !== undefined && requested !== null) return usableCenter(centers, requested);
+  return usableCenter(centers, defaults[kind]);
+}
+
 type LineIn = { accountId: string; centroCostoId?: string | null };
 
 /**

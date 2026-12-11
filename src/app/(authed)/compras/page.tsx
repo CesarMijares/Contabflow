@@ -1,5 +1,6 @@
 'use client';
 
+import { useCostCenter } from '@/components/cost-center-select';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FileCheck2,
@@ -234,6 +235,10 @@ export default function ComprasPage() {
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
   const [productos, setProductos] = useState<Producto[]>([]);
   const [cuentas, setCuentas] = useState<Cuenta[]>([]);
+  // Ítem 65: compra de mercadería (inventario) o de gasto (cuenta de gasto con centro de costo).
+  const [tipoCompra, setTipoCompra] = useState<'mercaderia' | 'gasto'>('mercaderia');
+  const [expenseAccountId, setExpenseAccountId] = useState('');
+  const costCenter = useCostCenter('purchases');
   const [comprasHistoricas, setComprasHistoricas] = useState<CompraHistorica[]>([]);
   const [proveedorId, setProveedorId] = useState('');
   const [busqueda, setBusqueda] = useState('');
@@ -552,7 +557,37 @@ export default function ComprasPage() {
     return stats;
   }, [comprasHistoricas, proveedorId]);
 
+  const addConcept = (nombre: string) => {
+    setLineas((current) => [
+      ...current,
+      {
+        id: crypto.randomUUID(),
+        productId: undefined,
+        codigo: '',
+        nombre,
+        unidad: 'servicio',
+        stockActual: 0,
+        cantidad: 1,
+        precioCompra: 0,
+        precioVenta: 0,
+        ivaPorcentaje: 15,
+        ultimoPrecioCompra: 0,
+        ultimaCompra: null,
+      },
+    ]);
+  };
+
+  const cambiarTipoCompra = (tipo: 'mercaderia' | 'gasto') => {
+    if (tipo === tipoCompra) return;
+    setTipoCompra(tipo);
+    setLineas([]);
+  };
+
   const addLine = (producto: Producto) => {
+    if (tipoCompra === 'gasto') {
+      toast({ title: 'Compra de gasto', description: 'En una compra de gasto agrega conceptos, no productos del inventario.' });
+      return;
+    }
     if (!proveedorSeleccionado) {
       toast({
         variant: 'destructive',
@@ -723,6 +758,8 @@ export default function ComprasPage() {
             reference: formaPago === 'transferencia' ? referenciaPago.trim() : '',
           },
           facturaImagen: facturaImageData,
+          tipoCompra,
+          ...(tipoCompra === 'gasto' ? { expenseAccountId, ...costCenter.payload } : {}),
           items: validLines.map((linea) => ({
             productId: linea.productId,
             codigo: linea.codigo,
@@ -744,10 +781,14 @@ export default function ComprasPage() {
 
       toast({
         title: 'Compra registrada',
-        description: `Se actualizo inventario, precios e historial. Asiento ${result.entryId}.`,
+        description:
+          tipoCompra === 'gasto'
+            ? `Gasto registrado. Asiento ${result.entryId}.`
+            : `Se actualizo inventario, precios e historial. Asiento ${result.entryId}.`,
       });
 
       setLineas([]);
+      costCenter.reset();
       setNumeroDocumento('');
       setFormaPago('efectivo');
       setBancoPago('');
@@ -1126,6 +1167,17 @@ export default function ComprasPage() {
               removeLine={removeLine}
               updateLine={updateLine}
               guardarCompra={guardarCompra}
+              gasto={{
+                tipo: tipoCompra,
+                setTipo: cambiarTipoCompra,
+                expenseAccountId,
+                setExpenseAccountId,
+                expenseAccounts: cuentas
+                  .filter((c) => c.type === 'EXPENSE' && c.isActive !== false && c.acceptsEntries !== false)
+                  .sort((a, b) => a.code.localeCompare(b.code, 'es', { numeric: true })),
+                costCenter,
+                addConcept,
+              }}
             />
           </div>
         </div>

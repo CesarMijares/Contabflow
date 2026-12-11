@@ -1,5 +1,6 @@
 'use client';
 
+import { CostCenterSelect, useCostCenter } from '@/components/cost-center-select';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Banknote,
@@ -138,6 +139,7 @@ export default function PuntoVentaPage() {
   const [clienteSeleccionado, setClienteSeleccionado] = useState(CONSUMIDOR_FINAL_ID);
   const [busqueda, setBusqueda] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
+  const costCenter = useCostCenter('sales');
   const [paymentMethod, setPaymentMethod] =
     useState<(typeof PAYMENT_METHODS)[number]['value']>('efectivo');
   const [amountReceived, setAmountReceived] = useState(0);
@@ -344,6 +346,7 @@ export default function PuntoVentaPage() {
           companyId,
           cliente: selectedClient,
           paymentMethod,
+          ...costCenter.payload,
           amountReceived: paymentMethod === 'efectivo' ? amountReceived : total,
           items: cart,
         }),
@@ -534,6 +537,8 @@ export default function PuntoVentaPage() {
                     );
                   })}
                 </div>
+
+                <CostCenterSelect state={costCenter} />
 
                 {paymentMethod === 'efectivo' && (
                   <div className="space-y-2">
