@@ -293,6 +293,8 @@ test('toda ruta que recibe companyId verifica la membresía del usuario', () => 
     /authorizeAssets\(/,
     // Nómina: src/lib/payroll-http.ts llama a requireCompanyRole.
     /authorizePayroll\(/,
+    // Formularios 103 y RDEP: src/lib/f103-rdep-admin.ts llama a requireCompanyRole.
+    /authorizeTaxForms\(/,
     /\.collection\(['"]users['"]\)\s*\.doc\((decoded\.uid|uid|userId|decodedToken\.uid)\)\s*\.get\(\)/,
   ];
   const sinGuarda: string[] = [];

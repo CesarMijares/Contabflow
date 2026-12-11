@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { AnticipoIRSection } from './_components/anticipo-ir-section';
 import { AtsSection } from './_components/ats-section';
 import { Form104Section } from './_components/form104-section';
+import { Form103Section } from './_components/form103-section';
+import { RdepSection } from './_components/rdep-section';
 import { Form102Section } from './_components/form102-section';
 import { SriFormCenter } from './_components/sri-form-center';
 import { TaxWorkbenchOverview } from './_components/tax-workbench-overview';
@@ -1068,6 +1070,25 @@ export default function TributosSriPage() {
           onSaveDrafts={handleSaveAnticipoDrafts}
         />
       ),
+    },
+    {
+      key: 'f103',
+      code: '103',
+      title: 'Retenciones en la fuente IR',
+      subtitle: 'Desde los comprobantes de retención autorizados, el rol de nómina y las compras sin retención. Declaración y pago.',
+      frequency: 'Mensual',
+      category: 'Módulos operativos' as const,
+      content: <Form103Section />,
+    },
+    {
+      key: 'rdep',
+      code: 'RDEP',
+      title: 'Anexo RDEP y Formulario 107',
+      subtitle: 'Totales del año por empleado desde los roles aprobados; Excel para el programa RDEP y 107 en PDF.',
+      frequency: 'Anual',
+      category: 'Módulos operativos' as const,
+      replaces: ['107'],
+      content: <RdepSection />,
     },
     {
       key: 'ats',
