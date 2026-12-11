@@ -1,3 +1,4 @@
+import { isBrowserE2E } from '@/lib/e2e-mode';
 /**
  * Envío de correos transaccionales con Resend (API REST, sin SDK).
  *
@@ -89,7 +90,9 @@ const resendTransport: EmailTransport = async (message) => {
 };
 
 /** Permite reemplazar el envío real en pruebas. */
-let transport: EmailTransport = resendTransport;
+// Pruebas de navegador (solo con emuladores, nunca en Vercel): el correo no sale.
+const e2eTransport: EmailTransport = async () => ({ id: `e2e-${Date.now()}` });
+let transport: EmailTransport = isBrowserE2E() ? e2eTransport : resendTransport;
 export function setEmailTransportForTests(next: EmailTransport | null) {
   transport = next ?? resendTransport;
 }

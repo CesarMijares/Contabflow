@@ -1,3 +1,4 @@
+import { fakeSriAuthorization, isBrowserE2E } from '@/lib/e2e-mode';
 import {
   signCreditNoteXml,
   signDebitNoteXml,
@@ -1168,7 +1169,8 @@ export function setSriSendForTests(fn: SendToSriFn | null) {
 }
 
 /** Envía el comprobante firmado al SRI (recepción y autorización). */
-export const sendToSri: SendToSriFn = (args) => (sendOverride ?? sendToSriReal)(args);
+export const sendToSri: SendToSriFn = (args) =>
+  (sendOverride ?? (isBrowserE2E() ? (async (a: Parameters<SendToSriFn>[0]) => fakeSriAuthorization(a) as any) : sendToSriReal))(args);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
