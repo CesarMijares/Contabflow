@@ -38,6 +38,7 @@ export const BACKUP_COLLECTIONS = [
   'roles_pago',
   'nomina_pagos',
   'declaraciones_103',
+  'comprobantes_recibidos',
   'notifications',
 ] as const;
 

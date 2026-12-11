@@ -60,6 +60,7 @@ const ROUTE_RULES: RouteRule[] = [
   { prefix: '/cuentas-por-cobrar', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Cuentas por Cobrar' },
   { prefix: '/proveedores', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Proveedores' },
   { prefix: '/compras', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Compras' },
+  { prefix: '/comprobantes-recibidos', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Comprobantes recibidos' },
   { prefix: '/cuentas-por-pagar', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Cuentas por Pagar' },
   { prefix: '/inventario', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Inventario' },
   { prefix: '/configuracion-fiscal', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Configuracion Fiscal' },
