@@ -34,6 +34,7 @@ export default function PrivacyPage() {
         <li>Datos contables y operativos: clientes, proveedores, compras, ventas, facturas, notas, pagos, asientos, inventario, reportes y anexos.</li>
         <li>Datos técnicos y de seguridad: IP, navegador, dispositivo, sesiones, auditoría, eventos de acceso y ubicación si el usuario la autoriza.</li>
         <li>Datos de pago: plan, estado de suscripción, comprobantes, referencias y datos parciales entregados por pasarelas. No almacenamos CVV ni número completo de tarjeta.</li>
+        <li>Datos de uso del servicio: qué tipo de acción se hizo (por ejemplo, «factura autorizada» o «compras importadas»), la empresa y el usuario por su identificador interno, el día y un registro de ingreso por persona y por día. No incluyen montos, RUC, nombres de clientes o proveedores ni el contenido de los comprobantes.</li>
       </ul>
 
       <h2>3. Finalidades</h2>
@@ -44,6 +45,7 @@ export default function PrivacyPage() {
         <li>Generar auditoría, seguridad, trazabilidad, respaldos y restauraciones controladas.</li>
         <li>Atender soporte, solicitudes contractuales, incidentes y requerimientos legales.</li>
         <li>Prevenir fraude, accesos indebidos, abuso del servicio y riesgos informáticos.</li>
+        <li>Medir el uso del servicio para mejorarlo y ofrecer ayuda a quien se queda atascado en la configuración inicial.</li>
       </ul>
 
       <h2>4. Base de legitimación</h2>
@@ -65,7 +67,9 @@ export default function PrivacyPage() {
         Los datos se conservan mientras exista relación contractual, necesidad operativa, obligación
         legal, soporte, auditoría, seguridad, facturación, defensa de derechos o requerimiento de
         autoridad. Cuando la conservación deje de ser necesaria, los datos podrán ser eliminados,
-        anonimizados o bloqueados conforme a la ley y políticas internas.
+        anonimizados o bloqueados conforme a la ley y políticas internas. Los registros diarios de uso
+        del servicio se borran a los 13 meses; las fechas de los hitos de uso (por ejemplo, la primera
+        factura autorizada) se conservan mientras exista la cuenta y se borran con ella.
       </p>
 
       <h2>7. Baja del servicio y eliminación de datos</h2>
@@ -82,7 +86,10 @@ export default function PrivacyPage() {
         Para operar el servicio pueden intervenir proveedores de infraestructura, autenticación,
         almacenamiento, pasarelas de pago, correo, monitoreo, analítica, IA o soporte. ContabFlow
         procurará que dichos proveedores apliquen medidas razonables de seguridad, confidencialidad
-        y protección de datos.
+        y protección de datos. Los datos de uso del servicio se guardan en nuestra propia
+        infraestructura y no se envían a terceros. Google Analytics se usa solo en las páginas
+        públicas (inicio, contacto, páginas legales, inicio de sesión y registro), no dentro de la
+        aplicación.
       </p>
 
       <h2>9. Seguridad</h2>

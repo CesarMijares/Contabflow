@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import Script from 'next/script';
+import { GoogleAnalytics } from '@/components/analytics/google-analytics';
 import { headers } from 'next/headers';
 import './globals.css';
 import { AuthProvider } from '@/contexts/auth-context';
@@ -48,23 +48,11 @@ export default async function RootLayout({
   const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
     <html lang="es" suppressHydrationWarning>
-      <Script
-        src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
-        strategy="afterInteractive"
-        nonce={nonce}
-      />
-      <Script id="google-analytics" strategy="afterInteractive" nonce={nonce}>
-        {`
-          window.dataLayer = window.dataLayer || [];
-          function gtag(){dataLayer.push(arguments);}
-          gtag('js', new Date());
-          gtag('config', '${GA_MEASUREMENT_ID}');
-        `}
-      </Script>
       <body className="font-body antialiased">
         <FirebaseClientProvider>
           <AuthProvider>
             {children}
+            <GoogleAnalytics id={GA_MEASUREMENT_ID} nonce={nonce} />
             <Toaster />
           </AuthProvider>
         </FirebaseClientProvider>

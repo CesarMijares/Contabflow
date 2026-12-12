@@ -8,6 +8,7 @@ import { findSalesAccounts } from '@/lib/sales-accounts';
 import { sendInvoiceEmailSafely } from '@/lib/invoice-email';
 import { collectionMethod, type InvoicePayment } from '@/lib/invoice-payment';
 import { registerInvoiceCollection } from '@/lib/receivable-collection';
+import { recordUsage } from '@/lib/usage-admin';
 
 /**
  * Ciclo de la factura electrónica (opción "asiento al autorizarse"):
@@ -236,6 +237,7 @@ export async function onInvoiceAuthorizedSafely(companyId: string, invoiceId: st
   }
   const cobro = contabilidad.contabilizada ? await registerCashSaleCollection(companyId, invoiceId) : null;
   const correo = await sendInvoiceEmailSafely(companyId, invoiceId);
+  await recordUsage(companyId, 'factura_autorizada');
   return { contabilidad, cobro, correo };
 }
 
