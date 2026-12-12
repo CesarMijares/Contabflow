@@ -7,6 +7,7 @@ import { authorizeTaxForms, loadF103, taxFormsFailure } from '@/lib/f103-rdep-ad
 import { ensurePayrollAccounts, paymentAccounts } from '@/lib/payroll-admin';
 import { httpError, parsePeriod } from '@/lib/payroll-http';
 import { round2 } from '@/lib/f103-rdep';
+import { recordUsage } from '@/lib/usage-admin';
 
 /**
  * Formulario 103 (ítem 44). GET: resumen del mes desde los comprobantes, la nómina y las compras.
@@ -63,6 +64,7 @@ export async function POST(request: NextRequest) {
         declaradoPor: uid,
       });
       await createAuditRecordAdmin({ companyId, uid, action: 'create', module: 'tributos', description: `Marcó declarado el 103 de ${id} (formulario ${numero}, retenido ${data.totals.retenido.toFixed(2)}).` });
+      await recordUsage(companyId, 'declaracion_103');
       return NextResponse.json({ success: true });
     }
 

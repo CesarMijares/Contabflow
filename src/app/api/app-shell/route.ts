@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { touchActivity } from '@/lib/usage-admin';
 import { buildOperationalNotifications, type StoredNotificationState } from '@/lib/notifications-admin';
 
 const clean = (value: unknown) => String(value ?? '').trim();
@@ -34,6 +35,8 @@ export async function GET(request: NextRequest) {
       ['owner', 'admin', 'accountant', 'contador'],
       'Tu rol no permite consultar la empresa activa.'
     );
+    // Analítica de uso (ítem 58): un registro por persona y por día, sin esperar a que termine.
+    const actividad = touchActivity(companyId, decoded.uid);
 
     const companyRef = adminDb.collection('companies').doc(companyId);
     const [companySnap, notificationsSnap] = await Promise.all([
@@ -76,6 +79,7 @@ export async function GET(request: NextRequest) {
       .filter((notification) => notification.isActive !== false)
       .slice(0, 10);
 
+    await actividad;
     return NextResponse.json({
       company: {
         id: companySnap.id,

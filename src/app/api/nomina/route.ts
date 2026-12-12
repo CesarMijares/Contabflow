@@ -7,6 +7,7 @@ import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { authorizePayroll, httpError, parsePeriod, payrollFailure } from '@/lib/payroll-http';
 import { buildRol, ensurePayrollAccounts, paymentAccounts, pendingBenefits, periodLabel } from '@/lib/payroll-admin';
 import { PAYROLL_MODULE, buildPayrollEntry, lastDayOf, patronalTotal, sanitizeNovedades, validatePayroll } from '@/lib/payroll';
+import { recordUsage } from '@/lib/usage-admin';
 
 /**
  * Nómina (ítem 43). GET: rol del mes (aprobado o borrador), fichas, saldos de décimos y cuentas
@@ -139,6 +140,7 @@ export async function POST(request: NextRequest) {
       module: 'contabilidad',
       description: `Aprobó el rol de ${label}: ${rol.lines.length} empleados, neto ${rol.totals.neto.toFixed(2)}, IESS ${rol.totals.iessPorPagar.toFixed(2)} (${entryId}).`,
     });
+    await recordUsage(companyId, 'nomina_aprobada');
     return NextResponse.json({ success: true, entryId, totals: rol.totals, entryTotals: result.metadata.totals });
   } catch (error: any) {
     return payrollFailure(error, 'No se pudo aprobar el rol.');

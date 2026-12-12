@@ -1,6 +1,7 @@
 import admin from 'firebase-admin';
 import { adminDb } from '@/lib/firebase-admin';
 import { computePlanWindow, type BillingPlan } from '@/lib/billing';
+import { recordUsage } from '@/lib/usage-admin';
 
 export type BillingSource = 'manual' | 'stripe' | 'datafast';
 
@@ -74,5 +75,9 @@ export async function applyBillingPlanToUserAndCompanies({
   }
 
   await batch.commit();
+  if (requestedPlan !== 'trial' && subscriptionStatus === 'active') {
+    for (const companyId of touchedCompanies) await recordUsage(companyId, 'pago');
+    if (targetCompanyId && !touchedCompanies.has(targetCompanyId)) await recordUsage(targetCompanyId, 'pago');
+  }
   return planWindow;
 }

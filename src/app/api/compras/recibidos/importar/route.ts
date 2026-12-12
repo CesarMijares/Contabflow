@@ -5,6 +5,7 @@ import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { authorizeReceived, httpError, receivedFailure } from '@/lib/received-docs-admin';
 import { parseInvoiceXml, purchaseLines, suggestProduct } from '@/lib/received-docs';
 import { POST as crearCompra } from '@/app/api/compras/create/route';
+import { recordUsage } from '@/lib/usage-admin';
 
 /**
  * Importa una factura recibida como compra (ítem 45). Usa la misma ruta que una compra hecha a
@@ -122,6 +123,7 @@ export async function POST(request: NextRequest) {
         { merge: true }
       );
     await createAuditRecordAdmin({ companyId, uid, action: 'create', module: 'Compras', description: `Importó la factura ${inv.numero} de ${inv.razonSocial} desde comprobantes recibidos (${compraId}).` });
+    await recordUsage(companyId, 'compras_importadas');
     return NextResponse.json({ success: true, compraId, proveedorCreado, total: compra.total ?? null, diferencia: diferencia > 0.01 ? diferencia : 0 });
   } catch (error: any) {
     if (lockRef) await lockRef.set({ estado: 'nuevo' }, { merge: true }).catch(() => undefined);

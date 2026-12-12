@@ -385,6 +385,10 @@ export default function AdminBillingPage() {
             <a className="text-primary underline" href="/admin/cuentas-canceladas">
               Cuentas canceladas por borrar
             </a>
+            {' · '}
+            <a className="text-primary underline" href="/admin/uso">
+              Analítica de uso
+            </a>
           </p>
         </div>
 

@@ -2,6 +2,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { del, list } from '@vercel/blob';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { companyBlobPrefixes, deletionStatus, memberPlan } from '@/lib/account-deletion';
+import { deleteCompanyUsage } from '@/lib/usage-admin';
 
 /**
  * Ejecuta el borrado de una cuenta cancelada (ítem 63). Lo confirma un administrador de la
@@ -106,8 +107,9 @@ export async function deleteCancelledCompany(companyId: string, adminUid: string
     await adminDb.recursiveDelete(t.ref);
   }
 
-  // 3. La empresa con todas sus subcolecciones.
+  // 3. La empresa con todas sus subcolecciones, y su analítica de uso (ítem 58).
   await adminDb.recursiveDelete(companyRef);
+  await deleteCompanyUsage(companyId);
 
   // 4. Usuarios: se borra el acceso de quien no pertenece a otra empresa.
   let usersDeleted = 0;
