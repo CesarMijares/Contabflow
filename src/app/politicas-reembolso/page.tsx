@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
 import { PublicLegalLayout } from '@/components/legal/public-legal-layout';
+import { supportContact } from '@/lib/support';
+
+const SUPPORT_EMAIL = supportContact().email;
 
 export const metadata: Metadata = {
   title: 'Politicas de Reembolso | ContabFlow',
@@ -27,7 +30,7 @@ export default function RefundPolicyPage() {
 
       <h2>Plazo de solicitud</h2>
       <p>
-        Las solicitudes deben enviarse a soporte@contabflow.app con la referencia de pago, empresa,
+        Las solicitudes deben enviarse a {SUPPORT_EMAIL} con la referencia de pago, empresa,
         usuario, monto y motivo. El equipo revisara la solicitud y respondera por el mismo canal.
       </p>
 

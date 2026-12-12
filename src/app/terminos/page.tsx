@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import { PublicLegalLayout } from '@/components/legal/public-legal-layout';
 import { LEGAL_TERMS_VERSION } from '@/lib/legal';
+import { supportContact } from '@/lib/support';
+
+const SUPPORT_EMAIL = supportContact().email;
 
 export const metadata: Metadata = {
   title: 'Términos y Condiciones | ContabFlow',
@@ -123,8 +126,7 @@ export default function TermsPage() {
       <h2>11. Contacto</h2>
       <p>
         Para soporte contractual, baja del servicio o solicitudes formales, el cliente podrá usar los
-        canales publicados por ContabFlow o el correo soporte@contabflow.app hasta que se configure
-        el correo corporativo definitivo.
+        canales publicados por ContabFlow o el correo {SUPPORT_EMAIL}.
       </p>
     </PublicLegalLayout>
   );
