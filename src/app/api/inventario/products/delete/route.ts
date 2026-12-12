@@ -4,6 +4,7 @@ import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireActiveSession } from '@/lib/session-guard';
+import { loadKardexConfig } from '@/lib/kardex-admin';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -35,8 +36,13 @@ export async function POST(request: NextRequest) {
     await requireCompanyPlan(companyId, 'basic', 'Inventario', 'eliminar productos');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
+    // Kardex (ítem 59): no se borra mercadería con existencia o valor; primero se da de baja con un ajuste.
+    const kardex = await loadKardexConfig(companyId);
 
     if (deleteAll) {
+      if (kardex.activo) {
+        return NextResponse.json({ error: 'Con el Kardex activo no se puede borrar todo el inventario de una vez.' }, { status: 409 });
+      }
       const productsSnap = await companyRef.collection('productos').get();
       const batch = adminDb.batch();
       productsSnap.docs.forEach((docSnap) => batch.delete(docSnap.ref));
@@ -60,6 +66,12 @@ export async function POST(request: NextRequest) {
     }
 
     const product = productSnap.data() || {};
+    if (kardex.activo && (Math.abs(Number(product.cantidad) || 0) > 1e-6 || Math.abs(Number(product.kardex_valor) || 0) >= 0.01)) {
+      return NextResponse.json(
+        { error: 'El producto tiene existencia en el Kardex. Dale de baja con un ajuste de inventario antes de borrarlo.' },
+        { status: 409 }
+      );
+    }
     await productRef.delete();
 
     await createAuditRecordAdmin({

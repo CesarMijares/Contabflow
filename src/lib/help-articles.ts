@@ -166,6 +166,22 @@ export const HELP_ARTICLES: HelpArticle[] = [
     palabras: 'proveedor factura compra gasto mercaderia',
   },
   {
+    id: 'kardex',
+    categoria: 'Compras',
+    titulo: 'Activa el Kardex y lleva el costo de ventas',
+    pasos: [
+      'En Inventario, abre Kardex y entra a «Activar Kardex».',
+      'Revisa el costo inicial de cada producto (sale de la última compra) y escribe el que falte.',
+      'Mira el cuadre con la cuenta Inventario y decide si registras el ajuste por la diferencia.',
+      'Desde ese momento cada factura autorizada, nota de venta y nota de crédito registra su costo de ventas.',
+      'Para mermas, daños o diferencias de conteo usa «Ajuste de inventario»: la cantidad ya no se edita en la ficha del producto.',
+    ],
+    consejo: 'El método es promedio ponderado: el costo se recalcula con cada compra y las devoluciones vuelven al costo con que salieron.',
+    ruta: '/inventario/kardex',
+    rutaNombre: 'Kardex',
+    palabras: 'kardex inventario costo de ventas promedio ponderado ajuste merma existencia stock valuacion',
+  },
+  {
     id: 'rol',
     categoria: 'Nómina',
     titulo: 'Aprueba el rol de pagos del mes',

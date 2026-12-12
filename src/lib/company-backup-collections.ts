@@ -40,6 +40,8 @@ export const BACKUP_COLLECTIONS = [
   'declaraciones_103',
   'comprobantes_recibidos',
   'notifications',
+  'kardex_movimientos',
+  'ajustes_inventario',
 ] as const;
 
 export type BackupCollection = (typeof BACKUP_COLLECTIONS)[number];

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { loadKardexConfig } from '@/lib/kardex-admin';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 const numberValue = (value: unknown) => {
@@ -101,7 +102,8 @@ export async function GET(request: NextRequest) {
         return a.nombre.localeCompare(b.nombre);
       });
 
-    return NextResponse.json({ productos, categorias, proveedores });
+    const kardex = await loadKardexConfig(companyId);
+    return NextResponse.json({ productos, categorias, proveedores, kardexActivo: kardex.activo });
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
