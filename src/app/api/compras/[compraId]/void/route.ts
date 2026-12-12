@@ -6,6 +6,8 @@ import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { requireActiveSession } from '@/lib/session-guard';
+import { kardexConfigRef, applyMovesInTx } from '@/lib/kardex-admin';
+import { r2, type MoveOp } from '@/lib/kardex';
 
 type Params = { params: Promise<{ compraId: string }> };
 
@@ -101,7 +103,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       );
     }
 
-    const items: Array<{ productoId?: string; cantidad?: number; nombre?: string }> = Array.isArray(compra.items)
+    const items: Array<{ productoId?: string; cantidad?: number; nombre?: string; precioCompra?: number; subtotal?: number }> = Array.isArray(compra.items)
       ? compra.items
       : [];
     const productGroups = new Map<
@@ -163,7 +165,31 @@ export async function POST(request: NextRequest, { params }: Params) {
       );
     }
 
+    // Kardex (ítem 59): cada línea sale al costo al que entró; la última se lleva el resto del subtotal.
+    const conProducto = items.filter((item) => item.productoId && numberValue(item.cantidad) > 0);
+    const opsPorProducto = new Map<string, MoveOp[]>();
+    let acumulado = 0;
+    conProducto.forEach((item, i) => {
+      const t = i === conProducto.length - 1 && compra.tipoCompra !== 'gasto' && numberValue(compra.subtotal) > 0
+        ? r2(numberValue(compra.subtotal) - acumulado)
+        : r2(numberValue(item.cantidad) * numberValue(item.precioCompra));
+      acumulado = r2(acumulado + t);
+      const ops = opsPorProducto.get(String(item.productoId)) ?? [];
+      ops.push({
+        tipo: 'compra_anulada',
+        cantidad: numberValue(item.cantidad),
+        costo: numberValue(item.precioCompra),
+        total: t,
+        fecha: hoyEcuador(),
+        documento: `Compra ${compra.numeroDocumento || compraId} (anulada)`,
+        detalle: reason || 'Anulación de la compra',
+        origen: { module: 'compras', id: compraId },
+      });
+      opsPorProducto.set(String(item.productoId), ops);
+    });
+
     await adminDb.runTransaction(async (tx) => {
+      const kardexActivo = productRefs.length ? (await tx.get(kardexConfigRef(companyRef))).data()?.activo === true : false;
       const productSnaps = await Promise.all(productRefs.map(({ ref }) => tx.get(ref)));
 
       productSnaps.forEach((productSnap, index) => {
@@ -214,7 +240,11 @@ export async function POST(request: NextRequest, { params }: Params) {
         });
       }
 
-      productRefs.forEach(({ ref, quantity }) => {
+      productRefs.forEach(({ ref, quantity }, index) => {
+        if (kardexActivo) {
+          applyMovesInTx(tx, productSnaps[index], opsPorProducto.get(ref.id) ?? [], decoded.uid, { updatedAt: FieldValue.serverTimestamp() });
+          return;
+        }
         tx.update(ref, {
           cantidad: numberValue(productSnaps[productRefs.findIndex((entry) => entry.ref.path === ref.path)].data()?.cantidad) - quantity,
           updated_at: new Date().toISOString(),

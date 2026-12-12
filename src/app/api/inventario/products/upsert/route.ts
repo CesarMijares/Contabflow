@@ -4,6 +4,7 @@ import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireActiveSession } from '@/lib/session-guard';
+import { loadKardexConfig } from '@/lib/kardex-admin';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 const numberValue = (value: unknown) => {
@@ -85,6 +86,7 @@ export async function POST(request: NextRequest) {
       image_name: clean(product.image_name) || null,
       unidad_medida: clean(product.unidad_medida) || 'unidad',
       cantidad: Math.max(0, numberValue(product.cantidad)),
+      stock_minimo: product.stock_minimo === null || product.stock_minimo === undefined || product.stock_minimo === '' ? null : Math.max(0, numberValue(product.stock_minimo)),
       precio_unitario: numberValue(product.precio_unitario),
       info_adicional: clean(product.info_adicional) || null,
       tarifa_iva: tarifaIva,
@@ -99,15 +101,27 @@ export async function POST(request: NextRequest) {
       ? companyRef.collection('productos').doc(productId)
       : companyRef.collection('productos').doc();
 
+    // Kardex (ítem 59): con el Kardex activo la existencia no se edita aquí; cambia solo con
+    // compras, ventas y ajustes de inventario, para que cada cambio deje su movimiento y su asiento.
+    const kardex = await loadKardexConfig(companyId);
+    const { cantidad: cantidadPedida, ...sinCantidad } = payload;
+    if (kardex.activo && !productId && cantidadPedida > 0) {
+      return NextResponse.json(
+        { error: 'Con el Kardex activo, la existencia inicial entra con una compra o con un ajuste de inventario (alta).' },
+        { status: 400 }
+      );
+    }
+
     if (productId) {
       const productSnap = await productRef.get();
       if (!productSnap.exists) {
         return NextResponse.json({ error: 'Producto no encontrado.' }, { status: 404 });
       }
-      await productRef.update(payload);
+      await productRef.update(kardex.activo ? sinCantidad : payload);
     } else {
       await productRef.set({
         ...payload,
+        ...(kardex.activo ? { cantidad: 0, kardex_valor: 0, costo_promedio: 0 } : {}),
         created_at: now,
         createdBy: decoded.uid,
       });

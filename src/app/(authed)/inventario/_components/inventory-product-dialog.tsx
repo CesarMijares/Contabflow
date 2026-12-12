@@ -24,6 +24,7 @@ type ProductForm = {
   image_name: string
   unidad_medida: string
   cantidad: number
+  stock_minimo: number | string
   precio_unitario: number
   info_adicional: string
   tarifa_iva: string
@@ -39,6 +40,7 @@ type InventoryProductDialogProps = {
   categorias: Categoria[]
   proveedores: Proveedor[]
   companyId?: string | null
+  kardexActivo?: boolean
   productImagePreview: string | null
   productImageFile: File | null
   iceSearch: string
@@ -60,6 +62,7 @@ export function InventoryProductDialog({
   categorias,
   proveedores,
   companyId,
+  kardexActivo = false,
   productImagePreview,
   productImageFile,
   iceSearch,
@@ -244,14 +247,38 @@ export function InventoryProductDialog({
               type="number"
               min="0"
               step="0.0001"
-              value={form.cantidad}
+              value={kardexActivo && !editando ? 0 : form.cantidad}
               onChange={event => f('cantidad', event.target.value)}
+              readOnly={kardexActivo}
               placeholder="0"
+              className={`w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 ${kardexActivo ? 'bg-gray-100 text-gray-600' : ''}`}
+            />
+            {kardexActivo ? (
+              <p className="mt-1 text-xs text-gray-500">
+                Con el Kardex activo la existencia cambia con compras, ventas y ajustes.{' '}
+                <a href="/inventario/kardex?tab=ajuste" className="font-semibold text-blue-600 underline">Ajustar existencia</a>
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-gray-500">
+                Stock disponible medido en la unidad base seleccionada.
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
+              Stock mínimo
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="0.0001"
+              value={form.stock_minimo}
+              onChange={event => f('stock_minimo', event.target.value)}
+              placeholder="Sin mínimo"
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
             />
-            <p className="mt-1 text-xs text-gray-500">
-              Stock disponible medido en la unidad base seleccionada.
-            </p>
+            <p className="mt-1 text-xs text-gray-500">Opcional. El Kardex avisa cuando la existencia baja de este número.</p>
           </div>
 
           <div>

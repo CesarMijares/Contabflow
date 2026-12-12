@@ -4,10 +4,11 @@ import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { readSheetObjects } from '@/lib/excel'
 import { useAuth } from '@/contexts/auth-context'
+import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import {
   Plus, Trash2, Download,
-  Package, AlertCircle, CheckCircle2, X, FolderTree, Upload,
+  Package, AlertCircle, CheckCircle2, X, FolderTree, Upload, BookOpenCheck,
 } from 'lucide-react'
 import { InventoryList } from './_components/inventory-list'
 import { InventoryImportDialog } from './_components/inventory-import-dialog'
@@ -59,6 +60,7 @@ export default function ProductosServiciosPage() {
   const [page, setPage] = useState(1)
   const [msg, setMsg] = useState<{ t: string; ok: boolean } | null>(null)
   const [iceSearch, setIceSearch] = useState('')
+  const [kardexActivo, setKardexActivo] = useState(false)
 
   const getProductImageToken = useCallback(async () => {
     if (!user) throw new Error('No hay usuario autenticado')
@@ -104,6 +106,7 @@ export default function ProductosServiciosPage() {
       setCategorias((result?.categorias ?? []) as Categoria[])
       setProveedores((result?.proveedores ?? []) as Proveedor[])
       setProductos((result?.productos ?? []) as Producto[])
+      setKardexActivo(result?.kardexActivo === true)
     } finally { setLoading(false) }
   }, [companyId, user])
 
@@ -166,6 +169,7 @@ export default function ProductosServiciosPage() {
       image_name: p.image_name || '',
       unidad_medida: p.unidad_medida || 'unidad',
       cantidad: p.cantidad ?? 0,
+      stock_minimo: p.stock_minimo ?? '',
       precio_unitario: p.precio_unitario,
       info_adicional: p.info_adicional || '',
       tarifa_iva: p.tarifa_iva || '',
@@ -252,6 +256,7 @@ export default function ProductosServiciosPage() {
         ...imageData,
         unidad_medida: form.unidad_medida,
         cantidad: Math.max(0, Number(form.cantidad) || 0),
+        stock_minimo: form.stock_minimo === '' ? null : Math.max(0, Number(form.stock_minimo) || 0),
         precio_unitario: Number(form.precio_unitario) || 0,
         info_adicional: form.info_adicional.trim() || null,
         tarifa_iva: form.tarifa_iva,
@@ -513,6 +518,9 @@ export default function ProductosServiciosPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" asChild className="gap-2">
+            <Link href="/inventario/kardex"><BookOpenCheck className="h-4 w-4" />Kardex</Link>
+          </Button>
           <Button variant="outline" size="sm" onClick={abrirImportar} className="gap-2">
             <Upload className="h-4 w-4" />Importar Excel/XML
           </Button>
@@ -584,6 +592,7 @@ export default function ProductosServiciosPage() {
         categorias={categorias}
         proveedores={proveedores}
         companyId={companyId}
+        kardexActivo={kardexActivo}
         productImagePreview={productImagePreview}
         productImageFile={productImageFile}
         iceSearch={iceSearch}

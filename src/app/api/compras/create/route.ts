@@ -6,6 +6,8 @@ import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { requireActiveSession } from '@/lib/session-guard';
+import { kardexConfigRef, writeMovementsInTx } from '@/lib/kardex-admin';
+import { planMoves, r2 } from '@/lib/kardex';
 
 type AccountData = {
   id: string;
@@ -347,7 +349,26 @@ export async function POST(request: NextRequest) {
     const totals = validateEntry(lines);
     const isCredit = formaPago === 'credito';
 
+    // Kardex (ítem 59): total de cada línea redondeado; la última se lleva el resto para que la suma
+    // sea exactamente el subtotal que va a Inventario en el asiento.
+    const kardexLineTotals = new Map<(typeof validLines)[number], number>();
+    if (!esGasto) {
+      let acumulado = 0;
+      validLines.forEach((line, i) => {
+        const t = i === validLines.length - 1 ? r2(subtotal - acumulado) : r2(line.cantidad * line.precioCompra);
+        acumulado = r2(acumulado + t);
+        kardexLineTotals.set(line, t);
+      });
+    }
+
     await adminDb.runTransaction(async (tx) => {
+      // Lecturas primero (regla de Firestore): el Kardex y la existencia actual de cada producto.
+      const kardexActivo = esGasto ? false : (await tx.get(kardexConfigRef(companyRef))).data()?.activo === true;
+      if (kardexActivo) {
+        const frescos = await Promise.all(productRefs.map((ref) => tx.get(ref)));
+        frescos.forEach((snap) => productSnapById.set(snap.id, snap));
+      }
+
       tx.set(compraRef, {
         proveedorId: proveedor.id,
         proveedorNombre: proveedor.nombre || '',
@@ -433,8 +454,26 @@ export async function POST(request: NextRequest) {
           ? Array.from(new Set([...(product.proveedor_rucs ?? []), proveedor.ruc]))
           : product.proveedor_rucs ?? [];
 
+        const kardex = kardexActivo
+          ? planMoves(
+              { id: productId, data: group.isNewProduct ? { nombre: line.nombre, codigo_principal: line.codigo } : product },
+              group.lines.map((item) => ({
+                tipo: 'compra' as const,
+                cantidad: item.cantidad,
+                costo: item.precioCompra,
+                total: kardexLineTotals.get(item),
+                fecha,
+                documento: `Compra ${numeroDocumento || compraRef.id}`,
+                detalle: proveedor.nombre || '',
+                origen: { module: 'compras', id: compraRef.id },
+              }))
+            )
+          : null;
+        if (kardex) writeMovementsInTx(tx, group.ref, kardex.movements, decoded.uid);
+
         const productPayload = {
           cantidad: numberValue(product.cantidad) + quantityToAdd,
+          ...(kardex ? kardex.fields : {}),
           precio_compra_unitario: line.precioCompra,
           ultimo_precio_compra: line.precioCompra,
           ultima_compra_at: fecha,

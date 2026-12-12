@@ -130,6 +130,12 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    if (entryData?.reference?.module === 'kardex') {
+      return NextResponse.json(
+        { error: 'Los asientos del Kardex (costo de ventas y ajustes de inventario) no se revierten a mano: registra un ajuste de inventario.' },
+        { status: 400 }
+      );
+    }
     if (entryData?.reference?.module === 'reversal') {
       return NextResponse.json(
         { error: "No se puede revertir un asiento de reversión." },
