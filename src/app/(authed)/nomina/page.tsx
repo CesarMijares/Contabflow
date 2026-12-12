@@ -33,6 +33,8 @@ import {
   type PayrollParams,
   type PayrollTotals,
   type ResolvedAccount,
+  GASTOS_RUBROS,
+  type GastosDetalle,
 } from '@/lib/payroll';
 
 /** Nómina e IESS (ítem 43, prototipo p43 aprobado). */
@@ -77,6 +79,19 @@ const vacio: Omit<Employee, 'id'> = {
   gastosProyectados: 0,
   activo: true,
 };
+
+const GASTOS_VACIOS: GastosDetalle = { vivienda: 0, salud: 0, educacion: 0, alimentacion: 0, vestimenta: 0, turismo: 0 };
+const totalGastos = (f: Omit<Employee, 'id'>) => {
+  const suma = Object.values(f.gastosDetalle ?? {}).reduce((s, v) => s + (Number(v) || 0), 0);
+  return suma > 0 ? Math.round(suma * 100) / 100 : Number(f.gastosProyectados) || 0;
+};
+/** Fichas antiguas con un solo nombre: «Apellido1 Apellido2 Nombres» (con 4 o más palabras, 2 apellidos). */
+function conApellidos<T extends Omit<Employee, 'id'>>(e: T): T {
+  if (e.apellidos && e.nombres) return e;
+  const p = String(e.nombre || '').trim().split(/\s+/).filter(Boolean);
+  const corte = p.length >= 4 ? 2 : 1;
+  return { ...e, apellidos: p.slice(0, corte).join(' '), nombres: p.slice(corte).join(' ') };
+}
 
 function Seg<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
@@ -576,7 +591,7 @@ export default function NominaPage() {
                             {e.fechaSalida ? <Badge variant="outline">Salida {e.fechaSalida}</Badge> : e.activo ? <Badge className="bg-green-100 text-green-800 hover:bg-green-100">Activo</Badge> : <Badge variant="outline">Inactivo</Badge>}
                           </td>
                           <td className="p-2 text-right">
-                            <Button size="sm" variant="ghost" onClick={() => setFicha({ ...e })} aria-label={`Editar ${e.nombre}`}>
+                            <Button size="sm" variant="ghost" onClick={() => setFicha(conApellidos({ ...e }))} aria-label={`Editar ${e.nombre}`}>
                               <Pencil className="h-4 w-4" />
                             </Button>
                           </td>
@@ -801,8 +816,11 @@ export default function NominaPage() {
           {ficha ? (
             <div className="mt-4 space-y-3">
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Nombre">
-                  <Input value={ficha.nombre} onChange={(e) => setFicha({ ...ficha, nombre: e.target.value })} />
+                <Field label="Apellidos">
+                  <Input value={ficha.apellidos ?? ''} onChange={(e) => setFicha({ ...ficha, apellidos: e.target.value })} />
+                </Field>
+                <Field label="Nombres">
+                  <Input value={ficha.nombres ?? ''} onChange={(e) => setFicha({ ...ficha, nombres: e.target.value })} />
                 </Field>
                 <Field label="Cédula">
                   <Input inputMode="numeric" value={ficha.cedula} onChange={(e) => setFicha({ ...ficha, cedula: e.target.value })} />
@@ -850,13 +868,23 @@ export default function NominaPage() {
                 <Field label="Cargas familiares (0 a 5)">
                   <Input inputMode="numeric" value={String(ficha.cargas)} onChange={(e) => setFicha({ ...ficha, cargas: Number(e.target.value) || 0 })} />
                 </Field>
-                <Field label="Gastos personales proyectados">
-                  <Input
-                    inputMode="decimal"
-                    value={ficha.gastosProyectados ? String(ficha.gastosProyectados) : ''}
-                    onChange={(e) => setFicha({ ...ficha, gastosProyectados: Number(e.target.value.replace(',', '.')) || 0 })}
-                  />
+                <Field label="Gastos personales proyectados (total)">
+                  <Input inputMode="decimal" readOnly value={money(totalGastos(ficha))} className="bg-muted" />
                 </Field>
+              </div>
+              <p className="text-xs text-muted-foreground">Del formulario de gastos personales que entrega el empleado. El anexo RDEP los pide por rubro.</p>
+              <div className="grid grid-cols-2 gap-3">
+                {GASTOS_RUBROS.map(([k, label]) => (
+                  <Field key={k} label={label}>
+                    <Input
+                      inputMode="decimal"
+                      value={ficha.gastosDetalle?.[k] ? String(ficha.gastosDetalle[k]) : ''}
+                      onChange={(e) =>
+                        setFicha({ ...ficha, gastosDetalle: { ...(ficha.gastosDetalle ?? GASTOS_VACIOS), [k]: Number(e.target.value.replace(',', '.')) || 0 } })
+                      }
+                    />
+                  </Field>
+                ))}
               </div>
               <label className="flex items-center gap-3 text-sm">
                 <Switch checked={ficha.activo} onCheckedChange={(v) => setFicha({ ...ficha, activo: v })} /> Activo

@@ -10,6 +10,7 @@ import { requireActiveSession } from '@/lib/session-guard';
 import { getByIds, whereIn } from '@/lib/firestore-batches';
 import { fechaVencimiento, novenoDigito } from '@/lib/tax-calendar';
 import { buildF103, buildRdep, round2, type RdepPago } from '@/lib/f103-rdep';
+import { RDEP_SCHEMA, buildRdepXml } from '@/lib/rdep-xml';
 import { listEmployees, loadPayrollConfig, loadRoles } from '@/lib/payroll-admin';
 import { lastDayOf } from '@/lib/payroll';
 
@@ -115,12 +116,13 @@ export async function loadF103(companyId: string, year: number, month: number) {
 
 export async function loadRdep(companyId: string, year: number) {
   const ref = company(companyId);
-  const [employees, roles, pagosSnap, config, companySnap] = await Promise.all([
+  const [employees, roles, pagosSnap, config, companySnap, firmaSnap] = await Promise.all([
     listEmployees(companyId),
     loadRoles(companyId),
     ref.collection('nomina_pagos').get(),
     loadPayrollConfig(companyId),
     ref.get(),
+    ref.collection('config').doc('perfil_firma').get(),
   ]);
   const pagos: RdepPago[] = pagosSnap.docs.map((d) => d.data() as RdepPago);
   const result = buildRdep(year, employees, roles, pagos, config.parametros[String(year)]);
@@ -128,5 +130,14 @@ export async function loadRdep(companyId: string, year: number) {
   const ruc = clean(c.ruc);
   // El RDEP no sigue el calendario mensual: el SRI fija sus fechas por resolución (para 2025 fueron
   // del 21 de enero al 7 de febrero según el noveno dígito). No se calcula una fecha que no esté confirmada.
-  return { ...result, empresa: { nombre: clean(c.legalName || c.companyName), ruc }, novenoDigito: novenoDigito(ruc) };
+  const estab = clean(firmaSnap.data()?.codigo_establecimiento) || '001';
+  // XML del anexo (esquema RDEP 2023): errores que impiden generarlo y avisos para revisar.
+  const xml = buildRdepXml({ ruc, year, estab, empleados: result.empleados });
+  return {
+    ...result,
+    empresa: { nombre: clean(c.legalName || c.companyName), ruc },
+    novenoDigito: novenoDigito(ruc),
+    xml: { esquema: RDEP_SCHEMA, listo: Boolean(xml.xml), errores: xml.errores, avisos: xml.avisos },
+    xmlTexto: xml.xml,
+  };
 }

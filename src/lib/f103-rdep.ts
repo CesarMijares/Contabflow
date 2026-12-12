@@ -152,6 +152,9 @@ export type RdepEmployee = {
   cuadra: boolean;
   cargas: number;
   gastosProyectados: number;
+  apellidos?: string;
+  nombres?: string;
+  gastosDetalle?: import('@/lib/payroll').GastosDetalle | null;
 };
 
 export type RdepRol = { id: string; year: number; month: number; status: string; lines?: PayrollLine[] };
@@ -191,6 +194,9 @@ export function buildRdep(year: number, employees: Employee[], roles: RdepRol[],
         cuadra: true,
         cargas: e?.cargas ?? 0,
         gastosProyectados: e?.gastosProyectados ?? 0,
+        apellidos: e?.apellidos,
+        nombres: e?.nombres,
+        gastosDetalle: e?.gastosDetalle ?? null,
       };
       byEmp.set(id, cur);
     }

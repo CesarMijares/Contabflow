@@ -28,6 +28,8 @@ import {
   type Region,
   type ResolvedAccount,
   type YearToDate,
+  GASTOS_RUBROS,
+  type GastosDetalle,
 } from '@/lib/payroll';
 
 export type PayrollConfig = { region: Region; parametros: Record<string, Partial<PayrollParams>> };
@@ -59,6 +61,10 @@ export async function listEmployees(companyId: string): Promise<Employee[]> {
         fondosReserva: e.fondosReserva === 'iess' ? 'iess' : 'rol',
         cargas: Number(e.cargas ?? 0),
         gastosProyectados: Number(e.gastosProyectados ?? 0),
+        ...(e.apellidos && e.nombres ? { apellidos: String(e.apellidos), nombres: String(e.nombres) } : {}),
+        gastosDetalle: e.gastosDetalle
+          ? (Object.fromEntries(GASTOS_RUBROS.map(([k]) => [k, Number(e.gastosDetalle[k] ?? 0)])) as GastosDetalle)
+          : null,
         activo: e.activo !== false,
       } as Employee;
     })

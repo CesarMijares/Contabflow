@@ -44,9 +44,24 @@ export type Region = 'sierra' | 'costa';
 export type Pago = 'mensual' | 'acumulado';
 export type FondosReserva = 'rol' | 'iess';
 
+/** Gastos personales proyectados por rubro (formulario GP), para la rebaja y el anexo RDEP. */
+export type GastosDetalle = { vivienda: number; salud: number; educacion: number; alimentacion: number; vestimenta: number; turismo: number };
+export const GASTOS_RUBROS: [keyof GastosDetalle, string][] = [
+  ['vivienda', 'Vivienda'],
+  ['salud', 'Salud'],
+  ['educacion', 'Educación, arte y cultura'],
+  ['alimentacion', 'Alimentación'],
+  ['vestimenta', 'Vestimenta'],
+  ['turismo', 'Turismo'],
+];
+
 export type Employee = {
   id: string;
   nombre: string;
+  /** Apellidos y nombres por separado: el anexo RDEP los pide así. */
+  apellidos?: string;
+  nombres?: string;
+  gastosDetalle?: GastosDetalle | null;
   cedula: string;
   cargo?: string;
   fechaIngreso: string; // YYYY-MM-DD
@@ -521,12 +536,16 @@ export function validCedula(cedula: string) {
 }
 
 export function sanitizeEmployee(input: any): { employee: Omit<Employee, 'id'> } | { error: string } {
-  const nombre = String(input?.nombre ?? '').trim().slice(0, 120);
+  const apellidos = String(input?.apellidos ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const nombres = String(input?.nombres ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const nombre = apellidos && nombres ? `${apellidos} ${nombres}` : String(input?.nombre ?? '').trim().slice(0, 120);
+  const detalle = GASTOS_RUBROS.reduce((acc, [k]) => ({ ...acc, [k]: pos(input?.gastosDetalle?.[k]) }), {} as GastosDetalle);
+  const totalDetalle = round2(Object.values(detalle).reduce((s, v) => s + v, 0));
   const cedula = String(input?.cedula ?? '').replace(/\D/g, '');
   const fechaIngreso = String(input?.fechaIngreso ?? '').trim();
   const fechaSalida = String(input?.fechaSalida ?? '').trim() || null;
   const sueldo = round2(num(input?.sueldo));
-  if (!nombre) return { error: 'El nombre es obligatorio.' };
+  if (!nombre) return { error: 'Escribe los apellidos y los nombres.' };
   if (!validCedula(cedula)) return { error: 'La cédula no es válida (10 dígitos con dígito verificador).' };
   if (!FECHA.test(fechaIngreso)) return { error: 'La fecha de ingreso es obligatoria.' };
   if (fechaSalida && (!FECHA.test(fechaSalida) || fechaSalida < fechaIngreso)) return { error: 'La fecha de salida no puede ser anterior al ingreso.' };
@@ -535,6 +554,7 @@ export function sanitizeEmployee(input: any): { employee: Omit<Employee, 'id'> }
   return {
     employee: {
       nombre,
+      ...(apellidos && nombres ? { apellidos, nombres } : {}),
       cedula,
       cargo: String(input?.cargo ?? '').trim().slice(0, 80),
       fechaIngreso,
@@ -545,7 +565,9 @@ export function sanitizeEmployee(input: any): { employee: Omit<Employee, 'id'> }
       decimoCuarto: pick(input?.decimoCuarto, ['mensual', 'acumulado'] as const, 'acumulado'),
       fondosReserva: pick(input?.fondosReserva, ['rol', 'iess'] as const, 'rol'),
       cargas: Math.max(0, Math.min(5, Math.round(num(input?.cargas)))),
-      gastosProyectados: pos(input?.gastosProyectados),
+      // Con detalle por rubro, el total proyectado es la suma (una sola fuente para la rebaja y el RDEP).
+      gastosProyectados: totalDetalle > 0 ? totalDetalle : pos(input?.gastosProyectados),
+      gastosDetalle: totalDetalle > 0 ? detalle : null,
       activo: input?.activo !== false,
     },
   };
