@@ -5,6 +5,7 @@ import { runDailyCertificateCheck } from '@/lib/certificate-expiry';
 import { runDailyPlanExpiryReminders } from '@/lib/plan-expiry-reminders';
 import { safeErrorMessage } from '@/lib/http-error';
 import { purgeOldUsage } from '@/lib/usage-admin';
+import { remindDueSoonTickets } from '@/lib/support-admin';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -14,7 +15,8 @@ export const maxDuration = 60;
  * - reintenta las facturas que el SRI dejó sin respuesta (cada llamada);
  * - avisa del vencimiento de la firma electrónica (una vez al día);
  * - avisa por correo del vencimiento del plan (una vez al día);
- * - borra la analítica de uso de hace más de 13 meses (acotado por llamada).
+ * - borra la analítica de uso de hace más de 13 meses (acotado por llamada);
+ * - avisa a soporte de los tickets sin respuesta a 30 minutos hábiles de vencer (cada llamada).
  * Lo llaman:
  * - Vercel Cron (una vez al día en el plan Hobby), que envía "Authorization: Bearer $CRON_SECRET";
  * - GitHub Actions cada 15 minutos (.github/workflows/sri-reintentos.yml) con el mismo secreto.
@@ -51,9 +53,14 @@ async function handle(request: NextRequest) {
       console.error('No se pudo borrar la analítica de uso antigua', error);
       return 'error' as const;
     });
+    const soportePorVencer = await remindDueSoonTickets().catch((error) => {
+      console.error('No se pudieron revisar los tickets por vencer', error);
+      return 'error' as const;
+    });
     return NextResponse.json({
       ok: true,
       usoBorrado,
+      soportePorVencer,
       procesadas: report.procesadas,
       resultados: report.resultados,
       firmas: firmas ? { revisadas: firmas.revisadas, avisos: firmas.avisos } : 'ya revisadas hoy',

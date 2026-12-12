@@ -11,9 +11,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
+import { Input } from '@/components/ui/input';
+import { formatSupportTime } from '@/lib/support-hours';
 import {
+  SUPPORT_CHANNELS,
+  SUPPORT_MODULES,
+  SUPPORT_PRIORITIES,
   SUPPORT_STATUS,
-  formatSlaRemaining,
   getSlaState,
   getSupportPriorityLabel,
   getSupportStatusLabel,
@@ -22,16 +26,39 @@ import {
   type SupportStatus,
 } from '@/lib/support';
 
+type Attachment = { pathname: string; name: string };
 type SupportEvent = {
   id: string;
   action: string;
   message: string;
   actorEmail?: string;
+  actorName?: string;
+  visibility?: string;
+  attachments?: Attachment[];
   createdAt?: string | null;
 };
+type Kpis = { sinRespuesta: number; porVencer: number; respondidos30: number; enPlazoPct: number | null; medianaPrimeraRespuesta: number | null };
+type Draft = { status: SupportStatus; priority: string; solution: string; internalNotes: string; publicMessage: string };
+const EVENT_LABEL: Record<string, string> = {
+  created: 'Cliente',
+  client_reply: 'Cliente',
+  client_resolved: 'Cliente',
+  support_reply: 'Soporte → cliente',
+  priority_changed: 'Prioridad',
+  status_updated: 'Estado',
+  ai_triage: 'Interno · IA',
+};
+const vence = (iso?: string | null) => (iso ? formatSupportTime(new Date(iso)) : '—');
+const minutosHabiles = (m: number | null) => (m === null ? '—' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`);
 
 type SupportTicket = {
   id: string;
+  number?: string;
+  subject?: string;
+  channel?: string;
+  priorityConfirmed?: boolean;
+  proposedPriority?: string;
+  attachments?: Attachment[];
   companyId: string;
   companyName?: string;
   moduleLabel: string;
@@ -145,7 +172,10 @@ export default function AdminSoportePage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [submitting, setSubmitting] = useState<string | null>(null);
   const [aiRunning, setAiRunning] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, { status: SupportStatus; solution: string; internalNotes: string; publicMessage: string }>>({});
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [kpis, setKpis] = useState<Kpis | null>(null);
+  const [avisoFeriados, setAvisoFeriados] = useState<string | null>(null);
+  const [manual, setManual] = useState({ abierto: false, companyId: '', channel: 'whatsapp', arrivedAt: '', subject: '', description: '', priority: 'normal', moduleKey: 'otro', reporterName: '', reporterEmail: '' });
 
   const loadTickets = useCallback(async () => {
     if (!user) return;
@@ -161,12 +191,15 @@ export default function AdminSoportePage() {
       if (!response.ok) throw new Error(result?.error || 'No se pudo cargar soporte.');
       const nextTickets = (result?.tickets ?? []) as SupportTicket[];
       setTickets(nextTickets);
+      setKpis(result?.kpis ?? null);
+      setAvisoFeriados(result?.avisoFeriados ?? null);
       setDrafts((current) => {
         const next = { ...current };
         nextTickets.forEach((ticket) => {
           if (!next[ticket.id]) {
             next[ticket.id] = {
               status: ticket.status || 'open',
+              priority: String(ticket.priority || 'normal'),
               solution: ticket.solution || '',
               internalNotes: ticket.internalNotes || '',
               publicMessage: '',
@@ -216,13 +249,14 @@ export default function AdminSoportePage() {
 
   const updateDraft = (
     ticketId: string,
-    field: 'status' | 'solution' | 'internalNotes' | 'publicMessage',
+    field: keyof Draft,
     value: string
   ) => {
     setDrafts((current) => ({
       ...current,
       [ticketId]: {
         status: current[ticketId]?.status || 'open',
+        priority: current[ticketId]?.priority || 'normal',
         solution: current[ticketId]?.solution || '',
         internalNotes: current[ticketId]?.internalNotes || '',
         publicMessage: current[ticketId]?.publicMessage || '',
@@ -255,8 +289,9 @@ export default function AdminSoportePage() {
 
       toast({
         title: 'Ticket actualizado',
-        description: 'La trazabilidad de soporte fue registrada.',
+        description: draft.publicMessage ? 'La respuesta le llega al cliente por correo.' : 'Cambios guardados.',
       });
+      setDrafts((current) => ({ ...current, [ticketId]: { ...current[ticketId], publicMessage: '' } }));
       await loadTickets();
     } catch (error: any) {
       toast({
@@ -264,6 +299,38 @@ export default function AdminSoportePage() {
         title: 'No se pudo actualizar',
         description: error.message || 'Intenta nuevamente.',
       });
+    } finally {
+      setSubmitting(null);
+    }
+  };
+
+  const abrirAdjunto = async (companyId: string, a: Attachment) => {
+    if (!user) return;
+    try {
+      const res = await fetch(`/api/blob/file?companyId=${encodeURIComponent(companyId)}&pathname=${encodeURIComponent(a.pathname)}`, { headers: { Authorization: `Bearer ${await user.getIdToken()}` } });
+      if (!res.ok) throw new Error('No se pudo abrir el archivo.');
+      window.open(URL.createObjectURL(await res.blob()), '_blank', 'noopener');
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Adjunto', description: error.message });
+    }
+  };
+
+  const registrarManual = async () => {
+    if (!user) return;
+    setSubmitting('manual');
+    try {
+      const res = await fetch('/api/admin/support', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'MANUAL_CASE', ...manual, arrivedAt: manual.arrivedAt ? new Date(`${manual.arrivedAt}:00-05:00`).toISOString() : '' }),
+      });
+      const r = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(r?.error || 'No se pudo registrar el caso.');
+      toast({ title: `Caso ${r.number} registrado` });
+      setManual({ ...manual, abierto: false, subject: '', description: '', reporterName: '', reporterEmail: '' });
+      await loadTickets();
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Caso manual', description: error.message });
     } finally {
       setSubmitting(null);
     }
@@ -299,6 +366,7 @@ export default function AdminSoportePage() {
       setDrafts((current) => ({
         ...current,
         [ticketId]: {
+          priority: current[ticketId]?.priority || 'normal',
           status: analysis.recommendedStatus || current[ticketId]?.status || 'in_progress',
           publicMessage: analysis.customerReply || current[ticketId]?.publicMessage || '',
           solution: solution || current[ticketId]?.solution || '',
@@ -365,44 +433,48 @@ export default function AdminSoportePage() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-5 p-6">
+        {avisoFeriados && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{avisoFeriados}</div>}
         <div className="grid gap-4 md:grid-cols-4">
-          <Card>
-            <CardContent className="flex items-center justify-between p-4">
-              <div>
-                <p className="text-sm text-muted-foreground">Abiertos</p>
-                <p className="text-2xl font-bold">{counters.open}</p>
-              </div>
-              <ShieldAlert className="h-6 w-6 text-amber-500" />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="flex items-center justify-between p-4">
-              <div>
-                <p className="text-sm text-muted-foreground">En revision</p>
-                <p className="text-2xl font-bold">{counters.inProgress}</p>
-              </div>
-              <Clock className="h-6 w-6 text-blue-500" />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="flex items-center justify-between p-4">
-              <div>
-                <p className="text-sm text-muted-foreground">Resueltos</p>
-                <p className="text-2xl font-bold">{counters.resolved}</p>
-              </div>
-              <TicketCheck className="h-6 w-6 text-emerald-500" />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="flex items-center justify-between p-4">
-              <div>
-                <p className="text-sm text-muted-foreground">SLA vencidos</p>
-                <p className="text-2xl font-bold">{counters.breached}</p>
-              </div>
-              <ShieldAlert className="h-6 w-6 text-red-500" />
-            </CardContent>
-          </Card>
+          <Card><CardContent className="p-4"><p className="text-sm text-muted-foreground">Sin primera respuesta</p><p className="text-2xl font-bold">{kpis?.sinRespuesta ?? counters.open}</p></CardContent></Card>
+          <Card><CardContent className="p-4"><p className="text-sm text-muted-foreground">Vencen en menos de 1 hora hábil</p><p className="text-2xl font-bold text-amber-700">{kpis?.porVencer ?? 0}</p></CardContent></Card>
+          <Card><CardContent className="p-4"><p className="text-sm text-muted-foreground">Respondidos en plazo (30 días)</p><p className="text-2xl font-bold">{kpis?.enPlazoPct === null || kpis?.enPlazoPct === undefined ? '—' : `${kpis.enPlazoPct} %`}</p><p className="text-xs text-muted-foreground">{kpis?.respondidos30 ?? 0} respondidos · {counters.breached} con plazo vencido</p></CardContent></Card>
+          <Card><CardContent className="p-4"><p className="text-sm text-muted-foreground">Mediana de primera respuesta</p><p className="text-2xl font-bold">{minutosHabiles(kpis?.medianaPrimeraRespuesta ?? null)}</p><p className="text-xs text-muted-foreground">en horas hábiles</p></CardContent></Card>
         </div>
+
+        <Card>
+          <CardContent className="p-4">
+            <button type="button" className="text-sm font-semibold text-primary underline" onClick={() => setManual({ ...manual, abierto: !manual.abierto })}>
+              {manual.abierto ? 'Cerrar' : '+ Registrar un caso que llegó por WhatsApp, correo o llamada'}
+            </button>
+            {manual.abierto && (
+              <div className="mt-3 grid gap-3 md:grid-cols-3">
+                <label className="text-xs font-semibold">ID de la empresa<Input value={manual.companyId} onChange={(e) => setManual({ ...manual, companyId: e.target.value })} placeholder="companyId" className="mt-1" /></label>
+                <label className="text-xs font-semibold">Canal
+                  <select value={manual.channel} onChange={(e) => setManual({ ...manual, channel: e.target.value })} className="mt-1 w-full rounded-md border px-3 py-2 text-sm font-normal">
+                    {(['whatsapp', 'email', 'phone'] as const).map((c) => <option key={c} value={c}>{SUPPORT_CHANNELS[c]}</option>)}
+                  </select>
+                </label>
+                <label className="text-xs font-semibold">Hora en que llegó<Input type="datetime-local" value={manual.arrivedAt} onChange={(e) => setManual({ ...manual, arrivedAt: e.target.value })} className="mt-1" /></label>
+                <label className="text-xs font-semibold">Asunto<Input value={manual.subject} onChange={(e) => setManual({ ...manual, subject: e.target.value })} className="mt-1" /></label>
+                <label className="text-xs font-semibold">Quién escribió<Input value={manual.reporterName} onChange={(e) => setManual({ ...manual, reporterName: e.target.value })} className="mt-1" /></label>
+                <label className="text-xs font-semibold">Correo para responder (vacío = el dueño)<Input value={manual.reporterEmail} onChange={(e) => setManual({ ...manual, reporterEmail: e.target.value })} className="mt-1" /></label>
+                <label className="text-xs font-semibold">Módulo
+                  <select value={manual.moduleKey} onChange={(e) => setManual({ ...manual, moduleKey: e.target.value })} className="mt-1 w-full rounded-md border px-3 py-2 text-sm font-normal">
+                    {SUPPORT_MODULES.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+                  </select>
+                </label>
+                <label className="text-xs font-semibold">Prioridad
+                  <select value={manual.priority} onChange={(e) => setManual({ ...manual, priority: e.target.value })} className="mt-1 w-full rounded-md border px-3 py-2 text-sm font-normal">
+                    {Object.entries(SUPPORT_PRIORITIES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                  </select>
+                </label>
+                <label className="text-xs font-semibold md:col-span-3">Detalle<Textarea value={manual.description} onChange={(e) => setManual({ ...manual, description: e.target.value })} className="mt-1" /></label>
+                <p className="text-xs text-muted-foreground md:col-span-2">El plazo se cuenta desde la hora en que llegó, no desde que lo registras.</p>
+                <Button onClick={() => void registrarManual()} disabled={submitting === 'manual'}>Registrar caso</Button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         {loading ? (
           <div className="space-y-3">
@@ -420,8 +492,9 @@ export default function AdminSoportePage() {
             {tickets.map((ticket) => {
               const responseSla = getSlaState(ticket.slaResponseDueAt, ticket.responseStartedAt);
               const resolutionSla = getSlaState(ticket.slaResolutionDueAt, ticket.resolvedAt);
-              const draft = drafts[ticket.id] || {
+              const draft: Draft = drafts[ticket.id] || {
                 status: ticket.status || 'open',
+                priority: String(ticket.priority || 'normal'),
                 solution: ticket.solution || '',
                 internalNotes: ticket.internalNotes || '',
                 publicMessage: '',
@@ -433,18 +506,23 @@ export default function AdminSoportePage() {
                     <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <CardTitle className="text-lg">{ticket.moduleLabel}</CardTitle>
+                          <CardTitle className="text-lg">
+                            <span className="mr-2 font-mono text-sm text-muted-foreground">{ticket.number}</span>
+                            {ticket.subject || ticket.moduleLabel}
+                          </CardTitle>
+                          {ticket.channel && ticket.channel !== 'app' ? <Badge variant="secondary">{SUPPORT_CHANNELS[ticket.channel as keyof typeof SUPPORT_CHANNELS] ?? ticket.channel}</Badge> : null}
                           <Badge variant="outline" className={statusClasses(ticket.status)}>
                             {getSupportStatusLabel(ticket.status)}
                           </Badge>
                           <Badge variant="outline" className={priorityClasses(ticket.priority)}>
                             {getSupportPriorityLabel(ticket.priority)}
+                            {ticket.priorityConfirmed ? '' : ' (propuesta)'}
                           </Badge>
                           <Badge variant="outline" className={slaClasses(responseSla.state)}>
-                            Respuesta: {responseSla.label} {formatSlaRemaining(responseSla.remainingMinutes)}
+                            Respuesta: {ticket.responseStartedAt ? responseSla.label : `antes de ${vence(ticket.slaResponseDueAt)}`}
                           </Badge>
                           <Badge variant="outline" className={slaClasses(resolutionSla.state)}>
-                            Solucion: {resolutionSla.label} {formatSlaRemaining(resolutionSla.remainingMinutes)}
+                            Solución: {ticket.resolvedAt ? resolutionSla.label : `antes de ${vence(ticket.slaResolutionDueAt)}`}
                           </Badge>
                         </div>
                         <CardDescription>
@@ -489,8 +567,12 @@ export default function AdminSoportePage() {
                         </p>
                         <div className="space-y-2">
                           {(ticket.events ?? []).map((event) => (
-                            <div key={event.id} className="rounded-md border p-3 text-sm">
-                              <p>{event.message}</p>
+                            <div key={event.id} className={`rounded-md border p-3 text-sm ${event.action === 'support_reply' ? 'border-blue-200 bg-blue-50' : event.visibility === 'internal' ? 'border-dashed bg-muted/30' : ''}`}>
+                              <p className="mb-1 text-[11px] font-semibold uppercase text-muted-foreground">{EVENT_LABEL[event.action] ?? event.action}</p>
+                              <p className="whitespace-pre-wrap">{event.message}</p>
+                              {(event.attachments ?? []).map((a) => (
+                                <button key={a.pathname} type="button" onClick={() => void abrirAdjunto(ticket.companyId, a)} className="mr-2 font-mono text-xs text-blue-700 underline">📎 {a.name}</button>
+                              ))}
                               <p className="mt-1 text-xs text-muted-foreground">
                                 {formatDate(event.createdAt)} {event.actorEmail ? `- ${event.actorEmail}` : ''}
                               </p>
@@ -501,6 +583,13 @@ export default function AdminSoportePage() {
                     </div>
 
                     <div className="space-y-3 rounded-md border bg-card p-4">
+                      <div className="space-y-2">
+                        <p className="text-sm font-medium">Prioridad{ticket.priorityConfirmed ? '' : ` (el cliente propuso ${getSupportPriorityLabel(ticket.proposedPriority || ticket.priority)})`}</p>
+                        <select value={draft.priority} onChange={(e) => updateDraft(ticket.id, 'priority', e.target.value)} className="w-full rounded-md border px-3 py-2 text-sm">
+                          {Object.entries(SUPPORT_PRIORITIES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                        </select>
+                        <p className="text-xs text-muted-foreground">Al guardar, el plazo se recalcula desde que llegó el caso.</p>
+                      </div>
                       <div className="space-y-2">
                         <p className="text-sm font-medium">Estado</p>
                         <Select
@@ -536,7 +625,7 @@ export default function AdminSoportePage() {
                       </Button>
 
                       <div className="space-y-2">
-                        <p className="text-sm font-medium">Mensaje publico para el cliente</p>
+                        <p className="text-sm font-medium">Respuesta al cliente (le llega por correo)</p>
                         <Textarea
                           value={draft.publicMessage}
                           onChange={(event) => updateDraft(ticket.id, 'publicMessage', event.target.value)}

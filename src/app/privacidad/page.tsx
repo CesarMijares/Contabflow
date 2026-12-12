@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import { PublicLegalLayout } from '@/components/legal/public-legal-layout';
 import { LEGAL_TERMS_VERSION } from '@/lib/legal';
+import { supportContact } from '@/lib/support';
+
+const SUPPORT_EMAIL = supportContact().email;
 
 export const metadata: Metadata = {
   title: 'Política de Protección de Datos | ContabFlow',
@@ -103,7 +106,7 @@ export default function PrivacyPage() {
       <h2>10. Contacto</h2>
       <p>
         Para ejercer derechos de protección de datos o solicitar baja/eliminación, escribe a
-        soporte@contabflow.app hasta que se configure el correo corporativo definitivo. La solicitud
+        {SUPPORT_EMAIL}. La solicitud
         debe identificar al titular, empresa, alcance requerido y medio de contacto.
       </p>
     </PublicLegalLayout>

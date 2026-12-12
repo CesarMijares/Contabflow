@@ -2,6 +2,40 @@
 
 Este documento define como responder problemas comunes sin depender del dominio final.
 
+## Canal de soporte (ítem 55)
+
+**Horario:** lunes a viernes de 8:30 a 17:30 (Ecuador), excepto feriados nacionales. Los plazos corren solo
+dentro del horario (`src/lib/support-hours.ts`). Cada diciembre, cargar los feriados del año siguiente ahí
+mismo: la bandeja avisa desde noviembre si faltan.
+
+| Prioridad | Primera respuesta | Solución objetivo |
+|---|---|---|
+| Crítica (no puedo facturar ni entrar) | 1 hora hábil | 1 día hábil |
+| Alta (un proceso importante no funciona) | 4 horas hábiles | 2 días hábiles |
+| Normal (hay una forma de seguir) | 1 día hábil | 3 días hábiles |
+| Baja (consulta o sugerencia) | 2 días hábiles | 5 días hábiles |
+
+**Canales:** ticket en la app (`/soporte`), WhatsApp (enlace wa.me, sin API de Meta), correo y la página de estado.
+Quien no puede entrar llega a `/contacto` desde «¿No puedes entrar?» en el inicio de sesión.
+
+**Reglas de la bandeja (`/admin/soporte`, solo administradores de la plataforma):**
+1. La prioridad la propone el cliente con tres preguntas; confírmala o cámbiala al revisar. El plazo se recalcula
+   desde la hora en que llegó el caso.
+2. Solo una respuesta escrita al cliente cuenta como primera respuesta. El borrador con IA no la cuenta.
+3. Un caso que llega por WhatsApp, correo o llamada se registra con «Registrar un caso», con la hora real.
+4. Nunca pedir contraseñas ni la clave de la firma electrónica.
+
+**Configuración (una sola vez):**
+1. Cloudflare Email Routing en iatalenthub.com: `soporte@iatalenthub.com` → tu Gmail.
+2. Resend: dominio iatalenthub.com verificado (para los avisos automáticos).
+3. Gmail → Configuración → Cuentas → «Enviar como» `soporte@iatalenthub.com`, con el servidor SMTP de Resend
+   (`smtp.resend.com`, usuario `resend`, contraseña = una llave de Resend con permiso de envío).
+4. Variables en Vercel (Production y Preview):
+   - `NEXT_PUBLIC_SUPPORT_EMAIL` = `soporte@iatalenthub.com` (correo público; con el dominio propio pasa a `soporte@contabflow.com`).
+   - `NEXT_PUBLIC_SUPPORT_WHATSAPP` = número con código de país, solo dígitos (ej. `5939XXXXXXXX`).
+   - `SUPPORT_NOTIFY_EMAIL` = bandeja que recibe los avisos de tickets nuevos y por vencer (opcional; por defecto el correo público).
+5. El recordatorio «por vencer» corre con el cron de reintentos del SRI (cada 15 minutos por GitHub Actions).
+
 ## Login y sesiones
 
 1. Revisar si Firebase Auth responde.

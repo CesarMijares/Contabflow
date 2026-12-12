@@ -6,7 +6,7 @@
  * manda el navegador y no son confiables.
  */
 
-export type UploadScope = 'billing-proof' | 'product-image' | 'purchase-invoice' | 'sales-invoice' | 'scanned-document';
+export type UploadScope = 'billing-proof' | 'product-image' | 'purchase-invoice' | 'sales-invoice' | 'scanned-document' | 'support-attachment';
 
 export type DetectedType = { mime: 'image/png' | 'image/jpeg' | 'image/webp' | 'application/pdf'; ext: 'png' | 'jpg' | 'webp' | 'pdf' };
 
@@ -20,6 +20,8 @@ export const SCOPE_RULES: Record<UploadScope, { folder: string; root: 'company-a
   'purchase-invoice': { folder: 'facturas-compras', root: 'company-assets', types: DOCUMENTS, maxBytes: 10 * MB, error: 'El documento debe ser JPG, PNG, WebP o PDF.' },
   'sales-invoice': { folder: 'facturas-ventas', root: 'company-assets', types: DOCUMENTS, maxBytes: 10 * MB, error: 'El documento debe ser JPG, PNG, WebP o PDF.' },
   'scanned-document': { folder: 'documentos-escaneados', root: 'company-assets', types: DOCUMENTS, maxBytes: 10 * MB, error: 'El documento debe ser JPG, PNG, WebP o PDF.' },
+  // Capturas o PDF adjuntos a un ticket de soporte (ítem 55).
+  'support-attachment': { folder: 'soporte', root: 'company-assets', types: DOCUMENTS, maxBytes: 5 * MB, error: 'El adjunto debe ser una imagen (JPG, PNG o WebP) o un PDF de hasta 5 MB.' },
 };
 
 export const UPLOAD_SCOPES = Object.keys(SCOPE_RULES) as UploadScope[];

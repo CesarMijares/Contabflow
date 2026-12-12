@@ -38,30 +38,34 @@ export const SUPPORT_STATUS = {
   closed: 'Cerrado',
 } as const;
 
+/**
+ * Plazos en minutos HÁBILES (L-V 8:30-17:30, sin feriados; ver src/lib/support-hours.ts).
+ * Un día hábil = 540 minutos.
+ */
 export const SUPPORT_PRIORITIES = {
   low: {
     label: 'Baja',
-    description: 'Consulta operativa sin bloqueo.',
-    responseMinutes: 24 * 60,
-    resolutionMinutes: 5 * 24 * 60,
+    description: 'Consulta o sugerencia.',
+    responseMinutes: 2 * 540,
+    resolutionMinutes: 5 * 540,
   },
   normal: {
     label: 'Normal',
-    description: 'Falla que permite seguir operando con alternativa.',
-    responseMinutes: 8 * 60,
-    resolutionMinutes: 3 * 24 * 60,
+    description: 'Hay una forma de seguir trabajando.',
+    responseMinutes: 540,
+    resolutionMinutes: 3 * 540,
   },
   high: {
     label: 'Alta',
-    description: 'Proceso importante bloqueado o resultado contable inconsistente.',
+    description: 'Un proceso importante no funciona o hay un plazo encima.',
     responseMinutes: 4 * 60,
-    resolutionMinutes: 24 * 60,
+    resolutionMinutes: 2 * 540,
   },
   critical: {
-    label: 'Critica',
-    description: 'Sistema bloqueado, perdida de acceso o riesgo operativo inmediato.',
+    label: 'Crítica',
+    description: 'No puedo facturar ni entrar al sistema.',
     responseMinutes: 60,
-    resolutionMinutes: 8 * 60,
+    resolutionMinutes: 540,
   },
 } as const;
 
@@ -139,4 +143,65 @@ export function formatSlaRemaining(minutes: number | null) {
   const mins = absolute % 60;
   const value = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
   return minutes < 0 ? `hace ${value}` : `faltan ${value}`;
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Canal de soporte (ítem 55)
+
+export type ImpactAnswers = {
+  /** ¿Puedes seguir trabajando? */
+  bloqueo: 'normal' | 'alternativa' | 'bloqueado';
+  /** ¿Afecta a una declaración o factura con plazo hoy o mañana? */
+  plazo: boolean;
+  /** ¿Afecta a todos los usuarios de la empresa? */
+  todos: boolean;
+};
+
+export function parseImpactAnswers(value: unknown): ImpactAnswers | null {
+  const v = (value ?? {}) as Record<string, unknown>;
+  const bloqueo = String(v.bloqueo ?? '');
+  if (!['normal', 'alternativa', 'bloqueado'].includes(bloqueo)) return null;
+  return { bloqueo: bloqueo as ImpactAnswers['bloqueo'], plazo: v.plazo === true, todos: v.todos === true };
+}
+
+/**
+ * Prioridad propuesta por las tres preguntas del cliente. Soporte la confirma o la cambia.
+ * - Bloqueado y (con plazo o todos afectados) → Crítica; bloqueado solo → Alta.
+ * - Con alternativa: con plazo → Alta; si no → Normal.
+ * - Sin bloqueo → Baja (Normal si hay un plazo encima).
+ */
+export function proposePriority(a: ImpactAnswers): SupportPriority {
+  if (a.bloqueo === 'bloqueado') return a.plazo || a.todos ? 'critical' : 'high';
+  if (a.bloqueo === 'alternativa') return a.plazo ? 'high' : 'normal';
+  return a.plazo ? 'normal' : 'low';
+}
+
+export const SUPPORT_CHANNELS = { app: 'App', whatsapp: 'WhatsApp', email: 'Correo', phone: 'Llamada' } as const;
+export type SupportChannel = keyof typeof SUPPORT_CHANNELS;
+
+export const formatTicketNumber = (n: number) => `SOP-${String(n).padStart(4, '0')}`;
+
+/** Correo y WhatsApp públicos de soporte (variables públicas; se cambian sin tocar el código). */
+export function supportContact(env: Record<string, string | undefined> = {
+  NEXT_PUBLIC_SUPPORT_EMAIL: process.env.NEXT_PUBLIC_SUPPORT_EMAIL,
+  NEXT_PUBLIC_SUPPORT_WHATSAPP: process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP,
+}) {
+  const email = String(env.NEXT_PUBLIC_SUPPORT_EMAIL || 'soporte@iatalenthub.com').trim();
+  const whatsapp = String(env.NEXT_PUBLIC_SUPPORT_WHATSAPP || '').replace(/\D/g, '');
+  return { email, whatsapp: whatsapp.length >= 10 ? whatsapp : '' };
+}
+
+/** Enlace de WhatsApp con el mensaje ya escrito (sin API de Meta: abre el chat). */
+export function whatsappLink(number: string, message: string) {
+  if (!number) return '';
+  return `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
+}
+
+export function whatsappMessage(info: { empresa?: string; ruc?: string; modulo?: string }) {
+  const partes = ['Hola, necesito ayuda con ContabFlow.'];
+  if (info.empresa) partes.push(`Empresa: ${info.empresa}${info.ruc ? ` (RUC ${info.ruc})` : ''}.`);
+  if (info.modulo) partes.push(`Módulo: ${info.modulo}.`);
+  partes.push('Mi consulta:');
+  return partes.join(' ');
 }
