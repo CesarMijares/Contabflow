@@ -126,8 +126,43 @@ test('RDEP 2026: totales desde los roles aprobados y meses faltantes', async () 
   assert.equal(r.json.novenoDigito, 4);
 });
 
+test('RDEP XML: bloqueado sin gastos por rubro; con la ficha completa se descarga', async () => {
+  const q = { companyId: A.companyId, year: '2026', formato: 'xml' };
+  // La empleada tiene gastos proyectados (6000) sin desglose: el anexo no se puede generar.
+  const json = await call('tributos-sri/rdep', 'GET', { user: A.owner, query: { companyId: A.companyId, year: '2026' } });
+  assert.equal(json.json.xml.listo, false);
+  assert.equal(json.json.xmlTexto, undefined);
+  const bloqueado = await call('tributos-sri/rdep', 'GET', { user: A.owner, query: q });
+  assert.equal(bloqueado.status, 422, bloqueado.text);
+  assert.ok(bloqueado.json.errores.some((e: string) => e.includes('por rubro')));
+
+  const empleados = await call('nomina/empleados', 'GET', { user: A.owner, query: { companyId: A.companyId } });
+  const ana = (empleados.json.employees ?? empleados.json.empleados ?? empleados.json).find((e: any) => e.cedula === '1710034065');
+  const upd = await call('nomina/empleados', 'PATCH', {
+    user: A.owner,
+    body: {
+      companyId: A.companyId,
+      id: ana.id,
+      employee: { ...ana, id: undefined, apellidos: 'Torres', nombres: 'Ana Lucía', gastosDetalle: { vivienda: 3000, salud: 2000, educacion: 1000 } },
+    },
+  });
+  assert.equal(upd.status, 200, upd.text);
+  const r = await call('tributos-sri/rdep', 'GET', { user: A.owner, query: q });
+  assert.equal(r.status, 200, r.text);
+  assert.match(r.text, /^<\?xml version="1.0" encoding="UTF-8"\?>/);
+  assert.match(r.text, /<idRet>1710034065<\/idRet>/);
+  assert.match(r.text, /<apellidoTrab>Torres<\/apellidoTrab>\s*<nombreTrab>Ana Lucia<\/nombreTrab>/);
+  assert.match(r.text, /<deducVivienda>3000.00<\/deducVivienda>/);
+  assert.match(r.text, /<valRet>21.49<\/valRet>/);
+  const despues = await call('tributos-sri/rdep', 'GET', { user: A.owner, query: { companyId: A.companyId, year: '2026' } });
+  assert.equal(despues.json.xml.listo, true);
+  assert.equal(despues.json.empleados[0].gastosProyectados, 6000);
+});
+
 test('aislamiento: otra empresa no ve el 103 ni el RDEP', async () => {
   assert.equal((await f103('2026-11', B.owner)).status, 403);
   const r = await call('tributos-sri/rdep', 'GET', { user: B.owner, query: { companyId: A.companyId, year: '2026' } });
   assert.equal(r.status, 403);
+  const xml = await call('tributos-sri/rdep', 'GET', { user: B.owner, query: { companyId: A.companyId, year: '2026', formato: 'xml' } });
+  assert.equal(xml.status, 403);
 });

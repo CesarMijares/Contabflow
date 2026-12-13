@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Download, FileText } from 'lucide-react';
+import { Download, FileCode, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/contexts/auth-context';
@@ -18,6 +18,7 @@ type Payload = {
   mesesAprobados: number;
   empresa: { nombre: string; ruc: string };
   novenoDigito: number | null;
+  xml: { esquema: string; listo: boolean; errores: string[]; avisos: string[] };
 };
 
 const money = (n: number) => (Number(n) || 0).toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -73,6 +74,27 @@ export function RdepSection() {
     await downloadWorkbook(wb, `rdep-${data.year}.xlsx`);
   };
 
+  const descargarXml = async () => {
+    if (!user || !data) return;
+    try {
+      const res = await fetch(`/api/tributos-sri/rdep?companyId=${encodeURIComponent(companyId)}&year=${data.year}&formato=xml`, {
+        headers: { Authorization: `Bearer ${await user.getIdToken()}` },
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error([body.error, ...(body.errores ?? [])].filter(Boolean).join(' '));
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `RDEP_${data.empresa.ruc}_${data.year}.xml`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'XML del RDEP', description: error?.message });
+    }
+  };
+
   const formulario107 = async (empleados: RdepEmployee[], nombre: string) => {
     if (!data || !empleados.length) return;
     const { f107Pdf } = await import('@/lib/f107-pdf');
@@ -103,6 +125,9 @@ export function RdepSection() {
         </label>
         {data ? (
           <div className="flex flex-wrap gap-2">
+            <Button onClick={() => void descargarXml()} disabled={!data.xml?.listo}>
+              <FileCode className="mr-2 h-4 w-4" /> XML para el SRI
+            </Button>
             <Button variant="outline" onClick={excel} disabled={!data.empleados.length}>
               <Download className="mr-2 h-4 w-4" /> Excel para el programa RDEP
             </Button>
@@ -121,9 +146,9 @@ export function RdepSection() {
               <b className="block text-[11px] uppercase tracking-wide">Roles</b>
               {data.mesesAprobados} de 12 meses aprobados
             </div>
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              <b className="block text-[11px] uppercase tracking-wide">XML</b>
-              Pendiente de validar contra el esquema oficial RDEP.xsd del SRI
+            <div className={`rounded-lg border px-3 py-2 text-sm ${data.xml?.listo ? 'border-green-200 bg-green-50 text-green-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}>
+              <b className="block text-[11px] uppercase tracking-wide">XML ({data.xml?.esquema})</b>
+              {data.xml?.listo ? 'Listo para cargar en SRI en línea › Anexos' : `Falta corregir ${data.xml?.errores.length ?? 0} dato(s)`}
             </div>
             <div className="rounded-lg border px-3 py-2 text-sm text-muted-foreground">
               <b className="block text-[11px] uppercase tracking-wide">Presentación</b>
@@ -131,6 +156,26 @@ export function RdepSection() {
             </div>
           </div>
 
+          {data.xml?.errores.length ? (
+            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+              <b>Para generar el XML falta:</b>
+              <ul className="mt-1 list-disc pl-5">
+                {data.xml.errores.map((e) => (
+                  <li key={e}>{e}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {data.xml?.avisos.length ? (
+            <details className="rounded-lg border p-3 text-sm">
+              <summary className="cursor-pointer font-semibold">Revisa antes de presentar ({data.xml.avisos.length})</summary>
+              <ul className="mt-1 list-disc pl-5 text-muted-foreground">
+                {data.xml.avisos.map((a) => (
+                  <li key={a}>{a}</li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
           {faltan.length ? (
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
               Meses trabajados sin rol aprobado: {faltan.map((e) => `${e.nombre} (${e.mesesFaltantes.join(', ')})`).join('; ')}. El anexo solo suma lo aprobado en Nómina.
