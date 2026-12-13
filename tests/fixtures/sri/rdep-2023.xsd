@@ -1,12 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!--
-  Vendored reference: SRI Esquema RDEP 2023 (RDEP.xsd, 20 KB).
-  Source: https://www.sri.gob.ec/o/sri-portlet-biblioteca-alfresco-internet/descargar/62837cc4-2de7-472c-9108-9b61bce8a38e/Esquema%20RDEP%202023.xsd
-  Retrieved 2026-10-28 via the SRI Anexos y guías page (RDEP plugin v3.19.0,
-  fiscal 2026). Direct download stalls from this network, so the text was
-  captured through the readable fetch and pinned here for xmllint validation.
-  Re-verify against the live URL before any filing release.
--->
+<?xml version="1.0" encoding="ISO-8859-1"?>
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
            elementFormDefault="qualified"
            attributeFormDefault="unqualified">

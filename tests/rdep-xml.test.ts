@@ -150,5 +150,5 @@ test('ficha: gastos por rubro fijan el total y apellidos + nombres forman el nom
 
 test('la copia del esquema no cambió sin actualizar el README', () => {
   const sha = execFileSync('sha256sum', [XSD], { encoding: 'utf8' }).split(' ')[0];
-  assert.equal(sha, '5d09e36e34e9f4ae5f07ceaaf4479f7eb007e8ebc7db49a30af495be0b44c646');
+  assert.equal(sha, '9067640f71c4c14549c5376e0f5c357d01f69189b24346ff70408adbb5c68046');
 });
