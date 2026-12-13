@@ -8,7 +8,9 @@ test('nómina: ficha nueva y rol aprobado con su asiento', async ({ page }) => {
   await page.getByRole('tab', { name: /Empleados/ }).click();
   await page.getByRole('button', { name: /Nuevo empleado/ }).click();
   const ficha = page.getByRole('dialog');
-  await ficha.getByLabel('Nombre', { exact: true }).fill('Empleada Navegador E2E');
+  // Apellidos + nombres forman el nombre «Empleada Navegador E2E» (el RDEP los pide por separado).
+  await ficha.getByLabel('Apellidos', { exact: true }).fill('Empleada');
+  await ficha.getByLabel('Nombres', { exact: true }).fill('Navegador E2E');
   await ficha.getByLabel('Cédula', { exact: true }).fill('1710034065');
   await ficha.getByLabel('Sueldo mensual').fill('600');
   await ficha.getByLabel('Fecha de ingreso').fill('2024-01-15');
