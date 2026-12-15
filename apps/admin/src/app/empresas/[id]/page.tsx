@@ -1,6 +1,8 @@
 import { AppShell } from '../../app-shell';
 import { requireActor } from '../../require-actor';
 import { getCompany360 } from '@/lib/data';
+import { billingHistory } from '@/lib/billing-data';
+import { money } from '@/lib/fase2';
 import { companyRoleLabel, formatDate, planLabel, priorityLabel, statusLabel, subscriptionLabel } from '@/lib/fase1';
 
 export const dynamic = 'force-dynamic';
@@ -10,6 +12,7 @@ export default async function EmpresaPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const detail = allowed ? await getCompany360(id).catch(() => null) : null;
   const c = detail?.company;
+  const billing = detail ? await billingHistory(id).catch(() => []) : [];
   return (
     <AppShell actor={actor} active="/empresas" crumb="ContabFlow · Equipo / Empresas / Ficha" title={c ? c.name : 'Empresa'}>
       {!allowed ? <div className="error">Tu rol no tiene permiso empresas:view.</div>
@@ -30,8 +33,15 @@ export default async function EmpresaPage({ params }: { params: Promise<{ id: st
             <div><dt>Alta</dt><dd>{formatDate(c.createdAt)}</dd></div>
             <div><dt>Última actualización</dt><dd>{formatDate(c.updatedAt)}</dd></div>
           </dl>
-          <p className="muted small">Estado SRI y detalle de pagos llegan en las fases de Operación SRI y Billing; aquí solo se muestra lo que ya existe en la ficha.</p>
+          <p className="muted small">Estado SRI llega en la fase de Operación SRI. Billing ya está activo: gestiona plan, cortesías y reembolsos desde el módulo Billing.</p>
         </div>
+        <h2 className="section-title">Billing</h2>
+        <p><a href={`/billing/${c.id}`}>Gestionar plan, extensión, cortesía o reembolso →</a></p>
+        <div className="timeline">{billing.map((h) => (
+          <article key={h.id} className="event"><div className="event-head"><strong>{h.category} · {h.action}</strong><span className="muted small">{formatDate(h.createdAt)}</span></div>
+          <div className="muted small">{h.actorEmail}{h.amount ? ` · ${money(h.amount)}` : ''}{h.status ? ` · ${h.status}` : ''}</div>
+          {h.reason ? <p className="pre">{h.reason}</p> : null}</article>))}
+          {billing.length === 0 ? <p className="muted">Sin operaciones de billing registradas.</p> : null}</div>
         <h2 className="section-title">Usuarios y roles</h2>
         <div className="table-wrap"><table className="table"><thead><tr><th>Usuario</th><th>Correo</th><th>Rol</th><th>Estado</th><th>Desde</th></tr></thead>
           <tbody>{detail.members.map((m) => <tr key={m.uid}><td><strong>{m.name}</strong></td><td>{m.email || '—'}</td><td>{companyRoleLabel(m.role)}</td><td>{m.status || '—'}</td><td className="nowrap">{formatDate(m.joinedAt)}</td></tr>)}
