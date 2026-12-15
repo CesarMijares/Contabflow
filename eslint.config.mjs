@@ -17,6 +17,8 @@ const eslintConfig = [
       "node_modules/**",
       "**/node_modules/**",
       "functions/lib/**",
+      "apps/**",
+      "landing/**",
       "functions/node_modules/**",
       "coverage/**",
       "out/**",
