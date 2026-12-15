@@ -76,7 +76,8 @@ export async function DELETE(request: Request) {
       const decoded = await adminAuth().verifySessionCookie(decodeURIComponent(match[1]), false);
       uid = decoded.uid;
       email = decoded.email ?? null;
-      await adminAuth().revokeRefreshTokens(decoded.uid);
+      // No se revocan refresh tokens globales: eso cerraría también la app principal.
+      // La cookie interna se limpia y el rol se revalida en cada lectura de sesión.
     } catch {
       // Cookie vencida o inválida: igual se limpia en el navegador.
     }
