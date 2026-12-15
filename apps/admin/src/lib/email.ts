@@ -28,3 +28,30 @@ export async function notifyClientReply(t: { number: string; to: string; nombre:
     return { status: 'error' as const, reason: e instanceof Error ? e.message : 'Error de envío.' };
   }
 }
+
+/** Envía al cliente el enlace de aceptación de contrato/adenda (Legal). */
+export async function sendContractEmail(t: { to: string; companyName: string; title: string; acceptUrl: string; eventKey: string }) {
+  const apiKey = process.env.RESEND_API_KEY;
+  const from = process.env.EMAIL_FROM;
+  if (!apiKey || !from) return { status: 'skipped' as const, reason: 'Faltan RESEND_API_KEY y/o EMAIL_FROM en contabflow-admin.' };
+  if (!t.to.includes('@')) return { status: 'skipped' as const, reason: 'La empresa no tiene correo del dueño; indica un correo de destino.' };
+  const replyTo = String(process.env.NEXT_PUBLIC_SUPPORT_EMAIL || 'soporte@iatalenthub.com').trim();
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': `legal-contrato-${t.eventKey}` },
+      body: JSON.stringify({
+        from, to: [t.to], reply_to: replyTo,
+        subject: `${t.title} — ContabFlow`,
+        html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#0f172a;max-width:560px"><p>Hola, te compartimos el documento <b>${escapeHtml(t.title)}</b> de <b>${escapeHtml(t.companyName)}</b> para tu revisión y aceptación en línea.</p><p><a href="${escapeHtml(t.acceptUrl)}" style="display:inline-block;background:#1e61f0;color:#fff;padding:11px 18px;border-radius:5px;text-decoration:none;font-weight:600">Revisar y aceptar</a></p><p style="color:#64748b;font-size:12px">El enlace es personal, vence en 14 días y solo puede usarse una vez. Por seguridad, nunca te pediremos tu contraseña ni la clave de tu firma electrónica.</p></div>`,
+        text: `${t.title} de ${t.companyName}. Revisa y acepta aquí: ${t.acceptUrl} (enlace personal, vence en 14 días, un solo uso).`,
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const body = (await res.json().catch(() => null)) as { id?: string } | null;
+    if (!res.ok || !body?.id) return { status: 'error' as const, reason: `Resend respondió ${res.status}.` };
+    return { status: 'sent' as const, id: body.id };
+  } catch (e) {
+    return { status: 'error' as const, reason: e instanceof Error ? e.message : 'Error de envío.' };
+  }
+}
