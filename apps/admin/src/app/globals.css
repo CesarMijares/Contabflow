@@ -129,3 +129,24 @@ textarea:focus,select:focus{border-color:var(--primary);box-shadow:0 0 0 3px hsl
 .bar{height:12px;background:var(--muted);border:1px solid var(--border);border-radius:999px;overflow:hidden}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--green),var(--primary));border-radius:999px}
 @media (max-width:700px){.bar-row{grid-template-columns:100px 1fr 28px}.bar-row .small{display:none}}
+
+/* Legal: contratos, aceptación pública e impresión */
+.pill.legal-accepted,.pill.legal-por_vencer{background:hsl(160 84% 39% / .12);color:hsl(160 84% 28%)}
+.pill.legal-sent{background:hsl(45 93% 47% / .16);color:hsl(40 90% 30%)}
+.pill.legal-draft,.pill.legal-sin_contrato{background:hsl(219 81% 52% / .1);color:var(--primary-dark)}
+.pill.legal-vencido,.pill.legal-void{background:hsl(0 84% 60% / .12);color:hsl(0 70% 40%)}
+.mono{font-family:"Courier New",Consolas,monospace;font-size:12px;word-break:break-all}
+.contract-sheet{background:#fff;border:1px solid var(--border);border-radius:calc(var(--radius) + 3px);padding:28px;margin:18px 0}
+.contract-text{white-space:pre-wrap;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.65;margin:0}
+.shell-public{max-width:820px;margin:0 auto;padding:32px 20px;display:grid;gap:16px}
+.shell-public form{display:grid;gap:14px}
+.check{display:flex;gap:10px;align-items:flex-start;font-weight:400}
+.check input{width:auto;margin-top:3px}
+.legal-doc-actions{border-top:1px solid var(--border);padding-top:14px;display:grid;gap:10px}
+.actions-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+@media print{
+  .sidebar,.topbar,.no-print{display:none!important}
+  .app{display:block}.page{padding:0;max-width:none}
+  .contract-sheet{border:0;padding:0;margin:0}
+  body{background:#fff}
+}
