@@ -110,3 +110,18 @@ avanzar y revertirse sin tocar a los clientes.
 - `/soporte`: bandeja con filtros, SLA, detalle con trazabilidad y respuesta al cliente (evento `support_reply` + correo Resend). Permisos `soporte:view` / `soporte:reply`.
 - `/empresas`: buscador y ficha 360° (plan, usuarios, tickets, actividad). Permiso `empresas:view`.
 - Variables para el correo al cliente: `RESEND_API_KEY` y `EMAIL_FROM` (mismos valores que la app principal); sin ellas la respuesta se guarda y el correo se omite con aviso.
+
+## Fase 2 — Panel general y billing
+
+Panel con MRR estimado (planes pagos activos y vigentes × precio de lista, sin cuentas de
+prueba ni cortesías), empresas por plan, pruebas por vencer (7 días), cobros vencidos,
+tickets/SLA y altas recientes. Módulo `/billing` con filtros y detalle por empresa:
+cambiar plan, extender prueba/vigencia, cortesía sin cobro y registrar reembolso, todo
+con **motivo obligatorio** validado en servidor, permiso `billing:write` (operaciones y
+superadmin; lectura solo ve, soporte no ve billing) y registro en `internal_audit_logs`,
+`billing_audit_log` y la auditoría de la empresa (visible en la ficha 360°).
+
+El cambio de plan espeja `applyBillingPlanToUserAndCompanies` de la app principal: se
+aplica al dueño y a todas sus empresas, y el mismo plan vigente suma días. El reembolso
+queda registrado como `pending_gateway`: sin claves de Stripe/DataFast en este proyecto
+no se ejecuta en pasarela ni se finge ejecutado. Variables nuevas: ninguna.
