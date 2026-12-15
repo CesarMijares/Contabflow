@@ -2,6 +2,8 @@ import { AppShell } from '../../app-shell';
 import { requireActor } from '../../require-actor';
 import { getCompany360 } from '@/lib/data';
 import { billingHistory } from '@/lib/billing-data';
+import { getCompanyLegal } from '@/lib/legal-data';
+import { contractStatusLabel } from '@/lib/legal';
 import { money } from '@/lib/fase2';
 import { companyRoleLabel, formatDate, planLabel, priorityLabel, statusLabel, subscriptionLabel } from '@/lib/fase1';
 
@@ -13,6 +15,7 @@ export default async function EmpresaPage({ params }: { params: Promise<{ id: st
   const detail = allowed ? await getCompany360(id).catch(() => null) : null;
   const c = detail?.company;
   const billing = detail ? await billingHistory(id).catch(() => []) : [];
+  const legal = detail ? await getCompanyLegal(id).catch(() => null) : null;
   return (
     <AppShell actor={actor} active="/empresas" crumb="ContabFlow · Equipo / Empresas / Ficha" title={c ? c.name : 'Empresa'}>
       {!allowed ? <div className="error">Tu rol no tiene permiso empresas:view.</div>
@@ -42,6 +45,15 @@ export default async function EmpresaPage({ params }: { params: Promise<{ id: st
           <div className="muted small">{h.actorEmail}{h.amount ? ` · ${money(h.amount)}` : ''}{h.status ? ` · ${h.status}` : ''}</div>
           {h.reason ? <p className="pre">{h.reason}</p> : null}</article>))}
           {billing.length === 0 ? <p className="muted">Sin operaciones de billing registradas.</p> : null}</div>
+        <h2 className="section-title">Legal</h2>
+        <p><a href={`/legal/${c.id}`}>Gestionar contrato y adendas →</a></p>
+        {legal?.contract ? <div className="timeline"><article className="event">
+          <div className="event-head"><strong>{legal.contract.title}</strong><span className="muted small">{contractStatusLabel(legal.status)}</span></div>
+          <div className="muted small">Vigencia {formatDate(legal.contract.startsAt)} → {formatDate(legal.contract.endsAt)} · {legal.contract.templateVersion}</div>
+          {legal.contract.acceptance ? <p className="pre">Aceptado por {legal.contract.acceptance.name} ({legal.contract.acceptance.email}) el {formatDate(legal.contract.acceptance.acceptedAt)} vía {legal.contract.acceptance.channel}.</p>
+            : <p className="pre">Sin aceptación registrada todavía.</p>}
+          {legal.addenda.length ? <p className="muted small">{legal.addenda.length} adenda(s): {legal.addenda.map((a) => `${a.title} (${contractStatusLabel(a.status)})`).join(' · ')}</p> : null}
+        </article></div> : <p className="muted">Sin contrato registrado. Genera el primero desde el módulo Legal.</p>}
         <h2 className="section-title">Usuarios y roles</h2>
         <div className="table-wrap"><table className="table"><thead><tr><th>Usuario</th><th>Correo</th><th>Rol</th><th>Estado</th><th>Desde</th></tr></thead>
           <tbody>{detail.members.map((m) => <tr key={m.uid}><td><strong>{m.name}</strong></td><td>{m.email || '—'}</td><td>{companyRoleLabel(m.role)}</td><td>{m.status || '—'}</td><td className="nowrap">{formatDate(m.joinedAt)}</td></tr>)}
