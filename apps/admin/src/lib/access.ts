@@ -52,10 +52,24 @@ export function parseAllowedDomains(raw = process.env.INTERNAL_ALLOWED_DOMAINS):
   return values.length ? [...new Set(values)] : ['iatalenthub.com'];
 }
 
-export function isAllowedEmail(email: unknown, allowedDomains = parseAllowedDomains()): boolean {
+/** Correos exactos permitidos fuera de los dominios internos (p. ej. el superadmin). */
+export function parseAllowedEmails(raw = process.env.INTERNAL_ALLOWED_EMAILS): string[] {
+  const values = String(raw ?? '')
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter((email) => email.includes('@'));
+  return [...new Set(values)];
+}
+
+export function isAllowedEmail(
+  email: unknown,
+  allowedDomains = parseAllowedDomains(),
+  allowedEmails = parseAllowedEmails(),
+): boolean {
   const value = String(email ?? '').trim().toLowerCase();
   const at = value.lastIndexOf('@');
   if (at <= 0 || at === value.length - 1) return false;
+  if (allowedEmails.includes(value)) return true;
   return allowedDomains.includes(value.slice(at + 1));
 }
 
@@ -70,9 +84,10 @@ export function evaluateAccess(input: {
   mfaEnabled?: boolean;
   mfaVerified?: boolean;
   allowedDomains?: string[];
+  allowedEmails?: string[];
 }): AccessDecision {
   if (input.emailVerified !== true) return { ok: false, code: 'EMAIL_NOT_VERIFIED' };
-  if (!isAllowedEmail(input.email, input.allowedDomains)) return { ok: false, code: 'DOMAIN_NOT_ALLOWED' };
+  if (!isAllowedEmail(input.email, input.allowedDomains, input.allowedEmails)) return { ok: false, code: 'DOMAIN_NOT_ALLOWED' };
   const role = parseInternalRole(input.role);
   if (!role) return { ok: false, code: 'ROLE_REQUIRED' };
   if (!input.mfaEnabled) return { ok: false, code: 'MFA_ENROLL_REQUIRED' };
