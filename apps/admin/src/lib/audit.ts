@@ -2,7 +2,7 @@ import 'server-only';
 import { adminDb, serverTimestamp } from './firebase-admin';
 import type { InternalRole } from './access';
 
-export type AuditAction = 'login' | 'logout' | 'access_denied' | 'soporte_view' | 'soporte_reply' | 'soporte_status' | 'empresas_view';
+export type AuditAction = 'login' | 'logout' | 'access_denied' | 'soporte_view' | 'soporte_reply' | 'soporte_status' | 'empresas_view' | 'billing_view' | 'billing_action';
 
 export function requestMeta(request: Request) {
   const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
