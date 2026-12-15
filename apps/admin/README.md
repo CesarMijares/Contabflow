@@ -125,3 +125,12 @@ El cambio de plan espeja `applyBillingPlanToUserAndCompanies` de la app principa
 aplica al dueño y a todas sus empresas, y el mismo plan vigente suma días. El reembolso
 queda registrado como `pending_gateway`: sin claves de Stripe/DataFast en este proyecto
 no se ejecuta en pasarela ni se finge ejecutado. Variables nuevas: ninguna.
+
+
+## Módulo Legal (contratos con clientes)
+
+- `/legal`: estado de contrato por empresa y alerta de pagas activas sin contrato aceptado.
+- Contrato desde plantilla versionada (`contrato-servicios-v1`) con snapshot y hash SHA-256 en `legal_contracts`; adendas enlazadas.
+- Aceptación en línea con enlace personal (token hasheado, 14 días, un solo uso) en `/aceptar/<token>`; registra IP/user-agent reales. Aceptación asistida marcada como registro interno, sin IP del cliente.
+- Envío por Resend (`RESEND_API_KEY`/`EMAIL_FROM`); enlace base con `ADMIN_APP_URL` (por defecto https://admin.iatalenthub.com).
+- Firma electrónica: segunda vuelta, no incluida en v1.
