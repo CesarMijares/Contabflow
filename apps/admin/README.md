@@ -1,0 +1,105 @@
+# ContabFlow · App interna (Fase 0)
+
+Aplicación Next.js separada para el equipo de iatalenthub. Es el primer paso del plan
+«una sola plataforma, dos puertas»: comparte Firebase Auth, Firestore y el mecanismo
+TOTP existente con ContabFlow, pero se despliega aparte y no contiene datos de clientes.
+
+> Fase 0 es aditiva: no mueve la app de clientes ni reestructura la raíz del repo.
+> El monorepo completo (`apps/web`, `apps/landing`, paquetes compartidos) queda como
+> migración incremental posterior.
+
+## Qué incluye
+
+- Login con Firebase Auth (correo/contraseña) en `/login`.
+- Sesión de servidor con cookie `httpOnly`, `SameSite=Lax`, 8 horas.
+- Acceso solo si se cumplen todas estas condiciones, verificadas en el servidor:
+  1. Correo verificado en Firebase Auth.
+  2. Dominio permitido (`INTERNAL_ALLOWED_DOMAINS`, por defecto `iatalenthub.com`).
+  3. Rol interno activo: `superadmin`, `soporte`, `operaciones` o `lectura`.
+  4. Verificación en dos pasos del mecanismo actual de ContabFlow
+     (`users/{uid}/private/mfa`, TOTP o código de recuperación, anti-reutilización).
+- Matriz de permisos pura y testeable en `src/lib/access.ts`.
+- Bitácora append-only en Firestore `internal_audit_logs` para login, logout y accesos
+  denegados. No registra tokens, contraseñas ni códigos MFA.
+- Home protegida con usuario/rol y módulos futuros marcados por fase.
+- API: `POST /api/session`, `DELETE /api/session`, `GET /api/me`, `GET /api/health`.
+- Cabeceras de seguridad, CSP y `noindex` en middleware/config/robots.
+
+## Roles
+
+La fuente principal del rol es Firestore `internal_users/{uid}`:
+
+```json
+{ "email": "persona@iatalenthub.com", "role": "superadmin", "active": true }
+```
+
+Si el documento no existe, se acepta el custom claim `internalRole`. Si el documento
+existe con `active: false`, el acceso se deniega aunque exista claim. El rol se
+revalida al leer la sesión, así que desactivar a una persona surte efecto sin esperar
+a que expire la cookie.
+
+### Alta del primer superadmin
+
+La persona debe existir en Firebase Auth, tener el correo verificado y haber activado
+la verificación en dos pasos en ContabFlow. Luego, desde `apps/admin` y con
+`FIREBASE_SERVICE_ACCOUNT` presente en el entorno local/seguro (nunca en el repo):
+
+```bash
+npm install
+npm run grant-role -- persona@iatalenthub.com superadmin
+```
+
+El script crea/actualiza `internal_users/{uid}` y el claim `internalRole`. No hay
+correos personales hardcodeados.
+
+## Variables de entorno
+
+Solo nombres; los valores se configuran en Vercel/entorno seguro. Ver `.env.example`.
+
+Públicas, con los mismos nombres que la app actual:
+
+- `NEXT_PUBLIC_FIREBASE_API_KEY`
+- `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`
+- `NEXT_PUBLIC_FIREBASE_PROJECT_ID`
+- `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`
+- `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`
+- `NEXT_PUBLIC_FIREBASE_APP_ID`
+
+Solo servidor:
+
+- `FIREBASE_SERVICE_ACCOUNT`
+- `FIRESTORE_DATABASE_ID` (opcional; por defecto `(default)`)
+- `FIRMA_ENCRYPTION_KEY` (la misma que usa ContabFlow para descifrar el secreto TOTP)
+- `INTERNAL_ALLOWED_DOMAINS` (opcional; por defecto `iatalenthub.com`)
+
+## Correr local
+
+```bash
+cd apps/admin
+cp .env.example .env.local # completar valores fuera del repo
+npm install
+npm test
+npm run typecheck
+npm run dev
+```
+
+## Desplegar en Vercel como proyecto separado
+
+1. Crear un proyecto Vercel nuevo desde el mismo repo.
+2. Root Directory: `apps/admin`.
+3. Framework: Next.js. Build Command e Install Command por defecto.
+4. Cargar las variables anteriores en Production (y Preview si se va a probar ahí).
+5. Asignar el subdominio interno cuando James lo decida.
+6. Verificar `GET /api/health`, login con un usuario interno y que un correo externo,
+   sin rol o sin MFA sea denegado y quede en `internal_audit_logs`.
+
+No reutilizar el proyecto Vercel de la app de clientes: el despliegue interno debe poder
+avanzar y revertirse sin tocar a los clientes.
+
+## Decisiones pendientes
+
+- Subdominio definitivo (`admin.` u otro menos obvio).
+- Quiénes del equipo entran y con qué rol inicial.
+- Impersonación futura: siempre solo lectura o con escritura justificada (Fase 3).
+- Enrolamiento MFA dentro de la app interna: en Fase 0 se reutiliza el TOTP ya
+  enrolado en ContabFlow; quien no lo tenga activo no puede entrar.
