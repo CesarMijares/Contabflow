@@ -8,6 +8,8 @@ export const INTERNAL_PERMISSIONS = [
   'soporte:reply',
   'billing:view',
   'billing:write',
+  'legal:view',
+  'legal:manage',
   'sri:view',
   'sri:retry',
   'auditoria:view',
@@ -24,11 +26,13 @@ const MATRIX: Record<InternalRole, readonly InternalPermission[]> = {
     'empresas:view',
     'billing:view',
     'billing:write',
+    'legal:view',
+    'legal:manage',
     'sri:view',
     'sri:retry',
     'auditoria:view',
   ],
-  lectura: ['panel:view', 'empresas:view', 'soporte:view', 'billing:view', 'sri:view', 'auditoria:view'],
+  lectura: ['panel:view', 'empresas:view', 'soporte:view', 'billing:view', 'legal:view', 'sri:view', 'auditoria:view'],
 };
 
 export function parseInternalRole(value: unknown): InternalRole | null {
