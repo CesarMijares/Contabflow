@@ -8,6 +8,7 @@ const NAV = [
   { href: '/empresas', label: '▤ Empresas y clientes', perm: 'empresas:view' },
   { href: '/soporte', label: '✉ Soporte', perm: 'soporte:view' },
   { href: '/billing', label: '◈ Billing', perm: 'billing:view' },
+  { href: '/legal', label: '§ Legal', perm: 'legal:view' },
 ] as const;
 const SOON = [['✓ Operación SRI', 'Fase 3'], ['☰ Auditoría', 'Fase 4']] as const;
 
