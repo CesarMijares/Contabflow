@@ -103,3 +103,10 @@ avanzar y revertirse sin tocar a los clientes.
 - Impersonación futura: siempre solo lectura o con escritura justificada (Fase 3).
 - Enrolamiento MFA dentro de la app interna: en Fase 0 se reutiliza el TOTP ya
   enrolado en ContabFlow; quien no lo tenga activo no puede entrar.
+
+
+## Fase 1: soporte y empresas
+
+- `/soporte`: bandeja con filtros, SLA, detalle con trazabilidad y respuesta al cliente (evento `support_reply` + correo Resend). Permisos `soporte:view` / `soporte:reply`.
+- `/empresas`: buscador y ficha 360° (plan, usuarios, tickets, actividad). Permiso `empresas:view`.
+- Variables para el correo al cliente: `RESEND_API_KEY` y `EMAIL_FROM` (mismos valores que la app principal); sin ellas la respuesta se guarda y el correo se omite con aviso.
