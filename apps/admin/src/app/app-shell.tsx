@@ -7,8 +7,9 @@ const NAV = [
   { href: '/', label: '▦ Panel general', perm: 'panel:view' },
   { href: '/empresas', label: '▤ Empresas y clientes', perm: 'empresas:view' },
   { href: '/soporte', label: '✉ Soporte', perm: 'soporte:view' },
+  { href: '/billing', label: '◈ Billing', perm: 'billing:view' },
 ] as const;
-const SOON = [['◈ Billing', 'Fase 2'], ['✓ Operación SRI', 'Fase 3'], ['☰ Auditoría', 'Fase 4']] as const;
+const SOON = [['✓ Operación SRI', 'Fase 3'], ['☰ Auditoría', 'Fase 4']] as const;
 
 export function AppShell({ actor, active, crumb, title, children }: { actor: InternalActor; active: string; crumb: string; title: string; children: ReactNode }) {
   return (
