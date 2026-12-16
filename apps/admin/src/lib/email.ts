@@ -55,3 +55,30 @@ export async function sendContractEmail(t: { to: string; companyName: string; ti
     return { status: 'error' as const, reason: e instanceof Error ? e.message : 'Error de envío.' };
   }
 }
+
+/** Resumen diario de alertas al equipo (Fase 4). Solo lo invoca la ruta cron
+ *  protegida /api/cron/alertas-resumen; no se activa solo. */
+export async function sendAlertsDigest(t: { to: string; subject: string; text: string; eventKey: string }) {
+  const apiKey = process.env.RESEND_API_KEY;
+  const from = process.env.EMAIL_FROM;
+  if (!apiKey || !from) return { status: 'skipped' as const, reason: 'Faltan RESEND_API_KEY y/o EMAIL_FROM en contabflow-admin.' };
+  if (!t.to.includes('@')) return { status: 'skipped' as const, reason: 'Destino de alertas no válido.' };
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': `alertas-resumen-${t.eventKey}` },
+      body: JSON.stringify({
+        from, to: [t.to],
+        subject: t.subject,
+        html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#0f172a;max-width:560px"><pre style="font-family:Arial,sans-serif;white-space:pre-wrap;margin:0">${escapeHtml(t.text)}</pre></div>`,
+        text: t.text,
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const body = (await res.json().catch(() => null)) as { id?: string } | null;
+    if (!res.ok || !body?.id) return { status: 'error' as const, reason: `Resend respondió ${res.status}.` };
+    return { status: 'sent' as const, id: body.id };
+  } catch (e) {
+    return { status: 'error' as const, reason: e instanceof Error ? e.message : 'Error de envío.' };
+  }
+}
