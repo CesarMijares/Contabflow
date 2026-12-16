@@ -20,7 +20,7 @@ export type InternalPermission = (typeof INTERNAL_PERMISSIONS)[number];
 
 const MATRIX: Record<InternalRole, readonly InternalPermission[]> = {
   superadmin: INTERNAL_PERMISSIONS,
-  soporte: ['panel:view', 'empresas:view', 'soporte:view', 'soporte:reply', 'sri:view'],
+  soporte: ['panel:view', 'empresas:view', 'soporte:view', 'soporte:reply', 'sri:view', 'impersonacion:use'],
   operaciones: [
     'panel:view',
     'empresas:view',
@@ -30,6 +30,7 @@ const MATRIX: Record<InternalRole, readonly InternalPermission[]> = {
     'legal:manage',
     'sri:view',
     'sri:retry',
+    'impersonacion:use',
     'auditoria:view',
   ],
   lectura: ['panel:view', 'empresas:view', 'soporte:view', 'billing:view', 'legal:view', 'sri:view', 'auditoria:view'],

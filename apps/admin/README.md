@@ -134,3 +134,29 @@ no se ejecuta en pasarela ni se finge ejecutado. Variables nuevas: ninguna.
 - Aceptación en línea con enlace personal (token hasheado, 14 días, un solo uso) en `/aceptar/<token>`; registra IP/user-agent reales. Aceptación asistida marcada como registro interno, sin IP del cliente.
 - Envío por Resend (`RESEND_API_KEY`/`EMAIL_FROM`); enlace base con `ADMIN_APP_URL` (por defecto https://admin.iatalenthub.com).
 - Firma electrónica: segunda vuelta, no incluida en v1.
+
+## Fase 3 — Operación SRI e impersonación solo lectura
+
+- `/sri`: empresas con comprobantes rechazados/pendientes/error (colecciones reales
+  `companies/{id}/{facturas,notasCredito,notasDebito,retenciones,guiasRemision,
+  liquidacionesCompra}`, campo `estadoSRI`), certificados por vencer/vencidos/sin
+  verificar/sin certificado (`companies/{id}/config/perfil_firma`), errores
+  recurrentes (3+), filtros y búsqueda. Detalle por empresa en `/sri/[companyId]`.
+- Acciones puntuales con motivo obligatorio ≥8 y bitácora (`internal_audit_logs` +
+  auditoría de la empresa), permiso `sri:retry` (operaciones y superadmin; soporte y
+  lectura solo `sri:view`):
+  - **Reintentar envío** (solo estados transitorios): adelanta `nextAttemptAt` en
+    `sri_retry_queue` para que el cron de la app principal reenvíe el mismo XML
+    firmado. No se firma ni se envía desde la app interna.
+  - **Solicitar revisión** (rechazados/errores): registra la solicitud en
+    `internal_sri_requests`, avisa a la empresa y deja bitácora. No modifica el
+    comprobante ni simula una corrección.
+- **Impersonación solo lectura** (decisión 2026-12-16): desde la ficha de empresa,
+  «Ver como soporte» con motivo obligatorio abre una vista de solo lectura dentro de
+  la app interna por 30 minutos, con franja visible y bitácora de inicio/fin
+  (`internal_impersonation_sessions`). Nunca crea sesión del cliente en la app
+  principal ni permite escritura libre; las correcciones van como acciones
+  puntuales con motivo. Permiso `impersonacion:use` (superadmin, operaciones y
+  soporte; lectura no).
+- Lecturas acotadas: 300 empresas, 500 comprobantes por tipo (collectionGroup),
+  200 por tipo en el detalle. Variables nuevas: ninguna.
