@@ -18,7 +18,7 @@ mismo: la bandeja avisa desde noviembre si faltan.
 **Canales:** ticket en la app (`/soporte`), WhatsApp (enlace wa.me, sin API de Meta), correo y la página de estado.
 Quien no puede entrar llega a `/contacto` desde «¿No puedes entrar?» en el inicio de sesión.
 
-**Reglas de la bandeja (`/admin/soporte`, solo administradores de la plataforma):**
+**Reglas de la bandeja (`https://admin.iatalenthub.com/soporte`, solo equipo interno con rol y MFA):**
 1. La prioridad la propone el cliente con tres preguntas; confírmala o cámbiala al revisar. El plazo se recalcula
    desde la hora en que llegó el caso.
 2. Solo una respuesta escrita al cliente cuenta como primera respuesta. El borrador con IA no la cuenta.
