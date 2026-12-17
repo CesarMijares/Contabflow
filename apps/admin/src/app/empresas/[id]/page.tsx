@@ -6,6 +6,8 @@ import { getCompanyLegal } from '@/lib/legal-data';
 import { contractStatusLabel } from '@/lib/legal';
 import { money } from '@/lib/fase2';
 import { companyRoleLabel, formatDate, planLabel, priorityLabel, statusLabel, subscriptionLabel } from '@/lib/fase1';
+import { can } from '@/lib/access';
+import { ImpersonateForm } from './impersonate-form';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,8 +38,15 @@ export default async function EmpresaPage({ params }: { params: Promise<{ id: st
             <div><dt>Alta</dt><dd>{formatDate(c.createdAt)}</dd></div>
             <div><dt>Última actualización</dt><dd>{formatDate(c.updatedAt)}</dd></div>
           </dl>
-          <p className="muted small">Estado SRI llega en la fase de Operación SRI. Billing ya está activo: gestiona plan, cortesías y reembolsos desde el módulo Billing.</p>
+          <p className="muted small">Operación SRI y Billing están activos en sus módulos.</p>
         </div>
+        <h2 className="section-title">Vista de soporte (solo lectura)</h2>
+        {can(actor.role, 'impersonacion:use') ? <>
+          <p className="muted">Ver los datos clave de la empresa como soporte, sin poder editar nada como el cliente. Sesión de 30 minutos, con motivo y bitácora.</p>
+          <ImpersonateForm companyId={c.id} />
+        </> : <p className="muted">Tu rol no puede usar la vista de soporte.</p>}
+        <h2 className="section-title">Operación SRI</h2>
+        <p><a href={`/sri/${c.id}`}>Ver comprobantes con problema, certificado y acciones SRI →</a></p>
         <h2 className="section-title">Billing</h2>
         <p><a href={`/billing/${c.id}`}>Gestionar plan, extensión, cortesía o reembolso →</a></p>
         <div className="timeline">{billing.map((h) => (

@@ -150,3 +150,11 @@ textarea:focus,select:focus{border-color:var(--primary);box-shadow:0 0 0 3px hsl
   .contract-sheet{border:0;padding:0;margin:0}
   body{background:#fff}
 }
+
+/* Fase 3: Operación SRI e impersonación solo lectura */
+.pill.sri-rechazado,.pill.sri-error,.pill.cert-vencido{background:hsl(0 84% 60% / .12);color:hsl(0 70% 40%);border-color:hsl(0 84% 60% / .35)}
+.pill.sri-pendiente,.pill.cert-por_vencer,.pill.cert-sin_verificar{background:hsl(45 93% 47% / .16);color:hsl(40 90% 30%)}
+.pill.sri-autorizado,.pill.cert-vigente{background:hsl(160 84% 39% / .12);color:hsl(160 84% 28%)}
+.pill.sri-otro,.pill.sri-sin_enviar,.pill.sri-no_aplica,.pill.cert-sin_certificado{background:hsl(219 81% 52% / .1);color:var(--primary-dark)}
+.sri-actions{display:grid;gap:8px;min-width:240px}
+.impersonation-banner{background:hsl(45 93% 47% / .14);border:1px solid hsl(45 93% 47% / .55);color:hsl(40 90% 24%);padding:14px 16px;border-radius:calc(var(--radius) + 3px);margin:18px 0;line-height:1.55}
