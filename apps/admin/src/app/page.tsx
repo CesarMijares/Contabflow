@@ -1,24 +1,35 @@
 import { AppShell } from './app-shell';
 import { requireActor } from './require-actor';
-import { panelStats } from '@/lib/billing-data';
-import { legalCounts } from '@/lib/legal-data';
-import { sriCounts } from '@/lib/sri-data';
+import { collectAlerts } from '@/lib/alerts-data';
+import { ALERT_SEVERITY_LABEL } from '@/lib/fase4';
 import { daysUntil, money, PLAN_PRICES } from '@/lib/fase2';
 import { formatDate, planLabel } from '@/lib/fase1';
 
 export const dynamic = 'force-dynamic';
 export default async function HomePage() {
   const { actor } = await requireActor('panel:view');
-  let s: Awaited<ReturnType<typeof panelStats>> | null = null;
-  let error = '';
-  try { s = await panelStats(); } catch { error = 'No se pudieron cargar las métricas en este momento.'; }
-  const legal = await legalCounts().catch(() => null);
-  const sri = await sriCounts().catch(() => null);
+  const collected = await collectAlerts().catch(() => null);
+  const s = collected?.stats ?? null;
+  const legal = collected?.legal ?? null;
+  const sri = collected?.sri ?? null;
+  const alerts = collected?.alerts ?? [];
+  const error = s ? '' : 'No se pudieron cargar las métricas en este momento.';
   const maxPlan = s ? Math.max(1, ...Object.values(s.byPlan)) : 1;
   return (
     <AppShell actor={actor} active="/" crumb="ContabFlow · Equipo / Panel general" title={`Hola, ${actor.email}`}>
-      <p className="muted">Panel del negocio, billing con motivo registrado, soporte, empresas, Legal y Operación SRI.</p>
+      <p className="muted">Panel del negocio, billing con motivo registrado, soporte, empresas, Legal, Operación SRI y auditoría encadenada.</p>
       {error ? <div className="error" role="alert">{error}</div> : null}
+      {alerts.length ? <section aria-label="Alertas activas">
+        <h2 className="section-title">Alertas activas <a className="muted small" href="/alertas">ver centro de alertas →</a></h2>
+        <div className="alert-list">
+          {alerts.slice(0, 5).map((a) => (
+            <a key={a.id} className={`alert-row sev-${a.severity}`} href={a.href}>
+              <span className={`pill sev-${a.severity}`}>{ALERT_SEVERITY_LABEL[a.severity]}</span>
+              <span className="alert-main"><strong>{a.title}</strong><span className="muted"> — {a.detail}</span></span>
+              <strong className="alert-count">{a.count}</strong>
+            </a>))}
+        </div>
+      </section> : null}
       {s ? <>
         <section className="stats" aria-label="Métricas del negocio">
           <a className="stat stat-link" href="/billing"><div className="k">MRR estimado</div><div className="v">{money(s.mrr.total)}</div><p className="muted">{s.mrr.payingCompanies} empresas pagando · sin pruebas ni cortesías</p></a>
@@ -59,6 +70,8 @@ export default async function HomePage() {
         <a className="module module-link" href="/billing"><div className="head"><div className="icon">◈</div><div className="phase">Fase 2 · Activo</div></div><h2>Billing</h2><p className="muted">Planes, extensiones, cortesías y reembolsos con motivo registrado.</p></a>
         <a className="module module-link" href="/legal"><div className="head"><div className="icon">§</div><div className="phase">Activo</div></div><h2>Legal</h2><p className="muted">Contratos con clientes, evidencia de aceptación y adendas.</p></a>
         <a className="module module-link" href="/sri"><div className="head"><div className="icon">✓</div><div className="phase">Fase 3 · Activo</div></div><h2>Operación SRI</h2><p className="muted">Rechazos, reintentos en cola, certificados e impersonación solo lectura.</p></a>
+        <a className="module module-link" href="/alertas"><div className="head"><div className="icon">⚠</div><div className="phase">Fase 4 · Activo</div></div><h2>Alertas</h2><p className="muted">SLA, cobros, contratos, SRI y accesos denegados en un solo centro.</p></a>
+        <a className="module module-link" href="/auditoria"><div className="head"><div className="icon">☰</div><div className="phase">Fase 4 · Activo</div></div><h2>Auditoría</h2><p className="muted">Bitácora con cadena de hashes y verificador de integridad.</p></a>
       </section>
     </AppShell>
   );

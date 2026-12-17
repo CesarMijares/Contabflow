@@ -10,8 +10,9 @@ const NAV = [
   { href: '/billing', label: '◈ Billing', perm: 'billing:view' },
   { href: '/legal', label: '§ Legal', perm: 'legal:view' },
   { href: '/sri', label: '✓ Operación SRI', perm: 'sri:view' },
+  { href: '/alertas', label: '⚠ Alertas', perm: 'panel:view' },
+  { href: '/auditoria', label: '☰ Auditoría', perm: 'auditoria:view' },
 ] as const;
-const SOON = [['☰ Auditoría', 'Fase 4']] as const;
 
 export function AppShell({ actor, active, crumb, title, children }: { actor: InternalActor; active: string; crumb: string; title: string; children: ReactNode }) {
   return (
@@ -26,8 +27,6 @@ export function AppShell({ actor, active, crumb, title, children }: { actor: Int
           {NAV.filter((n) => can(actor.role, n.perm)).map((n) => (
             <a key={n.href} href={n.href} className={active === n.href ? 'active' : ''}>{n.label}</a>
           ))}
-          <div className="nav-label">Operación</div>
-          {SOON.map(([label, phase]) => <span key={label} aria-disabled="true">{label}<span className="soon">{phase}</span></span>)}
         </nav>
         <div className="sidebar-foot">
           <div className="user-chip"><div className="avatar">{actor.email.slice(0, 1).toUpperCase()}</div>

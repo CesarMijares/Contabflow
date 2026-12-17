@@ -158,3 +158,25 @@ textarea:focus,select:focus{border-color:var(--primary);box-shadow:0 0 0 3px hsl
 .pill.sri-otro,.pill.sri-sin_enviar,.pill.sri-no_aplica,.pill.cert-sin_certificado{background:hsl(219 81% 52% / .1);color:var(--primary-dark)}
 .sri-actions{display:grid;gap:8px;min-width:240px}
 .impersonation-banner{background:hsl(45 93% 47% / .14);border:1px solid hsl(45 93% 47% / .55);color:hsl(40 90% 24%);padding:14px 16px;border-radius:calc(var(--radius) + 3px);margin:18px 0;line-height:1.55}
+
+/* Fase 4: auditoría encadenada y centro de alertas */
+.pill.chain-ok{background:hsl(160 84% 39% / .12);color:hsl(160 84% 28%)}
+.pill.chain-legado{background:var(--muted);color:var(--muted-foreground)}
+.pill.chain-alterado,.pill.chain-roto{background:hsl(0 84% 60% / .14);color:hsl(0 70% 38%);border-color:hsl(0 84% 60% / .4)}
+.pill.audit-success{background:hsl(160 84% 39% / .12);color:hsl(160 84% 28%)}
+.pill.audit-denied{background:hsl(0 84% 60% / .12);color:hsl(0 70% 40%)}
+.pill.audit-error{background:hsl(45 93% 47% / .16);color:hsl(40 90% 30%)}
+.alert-list{display:grid;gap:10px;margin:14px 0 22px}
+.alert-row{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid var(--border);border-left:4px solid var(--border);border-radius:calc(var(--radius) + 3px);padding:13px 16px;color:inherit}
+.alert-row:hover{border-color:var(--primary)}
+.alert-row.sev-critica{border-left-color:hsl(0 84% 55%)}
+.alert-row.sev-alta{border-left-color:hsl(25 95% 53%)}
+.alert-row.sev-media{border-left-color:hsl(45 93% 47%)}
+.alert-row.sev-info{border-left-color:var(--primary)}
+.pill.sev-critica{background:hsl(0 84% 60% / .14);color:hsl(0 70% 38%)}
+.pill.sev-alta{background:hsl(25 95% 53% / .16);color:hsl(25 90% 32%)}
+.pill.sev-media{background:hsl(45 93% 47% / .16);color:hsl(40 90% 30%)}
+.pill.sev-info{background:hsl(219 81% 52% / .1);color:var(--primary-dark)}
+.alert-main{flex:1}
+.alert-count{font-size:18px;color:var(--navy)}
+details summary{cursor:pointer;font-weight:600;color:var(--primary-dark)}

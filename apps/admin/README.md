@@ -160,3 +160,63 @@ no se ejecuta en pasarela ni se finge ejecutado. Variables nuevas: ninguna.
   soporte; lectura no).
 - Lecturas acotadas: 300 empresas, 500 comprobantes por tipo (collectionGroup),
   200 por tipo en el detalle. Variables nuevas: ninguna.
+
+## Fase 4 — Endurecimiento: auditoría encadenada, alertas y CI
+
+### Auditoría inmutable (`/auditoria`)
+
+- Cada registro nuevo de `internal_audit_logs` lleva `seq` consecutivo,
+  `prevHash` (hash del registro anterior) y `hash` = SHA-256 del contenido
+  canónico (arreglo JSON en orden fijo con todos los campos; ver
+  `src/lib/fase4.ts`). El primer registro encadenado apunta al hash génesis
+  (`0` × 64).
+- La escritura es **transaccional** sobre el documento cabecera
+  `internal_audit_chain/head { lastHash, lastSeq }`: dos escrituras
+  concurrentes se serializan y Firestore reintenta la que pierde, así la
+  cadena nunca se bifurca. `createdAt` se fija con la hora del servidor al
+  escribir (el hash necesita el valor exacto guardado).
+- `/auditoria` verifica la cadena al cargar: registro con contenido que no
+  coincide con su hash = **alterado**; enlace o `seq` que no continúa =
+  **cadena rota** (típico de un borrado). Los registros históricos sin hash se
+  marcan **legado sin cadena**, no como error. Filtros por actor, acción,
+  resultado, empresa/objetivo y fechas; detalle con hash, prevHash, IP y UA.
+- Permiso `auditoria:view`: superadmin, operaciones y lectura (matriz ya
+  existente; soporte no, porque la bitácora incluye acciones de billing/legal
+  y denegaciones de todo el equipo). Ver la auditoría y los intentos denegados
+  también quedan registrados (`auditoria_view` / `access_denied`).
+- Límites honestos: la vista lee hasta 1000 registros (ventana acotada; el
+  primer encadenado de la ventana se trata como ancla). La cadena prueba
+  alteración/borrado dentro de Firestore, pero quien tenga acceso total al
+  proyecto Firebase podría reescribir cadena y cabecera a la vez: para
+  evidencia externa haría falta anclar el hash cabeza fuera (p. ej. correo
+  diario con el headHash), no incluido en esta fase.
+
+### Centro de alertas (`/alertas` y panel)
+
+- Alertas calculadas al vuelo desde datos reales, sin estado guardado: SLA
+  vencidos y tickets sin respuesta, trials por vencer, cobros vencidos, pagas
+  sin contrato, contratos por vencer, comprobantes SRI rechazados/recurrentes/
+  pendientes, certificados vencidos/por vencer, accesos denegados recientes
+  (7 días) e impersonaciones activas. Severidades crítica/alta/media/info y
+  enlace al módulo. Si una fuente no responde, se avisa y sus alertas faltan.
+- **Resumen diario por correo (sin activar):** ruta protegida
+  `GET /api/cron/alertas-resumen`. Sin `CRON_SECRET` responde 503 y no envía
+  nada. Para activarla: 1) cargar `CRON_SECRET` (valor aleatorio largo) y
+  opcionalmente `ALERTS_EMAIL` (defecto `soporte@iatalenthub.com`) en Vercel
+  `contabflow-admin`; 2) programar Vercel Cron en ese proyecto, p. ej. en
+  `apps/admin/vercel.json`: `{ "crons": [{ "path": "/api/cron/alertas-resumen",
+  "schedule": "0 13 * * *" }] }` (13:00 UTC = 08:00 Ecuador). Vercel envía
+  `Authorization: Bearer <CRON_SECRET>` automáticamente. Requiere
+  `RESEND_API_KEY`/`EMAIL_FROM` ya configurados. No se activó en esta fase.
+
+### CI (`.github/workflows/admin-ci.yml`)
+
+- En PRs que toquen `apps/admin/**` (y push a ramas `feat/app-interna-*`):
+  `npm install`, `npm test`, `npm run typecheck` y `npm run build`, sin
+  secretos (el build usa valores ficticios de Firebase).
+- Los tests cubren la matriz completa de permisos por rol, motivo obligatorio
+  en acciones sensibles (Billing/Legal/SRI), impersonación solo lectura y
+  expiración, aislamiento entre empresas en la lógica pura y la cadena de
+  auditoría (íntegra, alterada, rota por borrado, legado).
+- No hay `package-lock.json` en `apps/admin`, por eso CI usa `npm install` y
+  no `npm ci`; generar y versionar el lockfile queda como mejora pendiente.
