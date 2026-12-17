@@ -11,6 +11,7 @@
     "grant-role": "node scripts/grant-internal-role.mjs"
   },
   "dependencies": {
+    "@vercel/blob": "^2.3.3",
     "firebase": "^11.10.0",
     "firebase-admin": "^13.6.0",
     "next": "15.5.29",

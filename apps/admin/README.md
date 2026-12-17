@@ -220,3 +220,34 @@ no se ejecuta en pasarela ni se finge ejecutado. Variables nuevas: ninguna.
   auditoría (íntegra, alterada, rota por borrado, legado).
 - No hay `package-lock.json` en `apps/admin`, por eso CI usa `npm install` y
   no `npm ci`; generar y versionar el lockfile queda como mejora pendiente.
+
+### Uso (`/uso`) y Cuentas canceladas (`/cuentas-canceladas`)
+
+- Migrados desde `/admin/uso` y `/admin/cuentas-canceladas` de la app de
+  clientes (retirados en el PR #83). La lógica pura se copió tal cual
+  (`src/lib/uso.ts` desde `src/lib/usage.ts`; `src/lib/cuentas.ts` desde
+  `src/lib/account-deletion.ts`) y la lectura/ejecución se adaptó a los
+  patrones de esta app (sesión interna, permisos por rol, bitácora
+  encadenada). El registro de uso sigue en la app principal.
+- **Uso:** KPIs (activas 7 días, tiempo al primer valor, en riesgo/dormidas,
+  prueba → pago), embudo de activación, retención por cohorte y salud por
+  empresa con enlace a la ficha 360°; filtros de periodo (7/30/90),
+  segmento, salud y búsqueda; CSV en `/api/uso?formato=csv` (mismo formato
+  que el panel viejo). Permiso `uso:view`: los cuatro roles (soporte lo usa
+  para atender empresas en riesgo).
+- **Cuentas canceladas:** lista con vencimiento, plazo de exportación
+  (30 días) y fecha límite de borrado (90 días), vista previa de qué se
+  borra (documentos, archivos, tickets, accesos) y borradas recientes.
+  Borrado solo con `cuentas:manage` (operaciones y superadmin; lectura solo
+  ve, soporte no entra), motivo obligatorio ≥8 y confirmación escribiendo el
+  RUC, igual que el panel viejo; queda en `internal_audit_logs`
+  (`cuentas_delete`) además del registro mínimo `account_deletions`. Se
+  conserva lo que la ley exige guardar como proveedor (billing_*), como
+  antes. No hay restauración: el borrado es definitivo, como en el panel
+  viejo.
+- **Variables nuevas en `contabflow-admin`:** `BLOB_READ_WRITE_TOKEN` y
+  `PLATFORM_BILLING_COMPANY_ID` (mismos valores que la app principal). Sin
+  token de Blob la vista previa avisa y el borrado se niega (503) antes de
+  tocar nada.
+- Redirects en la raíz: `/admin/uso` → `/uso` y
+  `/admin/cuentas-canceladas` → `/cuentas-canceladas` del subdominio interno.

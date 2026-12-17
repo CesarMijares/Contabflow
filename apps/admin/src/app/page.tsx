@@ -71,6 +71,8 @@ export default async function HomePage() {
         <a className="module module-link" href="/legal"><div className="head"><div className="icon">§</div><div className="phase">Activo</div></div><h2>Legal</h2><p className="muted">Contratos con clientes, evidencia de aceptación y adendas.</p></a>
         <a className="module module-link" href="/sri"><div className="head"><div className="icon">✓</div><div className="phase">Fase 3 · Activo</div></div><h2>Operación SRI</h2><p className="muted">Rechazos, reintentos en cola, certificados e impersonación solo lectura.</p></a>
         <a className="module module-link" href="/alertas"><div className="head"><div className="icon">⚠</div><div className="phase">Fase 4 · Activo</div></div><h2>Alertas</h2><p className="muted">SLA, cobros, contratos, SRI y accesos denegados en un solo centro.</p></a>
+        <a className="module module-link" href="/uso"><div className="head"><div className="icon">◔</div><div className="phase">Activo</div></div><h2>Uso</h2><p className="muted">Activación, salud y retención de las empresas, con CSV.</p></a>
+        <a className="module module-link" href="/cuentas-canceladas"><div className="head"><div className="icon">✕</div><div className="phase">Activo</div></div><h2>Cuentas canceladas</h2><p className="muted">Borrado de datos al vencerse el plazo, con motivo y confirmación.</p></a>
         <a className="module module-link" href="/auditoria"><div className="head"><div className="icon">☰</div><div className="phase">Fase 4 · Activo</div></div><h2>Auditoría</h2><p className="muted">Bitácora con cadena de hashes y verificador de integridad.</p></a>
       </section>
     </AppShell>
