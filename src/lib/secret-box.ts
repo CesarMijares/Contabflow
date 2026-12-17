@@ -13,6 +13,18 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
  */
 
 const PREFIX = 'enc:v1:';
+
+/**
+ * El dato existe pero no se puede descifrar con la clave actual: FIRMA_ENCRYPTION_KEY cambió desde
+ * que se guardó (o la app interna usa otra). El mensaje no expone detalles de Node ni de la clave.
+ */
+export class EncryptionKeyMismatchError extends Error {
+  readonly code = 'ENCRYPTION_KEY_MISMATCH';
+  constructor() {
+    super('No se pudo leer un dato cifrado: la clave de cifrado del servidor no coincide con la que se usó al guardarlo.');
+    this.name = 'EncryptionKeyMismatchError';
+  }
+}
 const KEY_ENV = 'FIRMA_ENCRYPTION_KEY';
 
 function getKey(): Buffer {
@@ -52,8 +64,11 @@ export function decryptSecret(stored: string): string {
   }
   const decipher = createDecipheriv('aes-256-gcm', getKey(), Buffer.from(ivPart, 'base64url'));
   decipher.setAuthTag(Buffer.from(tagPart, 'base64url'));
-  return Buffer.concat([
-    decipher.update(Buffer.from(dataPart, 'base64url')),
-    decipher.final(),
-  ]).toString('utf8');
+  try {
+    return Buffer.concat([decipher.update(Buffer.from(dataPart, 'base64url')), decipher.final()]).toString('utf8');
+  } catch {
+    // AES-GCM: la etiqueta de autenticación no cuadra → clave distinta (o dato alterado).
+    console.error('[clave-cifrado] FIRMA_ENCRYPTION_KEY no coincide con la usada para cifrar este dato.');
+    throw new EncryptionKeyMismatchError();
+  }
 }

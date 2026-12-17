@@ -51,6 +51,14 @@ export function hashRecoveryCode(code: string) {
   return createHash('sha256').update(String(code).toUpperCase().replace(/[^A-Z0-9]/g, '')).digest('hex');
 }
 
+/** La clave FIRMA_ENCRYPTION_KEY de esta app no es la que usó ContabFlow para cifrar. */
+export class MfaKeyMismatchError extends Error {
+  constructor() {
+    super('La clave de cifrado de la app interna no coincide con la de ContabFlow.');
+    this.name = 'MfaKeyMismatchError';
+  }
+}
+
 export function decryptMfaSecret(stored: string) {
   const prefix = 'enc:v1:';
   if (!stored.startsWith(prefix)) throw new Error('El secreto MFA no tiene el formato esperado.');
@@ -62,5 +70,10 @@ export function decryptMfaSecret(stored: string) {
   if (key.length !== 32) throw new Error('FIRMA_ENCRYPTION_KEY debe ser de 32 bytes en base64.');
   const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivPart, 'base64url'));
   decipher.setAuthTag(Buffer.from(tagPart, 'base64url'));
-  return Buffer.concat([decipher.update(Buffer.from(dataPart, 'base64url')), decipher.final()]).toString('utf8');
+  try {
+    return Buffer.concat([decipher.update(Buffer.from(dataPart, 'base64url')), decipher.final()]).toString('utf8');
+  } catch {
+    console.error('[clave-cifrado] FIRMA_ENCRYPTION_KEY de la app interna no coincide con la de ContabFlow.');
+    throw new MfaKeyMismatchError();
+  }
 }

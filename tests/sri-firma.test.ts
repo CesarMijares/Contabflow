@@ -488,3 +488,24 @@ describe('XML autorizado y RIDE', () => {
     assert.equal(v[25], 100); // cambio a B para el dígito impar final
   });
 });
+
+it('clave de cifrado distinta: error tipado y mensaje sin detalles de Node', async () => {
+  const { encryptSecret, decryptSecret, EncryptionKeyMismatchError } = await import('../src/lib/secret-box');
+  const { safeErrorMessage } = await import('../src/lib/http-error');
+  const previa = process.env.FIRMA_ENCRYPTION_KEY;
+  const { randomBytes } = await import('node:crypto');
+  process.env.FIRMA_ENCRYPTION_KEY = randomBytes(32).toString('base64');
+  const cifrado = encryptSecret('secreto');
+  process.env.FIRMA_ENCRYPTION_KEY = randomBytes(32).toString('base64');
+  const err = (() => {
+    try {
+      decryptSecret(cifrado);
+    } catch (e) {
+      return e;
+    }
+  })();
+  assert.ok(err instanceof EncryptionKeyMismatchError);
+  assert.doesNotMatch(String((err as Error).message), /Unsupported state|unable to authenticate/i);
+  assert.match(safeErrorMessage(new Error('Unsupported state or unable to authenticate data'), 'Falló.'), /^Falló\. \(ref\. /);
+  process.env.FIRMA_ENCRYPTION_KEY = previa;
+});
