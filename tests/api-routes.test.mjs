@@ -653,7 +653,7 @@ describe('critical accounting API contracts', () => {
 
   it('keeps manual, Stripe and Datafast billing aligned on the same plan fields', () => {
     const billingAdmin = readFileSync('src/lib/billing-admin.ts', 'utf8');
-    const adminBilling = readFileSync('src/app/api/admin/billing/route.ts', 'utf8');
+    // El billing manual del equipo vive en la app interna (apps/admin), no en la app de clientes.
     const stripeWebhook = readFileSync('src/app/api/stripe/webhook/route.ts', 'utf8');
     const datafastStatus = readFileSync('src/app/api/billing/datafast/status/route.ts', 'utf8');
     const datafastDiagnostics = readFileSync('src/lib/datafast.ts', 'utf8');
@@ -667,8 +667,6 @@ describe('critical accounting API contracts', () => {
     assert.match(billingAdmin, /where\('ownerId', '==', userId\)/);
     assert.match(billingAdmin, /targetCompanyId/);
 
-    assert.match(adminBilling, /applyBillingPlanToUserAndCompanies/);
-    assert.match(adminBilling, /billingSource: 'manual'/);
     assert.match(stripeWebhook, /applyBillingPlanToUserAndCompanies/);
     assert.match(stripeWebhook, /billingSource: 'stripe'/);
     assert.match(datafastStatus, /applyBillingPlanToUserAndCompanies/);

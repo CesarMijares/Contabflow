@@ -135,6 +135,8 @@ export function cleanAttachments(value: unknown, companyId: string): { pathname:
 }
 
 const appUrl = () => String(process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://contabflow.vercel.app').replace(/\/$/, '');
+/** App interna del equipo: la bandeja de soporte ya no vive en /admin de esta app. */
+const internalAppUrl = () => String(process.env.ADMIN_APP_URL || 'https://admin.iatalenthub.com').replace(/\/$/, '');
 /** Bandeja de soporte (puede ser distinta del correo público). */
 const supportInbox = () => String(process.env.SUPPORT_NOTIFY_EMAIL || supportContact().email).trim();
 
@@ -161,7 +163,7 @@ export async function notifySupportNewTicket(t: {
     `<p><b>Nuevo ticket ${escapeHtml(prioridad.toLowerCase())}</b> (${escapeHtml(t.channel)}). Primera respuesta antes de <b>${escapeHtml(vence)}</b>.</p>
      <p>Empresa: ${escapeHtml(t.companyName)}<br>Módulo: ${escapeHtml(t.moduleLabel)}<br>Usuario: ${escapeHtml(t.reporterEmail || '—')}</p>
      <p>«${escapeHtml(t.description.slice(0, 600))}»</p>
-     <p><a href="${appUrl()}/admin/soporte">Abrir en la bandeja</a></p>`
+     <p><a href="${internalAppUrl()}/soporte">Abrir en la bandeja</a></p>`
   );
   return sendEmail({
     to: supportInbox(),
@@ -213,7 +215,7 @@ export async function remindDueSoonTickets(now: Date = new Date()) {
     await sendEmail({
       to: supportInbox(),
       subject: `[${t.number || doc.id}] ${vencido ? 'Plazo vencido' : 'Por vencer'} · ${t.companyName || ''}`.slice(0, 180),
-      html: layout(`<p>El ticket <b>${escapeHtml(t.number || doc.id)}</b> (${escapeHtml(getSupportPriorityLabel(t.priority))}) ${vencido ? 'ya venció' : `vence ${escapeHtml(formatSupportTime(due, now))}`} sin primera respuesta.</p><p><a href="${appUrl()}/admin/soporte">Abrir en la bandeja</a></p>`),
+      html: layout(`<p>El ticket <b>${escapeHtml(t.number || doc.id)}</b> (${escapeHtml(getSupportPriorityLabel(t.priority))}) ${vencido ? 'ya venció' : `vence ${escapeHtml(formatSupportTime(due, now))}`} sin primera respuesta.</p><p><a href="${internalAppUrl()}/soporte">Abrir en la bandeja</a></p>`),
       text: `El ticket ${t.number || doc.id} ${vencido ? 'venció' : 'está por vencer'} sin respuesta.`,
       idempotencyKey: `soporte-vence-${doc.id}`,
     }).catch(() => undefined);
