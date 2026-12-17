@@ -15,12 +15,15 @@ export const INTERNAL_PERMISSIONS = [
   'auditoria:view',
   'equipo:manage',
   'impersonacion:use',
+  'uso:view',
+  'cuentas:view',
+  'cuentas:manage',
 ] as const;
 export type InternalPermission = (typeof INTERNAL_PERMISSIONS)[number];
 
 const MATRIX: Record<InternalRole, readonly InternalPermission[]> = {
   superadmin: INTERNAL_PERMISSIONS,
-  soporte: ['panel:view', 'empresas:view', 'soporte:view', 'soporte:reply', 'sri:view', 'impersonacion:use'],
+  soporte: ['panel:view', 'empresas:view', 'soporte:view', 'soporte:reply', 'sri:view', 'impersonacion:use', 'uso:view'],
   operaciones: [
     'panel:view',
     'empresas:view',
@@ -32,8 +35,11 @@ const MATRIX: Record<InternalRole, readonly InternalPermission[]> = {
     'sri:retry',
     'impersonacion:use',
     'auditoria:view',
+    'uso:view',
+    'cuentas:view',
+    'cuentas:manage',
   ],
-  lectura: ['panel:view', 'empresas:view', 'soporte:view', 'billing:view', 'legal:view', 'sri:view', 'auditoria:view'],
+  lectura: ['panel:view', 'empresas:view', 'soporte:view', 'billing:view', 'legal:view', 'sri:view', 'auditoria:view', 'uso:view', 'cuentas:view'],
 };
 
 export function parseInternalRole(value: unknown): InternalRole | null {

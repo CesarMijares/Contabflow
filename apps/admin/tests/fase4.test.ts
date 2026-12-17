@@ -107,9 +107,9 @@ test('alertas ordenadas por severidad y solo con conteo positivo', () => {
 test('matriz de permisos por rol (todas las fases)', () => {
   const expected: Record<string, string[]> = {
     superadmin: [...INTERNAL_PERMISSIONS],
-    soporte: ['panel:view', 'empresas:view', 'soporte:view', 'soporte:reply', 'sri:view', 'impersonacion:use'],
-    operaciones: ['panel:view', 'empresas:view', 'billing:view', 'billing:write', 'legal:view', 'legal:manage', 'sri:view', 'sri:retry', 'impersonacion:use', 'auditoria:view'],
-    lectura: ['panel:view', 'empresas:view', 'soporte:view', 'billing:view', 'legal:view', 'sri:view', 'auditoria:view'],
+    soporte: ['panel:view', 'empresas:view', 'soporte:view', 'soporte:reply', 'sri:view', 'impersonacion:use', 'uso:view'],
+    operaciones: ['panel:view', 'empresas:view', 'billing:view', 'billing:write', 'legal:view', 'legal:manage', 'sri:view', 'sri:retry', 'impersonacion:use', 'auditoria:view', 'uso:view', 'cuentas:view', 'cuentas:manage'],
+    lectura: ['panel:view', 'empresas:view', 'soporte:view', 'billing:view', 'legal:view', 'sri:view', 'auditoria:view', 'uso:view', 'cuentas:view'],
   };
   for (const role of INTERNAL_ROLES) {
     assert.deepEqual([...permissionsForRole(role)].sort(), [...expected[role]].sort(), role);
@@ -122,6 +122,8 @@ test('matriz de permisos por rol (todas las fases)', () => {
   assert.equal(can('lectura', 'impersonacion:use'), false);
   assert.equal(can('lectura', 'billing:write'), false);
   assert.equal(can('soporte', 'sri:retry'), false);
+  assert.equal(can('soporte', 'cuentas:view'), false);
+  assert.equal(can('lectura', 'cuentas:manage'), false);
   assert.equal(can(null, 'auditoria:view'), false);
 });
 

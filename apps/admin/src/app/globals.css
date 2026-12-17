@@ -180,3 +180,12 @@ textarea:focus,select:focus{border-color:var(--primary);box-shadow:0 0 0 3px hsl
 .alert-main{flex:1}
 .alert-count{font-size:18px;color:var(--navy)}
 details summary{cursor:pointer;font-weight:600;color:var(--primary-dark)}
+
+/* Uso y Cuentas canceladas (migración desde /admin de la app de clientes) */
+.pill.salud-activa{background:hsl(160 84% 39% / .12);color:hsl(160 84% 28%)}
+.pill.salud-nueva{background:hsl(219 81% 52% / .1);color:var(--primary-dark)}
+.pill.salud-en_riesgo{background:hsl(45 93% 47% / .16);color:hsl(40 90% 30%)}
+.pill.salud-dormida{background:hsl(0 84% 60% / .12);color:hsl(0 70% 40%)}
+.cuentas-actions{display:grid;gap:8px;min-width:260px}
+.cuentas-actions label{display:grid;gap:4px}
+.cuentas-actions ul{margin:0;padding-left:18px}

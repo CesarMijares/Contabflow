@@ -58,7 +58,7 @@ const nextConfig: NextConfig = {
   /**
    * El panel interno ya no vive en la app de clientes: /admin y sus subrutas redirigen
    * de forma permanente a la app interna del equipo (admin.iatalenthub.com).
-   * Soporte y billing tienen ruta equivalente; el resto cae en el panel general.
+   * Soporte, billing, uso y cuentas canceladas tienen ruta equivalente; el resto cae en el panel general.
    */
   async redirects() {
     const internalApp = 'https://admin.iatalenthub.com';
@@ -68,6 +68,10 @@ const nextConfig: NextConfig = {
       { source: '/admin/soporte/:path*', destination: `${internalApp}/soporte`, permanent: true },
       { source: '/admin/billing', destination: `${internalApp}/billing`, permanent: true },
       { source: '/admin/billing/:path*', destination: `${internalApp}/billing`, permanent: true },
+      { source: '/admin/uso', destination: `${internalApp}/uso`, permanent: true },
+      { source: '/admin/uso/:path*', destination: `${internalApp}/uso`, permanent: true },
+      { source: '/admin/cuentas-canceladas', destination: `${internalApp}/cuentas-canceladas`, permanent: true },
+      { source: '/admin/cuentas-canceladas/:path*', destination: `${internalApp}/cuentas-canceladas`, permanent: true },
       { source: '/admin/:path*', destination: `${internalApp}/`, permanent: true },
     ];
   },

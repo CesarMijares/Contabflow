@@ -11,6 +11,8 @@ const NAV = [
   { href: '/legal', label: '§ Legal', perm: 'legal:view' },
   { href: '/sri', label: '✓ Operación SRI', perm: 'sri:view' },
   { href: '/alertas', label: '⚠ Alertas', perm: 'panel:view' },
+  { href: '/uso', label: '◔ Uso', perm: 'uso:view' },
+  { href: '/cuentas-canceladas', label: '✕ Cuentas canceladas', perm: 'cuentas:view' },
   { href: '/auditoria', label: '☰ Auditoría', perm: 'auditoria:view' },
 ] as const;
 
