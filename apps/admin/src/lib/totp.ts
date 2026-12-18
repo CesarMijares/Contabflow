@@ -64,16 +64,21 @@ export function decryptMfaSecret(stored: string) {
   if (!stored.startsWith(prefix)) throw new Error('El secreto MFA no tiene el formato esperado.');
   const [ivPart, tagPart, dataPart] = stored.slice(prefix.length).split(':');
   if (!ivPart || !tagPart || dataPart === undefined) throw new Error('El secreto MFA está incompleto.');
-  const rawKey = process.env.FIRMA_ENCRYPTION_KEY?.trim();
-  if (!rawKey) throw new Error('Falta FIRMA_ENCRYPTION_KEY en el servidor.');
-  const key = Buffer.from(rawKey, 'base64');
-  if (key.length !== 32) throw new Error('FIRMA_ENCRYPTION_KEY debe ser de 32 bytes en base64.');
-  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivPart, 'base64url'));
-  decipher.setAuthTag(Buffer.from(tagPart, 'base64url'));
-  try {
-    return Buffer.concat([decipher.update(Buffer.from(dataPart, 'base64url')), decipher.final()]).toString('utf8');
-  } catch {
-    console.error('[clave-cifrado] FIRMA_ENCRYPTION_KEY de la app interna no coincide con la de ContabFlow.');
-    throw new MfaKeyMismatchError();
+  // Misma regla que la app de clientes: clave actual y, si no sirve, FIRMA_ENCRYPTION_KEY_ANTERIOR.
+  const actual = process.env.FIRMA_ENCRYPTION_KEY?.trim();
+  if (!actual) throw new Error('Falta FIRMA_ENCRYPTION_KEY en el servidor.');
+  const anterior = process.env.FIRMA_ENCRYPTION_KEY_ANTERIOR?.trim();
+  for (const raw of anterior && anterior !== actual ? [actual, anterior] : [actual]) {
+    const key = Buffer.from(raw, 'base64');
+    if (key.length !== 32) throw new Error('FIRMA_ENCRYPTION_KEY debe ser de 32 bytes en base64.');
+    try {
+      const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivPart, 'base64url'));
+      decipher.setAuthTag(Buffer.from(tagPart, 'base64url'));
+      return Buffer.concat([decipher.update(Buffer.from(dataPart, 'base64url')), decipher.final()]).toString('utf8');
+    } catch {
+      // probar la siguiente clave
+    }
   }
+  console.error('[clave-cifrado] Ninguna clave de la app interna descifra el secreto (FIRMA_ENCRYPTION_KEY / _ANTERIOR).');
+  throw new MfaKeyMismatchError();
 }

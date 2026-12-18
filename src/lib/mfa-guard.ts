@@ -1,7 +1,7 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { isAdminPanelUser } from '@/lib/admin-access';
-import { decryptSecret, encryptSecret, EncryptionKeyMismatchError } from '@/lib/secret-box';
+import { encryptSecret, EncryptionKeyMismatchError, readSecret } from '@/lib/secret-box';
 import { supportContact } from '@/lib/support';
 import { HttpError } from '@/lib/http-error';
 import { generateRecoveryCodes, hashRecoveryCode, verifyTotp } from '@/lib/totp';
@@ -170,8 +170,12 @@ export const MFA_SECRET_UNREADABLE = 'MFA_SECRET_UNREADABLE';
 
 /** Descifra el secreto TOTP; si la clave del servidor cambió, responde con un mensaje claro (no el de Node). */
 function readTotpSecret(stored: string) {
+  return readTotpSecretDetailed(stored).plain;
+}
+
+function readTotpSecretDetailed(stored: string) {
   try {
-    return decryptSecret(stored);
+    return readSecret(stored);
   } catch (error) {
     if (error instanceof EncryptionKeyMismatchError) {
       throw new HttpError(
@@ -198,9 +202,11 @@ export async function verifySecondFactor(uid: string, code: string) {
     if (!doc.enabled || !doc.secret) throw new HttpError('La verificación en dos pasos no está activa.', 400, 'MFA_NOT_ENABLED');
     const clean = String(code || '').trim();
     if (/^\d{6}$/.test(clean.replace(/\s/g, ''))) {
-      const check = verifyTotp(readTotpSecret(doc.secret), clean, Number(doc.lastUsedStep ?? -1));
+      const leido = readTotpSecretDetailed(doc.secret);
+      const check = verifyTotp(leido.plain, clean, Number(doc.lastUsedStep ?? -1));
       if (!check.ok) throw new HttpError('Código incorrecto o ya usado.', 400, 'MFA_BAD_CODE');
-      tx.set(ref, { lastUsedStep: check.step }, { merge: true });
+      // Si se leyó con la clave anterior, se guarda de nuevo con la actual (migración al entrar).
+      tx.set(ref, { lastUsedStep: check.step, ...(leido.usedPrevious ? { secret: encryptSecret(leido.plain) } : {}) }, { merge: true });
       return { method: 'totp' as const, recoveryLeft: (doc.recoveryHashes || []).length };
     }
     const hash = hashRecoveryCode(clean);

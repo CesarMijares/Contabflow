@@ -105,3 +105,25 @@ test('health en rojo solo si la clave no coincide, o si falta en producción', (
   assert.equal(isUnhealthy('no_verificado', 'production'), false);
   assert.equal(isUnhealthy('registrada', 'production'), false);
 });
+
+test('claves mezcladas: con FIRMA_ENCRYPTION_KEY_ANTERIOR entra y el secreto se migra a la clave actual', async () => {
+  // El secreto de A está cifrado con CLAVE_ORIGINAL. Producción pasa a CLAVE_NUEVA y deja la original como anterior.
+  process.env.FIRMA_ENCRYPTION_KEY = CLAVE_NUEVA;
+  process.env.FIRMA_ENCRYPTION_KEY_ANTERIOR = CLAVE_ORIGINAL;
+  const mfa = adminDb.collection('users').doc(A.owner.uid).collection('private').doc('mfa');
+  await mfa.set({ lastUsedStep: 0 }, { merge: true }); // las pruebas anteriores ya usaron los pasos vigentes
+  const antes = (await mfa.get()).data()!.secret;
+  const ses = await nuevaSesion(A.owner, 'ses-clave-anterior');
+  const r = await call('security/mfa', 'POST', { user: ses, body: { action: 'verify', code: totpAt(secreto, currentStep()) } });
+  assert.equal(r.status, 200, r.text);
+  const despues = (await adminDb.collection('users').doc(A.owner.uid).collection('private').doc('mfa').get()).data()!.secret;
+  assert.notEqual(despues, antes, 'se volvió a cifrar');
+
+  // Ya migrado: funciona aunque se quite la clave anterior.
+  delete process.env.FIRMA_ENCRYPTION_KEY_ANTERIOR;
+  await adminDb.collection('users').doc(A.owner.uid).collection('private').doc('mfa').set({ lastUsedStep: 0 }, { merge: true });
+  const ses2 = await nuevaSesion(A.owner, 'ses-clave-migrada');
+  const r2 = await call('security/mfa', 'POST', { user: ses2, body: { action: 'verify', code: totpAt(secreto, currentStep()) } });
+  assert.equal(r2.status, 200, r2.text);
+  process.env.FIRMA_ENCRYPTION_KEY = CLAVE_ORIGINAL;
+});
