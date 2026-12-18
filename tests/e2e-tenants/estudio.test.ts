@@ -54,7 +54,12 @@ test('estado de A: conteos, 104 generado y 103 pagado del mes anterior', async (
   assert.ok(a.pendientes.includes('1 factura sin autorizar'));
   assert.ok(a.pendientes.includes('1 compra del SRI por importar'));
   assert.equal(a.firma.tone, 'ok');
-  assert.ok(r.json.agenda.some((x: any) => x.empresaId === A.companyId));
+  // La agenda cubre los próximos 30 días desde hoy: según la fecha puede no tener vencimientos de A.
+  // Se comprueba que solo traiga empresas del contador y en orden de fecha (buildAgenda se prueba con fecha fija).
+  const ids = new Set(r.json.empresas.map((e: any) => e.id));
+  assert.ok(r.json.agenda.every((x: any) => ids.has(x.empresaId)));
+  const fechas = r.json.agenda.map((x: any) => x.fecha);
+  assert.deepEqual(fechas, [...fechas].sort());
 });
 
 test('plan vencido: B aparece sin datos y con aviso', async () => {
