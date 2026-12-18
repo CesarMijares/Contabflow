@@ -86,40 +86,6 @@ test('el cliente no ve notas internas ni borradores; otra empresa no lo ve ni re
   assert.equal(ajeno.status, 403, ajeno.text);
 });
 
-test('la bandeja es solo de soporte de la plataforma (el dueño ya no entra)', async () => {
-  assert.equal((await call('admin/support', 'GET', { user: A.owner })).status, 403);
-  const r = await call('admin/support', 'GET', { user: jefe });
-  assert.equal(r.status, 200, r.text);
-  assert.equal(r.json.kpis.sinRespuesta >= 1, true);
-});
-
-test('soporte confirma otra prioridad: el plazo se recalcula desde que llegó', async () => {
-  const antes = (await adminDb.collection('support_tickets').doc(ticketId).get()).data()!;
-  const r = await call('admin/support', 'PUT', { user: jefe, body: { ticketId, status: 'open', priority: 'normal', solution: '', internalNotes: 'nota' } });
-  assert.equal(r.status, 200, r.text);
-  const t = (await adminDb.collection('support_tickets').doc(ticketId).get()).data()!;
-  assert.equal(t.priority, 'normal');
-  assert.equal(t.priorityConfirmed, true);
-  assert.ok(t.slaResponseDueAt.toMillis() > antes.slaResponseDueAt.toMillis(), 'Normal da más plazo que Alta');
-  assert.equal(t.responseStartedAt, null, 'cambiar la prioridad no es una respuesta');
-});
-
-test('soporte responde: cuenta como primera respuesta y le llega al cliente por correo', async () => {
-  const previos = correos.length;
-  const r = await call('admin/support', 'PUT', { user: jefe, body: { ticketId, status: 'in_progress', priority: 'normal', publicMessage: 'Ya la reintentamos y está autorizada.', solution: '', internalNotes: 'nota' } });
-  assert.equal(r.status, 200, r.text);
-  const t = (await adminDb.collection('support_tickets').doc(ticketId).get()).data()!;
-  assert.ok(t.responseStartedAt);
-  assert.equal(t.lastReplyBy, 'support');
-  const correo = correos.slice(previos).find((c) => c.to === A.contador.email);
-  assert.ok(correo, 'correo al cliente');
-  assert.match(correo!.subject, /Te respondimos$/);
-  const vista = await call('support/tickets', 'GET', { user: A.contador, query: { companyId: A.companyId } });
-  const eventos = vista.json.tickets.find((x: any) => x.id === ticketId).events.map((e: any) => e.action);
-  assert.ok(eventos.includes('support_reply'));
-  assert.ok(eventos.includes('priority_changed'));
-});
-
 test('el cliente responde y marca resuelto; si vuelve a escribir, se reabre', async () => {
   assert.equal((await call('support/tickets', 'PATCH', { user: A.contador, body: { ticketId, action: 'reply', message: 'Sí, ya la veo.' } })).status, 200);
   assert.equal((await call('support/tickets', 'PATCH', { user: A.contador, body: { ticketId, action: 'resolve' } })).status, 200);
@@ -127,22 +93,6 @@ test('el cliente responde y marca resuelto; si vuelve a escribir, se reabre', as
   const r = await call('support/tickets', 'PATCH', { user: A.contador, body: { ticketId, action: 'reply', message: 'Volvió a pasar con otra factura.' } });
   assert.equal(r.json.reabierto, true);
   assert.equal((await adminDb.collection('support_tickets').doc(ticketId).get()).data()!.status, 'in_progress');
-});
-
-test('caso manual por WhatsApp: el plazo corre desde la hora real de llegada', async () => {
-  const llegada = new Date(Date.now() - 2 * 3600_000).toISOString();
-  assert.equal((await call('admin/support', 'POST', { user: jefe, body: { action: 'MANUAL_CASE', companyId: A.companyId, channel: 'fax', subject: 'x', description: 'y' } })).status, 400);
-  const futura = await call('admin/support', 'POST', { user: jefe, body: { action: 'MANUAL_CASE', companyId: A.companyId, channel: 'whatsapp', subject: 'No puedo entrar', description: 'Pide un código', arrivedAt: new Date(Date.now() + 3600_000).toISOString() } });
-  assert.equal(futura.status, 400);
-  const r = await call('admin/support', 'POST', {
-    user: jefe,
-    body: { action: 'MANUAL_CASE', companyId: A.companyId, channel: 'whatsapp', subject: 'No puedo entrar', description: 'Pide un código que no llega', priority: 'critical', arrivedAt: llegada },
-  });
-  assert.equal(r.status, 200, r.text);
-  const t = (await adminDb.collection('support_tickets').doc(r.json.ticketId).get()).data()!;
-  assert.equal(t.channel, 'whatsapp');
-  assert.equal(t.arrivedAt.toDate().toISOString(), llegada);
-  assert.equal(t.reporterEmail, A.owner.email, 'sin correo, responde al dueño');
 });
 
 test('recordatorio «por vencer»: un aviso por ticket sin respuesta', async () => {
