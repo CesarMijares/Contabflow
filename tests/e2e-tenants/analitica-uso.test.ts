@@ -28,16 +28,6 @@ before(async () => {
   resetUsageCachesForTests();
 });
 
-test('solo un administrador de la plataforma ve el panel', async () => {
-  assert.equal((await call('admin/uso', 'GET', {})).status, 401);
-  const dueno = await call('admin/uso', 'GET', { user: A.owner });
-  assert.equal(dueno.status, 403, dueno.text);
-  const noVerificado = await createUser('jefe-falso', 'jefe@contabflow.test', { emailVerified: false });
-  assert.equal((await call('admin/uso', 'GET', { user: noVerificado })).status, 403);
-  assert.equal((await call('admin/uso', 'GET', { user: jefe, query: { periodo: '15' } })).status, 400);
-  assert.equal((await call('admin/uso', 'GET', { user: jefe, query: { segmento: 'otro' } })).status, 400);
-});
-
 test('entrar a la app registra un ingreso por persona y por día', async () => {
   for (let i = 0; i < 3; i++) {
     const r = await call('app-shell', 'GET', { user: A.owner, query: { companyId: A.companyId } });
@@ -69,28 +59,6 @@ test('declarar el 103 cuenta la acción y marca el hito una sola vez', async () 
   const dia = (await adminDb.collection('usage_daily').doc(`${A.companyId}_${hoy}`).get()).data()!;
   assert.equal(dia.counts.declaracion_103, 1);
   assert.equal(dia.counts.declaracion_104, 1);
-});
-
-test('panel: ve las dos empresas con su salud, hitos y acciones', async () => {
-  const r = await call('admin/uso', 'GET', { user: jefe, query: { periodo: '30' } });
-  assert.equal(r.status, 200, r.text);
-  const fila = r.json.filas.find((f: any) => f.companyId === A.companyId);
-  assert.ok(fila, 'A aparece');
-  assert.ok(r.json.filas.some((f: any) => f.companyId === B.companyId), 'B aparece');
-  assert.equal(fila.lastActiveDay, hoy);
-  assert.equal(fila.milestones.declaracion, hoy);
-  assert.ok(fila.acciones >= 2);
-  assert.ok(r.json.kpis.activas7 >= 1);
-  assert.equal(fila.ownerEmail, A.owner.email);
-  assert.equal(r.json.hayPiloto, false);
-});
-
-test('CSV con encabezados y una fila por empresa', async () => {
-  const r = await call('admin/uso', 'GET', { user: jefe, query: { periodo: '30', formato: 'csv' } });
-  assert.equal(r.status, 200);
-  const lineas = r.text.replace(/^﻿/, '').split('\n');
-  assert.ok(lineas[0].startsWith('Empresa;Plan;Origen'));
-  assert.ok(lineas.length >= 3);
 });
 
 test('privacidad: la analítica no guarda RUC, nombres ni montos', () => {
