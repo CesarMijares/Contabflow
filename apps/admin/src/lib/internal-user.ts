@@ -2,7 +2,7 @@ import 'server-only';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { adminDb } from './firebase-admin';
 import { evaluateAccess, parseInternalRole, type InternalRole } from './access';
-import { decryptMfaSecret, hashRecoveryCode, verifyTotp } from './totp';
+import { decryptMfaSecret, hashRecoveryCode, MfaKeyMismatchError, verifyTotp } from './totp';
 
 export type InternalActor = {
   uid: string;
@@ -28,6 +28,8 @@ const MESSAGES: Record<string, string> = {
   MFA_ENROLL_REQUIRED: 'Activa la verificación en dos pasos en ContabFlow antes de entrar a la app interna.',
   MFA_REQUIRED: 'Ingresa el código de verificación en dos pasos.',
   MFA_BAD_CODE: 'Código incorrecto o ya usado.',
+  MFA_SECRET_UNREADABLE:
+    'No pudimos leer tu verificación en dos pasos: la clave de cifrado de este servidor no coincide con la de ContabFlow. Usa un código de recuperación y avisa al equipo técnico.',
 };
 
 async function resolveRole(decoded: DecodedIdToken) {
@@ -59,7 +61,14 @@ async function verifyAndConsumeSecondFactor(uid: string, code: string) {
     if (!doc.enabled || !doc.secret) throw new AccessError('MFA_ENROLL_REQUIRED', MESSAGES.MFA_ENROLL_REQUIRED);
     const clean = String(code || '').trim();
     if (/^\d{6}$/.test(clean.replace(/\s/g, ''))) {
-      const check = verifyTotp(decryptMfaSecret(doc.secret), clean, Number(doc.lastUsedStep ?? -1));
+      let secret: string;
+      try {
+        secret = decryptMfaSecret(doc.secret);
+      } catch (error) {
+        if (error instanceof MfaKeyMismatchError) throw new AccessError('MFA_SECRET_UNREADABLE', MESSAGES.MFA_SECRET_UNREADABLE, 503);
+        throw error;
+      }
+      const check = verifyTotp(secret, clean, Number(doc.lastUsedStep ?? -1));
       if (!check.ok) throw new AccessError('MFA_BAD_CODE', MESSAGES.MFA_BAD_CODE, 401);
       tx.set(ref, { lastUsedStep: check.step }, { merge: true });
       return;

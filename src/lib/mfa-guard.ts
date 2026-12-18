@@ -1,7 +1,8 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { isAdminPanelUser } from '@/lib/admin-access';
-import { decryptSecret, encryptSecret } from '@/lib/secret-box';
+import { encryptSecret, EncryptionKeyMismatchError, readSecret } from '@/lib/secret-box';
+import { supportContact } from '@/lib/support';
 import { HttpError } from '@/lib/http-error';
 import { generateRecoveryCodes, hashRecoveryCode, verifyTotp } from '@/lib/totp';
 
@@ -149,7 +150,7 @@ export async function startEnrollment(uid: string, secret: string) {
 export async function confirmEnrollment(uid: string, code: string, sessionId: string | null) {
   const doc = await getMfaDoc(uid);
   if (!doc.pendingSecret) throw new HttpError('Primero genera el código QR.', 400, 'MFA_NO_PENDING');
-  const secret = decryptSecret(doc.pendingSecret);
+  const secret = readTotpSecret(doc.pendingSecret);
   const check = verifyTotp(secret, code);
   if (!check.ok) throw new HttpError('El código no es válido. Revisa la hora del teléfono e intenta de nuevo.', 400, 'MFA_BAD_CODE');
   const recoveryCodes = generateRecoveryCodes();
@@ -163,6 +164,28 @@ export async function confirmEnrollment(uid: string, code: string, sessionId: st
   if (sessionId) await markSessionVerified(uid, sessionId);
   clearMfaCache(uid);
   return recoveryCodes;
+}
+
+export const MFA_SECRET_UNREADABLE = 'MFA_SECRET_UNREADABLE';
+
+/** Descifra el secreto TOTP; si la clave del servidor cambió, responde con un mensaje claro (no el de Node). */
+function readTotpSecret(stored: string) {
+  return readTotpSecretDetailed(stored).plain;
+}
+
+function readTotpSecretDetailed(stored: string) {
+  try {
+    return readSecret(stored);
+  } catch (error) {
+    if (error instanceof EncryptionKeyMismatchError) {
+      throw new HttpError(
+        `No pudimos leer tu verificación en dos pasos por un problema del servidor, no de tu código. Usa «Perdí el teléfono: usar un código de recuperación» o escribe a ${supportContact().email}.`,
+        503,
+        MFA_SECRET_UNREADABLE
+      );
+    }
+    throw error;
+  }
 }
 
 export async function markSessionVerified(uid: string, sessionId: string) {
@@ -179,9 +202,11 @@ export async function verifySecondFactor(uid: string, code: string) {
     if (!doc.enabled || !doc.secret) throw new HttpError('La verificación en dos pasos no está activa.', 400, 'MFA_NOT_ENABLED');
     const clean = String(code || '').trim();
     if (/^\d{6}$/.test(clean.replace(/\s/g, ''))) {
-      const check = verifyTotp(decryptSecret(doc.secret), clean, Number(doc.lastUsedStep ?? -1));
+      const leido = readTotpSecretDetailed(doc.secret);
+      const check = verifyTotp(leido.plain, clean, Number(doc.lastUsedStep ?? -1));
       if (!check.ok) throw new HttpError('Código incorrecto o ya usado.', 400, 'MFA_BAD_CODE');
-      tx.set(ref, { lastUsedStep: check.step }, { merge: true });
+      // Si se leyó con la clave anterior, se guarda de nuevo con la actual (migración al entrar).
+      tx.set(ref, { lastUsedStep: check.step, ...(leido.usedPrevious ? { secret: encryptSecret(leido.plain) } : {}) }, { merge: true });
       return { method: 'totp' as const, recoveryLeft: (doc.recoveryHashes || []).length };
     }
     const hash = hashRecoveryCode(clean);
