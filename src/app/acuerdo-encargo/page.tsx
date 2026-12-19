@@ -44,9 +44,19 @@ export default function DataProcessingAgreementPage() {
         <li>registrar y mostrar la información contable, tributaria, de inventario y de cartera del Cliente;</li>
         <li>emitir, firmar electrónicamente y enviar al SRI los comprobantes electrónicos del Cliente;</li>
         <li>enviar por correo esos comprobantes a los destinatarios que el Cliente indique;</li>
+        <li>calcular la nómina de los empleados del Cliente y sus roles de pago;</li>
         <li>generar los reportes, anexos y formularios tributarios que el Cliente solicite;</li>
         <li>extraer los datos de las facturas de compra que el Cliente decida cargar;</li>
-        <li>guardar respaldos y registros de auditoría que permitan restaurar y verificar la información.</li>
+        <li>guardar respaldos y registros de auditoría que permitan restaurar y verificar la información;</li>
+        <li>
+          dar soporte: el personal autorizado de ContabFlow puede consultar los datos del Cliente en
+          modo de solo lectura, con un motivo registrado, en sesiones de máximo treinta minutos y con
+          registro en la bitácora de auditoría;
+        </li>
+        <li>
+          revisar el estado de los comprobantes ante el SRI y adelantar su reenvío cuando el envío
+          falla por causas transitorias, sin modificar su contenido.
+        </li>
       </ul>
       <p>
         ContabFlow no usará estos datos para fines propios, comerciales, publicitarios ni para
@@ -81,6 +91,12 @@ export default function DataProcessingAgreementPage() {
           <strong>Usuarios que el Cliente invita:</strong> nombre, correo electrónico, rol, sesiones,
           dirección IP, dispositivo y las acciones que registran en la bitácora de auditoría.
         </li>
+        <li>
+          <strong>Empleados del Cliente:</strong> número de cédula, apellidos y nombres, cargo, fechas
+          de ingreso y salida, sueldo y demás ingresos, aportes al IESS, número de cargas familiares y
+          gastos personales proyectados por rubro, que se usan para los roles de pago, el Formulario
+          107 y el anexo RDEP.
+        </li>
       </ul>
 
       <h2>4. Datos sensibles</h2>
@@ -95,7 +111,7 @@ export default function DataProcessingAgreementPage() {
       <h2>5. Titulares de los datos</h2>
       <p>
         Los titulares son los clientes, proveedores y transportistas del Cliente que sean personas
-        naturales, y los usuarios que el Cliente invita a la plataforma.
+        naturales, los empleados del Cliente y los usuarios que el Cliente invita a la plataforma.
       </p>
 
       <h2>6. Obligaciones de ContabFlow como encargado</h2>
