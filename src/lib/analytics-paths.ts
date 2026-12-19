@@ -1,6 +1,6 @@
 /**
  * Páginas donde carga Google Analytics (ítem 58): solo las públicas. Dentro de la app no se
- * envía nada a Google; el uso de la app se mide con la analítica propia (/admin/uso).
+ * envía nada a Google; el uso de la app se mide con la analítica propia (panel Uso de la app interna).
  */
 export const PUBLIC_ANALYTICS_PATHS = [
   '/',

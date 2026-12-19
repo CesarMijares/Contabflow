@@ -1,6 +1,6 @@
 /**
  * Analítica de uso (ítem 58, prototipo p58 aprobado). Funciones puras: qué se registra,
- * los hitos de activación y los cálculos del panel /admin/uso.
+ * los hitos de activación y los cálculos del panel Uso (la app interna tiene su copia en apps/admin/src/lib/uso.ts).
  *
  * Qué se registra: el tipo de acción, la empresa y el usuario por su id interno, y el día.
  * Nunca montos, RUC, nombres de clientes o proveedores ni contenido de comprobantes.

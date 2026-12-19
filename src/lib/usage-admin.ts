@@ -96,67 +96,6 @@ function toMillis(value: unknown): number {
   return 0;
 }
 
-/** Datos del panel: empresas, sus hitos y la actividad diaria de la ventana necesaria. */
-export async function loadUsageReport(periodDays: number, segment: Segment, now: Date = new Date()) {
-  const today = hoyEcuador(now);
-  const desde = addDays(today, -(windowDays(periodDays) - 1));
-  const [companiesSnap, usageSnap, dailySnap] = await Promise.all([
-    adminDb.collection('companies').limit(2000).get(),
-    adminDb.collection(COMPANIES).limit(2000).get(),
-    adminDb.collection(DAILY).where('day', '>=', desde).limit(50000).get(),
-  ]);
-
-  const usage = new Map(usageSnap.docs.map((d) => [d.id, d.data()]));
-  const daily = new Map<string, { activeDays: Set<string>; actionsByDay: Record<string, number> }>();
-  for (const d of dailySnap.docs) {
-    const r = d.data();
-    const cid = String(r.companyId || '');
-    if (!cid) continue;
-    const entry = daily.get(cid) ?? { activeDays: new Set<string>(), actionsByDay: {} };
-    const day = String(r.day);
-    if (Array.isArray(r.activeUsers) && r.activeUsers.length) entry.activeDays.add(day);
-    const acciones = Object.values((r.counts ?? {}) as Record<string, number>).reduce((s, n) => s + (Number(n) || 0), 0);
-    if (acciones) entry.actionsByDay[day] = (entry.actionsByDay[day] ?? 0) + acciones;
-    daily.set(cid, entry);
-  }
-
-  const ownerIds = [...new Set(companiesSnap.docs.map((d) => String(d.data().ownerId || '')).filter(Boolean))];
-  const owners = new Map<string, string>();
-  for (let i = 0; i < ownerIds.length; i += 300) {
-    const refs = ownerIds.slice(i, i + 300).map((id) => adminDb.collection('users').doc(id));
-    const snaps = refs.length ? await adminDb.getAll(...refs) : [];
-    for (const s of snaps) if (s.exists) owners.set(s.id, String(s.data()?.email || ''));
-  }
-
-  const companies: CompanyUsage[] = companiesSnap.docs.map((doc) => {
-    const c = doc.data();
-    const u = usage.get(doc.id) ?? {};
-    const d = daily.get(doc.id);
-    const createdDay = toDay(c.createdAt) ?? toDay(u.milestones?.empresa) ?? today;
-    const milestones: Partial<Record<MilestoneKey, string>> = { empresa: createdDay };
-    for (const [k, v] of Object.entries((u.milestones ?? {}) as Record<string, unknown>)) {
-      const day = toDay(v);
-      if (day) milestones[k as MilestoneKey] = day;
-    }
-    const plan = String(c.plan || 'trial');
-    return {
-      companyId: doc.id,
-      nombre: String(c.name || c.legalName || 'Sin nombre'),
-      plan,
-      pagando: plan !== 'trial' && toMillis(c.planExpiresAt) > now.getTime(),
-      createdDay,
-      milestones,
-      lastActiveDay: toDay(u.lastActiveAt),
-      origin: u.origin ? String(u.origin) : null,
-      activeDays: d ? [...d.activeDays].sort() : [],
-      actionsByDay: d?.actionsByDay ?? {},
-      ownerEmail: owners.get(String(c.ownerId || '')) || null,
-    };
-  });
-
-  return buildUsageReport({ companies, today, periodDays, segment, trialDays: BILLING_PLANS.trial.validityDays });
-}
-
 /** Borra la analítica de una empresa (borrado de cuentas canceladas, ítem 63). */
 export async function deleteCompanyUsage(companyId: string) {
   for (;;) {
