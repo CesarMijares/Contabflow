@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 25
     env:
       NEXT_TELEMETRY_DISABLED: '1'
+      # RUC ficticio: así las pruebas de los seis comprobantes validan el XSD con «RUC Proveedor» (Anexo 26).
+      SRI_PROVEEDOR_RUC: '1790000000001'
     steps:
       - uses: actions/checkout@v4
 
