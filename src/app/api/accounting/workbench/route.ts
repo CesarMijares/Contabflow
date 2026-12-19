@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { parsePageParams } from '@/lib/paged-list';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -98,14 +99,28 @@ export async function GET(request: NextRequest) {
     await requireCompanyPlan(companyId, 'trial', 'Asientos', 'consultar el centro de asientos');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const [entriesSnap, accountsSnap, closedPeriodsSnap, invoicesSnap, creditNotesSnap] =
+    // Ítem 48: todos los borradores (son trabajo pendiente) y, del período elegido, los asientos
+    // contabilizados, las facturas y las notas de crédito que se cruzan entre sí.
+    const { from, to } = parsePageParams(request.nextUrl.searchParams);
+    const inPeriod = (col: FirebaseFirestore.CollectionReference, field: string) => {
+      let q: FirebaseFirestore.Query = col;
+      if (from) q = q.where(field, '>=', from);
+      if (to) q = q.where(field, '<=', to);
+      return q.get();
+    };
+    const [periodSnap, draftsSnap, accountsSnap, closedPeriodsSnap, invoicesSnap, creditNotesSnap] =
       await Promise.all([
-        companyRef.collection('journal_entries').orderBy('date', 'desc').get(),
+        inPeriod(companyRef.collection('journal_entries'), 'date'),
+        companyRef.collection('journal_entries').where('status', '==', 'DRAFT').get(),
         companyRef.collection('chart_of_accounts').orderBy('code').get(),
         companyRef.collection('closed_periods').get(),
-        companyRef.collection('facturas').orderBy('createdAt', 'desc').get(),
-        companyRef.collection('notasCredito').get(),
+        inPeriod(companyRef.collection('facturas'), 'fechaEmision'),
+        inPeriod(companyRef.collection('notasCredito'), 'fechaEmision'),
       ]);
+    const entryDocs = [...new Map([...periodSnap.docs, ...draftsSnap.docs].map((d) => [d.id, d])).values()].sort((a, b) =>
+      String(b.data().date ?? '').localeCompare(String(a.data().date ?? ''))
+    );
+    const entriesSnap = { docs: entryDocs };
 
     return NextResponse.json({
       entries: entriesSnap.docs.map(serializeEntry),

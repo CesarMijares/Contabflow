@@ -27,9 +27,12 @@ export const RATE_RULES = {
   ocrCompanyDay: { limit: 150, windowSeconds: 86400 },
   upload: { limit: 60, windowSeconds: 600 },
   support: { limit: 10, windowSeconds: 3600 },
+  supportReply: { limit: 60, windowSeconds: 3600 },
   invoiceEmail: { limit: 30, windowSeconds: 3600 },
   mfaVerify: { limit: 6, windowSeconds: 600 },
   mfaSetup: { limit: 10, windowSeconds: 3600 },
+  // Comprobantes recibidos: cada petición consulta hasta 25 claves al SRI.
+  sriReceived: { limit: 120, windowSeconds: 3600 },
 } satisfies Record<string, RateRule>;
 
 const CLEANUP_PROBABILITY = 0.02;

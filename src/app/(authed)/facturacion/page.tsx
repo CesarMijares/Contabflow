@@ -1,10 +1,10 @@
 ﻿'use client';
 
+import { useCostCenter } from '@/components/cost-center-select';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
 import Link from 'next/link';
 import { SidebarTrigger } from '@/components/ui/sidebar';
-import { Calendar } from '@/components/ui/calendar';
 import {
   Plus,
   Search,
@@ -32,7 +32,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Select,
   SelectContent,
@@ -42,17 +41,7 @@ import {
 } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
-import {
-  endOfDay,
-  endOfMonth,
-  endOfYear,
-  format,
-  isWithinInterval,
-  startOfDay,
-  startOfMonth,
-  startOfYear,
-} from 'date-fns';
-import type { DateRange } from 'react-day-picker';
+import { LoadMore, PeriodBar, listParams, periodFor, type Period } from '@/components/period-list';
 
 import {
   EMPTY_ITEM,
@@ -65,7 +54,6 @@ import {
   type Empresa,
   type Factura,
   type FacturaItem,
-  type PeriodFilter,
   type Producto,
   type SourceDocumentData,
 } from './_lib/invoice-utils';
@@ -82,9 +70,11 @@ export default function FacturacionPage() {
   const [emittingId, setEmittingId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'Todos' | Factura['estado']>('Todos');
-  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('THIS_MONTH');
-  const [customRange, setCustomRange] = useState<DateRange | undefined>();
-  const [isPeriodPopoverOpen, setIsPeriodPopoverOpen] = useState(false);
+  // Ítem 48: el período lo filtra el servidor, en páginas de 50.
+  const [period, setPeriod] = useState<Period>(() => periodFor('3m'));
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [numeroBuscado, setNumeroBuscado] = useState('');
   const [facturas, setFacturas] = useState<Factura[]>([]);
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [productos, setProductos] = useState<Producto[]>([]);
@@ -93,6 +83,7 @@ export default function FacturacionPage() {
   const [fechaEmision, setFechaEmision] = useState(hoyEcuador());
   const [formaPago, setFormaPago] = useState<PagoForm>(PAGO_INICIAL);
   const [observaciones, setObservaciones] = useState('');
+  const costCenter = useCostCenter('sales');
   const [items, setItems] = useState<FacturaItem[]>([EMPTY_ITEM()]);
   const [sourceDocumentFile, setSourceDocumentFile] = useState<File | null>(null);
 
@@ -103,7 +94,6 @@ export default function FacturacionPage() {
 
   const filteredFacturas = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
-    const now = new Date();
 
     return facturas.filter((factura) => {
       const matchesSearch =
@@ -121,52 +111,10 @@ export default function FacturacionPage() {
           .includes(term);
 
       const matchesStatus = statusFilter === 'Todos' || factura.estado === statusFilter;
-      const invoiceDate = new Date(`${factura.fechaEmision}T00:00:00`);
-      const matchesPeriod = (() => {
-        switch (periodFilter) {
-          case 'TODAY':
-            return isWithinInterval(invoiceDate, { start: startOfDay(now), end: endOfDay(now) });
-          case 'THIS_MONTH':
-            return isWithinInterval(invoiceDate, { start: startOfMonth(now), end: endOfMonth(now) });
-          case 'THIS_YEAR':
-            return isWithinInterval(invoiceDate, { start: startOfYear(now), end: endOfYear(now) });
-          case 'CUSTOM':
-            if (!customRange?.from) return true;
-            return isWithinInterval(invoiceDate, {
-              start: startOfDay(customRange.from),
-              end: endOfDay(customRange.to ?? customRange.from),
-            });
-          case 'ALL':
-          default:
-            return true;
-        }
-      })();
-
-      return matchesSearch && matchesStatus && matchesPeriod;
+      return matchesSearch && matchesStatus;
     });
-  }, [facturas, searchTerm, statusFilter, periodFilter, customRange]);
+  }, [facturas, searchTerm, statusFilter]);
 
-  const periodLabel = useMemo(() => {
-    switch (periodFilter) {
-      case 'TODAY':
-        return 'Hoy';
-      case 'THIS_MONTH':
-        return 'Este mes';
-      case 'THIS_YEAR':
-        return 'Este año';
-      case 'CUSTOM':
-        if (customRange?.from && customRange?.to) {
-          return `${format(customRange.from, 'dd/MM/yyyy')} - ${format(customRange.to, 'dd/MM/yyyy')}`;
-        }
-        if (customRange?.from) {
-          return format(customRange.from, 'dd/MM/yyyy');
-        }
-        return 'Rango personalizado';
-      case 'ALL':
-      default:
-        return 'Todos los períodos';
-    }
-  }, [periodFilter, customRange]);
 
   const totals = useMemo(() => {
     const subtotal = items.reduce((sum, item) => {
@@ -208,7 +156,7 @@ export default function FacturacionPage() {
     try {
       const token = await user.getIdToken();
       const response = await fetch(
-        `/api/facturacion/list?companyId=${encodeURIComponent(activeCompanyId)}`,
+        `/api/facturacion/list?companyId=${encodeURIComponent(activeCompanyId)}&${listParams(period, { numero: numeroBuscado })}`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
       const result = await response.json();
@@ -217,6 +165,7 @@ export default function FacturacionPage() {
       }
 
       setFacturas(result.facturas ?? []);
+      setNextCursor(result.nextCursor ?? null);
       setClientes(result.clientes ?? []);
       setProductos(result.productos ?? []);
       setEmpresa(result.empresa ?? null);
@@ -230,7 +179,27 @@ export default function FacturacionPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [activeCompanyId, toast, user]);
+  }, [activeCompanyId, toast, user, period, numeroBuscado]);
+
+  const loadMore = async () => {
+    if (!user || !activeCompanyId || !nextCursor) return;
+    setLoadingMore(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/facturacion/list?companyId=${encodeURIComponent(activeCompanyId)}&${listParams(period, { cursor: nextCursor, solo: true })}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudieron cargar más facturas.');
+      setFacturas((current) => [...current, ...(result.facturas ?? [])]);
+      setNextCursor(result.nextCursor ?? null);
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Facturas', description: error?.message });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     loadData();
@@ -241,6 +210,7 @@ export default function FacturacionPage() {
     setFechaEmision(hoyEcuador());
     setFormaPago(PAGO_INICIAL);
     setObservaciones('');
+    costCenter.reset();
     setItems([EMPTY_ITEM()]);
     setSourceDocumentFile(null);
   };
@@ -399,6 +369,7 @@ export default function FacturacionPage() {
           medioPago: formaPago.medio,
           plazoDias: formaPago.condicion === 'credito' ? formaPago.plazoDias : null,
           observaciones: observaciones.trim(),
+          ...costCenter.payload,
           subtotal: totals.subtotal,
           descuentoTotal: totals.totalDescuento,
           ivaTotal: totals.iva,
@@ -584,46 +555,26 @@ export default function FacturacionPage() {
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="w-full md:max-w-xs">
-                    <Popover open={isPeriodPopoverOpen} onOpenChange={setIsPeriodPopoverOpen}>
-                      <PopoverTrigger asChild>
-                        <Button variant="outline" className="w-full justify-between">
-                          {periodLabel}
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent align="end" className="w-[340px] space-y-3 p-3">
-                        <div className="grid grid-cols-2 gap-2">
-                          <Button variant={periodFilter === 'ALL' ? 'default' : 'outline'} onClick={() => { setPeriodFilter('ALL'); setIsPeriodPopoverOpen(false); }}>Todos</Button>
-                          <Button variant={periodFilter === 'TODAY' ? 'default' : 'outline'} onClick={() => { setPeriodFilter('TODAY'); setIsPeriodPopoverOpen(false); }}>Hoy</Button>
-                          <Button variant={periodFilter === 'THIS_MONTH' ? 'default' : 'outline'} onClick={() => { setPeriodFilter('THIS_MONTH'); setIsPeriodPopoverOpen(false); }}>Este mes</Button>
-                          <Button variant={periodFilter === 'THIS_YEAR' ? 'default' : 'outline'} onClick={() => { setPeriodFilter('THIS_YEAR'); setIsPeriodPopoverOpen(false); }}>Este año</Button>
-                        </div>
-                        <div className="rounded-[5px] border p-3">
-                          <div className="mb-3 flex items-center justify-between">
-                            <div>
-                              <p className="text-sm font-medium">Rango personalizado</p>
-                              <p className="text-xs text-muted-foreground">Selecciona fecha inicial y final.</p>
-                            </div>
-                            {customRange?.from && (
-                              <Button variant="ghost" size="sm" onClick={() => { setCustomRange(undefined); setPeriodFilter('THIS_MONTH'); }}>
-                                Limpiar
-                              </Button>
-                            )}
-                          </div>
-                          <Calendar
-                            mode="range"
-                            selected={customRange}
-                            onSelect={(range) => {
-                              setCustomRange(range);
-                              setPeriodFilter('CUSTOM');
-                            }}
-                            numberOfMonths={1}
-                            className="border-0 p-0 shadow-none"
-                          />
-                        </div>
-                      </PopoverContent>
-                    </Popover>
-                  </div>
+                </div>
+                <div className="mt-4">
+                  <PeriodBar
+                    period={period}
+                    onChange={(next) => {
+                      setNumeroBuscado('');
+                      setPeriod(next);
+                    }}
+                    options={['mes', '3m', 'anio', 'todo', 'custom']}
+                    numberLabel="Número exacto (001-001-000000123)"
+                    onNumberSearch={setNumeroBuscado}
+                  />
+                  {numeroBuscado ? (
+                    <p className="mt-2 text-sm">
+                      Resultado de buscar el número <b>{numeroBuscado}</b> en todas las facturas.{' '}
+                      <button type="button" className="text-blue-700 underline" onClick={() => setNumeroBuscado('')}>
+                        Volver al período
+                      </button>
+                    </p>
+                  ) : null}
                 </div>
               </CardHeader>
               <CardContent>
@@ -724,9 +675,9 @@ export default function FacturacionPage() {
                         </>
                       ) : (
                         <>
-                          <p className="font-medium text-foreground">No hay facturas registradas</p>
+                          <p className="font-medium text-foreground">No hay facturas en este período</p>
                           <p className="text-sm text-muted-foreground">
-                            Crea tu primera factura para empezar a poblar este módulo con datos reales.
+                            Elige otro período arriba o crea una factura nueva.
                           </p>
                         </>
                       )}
@@ -737,8 +688,6 @@ export default function FacturacionPage() {
                         onClick={() => {
                           setSearchTerm('');
                           setStatusFilter('Todos');
-                          setPeriodFilter('THIS_MONTH');
-                          setCustomRange(undefined);
                         }}
                       >
                         Limpiar filtros
@@ -754,6 +703,9 @@ export default function FacturacionPage() {
                     )}
                   </div>
                 )}
+                {!isLoading && !numeroBuscado && facturas.length > 0 ? (
+                  <LoadMore count={facturas.length} period={period} hasMore={Boolean(nextCursor)} loading={loadingMore} onClick={() => void loadMore()} />
+                ) : null}
               </CardContent>
             </Card>
           </div>
@@ -761,6 +713,7 @@ export default function FacturacionPage() {
       </div>
 
       <CreateInvoiceDialog
+        costCenter={costCenter}
         open={isCreateModalOpen}
         onOpenChange={setIsCreateModalOpen}
         empresa={empresa}

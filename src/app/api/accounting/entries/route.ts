@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { pageByDate, parsePageParams } from '@/lib/paged-list';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -35,15 +36,22 @@ export async function GET(request: NextRequest) {
     );
     await requireCompanyPlan(companyId, 'trial', 'Libro Diario', 'consultar libro diario');
 
-    const snap = await adminDb
-      .collection('companies')
-      .doc(companyId)
-      .collection('journal_entries')
-      .orderBy('date', 'desc')
-      .get();
+    // Ítem 48: asientos por período en páginas de 50; número de asiento exacto en toda la base.
+    const entriesRef = adminDb.collection('companies').doc(companyId).collection('journal_entries');
+    const numero = clean(request.nextUrl.searchParams.get('numero'));
+    let snap: { docs: FirebaseFirestore.DocumentSnapshot[] };
+    let nextCursor: string | null = null;
+    if (numero) {
+      const one = await entriesRef.doc(numero).get();
+      snap = { docs: one.exists ? [one] : [] };
+    } else {
+      const page = await pageByDate(entriesRef, 'date', parsePageParams(request.nextUrl.searchParams));
+      snap = { docs: page.docs };
+      nextCursor = page.nextCursor;
+    }
 
     const entries = snap.docs.map((docSnap) => {
-      const data = docSnap.data();
+      const data = docSnap.data() ?? {};
 
       return {
         id: docSnap.id,
@@ -59,7 +67,7 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    return NextResponse.json({ entries });
+    return NextResponse.json({ entries, nextCursor });
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;

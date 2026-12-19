@@ -1,15 +1,17 @@
 import admin from 'firebase-admin';
 import { adminDb } from '@/lib/firebase-admin';
 import { computePlanWindow, type BillingPlan } from '@/lib/billing';
+import { recordUsage } from '@/lib/usage-admin';
 
 export type BillingSource = 'manual' | 'stripe' | 'datafast';
 
 export function buildBillingPlanPayload(
   plan: BillingPlan,
   subscriptionStatus: string,
-  billingSource: BillingSource
+  billingSource: BillingSource,
+  current?: { plan?: unknown; planExpiresAt?: unknown } | null
 ) {
-  const planWindow = computePlanWindow(plan);
+  const planWindow = computePlanWindow(plan, new Date(), current);
   const payload = {
     plan,
     subscriptionStatus,
@@ -40,9 +42,17 @@ export async function applyBillingPlanToUserAndCompanies({
   extraUserPayload?: Record<string, unknown>;
   extraCompanyPayload?: Record<string, unknown>;
 }) {
-  const { planWindow, payload } = buildBillingPlanPayload(requestedPlan, subscriptionStatus, billingSource);
+  // La vigencia actual se toma de la empresa que paga (o del usuario si no hay empresa).
+  const currentRef = targetCompanyId
+    ? adminDb.collection('companies').doc(targetCompanyId)
+    : userId
+      ? adminDb.collection('users').doc(userId)
+      : null;
+  const current = currentRef ? ((await currentRef.get()).data() ?? null) : null;
+  const { planWindow, payload } = buildBillingPlanPayload(requestedPlan, subscriptionStatus, billingSource, current);
   const userPayload = { ...payload, ...extraUserPayload };
-  const companyPayload = { ...payload, ...extraCompanyPayload };
+  // Un pago confirmado anula una cancelación pendiente.
+  const companyPayload = { ...payload, cancelacion: admin.firestore.FieldValue.delete(), ...extraCompanyPayload };
   const batch = adminDb.batch();
   const touchedCompanies = new Set<string>();
 
@@ -65,5 +75,9 @@ export async function applyBillingPlanToUserAndCompanies({
   }
 
   await batch.commit();
+  if (requestedPlan !== 'trial' && subscriptionStatus === 'active') {
+    for (const companyId of touchedCompanies) await recordUsage(companyId, 'pago');
+    if (targetCompanyId && !touchedCompanies.has(targetCompanyId)) await recordUsage(targetCompanyId, 'pago');
+  }
   return planWindow;
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadMore, legacyPeriod, listParams } from '@/components/period-list';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
@@ -56,6 +57,10 @@ export default function NotasCreditoPage() {
   const [filterEstado, setFilterEstado] = useState<string>('todos');
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('THIS_MONTH');
   const [customRange, setCustomRange] = useState<DateRange | undefined>();
+  // Ítem 48: el período elegido lo filtra el servidor, en páginas de 50.
+  const period = useMemo(() => legacyPeriod(periodFilter, customRange), [periodFilter, customRange]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [isPeriodPopoverOpen, setIsPeriodPopoverOpen] = useState(false);
   const [trabajando, setTrabajando] = useState<string | null>(null);
 
@@ -70,7 +75,7 @@ export default function NotasCreditoPage() {
     try {
       setLoading(true);
       const token = await user.getIdToken();
-      const response = await fetch(`/api/notas-credito/list?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`, {
+      const response = await fetch(`/api/notas-credito/list?companyId=${encodeURIComponent(userProfile.activeCompanyId)}&${listParams(period)}`, {
         headers: {
           Authorization: `Bearer ${token}`,
         },
@@ -87,6 +92,7 @@ export default function NotasCreditoPage() {
 
       notasData.sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
       setNotas(notasData);
+      setNextCursor(result?.nextCursor ?? null);
     } catch (error) {
       console.error('Error cargando notas de crédito:', error);
       toast({
@@ -97,7 +103,31 @@ export default function NotasCreditoPage() {
     } finally {
       setLoading(false);
     }
-  }, [toast, user, userProfile?.activeCompanyId]);
+  }, [toast, user, userProfile?.activeCompanyId, period]);
+
+  const loadMore = async () => {
+    if (!userProfile?.activeCompanyId || !user || !nextCursor) return;
+    setLoadingMore(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/notas-credito/list?companyId=${encodeURIComponent(userProfile.activeCompanyId)}&${listParams(period, { cursor: nextCursor })}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudieron cargar más notas.');
+      const more = ((result?.notas ?? []) as Array<Omit<NotaCredito, 'fecha'> & { fecha: string }>).map((nota) => ({
+        ...nota,
+        fecha: new Date(nota.fecha || Date.now()),
+      })) as NotaCredito[];
+      setNotas((current) => [...current, ...more]);
+      setNextCursor(result?.nextCursor ?? null);
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Notas de crédito', description: error?.message });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     if (userProfile?.activeCompanyId) {
@@ -590,6 +620,9 @@ export default function NotasCreditoPage() {
               </Table>
             </div>
           )}
+          {!loading && notas.length > 0 ? (
+            <LoadMore count={notas.length} period={period} hasMore={Boolean(nextCursor)} loading={loadingMore} onClick={() => void loadMore()} />
+          ) : null}
         </CardContent>
       </Card>
     </div>

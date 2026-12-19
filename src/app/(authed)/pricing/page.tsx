@@ -15,7 +15,7 @@ export default function PricingPage() {
             Elige el plan correcto para tu empresa y empieza a gestionar tu contabilidad hoy.
           </p>
           <p className="text-lg text-gray-500">
-            Todos los planes incluyen 14 días de prueba gratis • Cancela cuando quieras
+            Todos los planes incluyen 14 días de prueba gratis • Sin cobros automáticos: renuevas cuando quieras
           </p>
         </div>
       </div>
@@ -98,7 +98,7 @@ export default function PricingPage() {
             <div className="rounded-lg bg-white p-6 shadow-sm">
               <h3 className="mb-2 text-lg font-semibold">¿Qué métodos de pago aceptan?</h3>
               <p className="text-gray-600">
-                Aceptamos tarjetas por Stripe y también depósitos o transferencias con validación administrativa.
+                Aceptamos tarjetas de crédito y débito por Datafast, y también depósitos o transferencias con validación administrativa.
               </p>
             </div>
 

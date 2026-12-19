@@ -1,0 +1,78 @@
+# Pruebas de navegador de los flujos críticos (ítem 54): registro, factura y emisión, formulario 104.
+# Usan los emuladores de Firebase (Auth y Firestore, proyecto demo-contabflow) y el modo
+# CONTABFLOW_E2E: SRI que autoriza y correo que no sale. No usan secretos ni tocan datos reales.
+name: Navegador
+
+on:
+  pull_request:
+    branches: [main, staging]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: navegador-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  navegador:
+    name: Flujos críticos en navegador
+    # Fijado: Playwright aún no publica Chromium para la imagen ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CI: 'true'
+      NEXT_TELEMETRY_DISABLED: '1'
+      CONTABFLOW_E2E: '1'
+      MFA_ENFORCE: 'false'
+      GCLOUD_PROJECT: demo-contabflow
+      FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+      FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+      NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST: 127.0.0.1:9099
+      NEXT_PUBLIC_FIREBASE_API_KEY: demo-api-key
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 127.0.0.1
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: demo-contabflow
+      NEXT_PUBLIC_FIREBASE_APP_ID: demo-app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Instalar emuladores de Firebase y Chromium
+        run: |
+          npm install -g firebase-tools@14
+          npx playwright install --with-deps chromium
+
+      - name: Variables de prueba (cuenta de servicio ficticia)
+        run: node Scripts/navegador-e2e-env.mjs
+
+      - name: Compilar
+        run: npm run build
+
+      - name: Pruebas de navegador
+        run: firebase emulators:exec --only auth,firestore --project demo-contabflow "bash Scripts/navegador-e2e.sh"
+
+      - name: Guardar reporte y trazas
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reporte-navegador
+          path: |
+            playwright-report/
+            test-results/
+            next-e2e.log
+          retention-days: 7

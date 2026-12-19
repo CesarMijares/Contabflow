@@ -109,6 +109,33 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (entryData?.reference?.module === 'cierre') {
+      return NextResponse.json(
+        { error: 'El cierre del ejercicio se revierte desde Periodos, con la misma fecha del cierre.' },
+        { status: 400 }
+      );
+    }
+    if (entryData?.reference?.module === 'conciliacion-tributaria') {
+      return NextResponse.json(
+        { error: 'La provisión de participación e impuesto a la renta se revierte desde Conciliación tributaria.' },
+        { status: 400 }
+      );
+    }
+    if (entryData?.reference?.module === 'f103-pago') {
+      return NextResponse.json({ error: 'El pago del formulario 103 se anula desde Módulos tributarios.' }, { status: 400 });
+    }
+    if (entryData?.reference?.module === 'nomina' || entryData?.reference?.module === 'nomina-pago') {
+      return NextResponse.json(
+        { error: 'Los asientos de nómina se revierten desde Nómina (anular la aprobación del rol).' },
+        { status: 400 }
+      );
+    }
+    if (entryData?.reference?.module === 'kardex') {
+      return NextResponse.json(
+        { error: 'Los asientos del Kardex (costo de ventas y ajustes de inventario) no se revierten a mano: registra un ajuste de inventario.' },
+        { status: 400 }
+      );
+    }
     if (entryData?.reference?.module === 'reversal') {
       return NextResponse.json(
         { error: "No se puede revertir un asiento de reversión." },
@@ -136,6 +163,8 @@ export async function POST(request: NextRequest) {
         accountName: l.accountName,
         debe: l.haber, // Swap debe and haber
         haber: l.debe,
+        // Mismo centro de costo que el original, para que el reporte por centro quede en cero.
+        ...(l.centroCostoId ? { centroCostoId: String(l.centroCostoId) } : {}),
       });
     });
 

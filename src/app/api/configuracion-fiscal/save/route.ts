@@ -1,4 +1,5 @@
 import { FieldValue } from 'firebase-admin/firestore';
+import { recordUsage } from '@/lib/usage-admin';
 import { fechaEcuador } from '@/lib/fecha-ecuador';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
@@ -189,6 +190,13 @@ export async function POST(request: NextRequest) {
         },
         { merge: true }
       );
+    }
+
+    if (section === 'firma') {
+      if (clean(cleanPayload.ruc) && clean(cleanPayload.razon_social) && clean(cleanPayload.direccion_matriz)) {
+        await recordUsage(companyId, 'datos_fiscales');
+      }
+      if (certificateInfo) await recordUsage(companyId, 'firma_cargada');
     }
 
     const descriptions: Record<string, string> = {

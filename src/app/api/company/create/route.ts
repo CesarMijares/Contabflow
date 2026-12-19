@@ -4,6 +4,7 @@ import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { adminAuth } from '@/lib/firebase-admin';
 import { provisionCompany } from '@/lib/company-provisioning';
 import { validateEcuadorRuc } from '@/lib/ecuador-ruc';
+import { recordUsage } from '@/lib/usage-admin';
 
 export async function POST(request: NextRequest) {
   try {
@@ -54,6 +55,7 @@ export async function POST(request: NextRequest) {
       currency,
       plan: companyData.plan,
     });
+    await recordUsage(companyId, 'empresa_creada');
 
     return NextResponse.json({
       success: true,

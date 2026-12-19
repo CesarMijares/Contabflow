@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadMore, legacyPeriod, listParams } from '@/components/period-list';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
@@ -140,8 +141,12 @@ export default function AuditoriaPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('ALL');
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('THIS_MONTH');
   const [customRange, setCustomRange] = useState<DateRange | undefined>();
+  // Ítem 48: el período elegido lo filtra el servidor, en páginas de 50.
+  const period = useMemo(() => legacyPeriod(periodFilter, customRange), [periodFilter, customRange]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [isPeriodPopoverOpen, setIsPeriodPopoverOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<AuditRecord | null>(null);
@@ -162,7 +167,7 @@ export default function AuditoriaPage() {
       }
 
       const token = await user.getIdToken();
-      const response = await fetch(`/api/auditoria/list?companyId=${encodeURIComponent(companyId)}`, {
+      const response = await fetch(`/api/auditoria/list?companyId=${encodeURIComponent(companyId)}&${listParams(period)}`, {
         headers: {
           Authorization: `Bearer ${token}`,
         },
@@ -173,6 +178,7 @@ export default function AuditoriaPage() {
       }
 
       setAuditLog((result?.records ?? []) as AuditRecord[]);
+      setNextCursor(result?.nextCursor ?? null);
     } catch (error) {
       console.error('Error cargando auditoría:', error);
       toast({
@@ -183,11 +189,30 @@ export default function AuditoriaPage() {
     } finally {
       setLoading(false);
     }
-  }, [companyId, toast, user]);
+  }, [companyId, toast, user, period]);
 
   useEffect(() => {
     loadAuditLog();
   }, [loadAuditLog]);
+
+  const loadMore = async () => {
+    if (!companyId || !user || !nextCursor) return;
+    setLoadingMore(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(`/api/auditoria/list?companyId=${encodeURIComponent(companyId)}&${listParams(period, { cursor: nextCursor })}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudieron cargar más registros.');
+      setAuditLog((current) => [...current, ...((result?.records ?? []) as AuditRecord[])]);
+      setNextCursor(result?.nextCursor ?? null);
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Auditoría', description: error?.message });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const filteredLog = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
@@ -655,6 +680,9 @@ export default function AuditoriaPage() {
                   )}
                 </div>
               )}
+              {!loading && auditLog.length > 0 ? (
+                <LoadMore count={auditLog.length} period={period} hasMore={Boolean(nextCursor)} loading={loadingMore} onClick={() => void loadMore()} />
+              ) : null}
             </CardContent>
           </Card>
         </div>

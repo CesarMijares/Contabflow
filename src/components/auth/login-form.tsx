@@ -213,6 +213,11 @@ export function LoginForm() {
       <p className="text-center text-xs leading-normal text-slate-600">
         Dueños y administradores confirman el acceso con un código de su teléfono.
       </p>
+      <p className="text-center text-[13px]">
+        <Link href="/contacto" className="font-semibold text-[#0B57B8] hover:underline">
+          ¿No puedes entrar? Contacta a soporte
+        </Link>
+      </p>
     </form>
   );
 }

@@ -4,6 +4,7 @@ import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireActiveSession } from '@/lib/session-guard';
+import { loadKardexConfig } from '@/lib/kardex-admin';
 
 type ImportItem = {
   codigo_principal?: unknown;
@@ -92,6 +93,8 @@ export async function POST(request: NextRequest) {
     const batch = adminDb.batch();
     let creados = 0;
     let actualizados = 0;
+    let existenciaIgnorada = 0;
+    let kardex: Awaited<ReturnType<typeof loadKardexConfig>> | null = null;
 
     for (const rawItem of items) {
       const codigoPrincipal = clean(rawItem.codigo_principal).toUpperCase().slice(0, 25);
@@ -138,10 +141,21 @@ export async function POST(request: NextRequest) {
         });
       }
 
+      if (kardex === null) kardex = await loadKardexConfig(companyId);
       const existing = productsByCode.get(codigoPrincipal);
       const productRef = existing
         ? companyRef.collection('productos').doc(existing.id)
         : companyRef.collection('productos').doc();
+
+      // Kardex (ítem 59): con el Kardex activo la importación no cambia existencias (los productos
+      // nuevos entran en cero; la existencia se carga con una compra o un ajuste).
+      const cantidadImportada = Math.max(0, numberValue(rawItem.cantidad));
+      if (kardex.activo && cantidadImportada > 0) existenciaIgnorada += 1;
+      const existencia = kardex.activo
+        ? existing
+          ? {}
+          : { cantidad: 0, kardex_valor: 0, costo_promedio: 0 }
+        : { cantidad: cantidadImportada };
 
       batch.set(productRef, {
         codigo_principal: codigoPrincipal,
@@ -155,7 +169,7 @@ export async function POST(request: NextRequest) {
         proveedor_principal_id: provider?.id || null,
         proveedor_principal_nombre: provider?.nombre || null,
         unidad_medida: clean(rawItem.unidad_medida) || 'unidad',
-        cantidad: Math.max(0, numberValue(rawItem.cantidad)),
+        ...existencia,
         precio_unitario: numberValue(rawItem.precio_unitario),
         info_adicional: clean(rawItem.info_adicional) || null,
         tarifa_iva: clean(rawItem.tarifa_iva) || '15',
@@ -181,7 +195,14 @@ export async function POST(request: NextRequest) {
       description: `Importo inventario por lote: ${creados} creados, ${actualizados} actualizados.`,
     });
 
-    return NextResponse.json({ success: true, creados, actualizados });
+    return NextResponse.json({
+      success: true,
+      creados,
+      actualizados,
+      ...(existenciaIgnorada
+        ? { aviso: `Con el Kardex activo no se importan existencias: se ignoró la cantidad de ${existenciaIgnorada} producto(s). Cárgala con una compra o un ajuste de inventario.` }
+        : {}),
+    });
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;

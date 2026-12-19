@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { del } from '@vercel/blob';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { requireActiveSession } from '@/lib/session-guard';
+import { isCertificatePath, pathnameBelongsToCompany } from '@/lib/blob-files';
 
 async function requireAuth(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
@@ -34,6 +36,7 @@ async function requireWriteAccess(companyId: string, uid: string) {
 export async function DELETE(request: NextRequest) {
   try {
     const decoded = await requireAuth(request);
+    await requireActiveSession(request, decoded.uid);
     const body = await request.json().catch(() => ({}));
     const companyId = String(body.companyId || '').trim();
     const pathname = String(body.pathname || '').trim();
@@ -45,7 +48,7 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    if (!pathname.startsWith(`company-assets/${companyId}/`)) {
+    if (!pathnameBelongsToCompany(pathname, companyId, ['company-assets']) || isCertificatePath(pathname)) {
       return NextResponse.json(
         { error: 'El archivo no pertenece a la empresa indicada.' },
         { status: 403 }

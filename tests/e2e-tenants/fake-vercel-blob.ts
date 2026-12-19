@@ -1,8 +1,8 @@
 /** Vercel Blob en memoria: guarda archivos por pathname para probar /api/blob/*. */
 export const blobs = new Map<string, { body: string; contentType: string }>();
-export async function put(pathname: string, file: any, _opts?: any) {
-  const body = typeof file === 'string' ? file : await file.text?.() ?? String(file);
-  blobs.set(pathname, { body, contentType: file?.type || 'application/octet-stream' });
+export async function put(pathname: string, file: any, opts?: any) {
+  const body = typeof file === 'string' ? file : Buffer.isBuffer(file) ? file.toString('latin1') : await file.text?.() ?? String(file);
+  blobs.set(pathname, { body, contentType: opts?.contentType || file?.type || 'application/octet-stream' });
   return { pathname, url: `https://blob.test/${pathname}`, downloadUrl: `https://blob.test/${pathname}` };
 }
 export async function get(pathname: string, _opts?: any) {
@@ -15,8 +15,9 @@ export async function get(pathname: string, _opts?: any) {
     headers: new Headers({ 'content-type': b.contentType }),
   };
 }
-export async function del(pathname: string) {
-  blobs.delete(pathname);
+export async function del(pathname: string | string[]) {
+  // Igual que @vercel/blob: acepta una ruta o una lista.
+  for (const p of Array.isArray(pathname) ? pathname : [pathname]) blobs.delete(p);
 }
 export async function head(pathname: string) {
   return blobs.has(pathname) ? { pathname } : null;

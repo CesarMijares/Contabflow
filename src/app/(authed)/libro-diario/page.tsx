@@ -2,7 +2,6 @@
 
 import {
   Search,
-  ChevronDown,
   Plus,
   Eye,
   Trash2,
@@ -19,8 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Calendar } from '@/components/ui/calendar';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { LoadMore, PeriodBar, listParams, periodFor, type Period } from '@/components/period-list';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
@@ -28,22 +26,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AsientoDetalle, type JournalEntry } from './asiento-detalle';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import {
-  endOfDay,
-  endOfMonth,
-  endOfYear,
-  format,
-  isWithinInterval,
-  parseISO,
-  startOfDay,
-  startOfMonth,
-  startOfYear,
-} from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { reverseJournalEntry } from '@/services/accounting-service';
-import type { DateRange } from 'react-day-picker';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -62,7 +49,6 @@ const statusLabels: Record<JournalEntry['status'], string> = {
   REVERSED: 'Revertido',
 };
 
-type PeriodFilter = 'ALL' | 'TODAY' | 'THIS_MONTH' | 'THIS_YEAR' | 'CUSTOM';
 
 function getEntryTimestamp(asiento: JournalEntry) {
   const createdAt = asiento.createdAt;
@@ -102,9 +88,11 @@ export default function LibroDiarioPage() {
   const { toast } = useToast();
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('ALL');
-  const [customRange, setCustomRange] = useState<DateRange | undefined>();
-  const [isPeriodPopoverOpen, setIsPeriodPopoverOpen] = useState(false);
+  // Ítem 48: el período lo filtra el servidor, en páginas de 50.
+  const [period, setPeriod] = useState<Period>(() => periodFor('mes'));
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [numeroBuscado, setNumeroBuscado] = useState('');
   const [selectedAsiento, setSelectedAsiento] = useState<JournalEntry | null>(null);
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
   const [asientos, setAsientos] = useState<JournalEntry[]>([]);
@@ -122,7 +110,7 @@ export default function LibroDiarioPage() {
     try {
       const token = await user.getIdToken();
       const response = await fetch(
-        `/api/accounting/entries?companyId=${encodeURIComponent(userProfile.activeCompanyId)}`,
+        `/api/accounting/entries?companyId=${encodeURIComponent(userProfile.activeCompanyId)}&${listParams(period, { numero: numeroBuscado })}`,
         {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -134,6 +122,7 @@ export default function LibroDiarioPage() {
         throw new Error(result?.error || 'No se pudo cargar el libro diario.');
       }
       setAsientos((result?.entries ?? []) as JournalEntry[]);
+      setNextCursor(result?.nextCursor ?? null);
     } catch (error: any) {
       toast({
         variant: 'destructive',
@@ -143,20 +132,38 @@ export default function LibroDiarioPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [toast, user, userProfile?.activeCompanyId]);
+  }, [toast, user, userProfile?.activeCompanyId, period, numeroBuscado]);
 
   useEffect(() => {
     void loadEntries();
   }, [loadEntries]);
 
+  const loadMore = async () => {
+    if (!userProfile?.activeCompanyId || !user || !nextCursor) return;
+    setLoadingMore(true);
+    try {
+      const token = await user.getIdToken();
+      const response = await fetch(
+        `/api/accounting/entries?companyId=${encodeURIComponent(userProfile.activeCompanyId)}&${listParams(period, { cursor: nextCursor })}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error || 'No se pudieron cargar más asientos.');
+      setAsientos((current) => [...current, ...((result?.entries ?? []) as JournalEntry[])]);
+      setNextCursor(result?.nextCursor ?? null);
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Libro diario', description: error?.message });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
   const filteredAsientos = useMemo(() => {
     if (!asientos) return [];
 
-    const now = new Date();
     const normalizedSearch = searchTerm.trim().toLowerCase();
 
     return asientos.filter((asiento) => {
-      const asientoDate = parseISO(`${asiento.date}T00:00:00`);
       const reference = asiento.ref?.operationId?.toLowerCase() ?? '';
       const referenceModule = asiento.ref?.module?.toLowerCase() ?? '';
 
@@ -167,43 +174,9 @@ export default function LibroDiarioPage() {
         referenceModule.includes(normalizedSearch) ||
         normalizedSearch.length === 0;
 
-      const matchesPeriod = (() => {
-        switch (periodFilter) {
-          case 'TODAY':
-            return isWithinInterval(asientoDate, {
-              start: startOfDay(now),
-              end: endOfDay(now),
-            });
-          case 'THIS_MONTH':
-            return isWithinInterval(asientoDate, {
-              start: startOfMonth(now),
-              end: endOfMonth(now),
-            });
-          case 'THIS_YEAR':
-            return isWithinInterval(asientoDate, {
-              start: startOfYear(now),
-              end: endOfYear(now),
-            });
-          case 'CUSTOM': {
-            if (!customRange?.from) return true;
-
-            const rangeStart = startOfDay(customRange.from);
-            const rangeEnd = endOfDay(customRange.to ?? customRange.from);
-
-            return isWithinInterval(asientoDate, {
-              start: rangeStart,
-              end: rangeEnd,
-            });
-          }
-          case 'ALL':
-          default:
-            return true;
-        }
-      })();
-
-      return matchesSearch && matchesPeriod;
+      return matchesSearch;
     });
-  }, [asientos, searchTerm, periodFilter, customRange]);
+  }, [asientos, searchTerm]);
 
   const { totalAsientos, totalDebitos, totalCreditos, balance } = useMemo(() => {
     if (!filteredAsientos) return { totalAsientos: 0, totalDebitos: 0, totalCreditos: 0, balance: 0 };
@@ -303,30 +276,6 @@ export default function LibroDiarioPage() {
     (a, b) => new Date(b).getTime() - new Date(a).getTime()
   );
 
-  const periodLabel = useMemo(() => {
-    switch (periodFilter) {
-      case 'TODAY':
-        return 'Hoy';
-      case 'THIS_MONTH':
-        return 'Este mes';
-      case 'THIS_YEAR':
-        return 'Este año';
-      case 'CUSTOM':
-        if (customRange?.from && customRange?.to) {
-          return `${format(customRange.from, 'dd/MM/yyyy')} - ${format(
-            customRange.to,
-            'dd/MM/yyyy'
-          )}`;
-        }
-        if (customRange?.from) {
-          return format(customRange.from, 'dd/MM/yyyy');
-        }
-        return 'Rango personalizado';
-      case 'ALL':
-      default:
-        return 'Todos los períodos';
-    }
-  }, [periodFilter, customRange]);
 
   return (
     <>
@@ -361,98 +310,28 @@ export default function LibroDiarioPage() {
                   onChange={(event) => setSearchTerm(event.target.value)}
                 />
               </div>
-              <div className="relative w-full md:max-w-xs">
-                <Popover open={isPeriodPopoverOpen} onOpenChange={setIsPeriodPopoverOpen}>
-                  <PopoverTrigger asChild>
-                    <Button
-                      variant="outline"
-                      className="w-full justify-between text-muted-foreground"
-                    >
-                      {periodLabel}
-                      <ChevronDown className="h-4 w-4" />
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent align="end" className="w-[340px] space-y-3 p-3">
-                    <div className="grid grid-cols-2 gap-2">
-                      <Button
-                        variant={periodFilter === 'ALL' ? 'default' : 'outline'}
-                        className="rounded-[5px]"
-                        onClick={() => {
-                          setPeriodFilter('ALL');
-                          setIsPeriodPopoverOpen(false);
-                        }}
-                      >
-                        Todos
-                      </Button>
-                      <Button
-                        variant={periodFilter === 'TODAY' ? 'default' : 'outline'}
-                        className="rounded-[5px]"
-                        onClick={() => {
-                          setPeriodFilter('TODAY');
-                          setIsPeriodPopoverOpen(false);
-                        }}
-                      >
-                        Hoy
-                      </Button>
-                      <Button
-                        variant={periodFilter === 'THIS_MONTH' ? 'default' : 'outline'}
-                        className="rounded-[5px]"
-                        onClick={() => {
-                          setPeriodFilter('THIS_MONTH');
-                          setIsPeriodPopoverOpen(false);
-                        }}
-                      >
-                        Este mes
-                      </Button>
-                      <Button
-                        variant={periodFilter === 'THIS_YEAR' ? 'default' : 'outline'}
-                        className="rounded-[5px]"
-                        onClick={() => {
-                          setPeriodFilter('THIS_YEAR');
-                          setIsPeriodPopoverOpen(false);
-                        }}
-                      >
-                        Este año
-                      </Button>
-                    </div>
-
-                    <div className="rounded-[5px] border p-3">
-                      <div className="mb-3 flex items-center justify-between gap-2">
-                        <div>
-                          <p className="text-sm font-medium">Rango personalizado</p>
-                          <p className="text-xs text-muted-foreground">
-                            Selecciona fecha inicial y final.
-                          </p>
-                        </div>
-                        {customRange?.from && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-8 rounded-[5px] px-2"
-                            onClick={() => {
-                              setCustomRange(undefined);
-                              setPeriodFilter('ALL');
-                            }}
-                          >
-                            Limpiar
-                          </Button>
-                        )}
-                      </div>
-                      <Calendar
-                        mode="range"
-                        selected={customRange}
-                        onSelect={(range) => {
-                          setCustomRange(range);
-                          setPeriodFilter('CUSTOM');
-                        }}
-                        numberOfMonths={1}
-                        className="border-0 p-0 shadow-none"
-                      />
-                    </div>
-                  </PopoverContent>
-                </Popover>
-              </div>
             </div>
+            <PeriodBar
+              period={period}
+              onChange={(next) => {
+                setNumeroBuscado('');
+                setPeriod(next);
+              }}
+              options={['mes', '3m', 'anio', 'todo', 'custom']}
+              numberLabel="Número de asiento"
+              onNumberSearch={setNumeroBuscado}
+            />
+            {numeroBuscado ? (
+              <p className="text-sm">
+                Resultado de buscar el asiento <b>{numeroBuscado}</b>.{' '}
+                <button type="button" className="text-blue-700 underline" onClick={() => setNumeroBuscado('')}>
+                  Volver al período
+                </button>
+              </p>
+            ) : null}
+            {nextCursor ? (
+              <p className="text-xs text-amber-700">Los totales son de los asientos cargados. Carga más para incluir todo el período.</p>
+            ) : null}
 
             {totalAsientos > 0 && (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -626,9 +505,7 @@ export default function LibroDiarioPage() {
                   <Book className="h-12 w-12 text-muted-foreground" />
                   {asientos &&
                   asientos.length > 0 &&
-                  (searchTerm.trim() ||
-                    periodFilter !== 'ALL' ||
-                    Boolean(customRange?.from)) ? (
+                  searchTerm.trim() ? (
                     <>
                       <h3 className="text-xl font-semibold text-foreground">
                         No hay resultados para los filtros aplicados
@@ -642,8 +519,6 @@ export default function LibroDiarioPage() {
                         className="rounded-[3px]"
                         onClick={() => {
                           setSearchTerm('');
-                          setPeriodFilter('ALL');
-                          setCustomRange(undefined);
                         }}
                       >
                         Limpiar filtros
@@ -651,9 +526,9 @@ export default function LibroDiarioPage() {
                     </>
                   ) : (
                     <>
-                      <h3 className="text-xl font-semibold text-foreground">Tu libro diario está vacío</h3>
+                      <h3 className="text-xl font-semibold text-foreground">No hay asientos en este período</h3>
                       <p className="text-sm text-muted-foreground">
-                        Empieza por registrar tu primera transacción contable.
+                        Elige otro período arriba o registra un asiento nuevo.
                       </p>
                       <Button asChild className="rounded-[3px]">
                         <Link href="/libro-diario/nuevo">
@@ -666,6 +541,9 @@ export default function LibroDiarioPage() {
                 </CardContent>
               </Card>
             )}
+            {!isLoading && !numeroBuscado && asientos.length > 0 ? (
+              <LoadMore count={asientos.length} period={period} hasMore={Boolean(nextCursor)} loading={loadingMore} onClick={() => void loadMore()} />
+            ) : null}
           </div>
         </main>
       </div>

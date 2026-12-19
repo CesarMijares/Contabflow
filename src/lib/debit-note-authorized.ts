@@ -1,3 +1,5 @@
+import { loadCostCenters } from '@/lib/cost-centers-admin';
+import { centerForPosting } from '@/lib/cost-centers';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { findAccount, findSalesAccounts, normalizeText } from '@/lib/sales-accounts';
@@ -38,6 +40,7 @@ export async function postDebitNoteAccounting(companyId: string, notaId: string)
     return { contabilizada: false, motivo: 'Faltan cuentas contables.' };
   }
 
+  const costCenters = await loadCostCenters(companyId);
   const entryRef = companyRef.collection('journal_entries').doc();
   return adminDb.runTransaction(async (tx) => {
     const nota = (await tx.get(notaRef)).data();
@@ -50,10 +53,13 @@ export async function postDebitNoteAccounting(companyId: string, notaId: string)
     const base = toCents(nota.subtotal);
     const ivaCents = toCents(nota.ivaTotal);
     if (base + ivaCents !== total) throw new Error(`El asiento de la nota de débito ${nota.numero} está descuadrado.`);
+    // Centro de costo (ítem 65): el de la factura que modifica; si la factura no tiene, el de por defecto.
+    const facturaCentro = facturaSnap?.data()?.centroCostoId;
+    const centroCostoId = centerForPosting(costCenters.centers, costCenters.defaults, 'sales', facturaCentro);
 
     const lines = [
       { accountId: receivable.id, accountCode: receivable.code || receivable.id, accountName: receivable.name || 'Cuentas por cobrar', debe: fromCents(total), haber: 0 },
-      { accountId: income.id, accountCode: income.code || income.id, accountName: income.name || 'Otros ingresos', debe: 0, haber: fromCents(base) },
+      { accountId: income.id, accountCode: income.code || income.id, accountName: income.name || 'Otros ingresos', debe: 0, haber: fromCents(base), ...(centroCostoId ? { centroCostoId } : {}) },
       ...(ivaCents > 0 && iva
         ? [{ accountId: iva.id, accountCode: iva.code || iva.id, accountName: iva.name || 'IVA en ventas', debe: 0, haber: fromCents(ivaCents) }]
         : []),

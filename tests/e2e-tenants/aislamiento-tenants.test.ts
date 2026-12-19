@@ -246,6 +246,18 @@ test('blob/file: B no puede leer un archivo de A aunque pase su propio companyId
   assert.equal(propio.status, 200, 'el dueño de A sí lee su archivo');
 });
 
+test('blob/file: un administrador de la plataforma tampoco lee archivos de clientes desde la API de clientes', async () => {
+  const previo = process.env.ADMIN_PANEL_EMAILS;
+  process.env.ADMIN_PANEL_EMAILS = 'plataforma@contabflow.test';
+  try {
+    const jefe = await createUser('plataforma-blob', 'plataforma@contabflow.test', { emailVerified: true });
+    const r = await call('blob/file', 'GET', { user: jefe, query: { companyId: A.companyId, pathname: blobA } });
+    assert.equal(r.status, 403, 'el equipo interno lee archivos desde la app interna, no desde aquí');
+  } finally {
+    process.env.ADMIN_PANEL_EMAILS = previo;
+  }
+});
+
 test('accounting/reverse-entry: B no puede revertir un asiento de A', async () => {
   const antes = snapshotTenant(A);
   const r = await call('accounting/reverse-entry', 'POST', { user: B.owner, body: { companyId: A.companyId, entryId: A.ids.asientos[0] } });
@@ -287,6 +299,16 @@ test('toda ruta que recibe companyId verifica la membresía del usuario', () => 
     /requireSupportAdmin\(/,
     /requireAdmin\(/,
     /requireAccess\(/,
+    // Borrado de cuentas canceladas: solo administradores de la plataforma (ADMIN_PANEL_EMAILS).
+    /requirePlatformAdmin\(/,
+    // Activos fijos: src/lib/fixed-assets-admin.ts llama a requireCompanyRole.
+    /authorizeAssets\(/,
+    // Nómina: src/lib/payroll-http.ts llama a requireCompanyRole.
+    /authorizePayroll\(/,
+    // Formularios 103 y RDEP: src/lib/f103-rdep-admin.ts llama a requireCompanyRole.
+    /authorizeTaxForms\(/,
+    // Comprobantes recibidos: src/lib/received-docs-admin.ts llama a requireCompanyRole.
+    /authorizeReceived\(/,
     /\.collection\(['"]users['"]\)\s*\.doc\((decoded\.uid|uid|userId|decodedToken\.uid)\)\s*\.get\(\)/,
   ];
   const sinGuarda: string[] = [];

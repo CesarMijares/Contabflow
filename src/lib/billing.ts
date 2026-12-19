@@ -129,13 +129,30 @@ export function getPlanPrice(plan: BillingPlan) {
   return BILLING_PLANS[plan].monthlyPrice;
 }
 
-export function computePlanWindow(plan: BillingPlan, activatedAt = new Date()) {
+/**
+ * Ventana de vigencia de un pago. Si el cliente renueva el MISMO plan antes de que
+ * venza, los días se suman a la fecha de vencimiento actual: pagar antes no hace
+ * perder días. Un cambio de plan empieza a contar desde hoy.
+ * `periodStart` es el inicio del periodo pagado (lo usa la factura).
+ */
+export function computePlanWindow(
+  plan: BillingPlan,
+  activatedAt = new Date(),
+  current?: { plan?: unknown; planExpiresAt?: unknown } | null
+) {
   const validityDays = getPlanValidityDays(plan);
-  const expiresAt = new Date(activatedAt);
+  const currentExpiry = current ? parsePlanExpiration(current.planExpiresAt) : null;
+  const stacks =
+    Boolean(currentExpiry) &&
+    normalizeBillingPlan(String(current?.plan ?? '')) === plan &&
+    currentExpiry!.getTime() > activatedAt.getTime();
+  const periodStart = stacks ? new Date(currentExpiry!) : new Date(activatedAt);
+  const expiresAt = new Date(periodStart);
   expiresAt.setDate(expiresAt.getDate() + validityDays);
 
   return {
     activatedAt,
+    periodStart,
     expiresAt,
     validityDays,
   };

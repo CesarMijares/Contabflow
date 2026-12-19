@@ -1,6 +1,7 @@
 import { fechaDeValor, hoyEcuador } from '@/lib/fecha-ecuador';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
+import { pageByDate, parsePageParams } from '@/lib/paged-list';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 
@@ -34,18 +35,28 @@ export async function GET(request: NextRequest) {
     await requireCompanyPlan(companyId, 'basic', 'Facturación', 'consultar facturas');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const [companySnap, issuerSnap, invoicesSnap, clientsSnap, productsSnap] = await Promise.all([
-      companyRef.get(),
-      companyRef.collection('config').doc('perfil_firma').get(),
-      companyRef.collection('facturas').orderBy('createdAt', 'desc').get(),
-      companyRef.collection('clientes').orderBy('nombre').get(),
-      companyRef.collection('productos').orderBy('nombre').get(),
-    ]);
+    // Ítem 48: facturas por período en páginas de 50; número exacto en toda la base.
+    // solo=lista: siguiente página o cambio de período, sin volver a leer catálogos.
+    const params = parsePageParams(request.nextUrl.searchParams);
+    const numero = String(request.nextUrl.searchParams.get('numero') || '').trim();
+    const soloLista = request.nextUrl.searchParams.get('solo') === 'lista';
+    const facturasRef = companyRef.collection('facturas');
+    const page = numero
+      ? { docs: (await facturasRef.where('numero', '==', numero).get()).docs, nextCursor: null }
+      : await pageByDate(facturasRef, 'fechaEmision', params);
+    const [companySnap, issuerSnap, clientsSnap, productsSnap] = soloLista
+      ? [null, null, null, null]
+      : await Promise.all([
+          companyRef.get(),
+          companyRef.collection('config').doc('perfil_firma').get(),
+          companyRef.collection('clientes').orderBy('nombre').get(),
+          companyRef.collection('productos').orderBy('nombre').get(),
+        ]);
 
-    const companyData = companySnap.exists ? companySnap.data() || {} : {};
-    const issuerData = issuerSnap.exists ? issuerSnap.data() || {} : {};
+    const companyData = companySnap?.exists ? companySnap.data() || {} : {};
+    const issuerData = issuerSnap?.exists ? issuerSnap.data() || {} : {};
 
-    const empresa = companySnap.exists
+    const empresa = companySnap?.exists
       ? {
           ...companyData,
           name:
@@ -68,7 +79,7 @@ export async function GET(request: NextRequest) {
         }
       : null;
 
-    const facturas = invoicesSnap.docs.map((docSnap) => {
+    const facturas = page.docs.map((docSnap) => {
       const data = docSnap.data();
       return {
         id: docSnap.id,
@@ -92,7 +103,7 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    const clientes = clientsSnap.docs.map((docSnap) => {
+    const clientes = (clientsSnap?.docs ?? []).map((docSnap) => {
       const data = docSnap.data();
       return {
         id: docSnap.id,
@@ -104,7 +115,7 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    const productos = productsSnap.docs.map((docSnap) => {
+    const productos = (productsSnap?.docs ?? []).map((docSnap) => {
       const data = docSnap.data();
       return {
         id: docSnap.id,
@@ -116,7 +127,8 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    return NextResponse.json({ empresa, facturas, clientes, productos });
+    if (soloLista) return NextResponse.json({ facturas, nextCursor: page.nextCursor });
+    return NextResponse.json({ empresa, facturas, clientes, productos, nextCursor: page.nextCursor });
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;

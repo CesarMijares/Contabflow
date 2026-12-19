@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { pageByDate, parsePageParams } from '@/lib/paged-list';
 import { FieldValue } from 'firebase-admin/firestore';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
@@ -42,11 +43,17 @@ export async function GET(request: NextRequest) {
     if (!companyId) return NextResponse.json({ error: 'companyId es obligatorio.' }, { status: 400 });
     await authorize(request, companyId);
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const [snapshot, comprasSnap, obligacionesSnap] = await Promise.all([
-      companyRef.collection('retenciones').orderBy('createdAt', 'desc').get(),
-      companyRef.collection('compras').get(),
+    // Ítem 48: retenciones por período en páginas de 50. solo=lista: siguiente página sin el formulario.
+    // Para el formulario, solo compras de los últimos 90 días (la retención se emite a los pocos días).
+    const params = parsePageParams(request.nextUrl.searchParams);
+    const soloLista = request.nextUrl.searchParams.get('solo') === 'lista';
+    const desdeCompras = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
+    const [page, comprasSnap, obligacionesSnap] = await Promise.all([
+      pageByDate(companyRef.collection('retenciones'), 'fechaEmision', params),
+      soloLista ? Promise.resolve({ docs: [] as FirebaseFirestore.QueryDocumentSnapshot[] }) : companyRef.collection('compras').where('fecha', '>=', desdeCompras).get(),
       companyRef.collection('config').doc('obligaciones').get(),
     ]);
+    const snapshot = { docs: page.docs };
     const obligaciones = obligacionesSnap.data() ?? {};
     const compras = comprasSnap.docs
       .map((d): Record<string, any> => ({ id: d.id, ...d.data() }))
@@ -67,6 +74,7 @@ export async function GET(request: NextRequest) {
       }))
       .sort((a, b) => b.fecha.localeCompare(a.fecha));
     return NextResponse.json({
+      nextCursor: page.nextCursor,
       agenteRetencion: Boolean(obligaciones.agente_retencion || obligaciones.contribuyente_especial),
       catalogo: { vigenteDesde: CATALOGO_VIGENTE_DESDE, renta: RETENCIONES_RENTA, iva: RETENCIONES_IVA, sustentos: SUSTENTOS },
       compras,

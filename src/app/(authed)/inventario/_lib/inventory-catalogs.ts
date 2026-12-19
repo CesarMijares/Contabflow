@@ -103,6 +103,8 @@ export type Producto = {
   image_name?: string | null
   unidad_medida?: string
   cantidad?: number
+  stock_minimo?: number | null
+  costo_promedio?: number
   precio_unitario: number
   info_adicional?: string
   tarifa_iva: string
@@ -141,6 +143,7 @@ export const DEFAULT_FORM = {
   image_name: '',
   unidad_medida: 'unidad',
   cantidad: 0,
+  stock_minimo: '' as number | string,
   precio_unitario: 0,
   info_adicional: '',
   tarifa_iva: '',

@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { checkDocumentCenter } from '@/lib/cost-centers-admin';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { requireActiveSession } from '@/lib/session-guard';
+import { kardexConfigRef, writeMovementsInTx } from '@/lib/kardex-admin';
+import { planMoves, r2 } from '@/lib/kardex';
 
 type AccountData = {
   id: string;
@@ -131,6 +134,10 @@ export async function POST(request: NextRequest) {
     const paymentDetails = body.paymentDetails ?? {};
     const imageData = body.facturaImagen ?? {};
     const items: PurchaseLineInput[] = Array.isArray(body.items) ? body.items : [];
+    // Ítem 65: "mercaderia" va a Inventario (como siempre); "gasto" va a una cuenta de gasto con su
+    // centro de costo y no mueve stock ni crea productos.
+    const tipoCompra: 'mercaderia' | 'gasto' = body.tipoCompra === 'gasto' ? 'gasto' : 'mercaderia';
+    const esGasto = tipoCompra === 'gasto';
 
     if (!companyId || !proveedor.id || !fecha || items.length === 0) {
       return NextResponse.json(
@@ -155,10 +162,26 @@ export async function POST(request: NextRequest) {
     await requireCompanyPlan(companyId, 'basic', 'Compras', 'registrar compras');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const ocrCategory = await ensureOcrCategory(companyRef, decoded.uid);
+    const ocrCategory = esGasto ? { id: '', nombre: '' } : await ensureOcrCategory(companyRef, decoded.uid);
 
     const validLines = items
       .map((line) => {
+        if (esGasto) {
+          // Concepto de gasto: sin producto ni precio de venta.
+          return {
+            productId: '',
+            isNewProduct: false,
+            codigo: '',
+            nombre: clean(line.nombre).slice(0, 120),
+            unidad: clean(line.unidad).slice(0, 30) || 'servicio',
+            cantidad: numberValue(line.cantidad),
+            precioCompra: numberValue(line.precioCompra),
+            precioVenta: 0,
+            ivaPorcentaje: numberValue(line.ivaPorcentaje),
+            categoryId: '',
+            categoryName: '',
+          };
+        }
         const providedProductId = clean(line.productId);
         const isNewProduct = line.isNewProduct === true || !providedProductId;
         const generatedRef = isNewProduct ? companyRef.collection('productos').doc() : null;
@@ -177,7 +200,7 @@ export async function POST(request: NextRequest) {
           categoryName: ocrCategory.nombre,
         };
       })
-      .filter((line) => line.productId && line.nombre && line.cantidad > 0 && line.precioCompra >= 0 && line.precioVenta >= 0);
+      .filter((line) => (esGasto || line.productId) && line.nombre && line.cantidad > 0 && line.precioCompra >= 0 && line.precioVenta >= 0);
 
     const subtotal = roundMoney(
       validLines.reduce((sum, line) => sum + line.cantidad * line.precioCompra, 0)
@@ -192,7 +215,7 @@ export async function POST(request: NextRequest) {
 
     if (validLines.length === 0 || total <= 0) {
       return NextResponse.json(
-        { error: 'Agrega al menos un producto con cantidad y precio de compra.' },
+        { error: esGasto ? 'Agrega al menos un concepto con cantidad y valor.' : 'Agrega al menos un producto con cantidad y precio de compra.' },
         { status: 400 }
       );
     }
@@ -241,11 +264,26 @@ export async function POST(request: NextRequest) {
           ? cashAccount
           : bankAccount;
 
-    if (!inventoryAccount || !ivaAccount || !creditAccount) {
+    if ((!esGasto && !inventoryAccount) || !ivaAccount || !creditAccount) {
       return NextResponse.json(
         { error: 'Faltan cuentas para inventario, IVA en compras o forma de pago.' },
         { status: 400 }
       );
+    }
+
+    // Compra de gasto: la cuenta debe ser de gasto y aceptar movimientos; el centro, válido.
+    let debitAccount = inventoryAccount as AccountData;
+    let centroCostoId = '';
+    if (esGasto) {
+      const expenseSnap = await companyRef.collection('chart_of_accounts').doc(clean(body.expenseAccountId) || '_').get();
+      const expense = expenseSnap.exists ? ({ id: expenseSnap.id, ...(expenseSnap.data() as Omit<AccountData, 'id'>) } as AccountData) : null;
+      if (!expense || expense.type !== 'EXPENSE' || expense.isActive === false || expense.acceptsEntries === false) {
+        return NextResponse.json({ error: 'Elige una cuenta de gasto que acepte movimientos.' }, { status: 400 });
+      }
+      const centro = await checkDocumentCenter(companyId, 'purchases', body.centroCostoId);
+      if ('error' in centro) return NextResponse.json({ error: centro.error }, { status: 400 });
+      debitAccount = expense;
+      centroCostoId = centro.id;
     }
 
     const compraRef = companyRef.collection('compras').doc();
@@ -256,7 +294,8 @@ export async function POST(request: NextRequest) {
       string,
       { ref: FirebaseFirestore.DocumentReference; lines: typeof validLines; isNewProduct: boolean }
     >();
-    validLines.forEach((line) => {
+    // Las compras de gasto no tocan productos ni stock.
+    (esGasto ? [] : validLines).forEach((line) => {
       const current = productGroups.get(line.productId);
       if (current) {
         current.lines.push(line);
@@ -285,11 +324,12 @@ export async function POST(request: NextRequest) {
 
     const lines = [
       {
-        accountId: inventoryAccount.id,
-        accountCode: inventoryAccount.code || inventoryAccount.id,
-        accountName: inventoryAccount.name || 'Inventario',
+        accountId: debitAccount.id,
+        accountCode: debitAccount.code || debitAccount.id,
+        accountName: debitAccount.name || (esGasto ? 'Gasto' : 'Inventario'),
         debe: subtotal,
         haber: 0,
+        ...(centroCostoId ? { centroCostoId } : {}),
       },
       {
         accountId: ivaAccount.id,
@@ -309,7 +349,26 @@ export async function POST(request: NextRequest) {
     const totals = validateEntry(lines);
     const isCredit = formaPago === 'credito';
 
+    // Kardex (ítem 59): total de cada línea redondeado; la última se lleva el resto para que la suma
+    // sea exactamente el subtotal que va a Inventario en el asiento.
+    const kardexLineTotals = new Map<(typeof validLines)[number], number>();
+    if (!esGasto) {
+      let acumulado = 0;
+      validLines.forEach((line, i) => {
+        const t = i === validLines.length - 1 ? r2(subtotal - acumulado) : r2(line.cantidad * line.precioCompra);
+        acumulado = r2(acumulado + t);
+        kardexLineTotals.set(line, t);
+      });
+    }
+
     await adminDb.runTransaction(async (tx) => {
+      // Lecturas primero (regla de Firestore): el Kardex y la existencia actual de cada producto.
+      const kardexActivo = esGasto ? false : (await tx.get(kardexConfigRef(companyRef))).data()?.activo === true;
+      if (kardexActivo) {
+        const frescos = await Promise.all(productRefs.map((ref) => tx.get(ref)));
+        frescos.forEach((snap) => productSnapById.set(snap.id, snap));
+      }
+
       tx.set(compraRef, {
         proveedorId: proveedor.id,
         proveedorNombre: proveedor.nombre || '',
@@ -324,6 +383,8 @@ export async function POST(request: NextRequest) {
         subtotal,
         iva,
         total,
+        tipoCompra,
+        ...(esGasto ? { expenseAccountId: debitAccount.id, centroCostoId } : {}),
         facturaImagenUrl: imageData.url || null,
         facturaImagenPathname: imageData.pathname || null,
         facturaImagenNombre: imageData.nombre || null,
@@ -335,7 +396,7 @@ export async function POST(request: NextRequest) {
         journalEntryId: entryRef.id,
         journalPostedAt: FieldValue.serverTimestamp(),
         items: validLines.map((line) => ({
-          productoId: line.productId,
+          productoId: line.productId || null,
           codigo: line.codigo,
           nombre: line.nombre,
           unidad: line.unidad,
@@ -393,8 +454,26 @@ export async function POST(request: NextRequest) {
           ? Array.from(new Set([...(product.proveedor_rucs ?? []), proveedor.ruc]))
           : product.proveedor_rucs ?? [];
 
+        const kardex = kardexActivo
+          ? planMoves(
+              { id: productId, data: group.isNewProduct ? { nombre: line.nombre, codigo_principal: line.codigo } : product },
+              group.lines.map((item) => ({
+                tipo: 'compra' as const,
+                cantidad: item.cantidad,
+                costo: item.precioCompra,
+                total: kardexLineTotals.get(item),
+                fecha,
+                documento: `Compra ${numeroDocumento || compraRef.id}`,
+                detalle: proveedor.nombre || '',
+                origen: { module: 'compras', id: compraRef.id },
+              }))
+            )
+          : null;
+        if (kardex) writeMovementsInTx(tx, group.ref, kardex.movements, decoded.uid);
+
         const productPayload = {
           cantidad: numberValue(product.cantidad) + quantityToAdd,
+          ...(kardex ? kardex.fields : {}),
           precio_compra_unitario: line.precioCompra,
           ultimo_precio_compra: line.precioCompra,
           ultima_compra_at: fecha,
@@ -436,7 +515,7 @@ export async function POST(request: NextRequest) {
         tx.update(group.ref, productPayload);
       });
 
-      validLines.forEach((line) => {
+      (esGasto ? [] : validLines).forEach((line) => {
         tx.set(companyRef.collection('purchase_price_history').doc(), {
           compraId: compraRef.id,
           proveedorId: proveedor.id,

@@ -5,6 +5,7 @@ import {
   type ChartAccountType,
   type FinancialStatementGroup,
 } from '@/lib/chart-of-accounts-import';
+import { closedResult, closingEntryIds, countsInBooks } from '@/lib/fiscal-year-close';
 
 /**
  * Cálculo de Balance General y Estado de Resultados (sin acceso a la base de datos,
@@ -27,6 +28,7 @@ export type JournalEntry = {
   id: string;
   date?: string;
   status?: string;
+  reference?: { module?: string; operationId?: string } | null;
 };
 
 export type JournalLine = {
@@ -146,9 +148,11 @@ export function computeFinancialStatements({
   const accountByCode = new Map(accounts.map((account) => [account.code, account]));
   const postedEntries = new Map(
     journalEntries
-      .filter((entry) => (entry.status ?? 'POSTED') === 'POSTED' && entry.date)
+      .filter((entry) => countsInBooks(entry.status) && entry.date)
       .map((entry) => [entry.id, entry])
   );
+  // El asiento de cierre (y su reverso) no es un ingreso ni un gasto del año.
+  const closingIds = closingEntryIds(journalEntries);
 
   const balanceLinesByAccount = new Map<string, JournalLine[]>();
   const resultLinesByAccount = new Map<string, JournalLine[]>();
@@ -171,7 +175,7 @@ export function computeFinancialStatements({
     balanceBucket.push(line);
     balanceLinesByAccount.set(account.id, balanceBucket);
 
-    if (entry.date >= fiscalYearStart) {
+    if (entry.date >= fiscalYearStart && !closingIds.has(entry.id)) {
       const resultBucket = resultLinesByAccount.get(account.id) ?? [];
       resultBucket.push(line);
       resultLinesByAccount.set(account.id, resultBucket);
@@ -231,15 +235,18 @@ export function computeFinancialStatements({
   const incomes = sum(sections.incomes);
   const expenses = sum(sections.expenses);
   const netIncome = incomes - expenses;
-  const retainedEarnings = historicalResult - netIncome;
+  // Parte del resultado del año que el asiento de cierre ya pasó a una cuenta de patrimonio.
+  const closedThisYear = closedResult(accounts, journalEntries, journalLines, fiscalYearStart, reportDate);
+  const openResult = netIncome - closedThisYear;
+  const retainedEarnings = historicalResult - openResult;
 
   // El resultado se suma al patrimonio: sin esto el balance nunca cuadra mientras
   // no se registre el asiento de cierre.
   if (Math.abs(retainedEarnings) > 0.001) {
     sections.equity.push({ code: '', name: RESULTADOS_ACUMULADOS, amount: retainedEarnings });
   }
-  if (Math.abs(netIncome) > 0.001) {
-    sections.equity.push({ code: '', name: RESULTADO_EJERCICIO, amount: netIncome });
+  if (Math.abs(openResult) > 0.001) {
+    sections.equity.push({ code: '', name: RESULTADO_EJERCICIO, amount: openResult });
   }
 
   const totals = {

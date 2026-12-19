@@ -4,6 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminDb } from '@/lib/firebase-admin';
 import { requireActiveSession } from '@/lib/session-guard';
+import { applyCostCentersAdmin } from '@/lib/cost-centers-admin';
 import {
   AccountingLineInput,
   calculateDraftMetadata,
@@ -55,13 +56,14 @@ export async function POST(request: NextRequest, { params }: Params) {
 
     await validateAccounts(companyId, metadata.lines);
     await validateFiscalRules(companyId, entryData.date, metadata.lines);
+    const linesWithCenters = await applyCostCentersAdmin(companyId, metadata.lines);
     await writePostedEntry(
       {
         companyId,
         date: entryData.date,
         description: entryData.description,
         reference: entryData.ref ?? entryData.reference ?? null,
-        lines: metadata.lines,
+        lines: linesWithCenters,
       },
       uid,
       entryId

@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadMore, PeriodBar, fetchInvoicesForNotes, listParams, periodFor, type Period } from '@/components/period-list';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FileCode2, FileDown, FilePlus2, Loader2, Mail, MoreVertical, Plus, Search, Send, Trash2 } from 'lucide-react';
@@ -58,6 +59,10 @@ export default function NotasDebitoPage() {
   const [notas, setNotas] = useState<NotaDebito[]>([]);
   const [facturas, setFacturas] = useState<FacturaAutorizada[]>([]);
   const [loading, setLoading] = useState(true);
+  // Ítem 48: notas por período en páginas de 50.
+  const [period, setPeriod] = useState<Period>(() => periodFor('3m'));
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [saving, setSaving] = useState(false);
   const [trabajando, setTrabajando] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -88,16 +93,16 @@ export default function NotasDebitoPage() {
     }
     setLoading(true);
     try {
-      const [notasRes, facturasRes] = await Promise.all([
-        authFetch(`/api/notas-debito?companyId=${encodeURIComponent(companyId)}`),
-        authFetch(`/api/facturacion/list?companyId=${encodeURIComponent(companyId)}`),
+      const [notasRes, listaFacturas] = await Promise.all([
+        authFetch(`/api/notas-debito?companyId=${encodeURIComponent(companyId)}&${listParams(period)}`),
+        user.getIdToken().then((token) => fetchInvoicesForNotes(companyId, token)),
       ]);
       const notasJson = await notasRes.json().catch(() => null);
       if (!notasRes.ok) throw new Error(notasJson?.error || 'No se pudieron cargar las notas de débito.');
       setNotas(notasJson?.notas ?? []);
-      const facturasJson = await facturasRes.json().catch(() => null);
+      setNextCursor(notasJson?.nextCursor ?? null);
       setFacturas(
-        ((facturasJson?.facturas ?? []) as any[])
+        (listaFacturas as any[])
           .filter((f) => String(f.estadoSRI || '').toUpperCase() === 'AUTORIZADO')
           .map((f) => ({
             id: String(f.id),
@@ -112,7 +117,23 @@ export default function NotasDebitoPage() {
     } finally {
       setLoading(false);
     }
-  }, [authFetch, companyId, toast, user]);
+  }, [authFetch, companyId, toast, user, period]);
+
+  const loadMore = async () => {
+    if (!companyId || !nextCursor) return;
+    setLoadingMore(true);
+    try {
+      const res = await authFetch(`/api/notas-debito?companyId=${encodeURIComponent(companyId)}&${listParams(period, { cursor: nextCursor })}`);
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error || 'No se pudieron cargar más notas.');
+      setNotas((current) => [...current, ...(json?.notas ?? [])]);
+      setNextCursor(json?.nextCursor ?? null);
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Notas de débito', description: error?.message });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     void loadData();
@@ -436,7 +457,10 @@ export default function NotasDebitoPage() {
         <CardHeader className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div>
             <CardTitle>Notas de débito</CardTitle>
-            <CardDescription>{notas.length} registradas</CardDescription>
+            <CardDescription>{notas.length} cargadas</CardDescription>
+            <div className="mt-3">
+              <PeriodBar period={period} onChange={setPeriod} options={['mes', '3m', 'anio', 'todo', 'custom']} />
+            </div>
           </div>
           <div className="relative w-full md:w-72">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -531,6 +555,9 @@ export default function NotasDebitoPage() {
               </Table>
             </div>
           )}
+          {!loading && notas.length > 0 ? (
+            <LoadMore count={notas.length} period={period} hasMore={Boolean(nextCursor)} loading={loadingMore} onClick={() => void loadMore()} />
+          ) : null}
         </CardContent>
       </Card>
     </div>
