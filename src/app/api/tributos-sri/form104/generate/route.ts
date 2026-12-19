@@ -15,6 +15,7 @@ import {
   normalizeLines,
   type AccountingLineInput,
 } from '@/lib/accounting-admin';
+import { recordUsage } from '@/lib/usage-admin';
 
 type AccountData = {
   id: string;
@@ -736,6 +737,7 @@ export async function POST(request: NextRequest) {
           },
           { merge: true }
         );
+      await recordUsage(companyId, 'declaracion_104');
     }
 
     const draftEntries = shouldCreateDrafts

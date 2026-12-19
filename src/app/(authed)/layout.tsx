@@ -16,6 +16,7 @@ import { LockScreen } from '@/components/auth/lock-screen';
 import { MainSidebar } from '@/components/layout/main-sidebar';
 import { UserNav } from '@/components/layout/user-nav';
 import { InteractiveTour } from '@/components/onboarding/interactive-tour';
+import { HelpCenter } from '@/components/help/help-center';
 import { LegalAcceptanceDialog } from '@/components/legal/legal-acceptance-dialog';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -49,9 +50,17 @@ type CompanyNotification = {
 export default function AuthedLayout({ children }: { children: React.ReactNode }) {
   const [currentDateTime, setCurrentDateTime] = useState<Date | null>(null);
   const [isLocked, setIsLocked] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  // null = automático: abierto en escritorio (≥768 px) y cerrado en el celular, sin parpadeo.
+  // true/false = el usuario lo abrió o cerró a mano.
+  const [sidebarOpen, setSidebarOpen] = useState<boolean | null>(null);
   const [tourOpenSignal, setTourOpenSignal] = useState(0);
   const pathname = usePathname();
+
+  // En el celular, el menú se cierra al cambiar de página (por ejemplo, al tocar una opción).
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.matchMedia('(min-width: 768px)').matches) return;
+    setSidebarOpen((current) => (current === true ? null : current));
+  }, [pathname]);
 
   const { user, userProfile, refreshUserProfile } = useAuth();
   const { access, isLoading: isAccessLoading } = useCompanyAccess(pathname);
@@ -204,7 +213,7 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
     <AuthGuard>
       <SidebarProvider>
         <div className="flex min-h-screen w-full bg-background">
-          {sidebarOpen ? (
+          {sidebarOpen === true ? (
             <div
               className="fixed inset-0 z-20 bg-black/50 md:hidden"
               onClick={() => setSidebarOpen(false)}
@@ -215,7 +224,11 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
             className={[
               'fixed inset-y-0 left-0 z-30 flex w-64 flex-col border-r border-gray-200 bg-white',
               'transition-transform duration-200 ease-in-out',
-              sidebarOpen ? 'translate-x-0' : '-translate-x-full',
+              sidebarOpen === null
+                ? '-translate-x-full md:translate-x-0'
+                : sidebarOpen
+                  ? 'translate-x-0'
+                  : '-translate-x-full',
             ].join(' ')}
           >
             <MainSidebar />
@@ -224,7 +237,7 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
           <div
             className={[
               'flex min-h-screen min-w-0 flex-1 flex-col transition-all duration-200 ease-in-out',
-              sidebarOpen ? 'md:ml-64' : 'ml-0',
+              sidebarOpen === false ? 'ml-0' : 'md:ml-64',
             ].join(' ')}
           >
             {isLocked ? <LockScreen onUnlock={() => setIsLocked(false)} /> : null}
@@ -234,7 +247,13 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
                 variant="ghost"
                 size="icon"
                 className="h-8 w-8 shrink-0"
-                onClick={() => setSidebarOpen((current) => !current)}
+                aria-label="Mostrar u ocultar el menú"
+                onClick={() =>
+                  setSidebarOpen((current) => {
+                    const visible = current ?? window.matchMedia('(min-width: 768px)').matches;
+                    return !visible;
+                  })
+                }
               >
                 <PanelLeft className="h-5 w-5" />
               </Button>
@@ -394,6 +413,7 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
               )}
             </div>
 
+            {!needsLegalAcceptance ? <HelpCenter /> : null}
             <InteractiveTour
               manualOpenSignal={tourOpenSignal}
               blocked={needsLegalAcceptance}

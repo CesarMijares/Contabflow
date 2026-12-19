@@ -1,5 +1,6 @@
 'use client';
 
+import { LoadMore, PeriodBar, listParams, periodFor, type Period } from '@/components/period-list';
 import Link from 'next/link';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -73,6 +74,10 @@ export default function RetencionesPage() {
   const [catalogo, setCatalogo] = useState<Catalogo | null>(null);
   const [agente, setAgente] = useState(true);
   const [loading, setLoading] = useState(true);
+  // Ítem 48: retenciones por período en páginas de 50.
+  const [period, setPeriod] = useState<Period>(() => periodFor('3m'));
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [saving, setSaving] = useState(false);
   const [trabajando, setTrabajando] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -117,10 +122,11 @@ export default function RetencionesPage() {
     }
     setLoading(true);
     try {
-      const res = await authFetch(`/api/retenciones?companyId=${encodeURIComponent(companyId)}`);
+      const res = await authFetch(`/api/retenciones?companyId=${encodeURIComponent(companyId)}&${listParams(period)}`);
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error || 'No se pudieron cargar las retenciones.');
       setRetenciones(json.retenciones ?? []);
+      setNextCursor(json.nextCursor ?? null);
       setCompras(json.compras ?? []);
       setCatalogo(json.catalogo ?? null);
       setAgente(Boolean(json.agenteRetencion));
@@ -129,7 +135,23 @@ export default function RetencionesPage() {
     } finally {
       setLoading(false);
     }
-  }, [authFetch, companyId, toast, user]);
+  }, [authFetch, companyId, toast, user, period]);
+
+  const loadMore = async () => {
+    if (!companyId || !nextCursor) return;
+    setLoadingMore(true);
+    try {
+      const res = await authFetch(`/api/retenciones?companyId=${encodeURIComponent(companyId)}&${listParams(period, { cursor: nextCursor, solo: true })}`);
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error || 'No se pudieron cargar más retenciones.');
+      setRetenciones((current) => [...current, ...(json.retenciones ?? [])]);
+      setNextCursor(json.nextCursor ?? null);
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Retenciones', description: error?.message });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     void loadData();
@@ -524,7 +546,10 @@ export default function RetencionesPage() {
         <CardHeader className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div>
             <CardTitle>Retenciones emitidas</CardTitle>
-            <CardDescription>{retenciones.length} registradas</CardDescription>
+            <CardDescription>{retenciones.length} cargadas</CardDescription>
+            <div className="mt-3">
+              <PeriodBar period={period} onChange={setPeriod} options={['mes', '3m', 'anio', 'todo', 'custom']} />
+            </div>
           </div>
           <div className="relative w-full md:w-72">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -616,6 +641,9 @@ export default function RetencionesPage() {
               </Table>
             </div>
           )}
+          {!loading && retenciones.length > 0 ? (
+            <LoadMore count={retenciones.length} period={period} hasMore={Boolean(nextCursor)} loading={loadingMore} onClick={() => void loadMore()} />
+          ) : null}
         </CardContent>
       </Card>
     </div>

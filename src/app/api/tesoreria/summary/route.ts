@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getByIds, whereIn } from '@/lib/firestore-batches';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -42,25 +43,9 @@ export async function GET(request: NextRequest) {
     await requireCompanyPlan(companyId, 'basic', 'Tesoreria', 'consultar flujo de efectivo');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const [linesSnap, entriesSnap, accountsSnap] = await Promise.all([
-      companyRef.collection('journal_lines').get(),
-      companyRef.collection('journal_entries').get(),
-      companyRef.collection('chart_of_accounts').get(),
-    ]);
-
-    const entryMap = new Map(
-      entriesSnap.docs.map((docSnap) => {
-        const data = docSnap.data();
-        return [
-          docSnap.id,
-          {
-            id: docSnap.id,
-            date: clean(data.date),
-            description: clean(data.description),
-          },
-        ];
-      })
-    );
+    // Ítem 47: primero el plan de cuentas; después solo las líneas de bancos, cobrar y pagar,
+    // y los asientos a los que pertenecen. Antes se leían todas las líneas y todos los asientos.
+    const accountsSnap = await companyRef.collection('chart_of_accounts').get();
     const accounts = accountsSnap.docs.map((docSnap) => {
       const data = docSnap.data();
       return {
@@ -86,6 +71,29 @@ export async function GET(request: NextRequest) {
       accounts
         .filter((account) => account.type === 'LIABILITY' && account.name.toLowerCase().includes('pagar'))
         .map((account) => account.code)
+    );
+    const relevant = accounts.filter((a) => bankCodes.has(a.code) || receivableCodes.has(a.code) || payableCodes.has(a.code));
+    const linesCollection = companyRef.collection('journal_lines');
+    const [byCode, byId] = await Promise.all([
+      whereIn(linesCollection, 'accountCode', relevant.map((a) => a.code)),
+      whereIn(linesCollection, 'accountId', relevant.map((a) => a.id)),
+    ]);
+    const lineDocs = [...new Map([...byCode, ...byId].map((d) => [d.id, d])).values()];
+    const linesSnap = { docs: lineDocs };
+    const entryDocs = await getByIds(companyRef.collection('journal_entries'), lineDocs.map((d) => clean(d.data().entryId)));
+
+    const entryMap = new Map(
+      entryDocs.map((docSnap) => {
+        const data = docSnap.data() ?? {};
+        return [
+          docSnap.id,
+          {
+            id: docSnap.id,
+            date: clean(data.date),
+            description: clean(data.description),
+          },
+        ];
+      })
     );
 
     let saldoBancos = 0;

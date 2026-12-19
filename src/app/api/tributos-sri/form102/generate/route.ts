@@ -1,5 +1,6 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
+import { closingEntryIds } from '@/lib/fiscal-year-close';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
@@ -71,7 +72,8 @@ const normalize = (value: unknown) =>
 
 const isPosted = (entry: JournalEntry) => {
   const status = normalize(entry.status ?? entry.estado ?? 'POSTED');
-  return status === 'posted' || status === 'publicado' || status === 'contabilizado';
+  // Un asiento revertido sigue contando: su reverso es otro asiento que lo anula.
+  return status === 'posted' || status === 'reversed' || status === 'publicado' || status === 'contabilizado';
 };
 
 const entryDate = (entry: JournalEntry) => String(entry.date ?? entry.fecha ?? '').slice(0, 10);
@@ -323,6 +325,8 @@ export async function POST(request: NextRequest) {
 
     const balanceLinesByAccount = new Map<string, JournalLine[]>();
     const resultLinesByAccount = new Map<string, JournalLine[]>();
+    // El asiento de cierre lleva ingresos y gastos a cero: no se cuenta como resultado del año.
+    const closingIds = closingEntryIds(entries as any);
 
     for (const line of lines) {
       const entry = postedEntries.get(line.entryId);
@@ -332,7 +336,7 @@ export async function POST(request: NextRequest) {
       if (!accountKey) continue;
 
       addLine(balanceLinesByAccount, accountKey, line);
-      if (date >= yearStart && date <= yearEnd) {
+      if (date >= yearStart && date <= yearEnd && !closingIds.has(entry.id)) {
         addLine(resultLinesByAccount, accountKey, line);
       }
     }

@@ -50,6 +50,9 @@ declare global {
 
 const validPlans = new Set(['basic', 'pro', 'enterprise']);
 
+/** Se fija en el build: "production" solo cuando Datafast entregó las credenciales de producción. */
+const DATAFAST_PRODUCCION = process.env.NEXT_PUBLIC_DATAFAST_ENV === 'production';
+
 function formatMoney(value: number) {
   return new Intl.NumberFormat('es-EC', {
     style: 'currency',
@@ -215,10 +218,14 @@ export function DatafastTestCheckout() {
         <div className="mb-6 rounded-xl border border-blue-200 bg-gradient-to-r from-blue-700 to-blue-950 p-6 text-white shadow-sm">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
-              <p className="text-sm font-medium uppercase tracking-wide text-blue-100">Datafast prueba</p>
+              <p className="text-sm font-medium uppercase tracking-wide text-blue-100">
+                {DATAFAST_PRODUCCION ? 'Pago seguro con Datafast' : 'Datafast prueba'}
+              </p>
               <h1 className="text-3xl font-bold">Pago con tarjeta</h1>
               <p className="mt-2 max-w-2xl text-sm text-blue-50">
-                Checkout de pruebas con widget PCI DSS. Las credenciales se leen solo desde variables de entorno del servidor.
+                {DATAFAST_PRODUCCION
+                  ? 'Los datos de tu tarjeta los recibe directamente Datafast en un formulario certificado PCI DSS; ContabFlow no los almacena.'
+                  : 'Checkout de pruebas con widget PCI DSS. Las credenciales se leen solo desde variables de entorno del servidor.'}
               </p>
             </div>
             <ShieldCheck className="h-12 w-12 text-blue-100" />
@@ -271,10 +278,12 @@ export function DatafastTestCheckout() {
                   <div>
                     <CardTitle>Formulario seguro Datafast</CardTitle>
                     <CardDescription>
-                      Usa una tarjeta de prueba. El checkout vence según la ventana definida por Datafast.
+                      {DATAFAST_PRODUCCION
+                        ? 'Ingresa los datos de tu tarjeta. El formulario vence pasados unos minutos; si pasa, vuelve a abrirlo.'
+                        : 'Usa una tarjeta de prueba. El checkout vence según la ventana definida por Datafast.'}
                     </CardDescription>
                   </div>
-                  <Badge className="bg-blue-600">Pruebas</Badge>
+                  {!DATAFAST_PRODUCCION && <Badge className="bg-blue-600">Pruebas</Badge>}
                 </div>
               </CardHeader>
               <CardContent>

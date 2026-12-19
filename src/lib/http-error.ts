@@ -85,6 +85,7 @@ const INTERNAL_MESSAGE_PATTERNS = [
   /https?:\/\//i,
   /(^|\s)\/(home|var|tmp|app|usr|opt|vercel)\//,
   /\bat\s+\S+\s+\(/, // trazas de pila
+  /unable to authenticate data|Unsupported state/i, // AES-GCM de Node: clave de cifrado distinta
 ];
 
 export function isInternalErrorMessage(message: string) {

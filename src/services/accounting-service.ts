@@ -7,6 +7,8 @@ interface JournalLine {
   accountName: string;
   debe: number;
   haber: number;
+  detalle?: string;
+  centroCostoId?: string;
 }
 
 interface JournalEntryData {

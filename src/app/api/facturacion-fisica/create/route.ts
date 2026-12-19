@@ -1,9 +1,12 @@
 import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
+import { checkDocumentCenter } from '@/lib/cost-centers-admin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { applyMovesInTx, kardexConfigRef, postSaleCostSafely } from '@/lib/kardex-admin';
+import { addDocCost, type DocCost, type MoveOp } from '@/lib/kardex';
 
 type AccountData = {
   id: string;
@@ -119,6 +122,10 @@ export async function POST(request: NextRequest) {
     );
     await requireCompanyPlan(companyId, 'basic', 'POS Ventas', 'registrar ventas POS');
 
+    // Centro de costo de la venta (ítem 65): sin dato, el de por defecto; '' = sin centro.
+    const centro = await checkDocumentCenter(companyId, 'sales', body.centroCostoId);
+    if ('error' in centro) return NextResponse.json({ error: centro.error }, { status: 400 });
+
     const subtotal = money(cart.reduce((sum, item) => sum + item.cantidad * item.precioUnitario, 0));
     const iva = money(
       cart.reduce((sum, item) => sum + item.cantidad * item.precioUnitario * (item.ivaPorcentaje / 100), 0)
@@ -175,10 +182,12 @@ export async function POST(request: NextRequest) {
     const date = hoyEcuador();
 
     const result = await adminDb.runTransaction(async (tx) => {
-      const [configSnap, ...productSnaps] = await Promise.all([
+      const [configSnap, kardexSnap, ...productSnaps] = await Promise.all([
         tx.get(configRef),
+        tx.get(kardexConfigRef(companyRef)),
         ...productRefs.map((ref) => tx.get(ref)),
       ]);
+      const kardexActivo = kardexSnap.data()?.activo === true;
       const posConfig = {
         ...DEFAULT_POS_CONFIG,
         ...(configSnap.exists ? configSnap.data() : {}),
@@ -211,6 +220,7 @@ export async function POST(request: NextRequest) {
           accountName: revenueAccount.name || 'Ventas',
           debe: 0,
           haber: subtotal,
+          ...(centro.id ? { centroCostoId: centro.id } : {}),
         },
         ...(iva > 0 && ivaAccount
           ? [
@@ -226,7 +236,27 @@ export async function POST(request: NextRequest) {
       ];
       const totals = validateEntry(lines);
 
-      if (posConfig.descontar_inventario !== false) {
+      const kardexCosto: DocCost = {};
+      if (posConfig.descontar_inventario !== false && kardexActivo) {
+        // Kardex (ítem 59): una sola actualización por producto, con un movimiento por línea.
+        const porProducto = new Map<string, { snap: (typeof productSnaps)[number]; ops: MoveOp[] }>();
+        cart.forEach((item, index) => {
+          const entry = porProducto.get(item.productId) ?? { snap: productSnaps[index], ops: [] };
+          entry.ops.push({
+            tipo: 'pos',
+            cantidad: item.cantidad,
+            fecha: date,
+            documento: `Nota de venta POS ${numero}`,
+            detalle: clean(cliente.nombre) || posConfig.consumidor_final_nombre,
+            origen: { module: 'facturas', id: invoiceRef.id },
+          });
+          porProducto.set(item.productId, entry);
+        });
+        for (const [, { snap, ops }] of porProducto) {
+          const plan = applyMovesInTx(tx, snap, ops, decoded.uid, { updatedAt: FieldValue.serverTimestamp() });
+          plan.steps.forEach((step) => addDocCost(kardexCosto, snap.id, step));
+        }
+      } else if (posConfig.descontar_inventario !== false) {
         productRefs.forEach((ref, index) => {
           tx.update(ref, {
             cantidad: money(numberValue(productSnaps[index].data()?.cantidad) - cart[index].cantidad),
@@ -257,6 +287,7 @@ export async function POST(request: NextRequest) {
         origen: 'pos',
         accountingStatus: 'contabilizado',
         journalEntryId: entryRef.id,
+        ...(Object.keys(kardexCosto).length ? { kardexCosto } : {}),
         items: cart.map((item) => ({
           productoId: item.productId,
           codigo: item.codigo,
@@ -330,6 +361,7 @@ export async function POST(request: NextRequest) {
       return { invoiceId: invoiceRef.id, entryId: entryRef.id, numero };
     });
 
+    await postSaleCostSafely(companyId, result.invoiceId);
     return NextResponse.json({ success: true, ...result });
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);

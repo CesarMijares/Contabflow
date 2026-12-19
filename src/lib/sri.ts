@@ -1,3 +1,4 @@
+import { fakeSriAuthorization, isBrowserE2E } from '@/lib/e2e-mode';
 import {
   signCreditNoteXml,
   signDebitNoteXml,
@@ -226,6 +227,32 @@ const money = (valueCents: number) => (valueCents / 100).toFixed(2);
  * Arma el XML de la factura (esquema factura V1.1.0 del SRI).
  * Los totales se recalculan desde las líneas para que el SRI los encuentre cuadrados.
  */
+/**
+ * RUC del proveedor del sistema de facturación (Resolución NAC-DGERCGC26-00000027, ficha técnica
+ * offline v2.34, Anexo 26): obligatorio desde el 26-sep-2026 en TODO comprobante emitido con un sistema
+ * de terceros, como campoAdicional nombre="RUC Proveedor" dentro de <infoAdicional>, último nodo del
+ * comprobante en todos los esquemas. ContabFlow es ese proveedor: el RUC sale de SRI_PROVEEDOR_RUC.
+ */
+export const RUC_PROVEEDOR_CAMPO = 'RUC Proveedor';
+
+export function sriProviderRuc(): string | null {
+  const ruc = String(process.env.SRI_PROVEEDOR_RUC ?? '').replace(/\D/g, '');
+  return /^\d{13}$/.test(ruc) && ruc.endsWith('001') ? ruc : null;
+}
+
+let avisoSinRucProveedor = false;
+const infoAdicionalXml = () => {
+  const ruc = sriProviderRuc();
+  if (!ruc) {
+    if (!avisoSinRucProveedor && process.env.VERCEL_ENV === 'production') {
+      avisoSinRucProveedor = true;
+      console.error('[sri] Falta SRI_PROVEEDOR_RUC: los comprobantes salen sin «RUC Proveedor» (Anexo 26, obligatorio desde 26-sep-2026).');
+    }
+    return '';
+  }
+  return `\n  <infoAdicional>\n    <campoAdicional nombre="${RUC_PROVEEDOR_CAMPO}">${ruc}</campoAdicional>\n  </infoAdicional>`;
+};
+
 export const buildInvoiceXml = ({
   company,
   firma,
@@ -359,7 +386,7 @@ export const buildInvoiceXml = ({
     </pagos>
   </infoFactura>
   <detalles>${detalles}
-  </detalles>
+  </detalles>${infoAdicionalXml()}
 </factura>`;
 };
 
@@ -511,7 +538,7 @@ export const buildCreditNoteXml = ({
     <motivo>${text(motivo)}</motivo>
   </infoNotaCredito>
   <detalles>${detalles}
-  </detalles>
+  </detalles>${infoAdicionalXml()}
 </notaCredito>`;
 };
 
@@ -629,7 +656,7 @@ export const buildDebitNoteXml = ({
     </motivo>`
     )
     .join('')}
-  </motivos>
+  </motivos>${infoAdicionalXml()}
 </notaDebito>`;
 };
 
@@ -764,7 +791,7 @@ export const buildWithholdingXml = ({
         </pago>
       </pagos>
     </docSustento>
-  </docsSustento>
+  </docsSustento>${infoAdicionalXml()}
 </comprobanteRetencion>`;
 };
 
@@ -887,7 +914,7 @@ export const buildDeliveryGuideXml = ({
         .join('')}
       </detalles>
     </destinatario>
-  </destinatarios>
+  </destinatarios>${infoAdicionalXml()}
 </guiaRemision>`;
 };
 
@@ -1037,7 +1064,7 @@ export const buildPurchaseSettlementXml = ({
     </detalle>`
     )
     .join('')}
-  </detalles>
+  </detalles>${infoAdicionalXml()}
 </liquidacionCompra>`;
 };
 
@@ -1168,7 +1195,8 @@ export function setSriSendForTests(fn: SendToSriFn | null) {
 }
 
 /** Envía el comprobante firmado al SRI (recepción y autorización). */
-export const sendToSri: SendToSriFn = (args) => (sendOverride ?? sendToSriReal)(args);
+export const sendToSri: SendToSriFn = (args) =>
+  (sendOverride ?? (isBrowserE2E() ? (async (a: Parameters<SendToSriFn>[0]) => fakeSriAuthorization(a) as any) : sendToSriReal))(args);
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

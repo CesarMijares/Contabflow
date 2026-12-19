@@ -461,7 +461,7 @@ export default function ManualPaymentPage() {
                   <Label>Comprobante</Label>
                   <Input
                     type="file"
-                    accept="image/*,.pdf"
+                    accept="image/png,image/jpeg,image/webp,application/pdf"
                     disabled={upgradePlans.length === 0}
                     onChange={(event) => setProofFile(event.target.files?.[0] || null)}
                   />

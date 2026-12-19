@@ -1,3 +1,5 @@
+import { loadCostCenters } from '@/lib/cost-centers-admin';
+import { centerForPosting } from '@/lib/cost-centers';
 import { FieldValue, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { HttpError } from '@/lib/http-error';
@@ -6,6 +8,9 @@ import { findSalesAccounts } from '@/lib/sales-accounts';
 import { sendInvoiceEmailSafely } from '@/lib/invoice-email';
 import { collectionMethod, type InvoicePayment } from '@/lib/invoice-payment';
 import { registerInvoiceCollection } from '@/lib/receivable-collection';
+import { recordUsage } from '@/lib/usage-admin';
+import { applyMovesInTx, postSaleCostSafely, readKardexConfigInTx } from '@/lib/kardex-admin';
+import { addDocCost, type DocCost } from '@/lib/kardex';
 
 /**
  * Ciclo de la factura electrónica (opción "asiento al autorizarse"):
@@ -52,6 +57,7 @@ export async function reserveInvoiceStockInTx(
 ): Promise<{ apply: (invoiceRef: DocumentReference) => void }> {
   if (invoice.stockReservado || isLegacyPostedDraft(invoice)) return { apply: () => undefined };
   const groups = invoiceStockGroups(invoice.items);
+  const kardex = groups.length ? await readKardexConfigInTx(tx, companyRef) : { activo: false };
   const snaps = await Promise.all(groups.map((g) => tx.get(companyRef.collection('productos').doc(g.productoId))));
   snaps.forEach((snap, index) => {
     const group = groups[index];
@@ -64,18 +70,39 @@ export async function reserveInvoiceStockInTx(
   });
   return {
     apply: (invoiceRef) => {
+      const costo: DocCost = {};
       snaps.forEach((snap, index) => {
+        if (kardex.activo) {
+          // Kardex (ítem 59): sale al costo promedio; el costo queda en la factura para su asiento.
+          const plan = applyMovesInTx(tx, snap, [saleOp(invoice, invoiceRef.id, groups[index].cantidad)], 'sistema');
+          addDocCost(costo, snap.id, plan.steps[0]);
+          return;
+        }
         tx.update(snap.ref, {
           cantidad: (Number(snap.data()?.cantidad) || 0) - groups[index].cantidad,
           updated_at: new Date().toISOString(),
         });
       });
-      tx.update(invoiceRef, { stockReservado: true, stockReservadoAt: new Date().toISOString() });
+      tx.update(invoiceRef, {
+        stockReservado: true,
+        stockReservadoAt: new Date().toISOString(),
+        ...(kardex.activo ? { kardexCosto: costo } : {}),
+      });
     },
   };
 }
 
-/** El SRI rechazó la factura: devuelve el stock reservado (una sola vez). */
+function saleOp(invoice: Record<string, any>, invoiceId: string, cantidad: number) {
+  return {
+    tipo: 'venta' as const,
+    cantidad,
+    fecha: String(invoice.fechaEmision || '').slice(0, 10),
+    documento: `Factura ${invoice.numero || invoiceId}`,
+    detalle: String(invoice.clienteNombre || ''),
+    origen: { module: 'facturas', id: invoiceId },
+  };
+}
+
 export async function releaseInvoiceStock(companyId: string, invoiceId: string) {
   const companyRef = adminDb.collection('companies').doc(companyId);
   const invoiceRef = companyRef.collection('facturas').doc(invoiceId);
@@ -84,15 +111,38 @@ export async function releaseInvoiceStock(companyId: string, invoiceId: string) 
     const invoice = snap.data();
     if (!invoice?.stockReservado || invoice.journalEntryId) return;
     const groups = invoiceStockGroups(invoice.items);
+    const kardex = await readKardexConfigInTx(tx, companyRef);
     const productos = await Promise.all(groups.map((g) => tx.get(companyRef.collection('productos').doc(g.productoId))));
+    const costo = (invoice.kardexCosto ?? {}) as DocCost;
     productos.forEach((producto, index) => {
       if (!producto.exists) return;
+      if (kardex.activo) {
+        // Vuelve al mismo costo con que salió (si salió antes de activar el Kardex, al promedio actual).
+        const salio = costo[producto.id];
+        applyMovesInTx(
+          tx,
+          producto,
+          [
+            {
+              tipo: 'venta_liberada',
+              cantidad: groups[index].cantidad,
+              ...(salio && salio.cantidad > 0 ? { costo: salio.total / salio.cantidad, total: salio.cantidad === groups[index].cantidad ? salio.total : undefined } : {}),
+              fecha: String(invoice.fechaEmision || '').slice(0, 10),
+              documento: `Factura ${invoice.numero || invoiceId}`,
+              detalle: 'No autorizada por el SRI: vuelve al stock',
+              origen: { module: 'facturas', id: invoiceId },
+            },
+          ],
+          'sistema'
+        );
+        return;
+      }
       tx.update(producto.ref, {
         cantidad: (Number(producto.data()?.cantidad) || 0) + groups[index].cantidad,
         updated_at: new Date().toISOString(),
       });
     });
-    tx.update(invoiceRef, { stockReservado: false, stockLiberadoAt: new Date().toISOString() });
+    tx.update(invoiceRef, { stockReservado: false, stockLiberadoAt: new Date().toISOString(), kardexCosto: FieldValue.delete() });
   });
 }
 
@@ -117,7 +167,7 @@ export async function postInvoiceAccounting(companyId: string, invoiceId: string
   if (!previa) return { contabilizada: false, motivo: 'Factura no encontrada.' };
   if (previa.journalEntryId) return { contabilizada: true, journalEntryId: previa.journalEntryId as string };
 
-  const accounts = await findSalesAccounts(companyId);
+  const [accounts, costCenters] = await Promise.all([findSalesAccounts(companyId), loadCostCenters(companyId)]);
   const entryRef = companyRef.collection('journal_entries').doc();
   return adminDb.runTransaction(async (tx) => {
     const snap = await tx.get(invoiceRef);
@@ -126,6 +176,7 @@ export async function postInvoiceAccounting(companyId: string, invoiceId: string
     if (invoice.journalEntryId) return { contabilizada: true, journalEntryId: invoice.journalEntryId as string };
 
     const groups = invoice.stockReservado ? [] : invoiceStockGroups(invoice.items);
+    const kardex = groups.length ? await readKardexConfigInTx(tx, companyRef) : { activo: false };
     const productos = await Promise.all(groups.map((g) => tx.get(companyRef.collection('productos').doc(g.productoId))));
 
     const total = toCents(invoice.total);
@@ -139,6 +190,8 @@ export async function postInvoiceAccounting(companyId: string, invoiceId: string
       return { contabilizada: false, motivo: 'Faltan cuentas contables de ventas.' };
     }
     if (base + iva !== total) throw new Error(`El asiento de la factura ${invoice.numero} está descuadrado.`);
+    // Centro de costo (ítem 65): el que guardó la factura o el de por defecto; nunca bloquea la autorización.
+    const centroCostoId = centerForPosting(costCenters.centers, costCenters.defaults, 'sales', invoice.centroCostoId);
 
     const lines = [
       {
@@ -154,6 +207,7 @@ export async function postInvoiceAccounting(companyId: string, invoiceId: string
         accountName: accounts.sales.name || 'Ventas',
         debe: 0,
         haber: fromCents(base),
+        ...(centroCostoId ? { centroCostoId } : {}),
       },
       ...(iva > 0 && accounts.iva
         ? [
@@ -191,8 +245,14 @@ export async function postInvoiceAccounting(companyId: string, invoiceId: string
         createdAt: FieldValue.serverTimestamp(),
       });
     }
+    const costo: DocCost = {};
     productos.forEach((producto, index) => {
       if (!producto.exists) return;
+      if (kardex.activo) {
+        const plan = applyMovesInTx(tx, producto, [saleOp(invoice, invoiceId, groups[index].cantidad)], 'sistema');
+        addDocCost(costo, producto.id, plan.steps[0]);
+        return;
+      }
       tx.update(producto.ref, {
         cantidad: (Number(producto.data()?.cantidad) || 0) - groups[index].cantidad,
         updated_at: new Date().toISOString(),
@@ -202,9 +262,11 @@ export async function postInvoiceAccounting(companyId: string, invoiceId: string
     const saldo = invoiceBalanceCents(invoice);
     tx.update(invoiceRef, {
       journalEntryId: entryRef.id,
+      centroCostoId,
       accountingStatus: 'contabilizado',
       accountingError: FieldValue.delete(),
       ...(groups.length ? { stockReservado: true } : {}),
+      ...(Object.keys(costo).length ? { kardexCosto: costo } : {}),
       saldoPendiente: fromCents(saldo),
       estadoPago: saldo <= 1 ? 'Pagada' : 'Pendiente',
       updatedAt: FieldValue.serverTimestamp(),
@@ -229,7 +291,10 @@ export async function onInvoiceAuthorizedSafely(companyId: string, invoiceId: st
       .catch(() => undefined);
   }
   const cobro = contabilidad.contabilizada ? await registerCashSaleCollection(companyId, invoiceId) : null;
+  // Kardex (ítem 59): asiento de costo de ventas por lo que salió del inventario.
+  if (contabilidad.contabilizada) await postSaleCostSafely(companyId, invoiceId);
   const correo = await sendInvoiceEmailSafely(companyId, invoiceId);
+  await recordUsage(companyId, 'factura_autorizada');
   return { contabilidad, cobro, correo };
 }
 

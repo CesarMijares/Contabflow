@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { pageByDate, parsePageParams } from '@/lib/paged-list';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -35,12 +36,14 @@ export async function GET(request: NextRequest) {
     );
     await requireCompanyPlan(companyId, 'pro', 'Auditoria', 'consultar registros de auditoria');
 
-    const snapshot = await adminDb
-      .collection('companies')
-      .doc(companyId)
-      .collection('auditoria')
-      .orderBy('createdAt', 'desc')
-      .get();
+    // Ítem 48: bitácora por período (createdAt) en páginas de 50.
+    const page = await pageByDate(
+      adminDb.collection('companies').doc(companyId).collection('auditoria'),
+      'createdAt',
+      parsePageParams(request.nextUrl.searchParams),
+      { timestamp: true }
+    );
+    const snapshot = { docs: page.docs };
 
     const records = snapshot.docs.map((docSnap) => {
       const data = docSnap.data();
@@ -59,7 +62,7 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    return NextResponse.json({ records });
+    return NextResponse.json({ records, nextCursor: page.nextCursor });
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;

@@ -1,5 +1,6 @@
 'use client';
 
+import { PeriodBar, listParams, periodFor, type Period } from '@/components/period-list';
 import { fechaDeValor, hoyEcuador } from '@/lib/fecha-ecuador';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -40,6 +41,8 @@ export default function AsientosPage() {
   const activeCompanyId = userProfile?.activeCompanyId;
 
   const [entries, setEntries] = useState<JournalEntry[]>([]);
+  // Ítem 48: borradores siempre completos; asientos, facturas y notas solo del período.
+  const [period, setPeriod] = useState<Period>(() => periodFor('mes'));
   const [chartAccounts, setChartAccounts] = useState<Account[]>([]);
   const [closedPeriods, setClosedPeriods] = useState<ClosedPeriod[]>([]);
   const [invoices, setInvoices] = useState<InvoiceSource[]>([]);
@@ -92,7 +95,7 @@ export default function AsientosPage() {
       setLoadingWorkbench(true);
       const token = await user.getIdToken();
       const response = await fetch(
-        `/api/accounting/workbench?companyId=${encodeURIComponent(activeCompanyId)}`,
+        `/api/accounting/workbench?companyId=${encodeURIComponent(activeCompanyId)}&${listParams(period)}`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
       const result = await response.json().catch(() => null);
@@ -113,7 +116,7 @@ export default function AsientosPage() {
     } finally {
       setLoadingWorkbench(false);
     }
-  }, [activeCompanyId, toast, user]);
+  }, [activeCompanyId, toast, user, period]);
 
   const loadTemplates = useCallback(async () => {
     if (!activeCompanyId || !user) {
@@ -841,6 +844,10 @@ export default function AsientosPage() {
 
       <main className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto max-w-7xl space-y-6">
+          <div className="space-y-1">
+            <PeriodBar period={period} onChange={setPeriod} options={['mes', '3m', 'anio', 'custom']} />
+            <p className="text-xs text-muted-foreground">Los borradores se muestran todos, sin importar la fecha.</p>
+          </div>
           <JournalSummaryCards
             draftsCount={drafts.length}
             totalDraftAmount={totalDraftAmount}

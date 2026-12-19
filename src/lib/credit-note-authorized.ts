@@ -3,6 +3,8 @@ import { adminDb } from '@/lib/firebase-admin';
 import { findSalesAccounts } from '@/lib/sales-accounts';
 import { invoiceBalanceCents } from '@/lib/invoice-status';
 import { sendCreditNoteEmailSafely } from '@/lib/invoice-email';
+import { applyMovesInTx, postReturnCostSafely, readKardexConfigInTx } from '@/lib/kardex-admin';
+import { addDocCost, returnCost, type DocCost } from '@/lib/kardex';
 
 /**
  * Lo que pasa cuando el SRI autoriza una nota de crédito:
@@ -65,10 +67,13 @@ export async function postCreditNoteAccounting(companyId: string, notaId: string
         return { id, ref, snap: await tx.get(ref) };
       })
     );
+    const kardex = devoluciones.size ? await readKardexConfigInTx(tx, companyRef) : { activo: false };
 
     const total = toCents(nota.total);
     const base = toCents(nota.subtotal);
     const iva = toCents(nota.ivaTotal);
+    // Misma venta, mismo centro (ítem 65): la devolución resta del centro de la factura que corrige.
+    const centroCostoId = String(facturaSnap?.data()?.centroCostoId ?? '').trim();
     const lines = [
       {
         accountId: accounts.sales!.id,
@@ -76,6 +81,7 @@ export async function postCreditNoteAccounting(companyId: string, notaId: string
         accountName: accounts.sales!.name || 'Ventas',
         debe: fromCents(base),
         haber: 0,
+        ...(centroCostoId ? { centroCostoId } : {}),
       },
       ...(iva > 0
         ? [
@@ -138,16 +144,55 @@ export async function postCreditNoteAccounting(companyId: string, notaId: string
       });
     }
 
+    // Kardex (ítem 59): lo devuelto entra al costo con que salió en la factura.
+    const factura = facturaSnap?.data() ?? {};
+    const salioFactura = (factura.kardexCosto ?? {}) as DocCost;
+    const devueltoAntes = (factura.kardexDevuelto ?? {}) as DocCost;
+    const costoNota: DocCost = {};
     for (const { id, ref, snap } of productos) {
       // Si el producto se borró, no se recrea: la devolución queda anotada en la nota.
       if (!snap.exists) continue;
+      if (kardex.activo) {
+        const c = returnCost(salioFactura[id], devueltoAntes[id], devoluciones.get(id) ?? 0);
+        const cantidad = devoluciones.get(id) ?? 0;
+        if (!(cantidad > 0)) continue;
+        const plan = applyMovesInTx(
+          tx,
+          snap,
+          [
+            {
+              tipo: 'devolucion_venta',
+              cantidad,
+              // Si la factura salió antes del Kardex, la devolución entra al costo promedio actual.
+              ...(c && c.cantidad === cantidad ? { costo: c.costo, total: c.total } : {}),
+              fecha: String(nota.fechaEmision || '').slice(0, 10),
+              documento: `N. crédito ${nota.numero || notaId}`,
+              detalle: `Devolución de la factura ${nota.docModificado?.numero || ''}`.trim(),
+              origen: { module: 'notasCredito', id: notaId },
+            },
+          ],
+          'sistema'
+        );
+        addDocCost(costoNota, id, plan.steps[0]);
+        continue;
+      }
       tx.update(ref, {
         cantidad: (Number(snap.data()?.cantidad) || 0) + (devoluciones.get(id) ?? 0),
         updated_at: new Date().toISOString(),
       });
     }
 
+    if (Object.keys(costoNota).length && facturaRef && facturaSnap?.exists) {
+      const acumulado: DocCost = { ...devueltoAntes };
+      for (const [id, c] of Object.entries(costoNota)) {
+        const prev = acumulado[id] ?? { cantidad: 0, total: 0 };
+        acumulado[id] = { cantidad: prev.cantidad + c.cantidad, total: Math.round((prev.total + c.total) * 100) / 100 };
+      }
+      tx.update(facturaRef, { kardexDevuelto: acumulado });
+    }
+
     tx.update(notaRef, {
+      ...(Object.keys(costoNota).length ? { kardexCosto: costoNota } : {}),
       ...(devoluciones.size
         ? {
             inventarioDevuelto: true,
@@ -182,6 +227,7 @@ export async function onCreditNoteAuthorizedSafely(companyId: string, notaId: st
       .set({ accountingStatus: 'error', accountingError: (error as Error).message.slice(0, 300) }, { merge: true })
       .catch(() => undefined);
   }
+  if (contabilidad.contabilizada) await postReturnCostSafely(companyId, notaId);
   const correo = await sendCreditNoteEmailSafely(companyId, notaId);
   return { contabilidad, correo };
 }

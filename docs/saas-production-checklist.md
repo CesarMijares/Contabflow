@@ -227,7 +227,7 @@ Debe mostrar:
 ### Pago manual
 
 - Cliente reporta desde `/pricing/manual-payment`.
-- Admin aprueba desde `/admin/billing`.
+- Admin aprueba desde Billing de la app interna (admin.iatalenthub.com/billing).
 - Actualiza plan, `subscriptionStatus`, `planActivatedAt`, `planExpiresAt` y `billingSource`.
 - Fuente de billing: `manual`.
 

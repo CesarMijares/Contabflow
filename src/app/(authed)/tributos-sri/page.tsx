@@ -7,9 +7,12 @@ import { Button } from '@/components/ui/button';
 import { AnticipoIRSection } from './_components/anticipo-ir-section';
 import { AtsSection } from './_components/ats-section';
 import { Form104Section } from './_components/form104-section';
+import { Form103Section } from './_components/form103-section';
+import { RdepSection } from './_components/rdep-section';
 import { Form102Section } from './_components/form102-section';
 import { SriFormCenter } from './_components/sri-form-center';
 import { TaxWorkbenchOverview } from './_components/tax-workbench-overview';
+import { CalendarioTributario } from '@/components/tributos-sri/calendario-tributario';
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import { calcularFormulario104 } from '@/lib/form104';
@@ -1069,6 +1072,25 @@ export default function TributosSriPage() {
       ),
     },
     {
+      key: 'f103',
+      code: '103',
+      title: 'Retenciones en la fuente IR',
+      subtitle: 'Desde los comprobantes de retención autorizados, el rol de nómina y las compras sin retención. Declaración y pago.',
+      frequency: 'Mensual',
+      category: 'Módulos operativos' as const,
+      content: <Form103Section />,
+    },
+    {
+      key: 'rdep',
+      code: 'RDEP',
+      title: 'Anexo RDEP y Formulario 107',
+      subtitle: 'Totales del año por empleado desde los roles aprobados; Excel para el programa RDEP y 107 en PDF.',
+      frequency: 'Anual',
+      category: 'Módulos operativos' as const,
+      replaces: ['107'],
+      content: <RdepSection />,
+    },
+    {
       key: 'ats',
       code: 'ATS',
       title: 'ATS Transaccional',
@@ -1116,8 +1138,9 @@ export default function TributosSriPage() {
         </div>
       </header>
 
-      <main className="flex-1 overflow-y-auto p-6">
+      <main className="min-w-0 flex-1 overflow-y-auto p-3 sm:p-6">
         <div className="mx-auto max-w-7xl space-y-6">
+          <CalendarioTributario />
           <TaxWorkbenchOverview
             missingTaxAccounts={missingTaxAccounts}
             creatingAccounts={creatingAccounts}
@@ -1125,7 +1148,9 @@ export default function TributosSriPage() {
             tasaIrBase={tasaIrBase}
             onCreateSuggestedTaxAccounts={createSuggestedTaxAccounts}
           />
-          <SriFormCenter companyId={companyId} operationalForms={operationalForms} />
+          <div id="centro-formularios" className="scroll-mt-4">
+            <SriFormCenter companyId={companyId} operationalForms={operationalForms} />
+          </div>
         </div>
       </main>
     </div>

@@ -118,8 +118,9 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
-    const e = error as HttpError;
-    const status = typeof e.status === 'number' ? e.status : 500;
-    return NextResponse.json({ error: e.message || 'No se pudo completar la verificación.', code: e.code }, { status });
+    if (error instanceof HttpError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    }
+    return NextResponse.json({ error: safeErrorMessage(error, 'No se pudo completar la verificación.') }, { status: 500 });
   }
 }

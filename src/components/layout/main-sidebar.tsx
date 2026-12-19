@@ -3,11 +3,14 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  FileSpreadsheet,
   CreditCard,
   Users,
   ShoppingCart,
+  Warehouse,
   ClipboardList,
   Wallet,
+  Network,
   Building,
   Home,
   ArrowRightLeft,
@@ -37,29 +40,39 @@ import {
   ScanLine,
   FileText,
   LifeBuoy,
+  Calculator,
+  Briefcase,
+  HelpCircle,
+  Inbox,
+  UserRoundCheck,
   type LucideIcon,
 } from 'lucide-react';
 import { useCompanyAccess } from '@/hooks/use-company-access';
+import { useAuth } from '@/contexts/auth-context';
 import { Skeleton } from '../ui/skeleton';
 import { evaluateAccess, formatPlanName } from '@/lib/access-control';
 
 const principalMenu = [
   { href: '/dashboard', label: 'Resumen', icon: Home },
   { href: '/notificaciones', label: 'Notificaciones', icon: Bell },
+  { href: '/ayuda', label: 'Ayuda', icon: HelpCircle },
   { href: '/soporte', label: 'Soporte', icon: LifeBuoy },
 ];
 const contabilidadMenu = [
   { href: '/plan-de-cuentas', label: 'Plan de Cuentas', icon: BookCopy, tourId: 'sidebar-plan-cuentas' },
+  { href: '/saldos-iniciales', label: 'Saldos iniciales', icon: FileSpreadsheet },
   { href: '/libro-diario', label: 'Libro Diario', icon: BookOpen, tourId: 'sidebar-libro-diario' },
   { href: '/libro-mayor', label: 'Libro Mayor', icon: Book },
   { href: '/asientos', label: 'Asientos', icon: ClipboardPlus },
   { href: '/balance-comprobacion', label: 'Balance de Comprobación', icon: Scale },
   { href: '/estados-financieros', label: 'Estados Financieros', icon: AreaChart },
+  { href: '/centros-costo', label: 'Centros de costo', icon: Network },
   { href: '/notas-credito', label: 'Notas de Crédito', icon: FileMinus },
   { href: '/notas-debito', label: 'Notas de Débito', icon: FilePlus2 },
   { href: '/retenciones', label: 'Retenciones', icon: Percent },
   { href: '/guias-remision', label: 'Guías de remisión', icon: Truck },
   { href: '/liquidaciones-compra', label: 'Liquidaciones de compra', icon: FileSignature },
+  { href: '/activos-fijos', label: 'Activos fijos', icon: Warehouse },
   { href: '/periodos', label: 'Períodos', icon: CalendarDays },
 ];
 const operacionesMenu = [
@@ -67,12 +80,14 @@ const operacionesMenu = [
   { href: '/cuentas-por-cobrar', label: 'Cuentas por Cobrar', icon: HandCoins },
   { href: '/proveedores', label: 'Proveedores', icon: ShoppingCart },
   { href: '/compras', label: 'Compras', icon: ShoppingCart },
+  { href: '/comprobantes-recibidos', label: 'Comprobantes recibidos', icon: Inbox },
   { href: '/cuentas-por-pagar', label: 'Cuentas por Pagar', icon: HandCoins },
   { href: '/inventario', label: 'Inventario', icon: Package, tourId: 'sidebar-inventario' },
   { href: '/produccion', label: 'Producción', icon: FlaskConical },
   { href: '/facturacion', label: 'Fact. Electrónica', icon: ClipboardList },
   { href: '/facturacion-fisica', label: 'POS Ventas', icon: BadgeDollarSign },
   { href: '/tesoreria', label: 'Tesorería', icon: Wallet },
+  { href: '/nomina', label: 'Nómina e IESS', icon: UserRoundCheck },
   { href: '/conciliacion', label: 'Conciliación Bancaria', icon: ArrowRightLeft },
 ];
 const reportesMenu = [{ href: '/reports', label: 'Reportes', icon: BarChart3 }];
@@ -82,11 +97,13 @@ const configuracionMenu = [
   { href: '/configuracion-fiscal', label: 'Configuración Fiscal', icon: ReceiptText },
   { href: '/scanner-diagnostico', label: 'Scanner Local', icon: ScanLine },
   { href: '/tributos-sri', label: 'Módulos Tributarios', icon: ClipboardList },
+  { href: '/conciliacion-tributaria', label: 'Conciliación tributaria', icon: Calculator },
   { href: '/seguridad', label: 'Seguridad', icon: Shield },
   { href: '/terminos', label: 'Términos y Privacidad', icon: FileText },
   { href: '/auditoria', label: 'Auditoría', icon: History },
   { href: '/settings', label: 'Configuración General', icon: Settings },
   { href: '/pricing', label: 'Planes', icon: CreditCard },
+  { href: '/mi-suscripcion', label: 'Mi suscripción', icon: CreditCard },
 ];
 
 const getPlanColor = (plan?: string | null) => {
@@ -208,6 +225,10 @@ function NavGroup({
 export function MainSidebar({}: { onClose?: () => void }) {
   const pathname = usePathname();
   const { company, plan, role, subscriptionStatus, companyStatus, isLoading } = useCompanyAccess();
+  const { userProfile } = useAuth();
+  // Vista para estudios contables (ítem 52): solo con acceso a 2 o más empresas.
+  const esEstudio = (userProfile?.companyIds?.length ?? 0) >= 2;
+  const principal = esEstudio ? [principalMenu[0], { href: '/estudio', label: 'Mi estudio', icon: Briefcase }, ...principalMenu.slice(1)] : principalMenu;
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -238,7 +259,7 @@ export function MainSidebar({}: { onClose?: () => void }) {
       <nav className="flex-1 overflow-y-auto py-2">
         <NavGroup
           label="Principal"
-          items={principalMenu.map((item) => ({
+          items={principal.map((item) => ({
             ...item,
             tourId: item.href === '/dashboard' ? 'sidebar-dashboard' : undefined,
           }))}

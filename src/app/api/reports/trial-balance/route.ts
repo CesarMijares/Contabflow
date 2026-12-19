@@ -1,3 +1,4 @@
+import { countsInBooks } from '@/lib/fiscal-year-close';
 import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -44,7 +45,7 @@ export async function GET(request: NextRequest) {
     );
     const postedEntryIds = new Set(
       entriesSnap.docs
-        .filter((entryDoc) => (entryDoc.data().status ?? 'POSTED') === 'POSTED')
+        .filter((entryDoc) => countsInBooks(entryDoc.data().status))
         .map((entryDoc) => entryDoc.id)
     );
 

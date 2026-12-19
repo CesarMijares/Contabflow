@@ -8,7 +8,7 @@
  *   widget de Datafast/OPPWA usa eval y manejadores en línea.
  * - Estilos: 'unsafe-inline' (React, Radix y Tailwind ponen estilos en línea).
  */
-export type CspEnv = { isLocalDev: boolean; isPreview: boolean; firebaseAuthDomain?: string };
+export type CspEnv = { isLocalDev: boolean; isPreview: boolean; firebaseAuthDomain?: string; authEmulator?: string };
 
 const OPPWA = ['https://test.oppwa.com', 'https://eu-test.oppwa.com', 'https://eu-prod.oppwa.com', 'https://oppwa.com'];
 
@@ -18,6 +18,8 @@ export function cspEnvFromProcess(): CspEnv {
     isLocalDev: !process.env.VERCEL_ENV && process.env.NODE_ENV !== 'production',
     isPreview: process.env.VERCEL_ENV === 'preview',
     firebaseAuthDomain: domain ? `https://${domain}` : undefined,
+    // Pruebas de navegador con el emulador de Auth; nunca en Vercel.
+    authEmulator: !process.env.VERCEL && process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST ? `http://${process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST}` : undefined,
   };
 }
 
@@ -65,6 +67,7 @@ export function buildContentSecurityPolicy(opts: { nonce?: string; payment?: boo
     ...vercelLive,
     // Agente de escaneo local (corre en la PC del usuario)
     'http://127.0.0.1:4567',
+    ...(env.authEmulator ? [env.authEmulator] : []),
     ...(env.isLocalDev ? ['ws://localhost:*', 'http://localhost:*'] : []),
   ];
 
@@ -96,6 +99,6 @@ export function buildContentSecurityPolicy(opts: { nonce?: string; payment?: boo
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     `form-action 'self' ${OPPWA.join(' ')}`,
-    ...(env.isLocalDev ? [] : ['upgrade-insecure-requests']),
+    ...(env.isLocalDev || env.authEmulator ? [] : ['upgrade-insecure-requests']),
   ].join('; ');
 }
