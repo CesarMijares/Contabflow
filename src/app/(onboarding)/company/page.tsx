@@ -57,7 +57,8 @@ export default function CompanyOnboardingPage() {
         title: 'Empresa creada',
         description: 'Tu empresa quedo lista para trabajar.',
       });
-      router.replace('/dashboard');
+      // Paso siguiente: el asistente tributario (se puede omitir y volver desde Configuración fiscal).
+      router.replace('/configuracion-fiscal/asistente?origen=crear-empresa');
       router.refresh();
     } catch (error: any) {
       toast({
