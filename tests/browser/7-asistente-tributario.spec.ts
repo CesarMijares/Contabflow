@@ -10,7 +10,7 @@ test('asistente tributario: sugiere régimen y guarda la configuración', async 
   // Paso 1: el RUC de la empresa (3.er dígito 9) se reconoce como sociedad.
   const ruc = page.getByLabel('RUC', { exact: true });
   if (await ruc.isEditable()) await ruc.fill('1790012345001');
-  await expect(page.getByText('Sociedad privada')).toBeVisible();
+  await expect(page.getByText('Sociedad privada', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: /Siguiente/ }).click();
 
   // Paso 2: solo formas jurídicas de sociedad.
@@ -30,7 +30,7 @@ test('asistente tributario: sugiere régimen y guarda la configuración', async 
   // Paso 5: no deja guardar sin confirmar que revisó el RUC.
   const guardar = page.getByRole('button', { name: 'Guardar configuración' });
   await expect(guardar).toBeDisabled();
-  await expect(page.getByText('CONTRIBUYENTE RÉGIMEN RIMPE')).toBeVisible();
+  await expect(page.getByText('CONTRIBUYENTE RÉGIMEN RIMPE', { exact: true }).first()).toBeVisible();
   await page.getByLabel('Revisé mi RUC y los datos coinciden').check();
   await guardar.click();
   await expect(page).toHaveURL(/\/configuracion-fiscal$/, { timeout: 30_000 });
