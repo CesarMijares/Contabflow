@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { firebaseProjectsStatus } from '@/lib/firebase-env';
 import { checkEncryptionKey, isUnhealthy } from '@/lib/encryption-key-check';
+import { sriProviderRuc } from '@/lib/sri';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +23,8 @@ export async function GET() {
       vercelEnv: process.env.VERCEL_ENV || 'local',
       firebase: firebaseProjectsStatus(),
       encryptionKey,
+      // Anexo 26 (Res. NAC-DGERCGC26-00000027): sin esto los comprobantes salen sin «RUC Proveedor». No pone la salud en rojo.
+      sriProveedorRuc: Boolean(sriProviderRuc()),
       timestamp: new Date().toISOString(),
     },
     {
