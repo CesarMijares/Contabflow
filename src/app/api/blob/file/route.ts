@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { get } from '@vercel/blob';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
-import { isAdminPanelUser } from '@/lib/admin-access';
 import { requireActiveSession } from '@/lib/session-guard';
 import { isCertificatePath, pathnameBelongsToCompany, safeFileHeaders } from '@/lib/blob-files';
 
@@ -14,12 +13,9 @@ async function requireAccess(request: NextRequest, companyId: string) {
 
   const token = authHeader.split('Bearer ')[1];
   const decoded = await adminAuth.verifyIdToken(token);
-  const user = await adminAuth.getUser(decoded.uid);
 
-  if (isAdminPanelUser(user)) {
-    return { uid: decoded.uid, isPlatformAdmin: true };
-  }
-
+  // Sin acceso especial de plataforma: el equipo interno lee archivos desde la app interna
+  // (admin.iatalenthub.com) con su propio permiso y bitácora, no desde la API de clientes.
   // Igual que el resto de la API de la empresa: una sesión revocada ya no lee archivos.
   await requireActiveSession(request, decoded.uid);
 
@@ -34,7 +30,7 @@ async function requireAccess(request: NextRequest, companyId: string) {
     throw new Error('No tienes acceso a este archivo.');
   }
 
-  return { uid: decoded.uid, isPlatformAdmin: false };
+  return { uid: decoded.uid };
 }
 
 export async function GET(request: NextRequest) {
@@ -54,10 +50,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'El certificado de firma electrónica no se descarga.' }, { status: 403 });
     }
 
-    const { isPlatformAdmin } = await requireAccess(request, companyId);
+    await requireAccess(request, companyId);
 
     // Aislamiento de tenant: un miembro solo puede leer archivos guardados bajo SU empresa.
-    if (!isPlatformAdmin && !pathnameBelongsToCompany(pathname, companyId)) {
+    if (!pathnameBelongsToCompany(pathname, companyId)) {
       return NextResponse.json(
         { error: 'El archivo no pertenece a la empresa indicada.' },
         { status: 403 }

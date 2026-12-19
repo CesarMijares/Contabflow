@@ -246,6 +246,18 @@ test('blob/file: B no puede leer un archivo de A aunque pase su propio companyId
   assert.equal(propio.status, 200, 'el dueño de A sí lee su archivo');
 });
 
+test('blob/file: un administrador de la plataforma tampoco lee archivos de clientes desde la API de clientes', async () => {
+  const previo = process.env.ADMIN_PANEL_EMAILS;
+  process.env.ADMIN_PANEL_EMAILS = 'plataforma@contabflow.test';
+  try {
+    const jefe = await createUser('plataforma-blob', 'plataforma@contabflow.test', { emailVerified: true });
+    const r = await call('blob/file', 'GET', { user: jefe, query: { companyId: A.companyId, pathname: blobA } });
+    assert.equal(r.status, 403, 'el equipo interno lee archivos desde la app interna, no desde aquí');
+  } finally {
+    process.env.ADMIN_PANEL_EMAILS = previo;
+  }
+});
+
 test('accounting/reverse-entry: B no puede revertir un asiento de A', async () => {
   const antes = snapshotTenant(A);
   const r = await call('accounting/reverse-entry', 'POST', { user: B.owner, body: { companyId: A.companyId, entryId: A.ids.asientos[0] } });

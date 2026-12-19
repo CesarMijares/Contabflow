@@ -251,3 +251,15 @@ no se ejecuta en pasarela ni se finge ejecutado. Variables nuevas: ninguna.
   tocar nada.
 - Redirects en la raíz: `/admin/uso` → `/uso` y
   `/admin/cuentas-canceladas` → `/cuentas-canceladas` del subdominio interno.
+
+### Cierre de la migración (app de clientes sin poderes de plataforma)
+
+- `/api/blob/file` de la app de clientes ya no da acceso especial a `ADMIN_PANEL_EMAILS`: cada
+  usuario solo lee archivos de sus empresas. El equipo interno usa esta app (Blob con su token).
+- Se quitó código muerto de la app de clientes que solo usaban los paneles retirados:
+  `src/lib/account-deletion-admin.ts`, `loadUsageReport` y `requireSupportAdmin`.
+- Quedan a propósito en la app de clientes:
+  - `isMfaRequired` exige dos pasos a `ADMIN_PANEL_EMAILS` (protección, no permiso).
+  - `/api/billing/datafast/diagnostics` y `/self-test`: necesitan las claves de DataFast, que solo
+    viven en el proyecto de clientes. Moverlos implica copiar esas claves a `contabflow-admin`;
+    se decide al activar DataFast (punto 34).

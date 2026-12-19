@@ -6,42 +6,6 @@ import { sendEmail, escapeHtml } from '@/lib/email';
 import { addBusinessMinutes, businessMinutesBetween, formatSupportTime, isWithinSupportHours, nextSupportOpening } from '@/lib/support-hours';
 import type { NextRequest } from 'next/server';
 
-export async function requireSupportAdmin(request: NextRequest) {
-  const authHeader = request.headers.get('authorization');
-  if (!authHeader?.startsWith('Bearer ')) {
-    const error = new Error('No autorizado.');
-    (error as Error & { status?: number }).status = 401;
-    throw error;
-  }
-
-  const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
-  const user = await adminAuth.getUser(decoded.uid);
-  const userSnap = await adminDb.collection('users').doc(decoded.uid).get();
-  const profile = (userSnap.data() || {}) as Record<string, any>;
-
-  if (
-    profile.adminPanelAccess === true ||
-    profile.isAdmin === true ||
-    profile.isSuperAdmin === true ||
-    isAdminPanelUser(user)
-  ) {
-    return {
-      uid: decoded.uid,
-      email: user.email || '',
-      displayName: user.displayName || String(profile.name || profile.displayName || ''),
-      profile,
-      scopeCompanyId: null as string | null,
-      isGlobalSupportAdmin: true,
-    };
-  }
-
-  // Ítem 55: la bandeja (con notas internas y borradores de IA) es solo de soporte de la plataforma.
-  // Antes el dueño de una empresa también entraba y veía las notas internas de sus tickets.
-  const error = new Error('No tienes acceso al panel de soporte.');
-  (error as Error & { status?: number }).status = 403;
-  throw error;
-}
-
 export function serializeSupportTimestamp(value: any) {
   if (!value) return null;
   if (typeof value.toDate === 'function') return value.toDate().toISOString();
