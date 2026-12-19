@@ -372,6 +372,9 @@ export const rawAdminAuth = {
   async deleteUser(uid: string) {
     users.delete(uid);
   },
+  async listUsers(_max = 1000, _pageToken?: string) {
+    return { users: [...users.values()].map((u) => ({ uid: u.uid, email: u.email })), pageToken: undefined as string | undefined };
+  },
   async getUserByEmail(email: string) {
     const u = [...users.values()].find((x) => x.email === email);
     if (!u) throw Object.assign(new Error('user-not-found'), { code: 'auth/user-not-found' });
