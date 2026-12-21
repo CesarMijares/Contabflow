@@ -8,7 +8,7 @@ import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { requireActiveSession } from '@/lib/session-guard';
 import { HttpError } from '@/lib/http-error';
 import { INVOICE_DRAFT_COUNTER, formatInvoiceDraftNumber, reserveCounter } from '@/lib/document-counter';
-import { findAccount, normalizeText } from '@/lib/sales-accounts';
+import { findSalesAccounts } from '@/lib/sales-accounts';
 import { PaymentError, dueDate, normalizeInvoicePayment, paymentLabel, type InvoicePayment } from '@/lib/invoice-payment';
 
 type InvoiceLine = {
@@ -113,30 +113,8 @@ export async function POST(request: NextRequest) {
     const centro = await checkDocumentCenter(companyId, 'sales', body.centroCostoId);
     if ('error' in centro) return NextResponse.json({ error: centro.error }, { status: 400 });
 
-    const receivableAccount = await findAccount(
-      companyId,
-      (account) => {
-        const name = normalizeText(String(account.name || ''));
-        return name.includes('cuentas por cobrar') || name.includes('clientes');
-      },
-      'ASSET'
-    );
-    const salesAccount = await findAccount(
-      companyId,
-      (account) => {
-        const name = normalizeText(String(account.name || ''));
-        return name.includes('ventas') || name.includes('ingresos');
-      },
-      'INCOME'
-    );
-    const ivaAccount = await findAccount(
-      companyId,
-      (account) => {
-        const name = normalizeText(String(account.name || ''));
-        return name.includes('iva') && (name.includes('venta') || name.includes('pagar'));
-      },
-      'LIABILITY'
-    );
+    // Mismos criterios que el asiento al autorizar (H-15): el tipo de cuenta manda.
+    const { receivable: receivableAccount, sales: salesAccount, iva: ivaAccount } = await findSalesAccounts(companyId);
 
     if (!receivableAccount || !salesAccount || (ivaTotal > 0 && !ivaAccount)) {
       return NextResponse.json(

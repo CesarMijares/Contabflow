@@ -20,6 +20,7 @@ type Movimientos = { config: Config; producto: ValuationRow; unidad: string; cos
 type Valuacion = {
   config: Config;
   cuenta: Cuenta;
+  cuentasInventario?: { id: string; code: string; name: string }[];
   filas: ValuationRow[];
   cuadre: { kardex: number; contable: number; diferencia: number; cuadra: boolean };
   asientosExternos: { id: string; fecha: string; descripcion: string; importe: number }[];
@@ -166,6 +167,21 @@ function KardexPage() {
       await cargar();
     } catch (error: any) {
       toast({ variant: 'destructive', title: 'No se registró', description: error?.message });
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  // H-09: si la empresa tiene varias cuentas de inventario, se elige con cuál cuadra el Kardex (y a cuál cargan las compras).
+  const cambiarCuenta = async (cuentaId: string) => {
+    if (!cuentaId || cuentaId === valuacion?.cuenta?.id) return;
+    setEnviando(true);
+    try {
+      const r = await post({ accion: 'cuenta-inventario', cuentaId });
+      toast({ title: 'Cuenta de inventario actualizada', description: `${r.cuenta.code} ${r.cuenta.name}. Las próximas compras y el costo de ventas usan esta cuenta.` });
+      await cargar();
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'No se cambió la cuenta', description: error?.message });
     } finally {
       setEnviando(false);
     }
@@ -352,6 +368,27 @@ function KardexPage() {
             <Kpi label="Diferencia" value={`$${m2(valuacion.cuadre.diferencia)}`} hint={valuacion.cuadre.cuadra ? 'cuadra con la contabilidad' : 'revisa los asientos de abajo'} tone={valuacion.cuadre.cuadra ? undefined : 'warn'} />
             <Kpi label="Bajo mínimo" value={String(valuacion.conteos.bajoMinimo)} hint={`${valuacion.conteos.agotados} agotados · ${valuacion.conteos.negativos} negativos`} />
           </div>
+          {(valuacion.cuentasInventario?.length ?? 0) > 1 && (
+            <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+              <label htmlFor="cuenta-inventario" className="text-muted-foreground">
+                Cuenta de inventario del Kardex y las compras:
+              </label>
+              <select
+                id="cuenta-inventario"
+                className="h-9 rounded-md border bg-background px-2"
+                value={valuacion.cuenta?.id ?? ''}
+                disabled={enviando}
+                onChange={(e) => void cambiarCuenta(e.target.value)}
+              >
+                {valuacion.cuentasInventario!.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.code} {c.name}
+                  </option>
+                ))}
+              </select>
+              <span className="text-xs text-muted-foreground">Los asientos ya registrados no se mueven; si hace falta, reclasifícalos con un asiento manual.</span>
+            </div>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-sm tabular-nums">
               <thead className="bg-slate-50 text-[11px] uppercase text-muted-foreground">

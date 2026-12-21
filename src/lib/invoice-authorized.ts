@@ -4,7 +4,7 @@ import { FieldValue, type DocumentReference, type Transaction } from 'firebase-a
 import { adminDb } from '@/lib/firebase-admin';
 import { HttpError } from '@/lib/http-error';
 import { invoiceBalanceCents } from '@/lib/invoice-status';
-import { findSalesAccounts } from '@/lib/sales-accounts';
+import { findSalesAccounts, serviceProductIds, splitSalesBase } from '@/lib/sales-accounts';
 import { sendInvoiceEmailSafely } from '@/lib/invoice-email';
 import { collectionMethod, type InvoicePayment } from '@/lib/invoice-payment';
 import { registerInvoiceCollection } from '@/lib/receivable-collection';
@@ -167,7 +167,12 @@ export async function postInvoiceAccounting(companyId: string, invoiceId: string
   if (!previa) return { contabilizada: false, motivo: 'Factura no encontrada.' };
   if (previa.journalEntryId) return { contabilizada: true, journalEntryId: previa.journalEntryId as string };
 
-  const [accounts, costCenters] = await Promise.all([findSalesAccounts(companyId), loadCostCenters(companyId)]);
+  const itemsPrevios = Array.isArray(previa.items) ? previa.items : [];
+  const [accounts, costCenters, servicios] = await Promise.all([
+    findSalesAccounts(companyId),
+    loadCostCenters(companyId),
+    serviceProductIds(companyId, itemsPrevios.map((i: any) => String(i?.productoId || ''))),
+  ]);
   const entryRef = companyRef.collection('journal_entries').doc();
   return adminDb.runTransaction(async (tx) => {
     const snap = await tx.get(invoiceRef);
@@ -201,14 +206,23 @@ export async function postInvoiceAccounting(companyId: string, invoiceId: string
         debe: fromCents(total),
         haber: 0,
       },
-      {
-        accountId: accounts.sales.id,
-        accountCode: accounts.sales.code || accounts.sales.id,
-        accountName: accounts.sales.name || 'Ventas',
+      // Ventas por tarifa de IVA y servicios (H-15): cada base a su cuenta de ingresos.
+      ...splitSalesBase(
+        accounts,
+        (Array.isArray(invoice.items) ? invoice.items : []).map((i: any) => ({
+          base: i?.base,
+          tarifaIva: i?.tarifaIva,
+          esServicio: servicios.has(String(i?.productoId || '')),
+        })),
+        base
+      ).map((g) => ({
+        accountId: g.account.id,
+        accountCode: g.account.code || g.account.id,
+        accountName: g.account.name || 'Ventas',
         debe: 0,
-        haber: fromCents(base),
+        haber: fromCents(g.cents),
         ...(centroCostoId ? { centroCostoId } : {}),
-      },
+      })),
       ...(iva > 0 && accounts.iva
         ? [
             {

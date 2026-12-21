@@ -297,3 +297,31 @@ test('con Kardex activo: la ficha no cambia la existencia y no se borra mercader
   const todo = await call('inventario/products/delete', 'POST', { user: A.contador, body: { companyId: A.companyId, deleteAll: true } });
   assert.equal(todo.status, 409, todo.text);
 });
+
+test('H-09: la cuenta de inventario queda fija al activar y se puede cambiar solo a otra de inventario', async () => {
+  const cfg = (await company().collection('config').doc('kardex').get()).data()!;
+  const antes = await vista({ vista: 'valuacion' });
+  assert.equal(cfg.cuentaInventarioId, antes.json.cuenta.id, 'la activación guardó la cuenta con que comparó');
+
+  // Una segunda cuenta de inventario sin saldo (como «Inventario de materia prima») no desplaza a la elegida.
+  const otra = await call('plan-cuentas', 'POST', {
+    user: A.owner,
+    body: { companyId: A.companyId, codigo: '1401', nombre: 'Inventario de materia prima', tipoCuenta: 'ASSET', naturalezaCuenta: 'DEBIT', grupoEstadoFinanciero: 'CURRENT_ASSET', nivelCuenta: 1 },
+  });
+  assert.ok(otra.status < 300, otra.text);
+  const val = await vista({ vista: 'valuacion' });
+  assert.equal(val.json.cuenta.id, antes.json.cuenta.id);
+  const nueva = (val.json.cuentasInventario as { id: string; code: string }[]).find((c) => c.code === '1401');
+  assert.ok(nueva, 'la nueva cuenta aparece entre las elegibles');
+
+  // No se acepta una cuenta que no es de inventario, ni el cambio desde otra empresa.
+  const pasivo = (await company().collection('chart_of_accounts').where('code', '==', '2100').get()).docs[0].id;
+  assert.equal((await kardex({ accion: 'cuenta-inventario', cuentaId: pasivo })).status, 400);
+  assert.equal((await kardex({ accion: 'cuenta-inventario', cuentaId: nueva!.id }, B.owner)).status, 403);
+
+  const cambio = await kardex({ accion: 'cuenta-inventario', cuentaId: nueva!.id });
+  assert.equal(cambio.status, 200, cambio.text);
+  assert.equal((await vista({ vista: 'valuacion' })).json.cuenta.code, '1401');
+  // Se deja como estaba para no afectar a otras pruebas.
+  assert.equal((await kardex({ accion: 'cuenta-inventario', cuentaId: antes.json.cuenta.id })).status, 200);
+});
