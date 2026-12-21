@@ -2,7 +2,7 @@ import { loadCostCenters } from '@/lib/cost-centers-admin';
 import { centerForPosting } from '@/lib/cost-centers';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
-import { findAccount, findSalesAccounts, normalizeText } from '@/lib/sales-accounts';
+import { findSalesAccounts } from '@/lib/sales-accounts';
 import { invoiceBalanceCents } from '@/lib/invoice-status';
 import { sendDocumentEmail } from '@/lib/invoice-email';
 
@@ -17,15 +17,6 @@ import { sendDocumentEmail } from '@/lib/invoice-email';
 const toCents = (value: unknown) => Math.round((Number(value) || 0) * 100);
 const fromCents = (cents: number) => cents / 100;
 
-async function findIncomeAccount(companyId: string) {
-  // Preferimos una cuenta de intereses u otros ingresos; si no hay, Ventas.
-  const otros = await findAccount(companyId, (a) => {
-    const name = normalizeText(String(a.name || ''));
-    return (name.includes('interes') && (name.includes('ganad') || name.includes('cobrad'))) || name.includes('otros ingresos');
-  });
-  return otros;
-}
-
 export async function postDebitNoteAccounting(companyId: string, notaId: string) {
   const companyRef = adminDb.collection('companies').doc(companyId);
   const notaRef = companyRef.collection('notasDebito').doc(notaId);
@@ -33,8 +24,9 @@ export async function postDebitNoteAccounting(companyId: string, notaId: string)
   if (!previa) return { contabilizada: false, motivo: 'Nota de débito no encontrada.' };
   if (previa.journalEntryId) return { contabilizada: true, journalEntryId: previa.journalEntryId as string };
 
-  const [{ receivable, sales, iva }, otros] = await Promise.all([findSalesAccounts(companyId), findIncomeAccount(companyId)]);
-  const income = otros ?? sales;
+  // Intereses u otros ingresos (cuenta de INGRESO, nunca un pasivo: H-15); si no hay, Ventas.
+  const { receivable, sales, iva, otherIncome } = await findSalesAccounts(companyId);
+  const income = otherIncome ?? sales;
   if (!receivable || !income || (toCents(previa.ivaTotal) > 0 && !iva)) {
     await notaRef.set({ accountingStatus: 'pendiente', accountingError: 'Faltan cuentas de Cuentas por cobrar, ingresos o IVA en ventas.' }, { merge: true });
     return { contabilizada: false, motivo: 'Faltan cuentas contables.' };

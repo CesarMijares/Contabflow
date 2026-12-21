@@ -16,7 +16,7 @@ let old: string;
 const company = () => adminDb.collection('companies').doc(A.companyId);
 const lineasDe = async (entryId: string) =>
   Object.fromEntries(
-    (await company().collection('journal_lines').where('entryId', '==', entryId).get()).docs.map((d) => [d.data().accountId, d.data().centroCostoId ?? null])
+    (await company().collection('journal_lines').where('entryId', '==', entryId).get()).docs.map((d) => [d.data().accountCode, d.data().centroCostoId ?? null])
   );
 
 before(async () => {
@@ -62,21 +62,22 @@ test('factura sin centro elegido: el asiento lleva el de ventas solo en la líne
   const r = await postInvoiceAccounting(A.companyId, 'fac-cc-1');
   assert.equal(r.contabilizada, true, JSON.stringify(r));
   const porCuenta = await lineasDe(r.journalEntryId!);
-  assert.equal(porCuenta['4000'], ven);
+  // 4100 «Ventas de mercadería»: el grupo 4000 «Ingresos» no recibe ventas (H-15).
+  assert.equal(porCuenta['4100'], ven);
   assert.equal(Object.values(porCuenta).filter(Boolean).length, 1, 'cobrar e IVA sin centro');
   assert.equal((await ref.get()).data()!.centroCostoId, ven, 'la factura recuerda el centro usado');
 
   // "Sin centro" a propósito se respeta.
   await company().collection('facturas').doc('fac-cc-2').set({ numero: 'FAC-CC-2', fechaEmision: '2026-11-11', subtotal: 50, ivaTotal: 0, total: 50, items: [], stockReservado: true, centroCostoId: '' });
   const r2 = await postInvoiceAccounting(A.companyId, 'fac-cc-2');
-  assert.equal((await lineasDe(r2.journalEntryId!))['4000'], null);
+  assert.equal((await lineasDe(r2.journalEntryId!))['4100'], null);
 });
 
 test('la nota de crédito resta del mismo centro de la factura que corrige', async () => {
   await company().collection('notasCredito').doc('nc-cc-1').set({ numero: 'NC-CC-1', facturaId: 'fac-cc-1', subtotal: 20, ivaTotal: 3, total: 23, items: [] });
   const r = await postCreditNoteAccounting(A.companyId, 'nc-cc-1');
   assert.equal(r.contabilizada, true, JSON.stringify(r));
-  assert.equal((await lineasDe(String(r.journalEntryId)))['4000'], ven);
+  assert.equal((await lineasDe(String(r.journalEntryId)))['4100'], ven);
 });
 
 let compraId: string;

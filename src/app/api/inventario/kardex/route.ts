@@ -13,6 +13,7 @@ import {
   loadValuation,
   previewActivation,
   registerAdjustment,
+  setInventoryAccount,
 } from '@/lib/kardex-admin';
 
 /**
@@ -95,6 +96,12 @@ export async function POST(request: NextRequest) {
       }
       const result = await activateKardex(companyId, uid, { costos, ajustarDiferencia: body.ajustarDiferencia === true });
       return NextResponse.json({ success: true, ...result });
+    }
+
+    if (accion === 'cuenta-inventario') {
+      const uid = await authorize(request, companyId, 'cambiar la cuenta de inventario');
+      const cuenta = await setInventoryAccount(companyId, uid, clean(body.cuentaId));
+      return NextResponse.json({ success: true, cuenta });
     }
 
     if (accion === 'ajuste') {

@@ -1,6 +1,6 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
-import { findSalesAccounts } from '@/lib/sales-accounts';
+import { findSalesAccounts, serviceProductIds, splitSalesBase } from '@/lib/sales-accounts';
 import { invoiceBalanceCents } from '@/lib/invoice-status';
 import { sendCreditNoteEmailSafely } from '@/lib/invoice-email';
 import { applyMovesInTx, postReturnCostSafely, readKardexConfigInTx } from '@/lib/kardex-admin';
@@ -34,6 +34,9 @@ export async function postCreditNoteAccounting(companyId: string, notaId: string
   if (notaPrev.journalEntryId) return { contabilizada: true, journalEntryId: notaPrev.journalEntryId };
 
   const accounts = await findSalesAccounts(companyId);
+  const servicios = accounts.returns
+    ? new Set<string>()
+    : await serviceProductIds(companyId, (Array.isArray(notaPrev.items) ? notaPrev.items : []).map((i: any) => String(i?.productoId || '')));
   const ivaCents = toCents(notaPrev.ivaTotal);
   if (!accounts.receivable || !accounts.sales || (ivaCents > 0 && !accounts.iva)) {
     await notaRef.set(
@@ -75,14 +78,27 @@ export async function postCreditNoteAccounting(companyId: string, notaId: string
     // Misma venta, mismo centro (ítem 65): la devolución resta del centro de la factura que corrige.
     const centroCostoId = String(facturaSnap?.data()?.centroCostoId ?? '').trim();
     const lines = [
-      {
-        accountId: accounts.sales!.id,
-        accountCode: accounts.sales!.code || accounts.sales!.id,
-        accountName: accounts.sales!.name || 'Ventas',
-        debe: fromCents(base),
+      // Devolución (H-15): a «(-) Devoluciones y descuentos en ventas» si el plan la tiene; si no, resta de la
+      // misma cuenta de ventas (por tarifa o servicio) que usó la factura.
+      ...(accounts.returns
+        ? [{ account: accounts.returns, cents: base }]
+        : splitSalesBase(
+            accounts,
+            (Array.isArray(nota.items) ? nota.items : []).map((i: any) => ({
+              base: i?.base ?? (Number(i?.cantidad) || 0) * (Number(i?.precioUnitario) || 0) * (1 - (Number(i?.descuento) || 0) / 100),
+              tarifaIva: i?.tarifaIva,
+              esServicio: servicios.has(String(i?.productoId || '')),
+            })),
+            base
+          )
+      ).map((g) => ({
+        accountId: g.account.id,
+        accountCode: g.account.code || g.account.id,
+        accountName: g.account.name || 'Ventas',
+        debe: fromCents(g.cents),
         haber: 0,
         ...(centroCostoId ? { centroCostoId } : {}),
-      },
+      })),
       ...(iva > 0
         ? [
             {

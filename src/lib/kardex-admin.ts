@@ -32,13 +32,18 @@ export class KardexError extends Error {
   }
 }
 
-export type KardexConfig = { activo: boolean; fechaCorte: string | null; activadoAt?: string | null };
+export type KardexConfig = { activo: boolean; fechaCorte: string | null; activadoAt?: string | null; cuentaInventarioId?: string | null };
 
 const company = (companyId: string) => adminDb.collection('companies').doc(companyId);
 export const kardexConfigRef = (companyRef: DocumentReference) => companyRef.collection('config').doc('kardex');
 
 function parseConfig(data: Record<string, any> | undefined): KardexConfig {
-  return { activo: data?.activo === true, fechaCorte: data?.fechaCorte ?? null, activadoAt: data?.activadoAt ?? null };
+  return {
+    activo: data?.activo === true,
+    fechaCorte: data?.fechaCorte ?? null,
+    activadoAt: data?.activadoAt ?? null,
+    cuentaInventarioId: typeof data?.cuentaInventarioId === 'string' && data.cuentaInventarioId ? data.cuentaInventarioId : null,
+  };
 }
 
 export async function loadKardexConfig(companyId: string): Promise<KardexConfig> {
@@ -113,17 +118,63 @@ export async function ensureKardexAccounts(companyId: string, uid: string, keys:
   return resolveAccounts(companyId, uid, keys, true) as Promise<Record<KardexAccountKey, ResolvedAccount>>;
 }
 
+/** Cuentas de activo que pueden ser la de inventario (las que el Kardex y Compras aceptan). */
+export function inventoryCandidates(accounts: any[]) {
+  return accounts.filter((a) => (!a.type || a.type === 'ASSET') && KARDEX_ACCOUNTS[0].match(normalizeText(String(a.name ?? ''))));
+}
+
+/**
+ * Cuenta de inventario de la empresa (H-09). 1) La elegida en la configuración del Kardex. 2) Si hay
+ * varias candidatas, la que tiene saldo deudor más alto (donde está el inventario de verdad: en una
+ * panadería, «Inventario de materia prima» y no «de mercaderías»). 3) Si no, la primera candidata.
+ */
+async function chosenInventoryAccount(companyId: string, accounts: any[]) {
+  const cfg = (await kardexConfigRef(company(companyId)).get()).data();
+  const elegida = typeof cfg?.cuentaInventarioId === 'string' ? accounts.find((a) => a.id === cfg.cuentaInventarioId) : null;
+  if (elegida) return elegida;
+  const candidatas = inventoryCandidates(accounts);
+  if (candidatas.length <= 1) return candidatas[0] ?? null;
+  const saldos = await Promise.all(
+    candidatas.map(async (a) => ({ a, saldo: (await accountBalance(companyId, { id: a.id, code: String(a.code ?? a.id), name: String(a.name ?? '') }, null)).saldo }))
+  );
+  const mejor = saldos.reduce((m, x) => (x.saldo > m.saldo ? x : m), saldos[0]);
+  const cuenta = mejor.saldo > 0 ? mejor.a : candidatas[0];
+  // Con el Kardex activo, la elección queda fija para que no cambie cuando se muevan los saldos.
+  if (cfg?.activo === true) await kardexConfigRef(company(companyId)).set({ cuentaInventarioId: cuenta.id }, { merge: true });
+  return cuenta;
+}
+
+/** Cambia la cuenta de inventario que usan el Kardex y Compras (solo una que sea candidata). */
+export async function setInventoryAccount(companyId: string, uid: string, accountId: string) {
+  const ref = company(companyId);
+  const snap = await ref.collection('chart_of_accounts').get();
+  const accounts = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })).filter((a) => a.isActive !== false && a.acceptsEntries !== false);
+  const cuenta = inventoryCandidates(accounts).find((a) => a.id === accountId);
+  if (!cuenta) throw new KardexError('Elige una cuenta de activo de inventario que acepte movimientos.');
+  await kardexConfigRef(ref).set({ cuentaInventarioId: cuenta.id, cuentaInventarioCambiadaAt: new Date().toISOString(), cuentaInventarioCambiadaPor: uid }, { merge: true });
+  await createAuditRecordAdmin({
+    companyId,
+    uid,
+    action: 'CONFIGURAR',
+    module: 'Inventario',
+    description: `Cuenta de inventario del Kardex y Compras: ${String(cuenta.code ?? cuenta.id)} ${String(cuenta.name ?? '')}.`,
+  });
+  return { id: cuenta.id, code: String(cuenta.code ?? cuenta.id), name: String(cuenta.name ?? '') };
+}
+
 async function resolveAccounts(companyId: string, uid: string, keys: KardexAccountKey[], create: boolean): Promise<Partial<Record<KardexAccountKey, ResolvedAccount>>> {
   const ref = company(companyId).collection('chart_of_accounts');
   const snap = await ref.get();
   const accounts = snap.docs
     .map((d) => ({ id: d.id, ...(d.data() as any) }))
     .filter((a) => a.isActive !== false && a.acceptsEntries !== false);
+  accounts.sort((a, b) => String(a.code ?? a.id).localeCompare(String(b.code ?? b.id), 'es', { numeric: true }));
   const codes = new Set(snap.docs.map((d) => String(d.data().code ?? '')));
   const out: Partial<Record<KardexAccountKey, ResolvedAccount>> = {};
   for (const def of KARDEX_ACCOUNTS) {
     if (!keys.includes(def.key)) continue;
     const found =
+      (def.key === 'inventario' ? await chosenInventoryAccount(companyId, accounts) : null) ??
       accounts.find((a) => a.systemKey === def.id) ??
       accounts.find((a) => (!a.type || a.type === def.type) && def.match(normalizeText(String(a.name ?? ''))));
     if (found) {
@@ -328,9 +379,13 @@ export async function loadValuation(companyId: string) {
   const filas = productos.docs.map((d) => valuationRow(d.id, d.data())).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   const total = r2(filas.reduce((s, f) => s + f.valor, 0));
   const contable = acc.inventario ? await accountBalance(companyId, acc.inventario, config.fechaCorte) : { saldo: 0, externos: [] };
+  const plan = (await ref.collection('chart_of_accounts').get()).docs
+    .map((d) => ({ id: d.id, ...(d.data() as any) }))
+    .filter((a) => a.isActive !== false && a.acceptsEntries !== false);
   return {
     config,
     cuenta: acc.inventario ?? null,
+    cuentasInventario: inventoryCandidates(plan).map((a) => ({ id: a.id, code: String(a.code ?? a.id), name: String(a.name ?? '') })),
     filas,
     cuadre: reconciliation(total, contable.saldo),
     asientosExternos: contable.externos,
@@ -451,6 +506,8 @@ export async function activateKardex(companyId: string, uid: string, input: { co
     inventarioContable: preview.inventarioContable,
     diferencia,
     ajusteEntryId,
+    // La cuenta con la que se comparó queda fija (H-09): Compras y el costo de ventas usan la misma.
+    cuentaInventarioId: preview.cuenta?.id ?? null,
   });
   await createAuditRecordAdmin({
     companyId,

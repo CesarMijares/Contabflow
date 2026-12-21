@@ -7,6 +7,7 @@ import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { applyMovesInTx, kardexConfigRef, postSaleCostSafely } from '@/lib/kardex-admin';
 import { addDocCost, type DocCost, type MoveOp } from '@/lib/kardex';
+import { accountType, findSalesAccounts, serviceProductIds, splitSalesBase, usableAccounts } from '@/lib/sales-accounts';
 
 type AccountData = {
   id: string;
@@ -58,14 +59,15 @@ async function findAccount(
     .collection('chart_of_accounts')
     .get();
 
-  const accounts: AccountData[] = snap.docs
-    .map((item) => ({ id: item.id, ...(item.data() as Omit<AccountData, 'id'>) }))
-    .filter((account) => account.isActive !== false && account.acceptsEntries !== false);
+  const accounts: AccountData[] = usableAccounts(
+    snap.docs.map((item) => ({ id: item.id, ...(item.data() as Omit<AccountData, 'id'>) }))
+  );
 
-  const direct = accounts.find(matcher);
+  // El tipo manda (H-15): una cuenta de caja tiene que ser un activo, aunque otra cuenta diga «caja».
+  const direct = accounts.find((account) => (!fallbackType || accountType(account) === fallbackType) && matcher(account));
   if (direct) return direct;
   if (!fallbackType) return null;
-  return accounts.find((account) => account.type === fallbackType) ?? null;
+  return accounts.find((account) => accountType(account) === fallbackType) ?? null;
 }
 
 function validateEntry(lines: Array<{ debe: number; haber: number }>) {
@@ -149,22 +151,13 @@ export async function POST(request: NextRequest) {
       },
       'ASSET'
     );
-    const revenueAccount = await findAccount(
-      companyId,
-      (account) => {
-        const name = normalize(String(account.name || ''));
-        return name.includes('venta') || name.includes('ingreso');
-      },
-      'INCOME'
-    );
-    const ivaAccount = await findAccount(
-      companyId,
-      (account) => {
-        const name = normalize(String(account.name || ''));
-        return name.includes('iva') && name.includes('pagar');
-      },
-      'LIABILITY'
-    );
+    // Ventas por tarifa e IVA con los mismos criterios que la factura electrónica (H-15).
+    const [salesAccounts, servicios] = await Promise.all([
+      findSalesAccounts(companyId),
+      serviceProductIds(companyId, cart.map((item) => item.productId)),
+    ]);
+    const revenueAccount = salesAccounts.sales;
+    const ivaAccount = salesAccounts.iva;
 
     if (!debitAccount || !revenueAccount || (iva > 0 && !ivaAccount)) {
       return NextResponse.json(
@@ -214,14 +207,22 @@ export async function POST(request: NextRequest) {
           debe: total,
           haber: 0,
         },
-        {
-          accountId: revenueAccount.id,
-          accountCode: revenueAccount.code || revenueAccount.id,
-          accountName: revenueAccount.name || 'Ventas',
+        ...splitSalesBase(
+          salesAccounts,
+          cart.map((item) => ({
+            base: item.cantidad * item.precioUnitario,
+            tarifaIva: item.ivaPorcentaje,
+            esServicio: servicios.has(item.productId),
+          })),
+          Math.round(subtotal * 100)
+        ).map((g) => ({
+          accountId: g.account.id,
+          accountCode: g.account.code || g.account.id,
+          accountName: g.account.name || 'Ventas',
           debe: 0,
-          haber: subtotal,
+          haber: g.cents / 100,
           ...(centro.id ? { centroCostoId: centro.id } : {}),
-        },
+        })),
         ...(iva > 0 && ivaAccount
           ? [
               {

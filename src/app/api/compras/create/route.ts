@@ -6,7 +6,7 @@ import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { requireActiveSession } from '@/lib/session-guard';
-import { kardexConfigRef, writeMovementsInTx } from '@/lib/kardex-admin';
+import { findKardexAccounts, kardexConfigRef, writeMovementsInTx } from '@/lib/kardex-admin';
 import { planMoves, r2 } from '@/lib/kardex';
 
 type AccountData = {
@@ -220,14 +220,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const inventoryAccount = await findAccount(
-      companyId,
-      (account) => {
-        const name = normalize(String(account.name || ''));
-        return name.includes('inventario') || name.includes('mercaderia');
-      },
-      'ASSET'
-    );
+    // La misma cuenta de inventario que el Kardex (H-09): elegida en su configuración o la que tiene saldo.
+    const inventoryAccount = (await findKardexAccounts(companyId, ['inventario'])).inventario ?? null;
     const ivaAccount = await findAccount(
       companyId,
       (account) => {
