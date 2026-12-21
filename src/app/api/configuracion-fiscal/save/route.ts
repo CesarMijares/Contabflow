@@ -110,6 +110,23 @@ export async function POST(request: NextRequest) {
         : '';
     const cleanPayload = sanitizePayload(section, payload);
 
+    // H-11: un campo de identidad que llega vacío no borra el que ya estaba (p. ej. al guardar solo la
+    // contraseña del certificado). Se completa con lo guardado antes de escribir perfil_firma y la empresa.
+    if (section === 'firma') {
+      const anterior = ((await companyRef.collection('config').doc('perfil_firma').get()).data() ?? {}) as Record<string, unknown>;
+      const empresa = ((await companyRef.get()).data() ?? {}) as Record<string, any>;
+      const respaldo: Record<string, unknown> = {
+        ruc: anterior.ruc || empresa.ruc,
+        razon_social: anterior.razon_social || empresa.legalName,
+        nombre_comercial: anterior.nombre_comercial || empresa.sriIssuer?.nombre_comercial,
+        direccion_matriz: anterior.direccion_matriz || empresa.direccion,
+        direccion_establecimiento: anterior.direccion_establecimiento || empresa.sriIssuer?.direccion_establecimiento,
+      };
+      for (const [campo, valor] of Object.entries(respaldo)) {
+        if (!clean(cleanPayload[campo]) && clean(valor)) cleanPayload[campo] = clean(valor);
+      }
+    }
+
 
     // Al guardar la firma, se abre el .p12 con la contraseña para avisar AHORA si
     // la contraseña es incorrecta o el certificado venció (no recién al emitir).

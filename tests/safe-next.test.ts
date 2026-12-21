@@ -1,7 +1,7 @@
 /** Regreso después del login (?next=): solo rutas internas, nunca a otro dominio. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loginUrlWithNext, safeNextPath } from '../src/lib/safe-next';
+import { loginUrlAfterSessionEnd, loginUrlWithNext, markIntentionalLogout, safeNextPath } from '../src/lib/safe-next';
 
 test('acepta rutas internas con parámetros', () => {
   assert.equal(safeNextPath('/facturacion'), '/facturacion');
@@ -37,4 +37,11 @@ test('loginUrlWithNext arma el enlace de regreso', () => {
   assert.equal(loginUrlWithNext('/reports?tipo=ventas'), '/login?next=%2Freports%3Ftipo%3Dventas');
   assert.equal(loginUrlWithNext('/'), '/login');
   assert.equal(loginUrlWithNext('/login'), '/login');
+});
+
+test('H-12: después de cerrar sesión a propósito el login no lleva «next», y solo esa vez', () => {
+  assert.equal(loginUrlAfterSessionEnd('/estudio'), '/login?next=%2Festudio');
+  markIntentionalLogout();
+  assert.equal(loginUrlAfterSessionEnd('/estudio'), '/login');
+  assert.equal(loginUrlAfterSessionEnd('/estudio'), '/login?next=%2Festudio', 'una sesión vencida después sí vuelve');
 });

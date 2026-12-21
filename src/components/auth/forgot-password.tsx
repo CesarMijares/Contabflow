@@ -36,7 +36,8 @@ export function ForgotPasswordForm() {
       if (error.code === 'auth/invalid-email') {
         setError('El correo electrónico no es válido.');
       } else if (error.code === 'auth/user-not-found') {
-        setError('No existe una cuenta con este correo.');
+        // H-13: la misma respuesta exista o no la cuenta (no revelar qué correos son clientes).
+        setSuccess(true);
       } else if (error.code === 'auth/too-many-requests') {
         setError('Demasiados intentos. Intenta más tarde.');
       } else if (error.code === 'auth/network-request-failed') {
@@ -102,7 +103,7 @@ export function ForgotPasswordForm() {
           <div className="flex items-start gap-3 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-700">
             <CheckCircle2 className="mt-0.5 h-5 w-5 flex-shrink-0" />
             <span className="text-sm leading-6">
-              Correo enviado correctamente. Revisa tu bandeja de entrada y sigue las instrucciones para continuar.
+              Si el correo está registrado, te enviamos un enlace para cambiar la contraseña. Revisa tu bandeja de entrada y la carpeta de spam.
             </span>
           </div>
         )}

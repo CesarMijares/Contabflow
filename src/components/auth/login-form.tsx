@@ -54,10 +54,9 @@ export function LoginForm() {
         setError('Correo o contraseña incorrectos');
       } else if (error.code === 'auth/too-many-requests') {
         setError('Demasiados intentos. Intenta más tarde');
-      } else if (error.code === 'auth/user-not-found') {
-        setError('No existe una cuenta con este correo');
-      } else if (error.code === 'auth/wrong-password') {
-        setError('Contraseña incorrecta');
+      } else if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password') {
+        // H-13: el mismo mensaje para correo inexistente y contraseña equivocada.
+        setError('Correo o contraseña incorrectos');
       } else if (error.code === 'auth/user-disabled') {
         setError('Esta cuenta ha sido deshabilitada');
       } else if (error.code === 'auth/network-request-failed') {

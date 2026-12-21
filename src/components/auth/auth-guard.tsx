@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, ReactNode, useState } from 'react';
 import { Logo } from '../icons/logo';
 import { useToast } from '@/hooks/use-toast';
-import { loginUrlWithNext } from '@/lib/safe-next';
+import { loginUrlAfterSessionEnd } from '@/lib/safe-next';
 
 const LoadingScreen = () => (
   <div className="flex h-screen w-full flex-col items-center justify-center gap-4 bg-background">
@@ -28,7 +28,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
 
     // 1. If there is no user, redirect to login
     if (!user) {
-      router.replace(loginUrlWithNext(`${window.location.pathname}${window.location.search}`));
+      router.replace(loginUrlAfterSessionEnd(`${window.location.pathname}${window.location.search}`));
       return;
     }
     

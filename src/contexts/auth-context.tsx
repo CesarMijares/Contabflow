@@ -21,7 +21,7 @@ import {
 } from 'firebase/auth';
 import { useFirebase, useUser } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
-import { loginUrlWithNext, safeNextPath } from '@/lib/safe-next';
+import { loginUrlWithNext, markIntentionalLogout, safeNextPath } from '@/lib/safe-next';
 
 const USER_PROFILE_UPDATED_EVENT = 'contabflow:user-profile-updated';
 const SESSION_ID_KEY = 'contabflow:session-id';
@@ -322,7 +322,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     setIsProfileLoading(true);
     try {
-      const profile = await fetchProfileFromApi(user);
+      let profile = await fetchProfileFromApi(user);
+      // H-01: si el registro se cortó después de crear la cuenta (red, servidor), la cuenta quedaba sin
+      // perfil y sin salida. Se crea aquí; con Google la API sigue exigiendo registro o invitación.
+      if (!profile && user.providerData.some((p) => p.providerId === 'password')) {
+        profile = await postProfileAction(user, { action: 'create', name: user.displayName || '', email: user.email || '' }).catch(() => null);
+      }
       setUserProfile(profile);
       return profile;
     } finally {
@@ -510,6 +515,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (user && sessionId) {
       void postSecuritySession(user, { action: 'close', sessionId }).catch(() => undefined);
     }
+    // H-12: cierre a propósito → /login sin «next». Se marca antes de cerrar la sesión para que el
+    // guardia de rutas no agregue la página actual (eso es solo para sesiones vencidas).
+    markIntentionalLogout();
     signOut(auth).then(() => {
       setUserProfile(null);
       router.replace('/login');
