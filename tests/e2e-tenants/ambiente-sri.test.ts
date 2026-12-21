@@ -149,3 +149,18 @@ test('un reintento va al ambiente de la clave aunque la empresa ya esté en prod
   });
   assert.deepEqual(ambientes, ['pruebas']);
 });
+
+test('H-11: guardar la firma con nombre y RUC vacíos conserva los de la empresa', async () => {
+  await company().set({ ruc: A_RUC(), legalName: 'Ferretería Andina Alfa S.A.', name: 'Ferretería Andina', sriIssuer: { nombre_comercial: 'Ferretería Andina' } }, { merge: true });
+  await firmaRef().set({ nombre_comercial: 'Ferretería Andina' }, { merge: true });
+  const r = await guardar('owner', { ruc: '', razon_social: '', nombre_comercial: '', direccion_matriz: '' });
+  assert.equal(r.status, 200, r.text);
+  const empresa = (await company().get()).data()!;
+  assert.equal(empresa.ruc, A_RUC());
+  assert.equal(empresa.legalName, 'Ferretería Andina Alfa S.A.');
+  assert.equal(empresa.name, 'Ferretería Andina');
+  assert.equal(empresa.direccion, 'Av. Principal 123');
+  const firma = (await firmaRef().get()).data()!;
+  assert.equal(firma.ruc, A_RUC());
+  assert.equal(firma.razon_social, 'Ferretería Andina Alfa S.A.');
+});

@@ -19,3 +19,20 @@ export function loginUrlWithNext(currentPath: string) {
   const next = safeNextPath(currentPath);
   return next && next !== '/' ? `/login?next=${encodeURIComponent(next)}` : '/login';
 }
+
+// H-12: cerrar sesión a propósito no debe dejar «next» (el siguiente usuario aterrizaría en la página
+// del anterior). La marca vive en memoria de la pestaña y la consume el guardia de rutas una vez.
+let intentionalLogout = false;
+
+export function markIntentionalLogout() {
+  intentionalLogout = true;
+}
+
+/** Ruta de login para una sesión que se acabó: sin «next» si fue un cierre de sesión a propósito. */
+export function loginUrlAfterSessionEnd(currentPath: string) {
+  if (intentionalLogout) {
+    intentionalLogout = false;
+    return '/login';
+  }
+  return loginUrlWithNext(currentPath);
+}
