@@ -84,18 +84,88 @@ export default function PrivacyPage() {
         derechos.
       </p>
 
-      <h2>8. Encargados, proveedores y transferencias</h2>
+      <h2>8. Proveedores que tratan datos por cuenta de ContabFlow</h2>
       <p>
-        Para operar el servicio pueden intervenir proveedores de infraestructura, autenticación,
-        almacenamiento, pasarelas de pago, correo, monitoreo, analítica, IA o soporte. ContabFlow
-        procurará que dichos proveedores apliquen medidas razonables de seguridad, confidencialidad
-        y protección de datos. Los datos de uso del servicio se guardan en nuestra propia
-        infraestructura y no se envían a terceros. Google Analytics se usa solo en las páginas
-        públicas (inicio, contacto, páginas legales, inicio de sesión y registro), no dentro de la
-        aplicación.
+        Para prestar el servicio, ContabFlow utiliza los siguientes proveedores. Actúan como
+        encargados del tratamiento: solo tratan los datos para la finalidad indicada y siguiendo
+        nuestras instrucciones.
+      </p>
+      <ul>
+        <li>
+          <strong>Vercel Inc. (Estados Unidos):</strong> alojamiento de la aplicación, ejecución del
+          servidor y almacenamiento de archivos como logotipos y certificados de firma electrónica.
+          Trata todos los datos que circulan por la aplicación.
+        </li>
+        <li>
+          <strong>Google LLC, Firebase (Estados Unidos):</strong> autenticación de usuarios y base de
+          datos donde se guardan los datos de cuenta, empresariales, contables y operativos.
+        </li>
+        <li>
+          <strong>Google LLC, Gemini (Estados Unidos):</strong> funciones de inteligencia
+          artificial. Solo procesa el contenido que el usuario decide enviar, por ejemplo una factura
+          de compra para extraer sus datos o una consulta al asistente de soporte.
+        </li>
+        <li>
+          <strong>Google LLC, Google Analytics (Estados Unidos):</strong> medición del uso de las
+          páginas públicas (inicio, contacto, páginas legales, inicio de sesión y registro) mediante
+          datos técnicos de navegación. No se usa dentro de la aplicación.
+        </li>
+        <li>
+          <strong>Resend (Estados Unidos):</strong> envío por correo de comprobantes electrónicos y
+          notificaciones. Recibe el correo del destinatario y el comprobante adjunto.
+        </li>
+        <li>
+          <strong>Functional Software, Inc., Sentry (Estados Unidos):</strong> registro de errores
+          técnicos. Antes de enviar cada error, ContabFlow elimina correos, RUC, cédulas, teléfonos,
+          claves de acceso, credenciales, cookies y direcciones con parámetros.
+        </li>
+        <li>
+          <strong>Better Stack:</strong> monitoreo de disponibilidad y página pública de estado del
+          servicio. Solo consulta direcciones públicas de la aplicación y no recibe datos personales
+          de usuarios.
+        </li>
+        <li>
+          <strong>Pasarelas de pago, Stripe (Estados Unidos) y Datafast (Ecuador):</strong>
+          procesamiento de pagos de la suscripción cuando el cliente elige ese medio. Los datos de
+          tarjeta los recibe directamente la pasarela; ContabFlow no los almacena.
+        </li>
+      </ul>
+      <p>
+        Los datos de uso del servicio se guardan en nuestra propia infraestructura y no se envían a
+        terceros. Además, los comprobantes electrónicos se envían al Servicio de Rentas Internas
+        (SRI) del Ecuador por obligación legal, para su recepción y autorización.
       </p>
 
-      <h2>9. Seguridad</h2>
+      <h2>9. Transferencias internacionales de datos</h2>
+      <p>
+        Varios de los proveedores anteriores almacenan o procesan datos fuera del Ecuador,
+        principalmente en Estados Unidos. Esto implica una transferencia internacional de datos
+        personales, que realizamos únicamente para prestar el servicio contratado.
+      </p>
+      <p>Para proteger esos datos, ContabFlow:</p>
+      <ul>
+        <li>
+          contrata proveedores que ofrecen acuerdos de tratamiento de datos con obligaciones de
+          confidencialidad, seguridad y uso limitado a nuestras instrucciones, y acepta esos acuerdos
+          cuando el proveedor los ofrece;
+        </li>
+        <li>
+          envía a cada proveedor solo los datos necesarios para su función, y filtra los datos
+          personales en el monitoreo de errores;
+        </li>
+        <li>
+          protege los datos en tránsito con conexiones cifradas y limita el acceso a ellos mediante
+          roles, permisos y registros de auditoría.
+        </li>
+      </ul>
+      <p>
+        Puedes solicitar la lista actualizada de proveedores, los países donde tratan datos y
+        información sobre las garantías aplicadas, escribiendo al contacto indicado al final de esta
+        política. Si incorporamos un proveedor nuevo que trate datos fuera del Ecuador,
+        actualizaremos esta política y te pediremos aceptarla nuevamente.
+      </p>
+
+      <h2>10. Seguridad</h2>
       <p>
         ContabFlow aplica controles técnicos y organizativos como autenticación, roles, APIs
         seguras, auditoría, trazabilidad, sesiones activas, reglas de base de datos, respaldos y
@@ -103,7 +173,7 @@ export default function PrivacyPage() {
         credenciales, dispositivos y usuarios autorizados.
       </p>
 
-      <h2>10. Contacto</h2>
+      <h2>11. Contacto</h2>
       <p>
         Para ejercer derechos de protección de datos o solicitar baja/eliminación, escribe a
         {SUPPORT_EMAIL}. La solicitud
