@@ -25,6 +25,7 @@ import {
   resolveCertificatePathname,
 } from '@/lib/sri-certificate';
 import { readCertificate } from '@/lib/sri-certificate-store';
+import { ambienteOf, documentNumberOf, finalConsumerProblem, posSerie } from '@/lib/pos-emision';
 import { OPENING_DOC_BLOCKED, isOpeningDocument } from '@/lib/opening-documents';
 
 type PerfilFirma = {
@@ -247,6 +248,9 @@ export async function POST(
       );
     }
 
+    const problemaCliente = finalConsumerProblem(invoice.clienteIdentificacion, invoice.total);
+    if (problemaCliente) return NextResponse.json({ error: problemaCliente, code: 'CONSUMIDOR_FINAL' }, { status: 400 });
+
     // Abrir y validar el certificado ANTES de reservar el secuencial: si la contraseña
     // es incorrecta o el certificado venció, no se consume un número de factura.
     const { password: certificatePassword, needsMigration } = readCertificatePassword(
@@ -265,15 +269,19 @@ export async function POST(
     // la factura tiene que poder contabilizarse.
     await assertSalesAccountsReady(companyId, Number(invoice.ivaTotal ?? 0));
 
-    const nextSequence = Number(firma.secuencial_actual ?? 0) + 1;
+    // El Punto de venta puede tener su propio punto de emisión y numeración (H-26).
+    const posRef = companyRef.collection('config').doc('facturacion_fisica');
+    const serieDe = (f: PerfilFirma, pos: Record<string, any> | undefined) => posSerie(f, invoice.canal === 'pos' ? pos : null);
+    const serie = serieDe(firma, invoice.canal === 'pos' ? (await posRef.get()).data() : undefined);
+    const nextSequence = serie.ultimo + 1;
     const sequential = String(nextSequence).padStart(9, '0');
-    const numeroSri = `${firma.codigo_establecimiento}-${firma.punto_emision}-${sequential}`;
+    const numeroSri = documentNumberOf(serie, nextSequence);
     const accessKey = createAccessKey({
       fechaEmision: String(invoice.fechaEmision),
       ruc: company.ruc,
       ambiente: firma.ambiente === 'produccion' ? 'produccion' : 'pruebas',
       establecimiento: firma.codigo_establecimiento,
-      puntoEmision: firma.punto_emision,
+      puntoEmision: serie.punto,
       secuencial: sequential,
     });
 
@@ -285,7 +293,7 @@ export async function POST(
       firma: {
         ambiente: firma.ambiente === 'produccion' ? 'produccion' : 'pruebas',
         codigo_establecimiento: firma.codigo_establecimiento,
-        punto_emision: firma.punto_emision,
+        punto_emision: serie.punto,
         direccion_matriz: firma.direccion_matriz,
         direccion_establecimiento: firma.direccion_establecimiento,
         nombre_comercial: firma.nombre_comercial,
@@ -327,17 +335,26 @@ export async function POST(
     await adminDb.runTransaction(async (transaction) => {
       const currentFirma = await transaction.get(firmaRef);
       const currentInvoice = (await transaction.get(invoiceRef)).data() ?? invoice;
+      const currentPos = serie.propia ? (await transaction.get(posRef)).data() : undefined;
       // Reserva del stock antes de enviar: si no alcanza, no se envía al SRI.
       const stock = await reserveInvoiceStockInTx(transaction, companyRef, currentInvoice);
-      const currentSequence = Number(currentFirma.data()?.secuencial_actual ?? 0);
-      if (currentSequence + 1 !== nextSequence) {
+      const actual = serieDe((currentFirma.data() ?? {}) as PerfilFirma, currentPos);
+      if (actual.clave !== serie.clave || actual.ultimo + 1 !== nextSequence) {
         throw new Error('Se emitió otra factura al mismo tiempo. Vuelve a intentarlo.');
       }
       stock.apply(invoiceRef);
-      transaction.update(firmaRef, {
-        secuencial_actual: nextSequence,
-        updated_at: new Date().toISOString(),
-      });
+      if (serie.propia) {
+        transaction.set(
+          posRef,
+          { secuenciales_punto: { [serie.clave]: { [ambienteOf(firma)]: nextSequence } }, updated_at: new Date().toISOString() },
+          { merge: true }
+        );
+      } else {
+        transaction.update(firmaRef, {
+          secuencial_actual: nextSequence,
+          updated_at: new Date().toISOString(),
+        });
+      }
       transaction.update(invoiceRef, {
         numero: numeroSri,
         claveAcceso: accessKey,

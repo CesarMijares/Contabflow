@@ -204,6 +204,8 @@ test('nota de crédito por devolución: entra al costo con que salió y revierte
 });
 
 test('nota de venta POS: sale al promedio con su costo de ventas', async () => {
+  // La nota de venta POS solo la usa un negocio popular (H-26).
+  await company().collection('config').doc('obligaciones').set({ negocio_popular: true }, { merge: true });
   const r = await call('facturacion-fisica/create', 'POST', {
     user: A.contador,
     body: {
@@ -219,6 +221,7 @@ test('nota de venta POS: sale al promedio con su costo de ventas', async () => {
   assert.equal(f.kardexCosto[pid()].cantidad, 12);
   assert.ok(f.costoVentaEntryId, 'asiento de costo');
   assert.equal((await producto()).cantidad, 108);
+  await company().collection('config').doc('obligaciones').set({ negocio_popular: false }, { merge: true });
 });
 
 test('ajuste de inventario: valida, registra el movimiento y el asiento contra merma', async () => {

@@ -55,6 +55,11 @@ export type FacturacionFisicaConfig = {
   iva_porcentaje:           number
   descontar_inventario:     boolean
   consumidor_final_nombre:  string
+  /** Punto de emisión propio del Punto de venta; vacío = el mismo de Facturas (H-26). */
+  punto_emision?:           string
+  secuenciales_punto?:      Record<string, { pruebas?: number; produccion?: number }>
+  /** Solo se envía si la persona lo cambia. */
+  ultimo_electronico?:      number
   updated_at?:              string
 }
 

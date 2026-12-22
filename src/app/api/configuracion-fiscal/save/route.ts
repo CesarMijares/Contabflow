@@ -1,7 +1,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { recordUsage } from '@/lib/usage-admin';
 import { fechaEcuador } from '@/lib/fecha-ecuador';
-import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
+import { HttpError, accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
@@ -14,6 +14,9 @@ import {
   resolveCertificatePathname,
 } from '@/lib/sri-certificate';
 import { readCertificate } from '@/lib/sri-certificate-store';
+
+import { ambienteOf, posSerie } from '@/lib/pos-emision';
+import { MAX_ULTIMO_EMITIDO } from '@/lib/secuenciales';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -53,6 +56,8 @@ function sanitizePayload(section: string, payload: Record<string, unknown>) {
         'secuencial_gr_por_ambiente',
         'secuencial_lc_por_ambiente',
         'secuenciales_historial',
+        'secuenciales_punto',
+        'ultimo_electronico',
         'ambiente_cambiado_at',
         'ambiente_cambiado_por',
         'confirmacion_ambiente',
@@ -174,6 +179,34 @@ export async function POST(request: NextRequest) {
       });
       Object.assign(cleanPayload, environmentChange.fields);
       if (environmentChange.changed) cleanPayload.ambiente_cambiado_por = decoded.uid;
+    }
+
+    // Punto de emisión y último número del Punto de venta (H-26): solo un administrador, y el número solo sube.
+    if (section === 'facturacion_fisica' && (payload.punto_emision !== undefined || payload.ultimo_electronico !== undefined)) {
+      const punto = clean(payload.punto_emision);
+      if (punto && !/^\d{3}$/.test(punto)) throw new HttpError('El punto de emisión debe tener 3 dígitos, por ejemplo 002.', 400);
+      const [firmaSnap, posSnap] = await Promise.all([
+        companyRef.collection('config').doc('perfil_firma').get(),
+        companyRef.collection('config').doc(docId).get(),
+      ]);
+      const firma = firmaSnap.data() ?? {};
+      const actual = posSerie(firma, posSnap.data());
+      const nueva = posSerie(firma, { ...posSnap.data(), punto_emision: punto });
+      const pedido = !nueva.propia || payload.ultimo_electronico === undefined ? nueva.ultimo : Number(payload.ultimo_electronico);
+      if (!Number.isInteger(pedido) || pedido < 0 || pedido > MAX_ULTIMO_EMITIDO) throw new HttpError('El último número emitido no es válido.', 400);
+      if (pedido < nueva.ultimo) throw new HttpError(`El último número de ${nueva.clave} no puede bajar de ${nueva.ultimo}: ya se usó.`, 400);
+      if ((nueva.clave !== actual.clave || pedido !== nueva.ultimo) && role !== 'owner' && role !== 'admin') {
+        throw new HttpError('Solo el dueño o un administrador puede cambiar el punto de emisión y su numeración.', 403);
+      }
+      cleanPayload.punto_emision = punto;
+      if (nueva.propia && pedido !== nueva.ultimo) cleanPayload.secuenciales_punto = { [nueva.clave]: { [ambienteOf(firma)]: pedido } };
+    }
+    if (section === 'firma' && cleanPayload.punto_emision !== undefined) {
+      // Si Facturas pasara a usar el punto del POS, las dos numeraciones se repetirían.
+      const pos = (await companyRef.collection('config').doc('facturacion_fisica').get()).data();
+      const previa = (await companyRef.collection('config').doc('perfil_firma').get()).data() ?? {};
+      const usada = pos?.punto_emision && clean(pos.punto_emision) === clean(cleanPayload.punto_emision) && clean(previa.punto_emision) !== clean(cleanPayload.punto_emision);
+      if (usada) throw new HttpError(`El punto de emisión ${clean(cleanPayload.punto_emision)} ya lo usa el Punto de venta. Elige otro.`, 400);
     }
 
     await companyRef.collection('config').doc(docId).set(

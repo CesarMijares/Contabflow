@@ -10,6 +10,7 @@ import { HttpError } from '@/lib/http-error';
 import { INVOICE_DRAFT_COUNTER, formatInvoiceDraftNumber, reserveCounter } from '@/lib/document-counter';
 import { findSalesAccounts, isServiceProduct } from '@/lib/sales-accounts';
 import { PaymentError, dueDate, normalizeInvoicePayment, paymentLabel, type InvoicePayment } from '@/lib/invoice-payment';
+import { CONSUMIDOR_FINAL, finalConsumerProblem } from '@/lib/pos-emision';
 import { baseQuantity, linePresentation, type LinePresentation } from '@/lib/presentations';
 
 type InvoiceLine = {
@@ -110,6 +111,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const problemaCliente = finalConsumerProblem(cliente.ruc, total);
+    if (problemaCliente) return NextResponse.json({ error: problemaCliente, code: 'CONSUMIDOR_FINAL' }, { status: 400 });
+    // Venta del Punto de venta (H-26): misma factura electrónica, con su punto de emisión.
+    const esPos = body.canal === 'pos';
+    const recibido = esPos && pago.medio === 'efectivo' ? roundMoney(body.montoRecibido) : 0;
+    if (esPos && pago.medio === 'efectivo' && recibido < total) {
+      return NextResponse.json({ error: 'El efectivo recibido no alcanza para el total.' }, { status: 400 });
+    }
+
     await requireCompanyRole(companyId, decoded.uid, ['owner', 'admin', 'accountant', 'contador'], 'Tu rol no permite crear facturas.');
     await requireCompanyPlan(companyId, 'basic', 'Facturacion', 'crear facturas');
 
@@ -189,7 +199,8 @@ export async function POST(request: NextRequest) {
 
       tx.set(invoiceRef, {
         numero,
-        clienteId: cliente.id,
+        clienteId: String(cliente.ruc || '').trim() === CONSUMIDOR_FINAL && cliente.id === '__consumidor_final__' ? '' : cliente.id,
+        ...(esPos ? { canal: 'pos', montoRecibido: recibido || total, cambio: recibido ? roundMoney(recibido - total) : 0 } : {}),
         clienteNombre: cliente.nombre || '',
         clienteIdentificacion: cliente.ruc || '',
         clienteEmail: cliente.email || '',

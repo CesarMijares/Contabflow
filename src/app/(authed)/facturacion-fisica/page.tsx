@@ -1,12 +1,11 @@
 'use client';
 
 import { CostCenterSelect, useCostCenter } from '@/components/cost-center-select';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Banknote,
   Barcode,
   CreditCard,
-  FileCheck2,
   Loader2,
   Minus,
   Plus,
@@ -49,6 +48,9 @@ import { useAuth } from '@/contexts/auth-context';
 import { ProductImageThumbnail } from '@/components/product-image-thumbnail';
 import { PresentationSelect } from '@/components/presentation-select';
 import { presentationLabel, type Presentacion } from '@/lib/presentations';
+import { hoyEcuador } from '@/lib/fecha-ecuador';
+import { finalConsumerProblem, saleTotals } from '@/lib/pos-emision';
+import { PosResult, type PosOutcome } from './_components/pos-result';
 
 type Cliente = {
   id: string;
@@ -56,7 +58,11 @@ type Cliente = {
   ruc: string;
   telefono?: string;
   direccion?: string;
+  email?: string;
 };
+
+type Emision = { electronica: boolean; serie: string; proxima: string; ambiente: string; empresa: string; ruc: string };
+type MedioPago = 'efectivo' | 'tarjeta_credito' | 'tarjeta_debito' | 'transferencia';
 
 type ProductoCatalogo = {
   id: string;
@@ -99,10 +105,13 @@ type CartItem = {
 
 const CONSUMIDOR_FINAL_ID = '__consumidor_final__';
 
+const NUEVO_CLIENTE_ID = '__nuevo__';
+
 const PAYMENT_METHODS = [
   { value: 'efectivo', label: 'Efectivo', icon: Banknote },
-  { value: 'tarjeta', label: 'Tarjeta', icon: CreditCard },
   { value: 'transferencia', label: 'Transferencia', icon: Banknote },
+  { value: 'tarjeta_debito', label: 'Tarjeta de débito', icon: CreditCard },
+  { value: 'tarjeta_credito', label: 'Tarjeta de crédito', icon: CreditCard },
 ] as const;
 
 const DEFAULT_POS_CONFIG: Required<PosConfig> = {
@@ -148,8 +157,14 @@ export default function PuntoVentaPage() {
   const [busqueda, setBusqueda] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
   const costCenter = useCostCenter('sales');
-  const [paymentMethod, setPaymentMethod] =
-    useState<(typeof PAYMENT_METHODS)[number]['value']>('efectivo');
+  const [paymentMethod, setPaymentMethod] = useState<MedioPago>('efectivo');
+  const [emision, setEmision] = useState<Emision | null>(null);
+  const [fecha, setFecha] = useState(() => hoyEcuador());
+  const [nuevo, setNuevo] = useState({ identificacion: '', nombre: '', email: '' });
+  const [aviso, setAviso] = useState('');
+  const [resultado, setResultado] = useState<PosOutcome | null>(null);
+  // Borrador de la venta en curso: si el SRI o la configuración fallan, se reintenta sobre el mismo.
+  const borrador = useRef<{ venta: string; invoiceId: string } | null>(null);
   const [amountReceived, setAmountReceived] = useState(0);
 
   const getProductImageToken = useCallback(async () => {
@@ -157,10 +172,10 @@ export default function PuntoVentaPage() {
     return user.getIdToken();
   }, [user]);
 
-  const numeroVenta = useMemo(
-    () => `${posConfig.prefijo}-${String(posConfig.secuencial_actual + 1).padStart(9, '0')}`,
-    [posConfig.prefijo, posConfig.secuencial_actual]
-  );
+  const electronica = emision?.electronica !== false;
+  const numeroVenta = electronica
+    ? emision?.proxima ?? '…'
+    : `${posConfig.prefijo}-${String(posConfig.secuencial_actual + 1).padStart(9, '0')}`;
 
   const selectedClient = useMemo(() => {
     if (clienteSeleccionado === CONSUMIDOR_FINAL_ID) {
@@ -205,6 +220,7 @@ export default function PuntoVentaPage() {
       setPosConfig({ ...DEFAULT_POS_CONFIG, ...(result?.config ?? {}) } as Required<PosConfig>);
       setClientes((result?.clientes ?? []) as Cliente[]);
       setProductosCatalogo((result?.productos ?? []) as ProductoCatalogo[]);
+      setEmision((result?.emision ?? null) as Emision | null);
 
     } catch (error) {
       console.error('Error cargando POS:', error);
@@ -316,22 +332,10 @@ export default function PuntoVentaPage() {
     setCart((current) => current.filter((item) => item.id !== id));
   };
 
-  const subtotal = useMemo(
-    () => cart.reduce((sum, item) => sum + item.cantidad * item.precioUnitario, 0),
-    [cart]
-  );
-
-  const iva = useMemo(
-    () =>
-      cart.reduce(
-        (sum, item) => sum + item.cantidad * item.precioUnitario * (item.ivaPorcentaje / 100),
-        0
-      ),
-    [cart]
-  );
-
-  const total = subtotal + iva;
-  const change = amountReceived - total;
+  // Mismo redondeo por línea que la factura: lo que se cobra es lo que autoriza el SRI.
+  const { subtotal, iva, total } = useMemo(() => saleTotals(cart), [cart]);
+  const change = Math.round((amountReceived - total) * 100) / 100;
+  const problemaCliente = electronica && clienteSeleccionado === CONSUMIDOR_FINAL_ID ? finalConsumerProblem('9999999999999', total) : null;
   const isCashPaymentInvalid = paymentMethod === 'efectivo' && amountReceived < total;
 
   const resetSale = () => {
@@ -340,67 +344,136 @@ export default function PuntoVentaPage() {
     setPaymentMethod('efectivo');
     setClienteSeleccionado(CONSUMIDOR_FINAL_ID);
     setBusqueda('');
+    setNuevo({ identificacion: '', nombre: '', email: '' });
+    setAviso('');
+    borrador.current = null;
+  };
+
+  const enviar = async (ruta: string, body: Record<string, unknown>) => {
+    const token = await user?.getIdToken();
+    const response = await fetch(ruta, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ companyId, ...body }),
+    });
+    return { ok: response.ok, json: await response.json().catch(() => null) };
+  };
+
+  /** El cliente elegido, o el nuevo ya guardado (si su identificación existe, se usa el que hay). */
+  const clienteDeLaVenta = async (): Promise<Cliente> => {
+    if (clienteSeleccionado !== NUEVO_CLIENTE_ID) {
+      if (!selectedClient) throw new Error('Elige un cliente.');
+      return selectedClient;
+    }
+    const ruc = nuevo.identificacion.trim();
+    if (!/^\d{10}(\d{3})?$/.test(ruc)) throw new Error('Escribe la cédula (10 dígitos) o el RUC (13 dígitos).');
+    if (!nuevo.nombre.trim()) throw new Error('Escribe el nombre del cliente.');
+    const existente = clientes.find((c) => c.ruc === ruc);
+    if (existente) {
+      setClienteSeleccionado(existente.id);
+      return existente;
+    }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(nuevo.email.trim())) throw new Error('Escribe el correo del cliente: ahí recibe su factura.');
+    const datos = { nombre: nuevo.nombre.trim(), ruc, email: nuevo.email.trim(), tipoId: ruc.length === 13 ? 'ruc' : 'cedula' };
+    const r = await enviar('/api/clientes/create', datos);
+    if (!r.ok) throw new Error(r.json?.error || 'No se pudo guardar el cliente.');
+    const creado: Cliente = { id: r.json.clientId, nombre: datos.nombre, ruc, email: datos.email, direccion: '' };
+    setClientes((actuales) => [...actuales, creado].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')));
+    setClienteSeleccionado(creado.id);
+    return creado;
+  };
+
+  const venderConFactura = async () => {
+    const cliente = await clienteDeLaVenta();
+    const venta = {
+      canal: 'pos',
+      cliente,
+      fechaEmision: fecha,
+      condicionPago: 'contado',
+      medioPago: paymentMethod,
+      montoRecibido: paymentMethod === 'efectivo' ? amountReceived : total,
+      ...costCenter.payload,
+      items: cart.map((item) => ({
+        productoId: item.productId,
+        presentacionId: item.presentacionId,
+        codigo: item.codigo,
+        descripcion: item.nombre,
+        cantidad: item.cantidad,
+        precioUnitario: item.precioUnitario,
+        descuento: 0,
+        tarifaIva: item.ivaPorcentaje,
+      })),
+    };
+    const huella = JSON.stringify(venta);
+    const base = {
+      fecha,
+      cliente: cliente.nombre,
+      identificacion: cliente.ruc,
+      email: cliente.email ?? '',
+      medio: PAYMENT_METHODS.find((m) => m.value === paymentMethod)!.label,
+      cuenta: paymentMethod === 'efectivo' ? 'Caja' : 'Bancos',
+      recibido: paymentMethod === 'efectivo' ? amountReceived : 0,
+      items: cart.map((i) => ({ nombre: i.nombre, cantidad: i.cantidad, total: Math.round(i.cantidad * i.precioUnitario * 100) / 100 })),
+      subtotal,
+      iva,
+      total,
+    };
+    setResultado({ ...base, estado: 'guardando' });
+    let invoiceId = borrador.current?.venta === huella ? borrador.current.invoiceId : '';
+    if (!invoiceId) {
+      const creada = await enviar('/api/facturacion/create', venta);
+      if (!creada.ok) throw new Error(creada.json?.error || 'No se pudo guardar la venta.');
+      invoiceId = String(creada.json.invoiceId);
+      borrador.current = { venta: huella, invoiceId };
+    }
+    setResultado({ ...base, estado: 'enviando', invoiceId });
+    const r = await enviar(`/api/facturacion/${invoiceId}/emitir`, {});
+    if (r.ok) {
+      setResultado({ ...base, estado: 'autorizada', invoiceId, numero: r.json.numero, claveAcceso: r.json.claveAcceso, contabilizada: r.json.contabilizada !== false });
+      resetSale();
+      await loadData();
+      return;
+    }
+    // Sin estadoSRI no llegó a enviarse (configuración, stock…): se corrige y se reintenta.
+    if (!r.json?.estadoSRI) throw new Error(r.json?.error || 'No se pudo emitir la factura.');
+    if (r.json.reintentoAutomatico) {
+      setResultado({ ...base, estado: 'pendiente', invoiceId });
+      resetSale();
+      await loadData();
+      return;
+    }
+    borrador.current = null;
+    setResultado({ ...base, estado: 'rechazada', invoiceId, motivos: Array.isArray(r.json.mensajes) ? r.json.mensajes : [r.json.error] });
+    await loadData();
+  };
+
+  const venderConNota = async () => {
+    const r = await enviar('/api/facturacion-fisica/create', {
+      cliente: await clienteDeLaVenta(),
+      fechaEmision: fecha,
+      paymentMethod,
+      ...costCenter.payload,
+      amountReceived: paymentMethod === 'efectivo' ? amountReceived : total,
+      items: cart,
+    });
+    if (!r.ok) throw new Error(r.json?.error || 'No se pudo registrar la venta POS.');
+    toast({ title: 'Venta registrada', description: `Se registró la venta ${r.json.numero || numeroVenta} y el asiento ${r.json.entryId}.` });
+    resetSale();
+    await loadData();
   };
 
   const handleFinalizarVenta = async () => {
-    if (!companyId || !user || !selectedClient) return;
-
-    if (cart.length === 0 || total <= 0) {
-      toast({
-        variant: 'destructive',
-        title: 'Venta vacia',
-        description: 'Agrega al menos un producto al carrito.',
-      });
-      return;
-    }
-
-    if (isCashPaymentInvalid) {
-      toast({
-        variant: 'destructive',
-        title: 'Monto insuficiente',
-        description: 'El efectivo recibido no puede ser menor al total.',
-      });
-      return;
-    }
-
+    if (!companyId || !user) return;
+    if (cart.length === 0 || total <= 0) return setAviso('Agrega al menos un producto al carrito.');
+    if (problemaCliente) return setAviso('Identifica al cliente para continuar.');
+    if (isCashPaymentInvalid) return setAviso('El efectivo recibido no alcanza para el total.');
+    setAviso('');
     setIsSubmitting(true);
     try {
-      const token = await user.getIdToken();
-      const response = await fetch('/api/facturacion-fisica/create', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          companyId,
-          cliente: selectedClient,
-          paymentMethod,
-          ...costCenter.payload,
-          amountReceived: paymentMethod === 'efectivo' ? amountReceived : total,
-          items: cart,
-        }),
-      });
-      const result = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(result?.error || 'No se pudo registrar la venta POS.');
-
-      toast({
-        title: 'Venta registrada',
-        description: `Se registro la venta ${result.numero || numeroVenta} y el asiento ${result.entryId}.`,
-      });
-
-      setPosConfig((current) => ({
-        ...current,
-        secuencial_actual: current.secuencial_actual + 1,
-      }));
-      await loadData();
-      resetSale();
-    } catch (error: any) {
-      toast({
-        variant: 'destructive',
-        title: 'Error al registrar venta',
-        description: error.message || 'No se pudo registrar la venta POS.',
-      });
+      await (electronica ? venderConFactura() : venderConNota());
+    } catch (error) {
+      setResultado(null);
+      setAviso(error instanceof Error ? error.message : 'No se pudo registrar la venta.');
     } finally {
       setIsSubmitting(false);
     }
@@ -413,25 +486,13 @@ export default function PuntoVentaPage() {
           <SidebarTrigger className="md:hidden" />
           <div className="flex flex-col">
             <h1 className="font-headline text-2xl font-semibold text-foreground">
-              POS - Venta de productos
+              Punto de venta
             </h1>
             <p className="text-sm text-muted-foreground">
-              Punto de venta conectado con inventario, clientes, facturacion fisica y libro diario.
+              {electronica ? `Factura electrónica · punto de emisión ${emision?.serie ?? '…'}${emision?.ambiente === 'pruebas' ? ' · ambiente de pruebas' : ''}` : 'Nota de venta (negocio popular)'}
             </p>
           </div>
         </div>
-        <Button
-          onClick={handleFinalizarVenta}
-          className="rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90"
-          disabled={isLoadingData || isSubmitting || cart.length === 0 || isCashPaymentInvalid}
-        >
-          {isSubmitting ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          ) : (
-            <FileCheck2 className="mr-2 h-4 w-4" />
-          )}
-          Cobrar venta
-        </Button>
       </header>
 
       <main className="flex-1 overflow-y-auto p-6">
@@ -441,14 +502,14 @@ export default function PuntoVentaPage() {
               <CardHeader>
                 <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                   <div>
-                    <CardTitle>Catalogo de productos</CardTitle>
+                    <CardTitle>Catálogo de productos</CardTitle>
                     <CardDescription>
-                      Busca por codigo, nombre o categoria y agrega productos al carrito.
+                      Busca por código, nombre o categoría y agrega productos al carrito.
                     </CardDescription>
                   </div>
                   <Badge variant="outline" className="w-fit">
                     <Barcode className="mr-2 h-4 w-4" />
-                    {numeroVenta}
+                    Próxima: {numeroVenta}
                   </Badge>
                 </div>
               </CardHeader>
@@ -458,7 +519,7 @@ export default function PuntoVentaPage() {
                   <Input
                     value={busqueda}
                     onChange={(event) => setBusqueda(event.target.value)}
-                    placeholder="Buscar producto por codigo, nombre o categoria..."
+                    placeholder="Buscar producto por código, nombre o categoría…"
                     className="pl-9"
                   />
                 </div>
@@ -508,7 +569,7 @@ export default function PuntoVentaPage() {
                           </div>
                           <div className="mt-3 flex items-center justify-between gap-3 text-xs">
                             <span className="truncate text-muted-foreground">
-                              {producto.categoria_nombre || 'Sin categoria'}
+                              {producto.categoria_nombre || 'Sin categoría'}
                             </span>
                             <span className={sinStock ? 'font-semibold text-red-600' : 'font-medium text-green-700'}>
                               {producto.es_servicio
@@ -532,6 +593,10 @@ export default function PuntoVentaPage() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-2">
+                  <Label htmlFor="pos-fecha">Fecha de la venta</Label>
+                  <Input id="pos-fecha" type="date" value={fecha} max={hoyEcuador()} onChange={(event) => setFecha(event.target.value)} />
+                </div>
+                <div className="space-y-2">
                   <Label>Cliente</Label>
                   <Select value={clienteSeleccionado} onValueChange={setClienteSeleccionado}>
                     <SelectTrigger>
@@ -539,6 +604,7 @@ export default function PuntoVentaPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={CONSUMIDOR_FINAL_ID}>{posConfig.consumidor_final_nombre}</SelectItem>
+                      <SelectItem value={NUEVO_CLIENTE_ID}>Cliente nuevo…</SelectItem>
                       {clientes.map((cliente) => (
                         <SelectItem key={cliente.id} value={cliente.id}>
                           {cliente.nombre} ({cliente.ruc || 'Sin identificacion'})
@@ -546,6 +612,18 @@ export default function PuntoVentaPage() {
                       ))}
                     </SelectContent>
                   </Select>
+                  {clienteSeleccionado === NUEVO_CLIENTE_ID && (
+                    <div className="grid gap-2">
+                      <Input aria-label="Cédula o RUC" inputMode="numeric" placeholder="Cédula o RUC" value={nuevo.identificacion} onChange={(e) => setNuevo({ ...nuevo, identificacion: e.target.value })} />
+                      <Input aria-label="Nombre del cliente" placeholder="Nombre" value={nuevo.nombre} onChange={(e) => setNuevo({ ...nuevo, nombre: e.target.value })} />
+                      <Input aria-label="Correo del cliente" type="email" placeholder="Correo para enviar la factura" value={nuevo.email} onChange={(e) => setNuevo({ ...nuevo, email: e.target.value })} />
+                    </div>
+                  )}
+                  {electronica && clienteSeleccionado === CONSUMIDOR_FINAL_ID && (
+                    <p aria-live="polite" className={`rounded-md p-3 text-sm ${problemaCliente ? 'bg-amber-50 text-amber-900' : 'bg-muted text-muted-foreground'}`}>
+                      {problemaCliente ?? 'Una factura a consumidor final no se puede anular después de emitida.'}
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -596,7 +674,7 @@ export default function PuntoVentaPage() {
               <CardContent>
                 {cart.length === 0 ? (
                   <div className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">
-                    Agrega productos desde el catalogo para iniciar la venta.
+                    Agrega productos desde el catálogo para iniciar la venta.
                   </div>
                 ) : (
                   <div className="overflow-x-auto rounded-md border">
@@ -704,30 +782,40 @@ export default function PuntoVentaPage() {
                   </div>
                   {paymentMethod === 'efectivo' && (
                     <div className="flex justify-between text-sm">
-                      <span className="text-muted-foreground">Cambio</span>
+                      <span className="text-muted-foreground">Vuelto</span>
                       <span className={change >= 0 ? 'font-bold text-green-600' : 'font-bold text-red-600'}>
                         {formatCurrency(Math.max(0, change))}
                       </span>
                     </div>
                   )}
                 </div>
+                <p role="alert" className="min-h-5 w-full text-sm text-destructive">{aviso}</p>
                 <Button
                   onClick={handleFinalizarVenta}
                   className="w-full rounded-[3px] bg-[#1e61f0] hover:bg-[#1e61f0]/90"
-                  disabled={isLoadingData || isSubmitting || cart.length === 0 || isCashPaymentInvalid}
+                  disabled={isLoadingData || isSubmitting || !emision}
                 >
                   {isSubmitting ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   ) : (
                     <ShoppingCart className="mr-2 h-4 w-4" />
                   )}
-                  Cobrar {formatCurrency(total)}
+                  {electronica ? 'Cobrar y emitir factura' : 'Cobrar'} · {formatCurrency(total)}
                 </Button>
               </CardFooter>
             </Card>
           </div>
         </div>
       </main>
+      {resultado && emision && companyId && (
+        <PosResult
+          resultado={resultado}
+          empresa={{ nombre: emision.empresa, ruc: emision.ruc }}
+          companyId={companyId}
+          getToken={getProductImageToken}
+          onClose={() => setResultado(null)}
+        />
+      )}
     </div>
   );
 }

@@ -321,7 +321,7 @@ export default function ConfiguracionFiscalPage() {
     { k: 'firma',        l: 'Firma electrónica', icon: Shield },
     { k: 'impuestos',    l: 'Impuestos',         icon: Receipt },
     { k: 'obligaciones', l: 'Obligaciones',      icon: Scale },
-    { k: 'facturacion_fisica', l: 'POS / Fact. física', icon: ShoppingCart },
+    { k: 'facturacion_fisica', l: 'Punto de venta', icon: ShoppingCart },
     { k: 'sri',          l: 'Guía SRI',          icon: FileCheck },
   ] as const
 
@@ -416,7 +416,7 @@ export default function ConfiguracionFiscalPage() {
 
           {tab === 'obligaciones' && <FiscalObligationsSection obligaciones={obligaciones} setObligaciones={setObligaciones} />}
 
-          {tab === 'facturacion_fisica' && <FiscalPosSection facturacionFisica={facturacionFisica} setFacturacionFisica={setFacturacionFisica} />}
+          {tab === 'facturacion_fisica' && <FiscalPosSection firma={firma} negocioPopular={obligaciones.negocio_popular} facturacionFisica={facturacionFisica} setFacturacionFisica={setFacturacionFisica} />}
 
           {tab === 'sri' && <FiscalSriGuideSection />}
 
