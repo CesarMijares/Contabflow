@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { GoogleAnalytics } from '@/components/analytics/google-analytics';
 import { headers } from 'next/headers';
+import '@fontsource-variable/inter';
+import '@fontsource-variable/plus-jakarta-sans';
 import './globals.css';
 import { AuthProvider } from '@/contexts/auth-context';
 import { Toaster } from '@/components/ui/toaster';

@@ -3,13 +3,13 @@
 @tailwind utilities;
 
 body {
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-body);
 }
 
 @layer base {
   :root {
-    --font-body: Arial, Helvetica, sans-serif;
-    --font-headline: Arial, Helvetica, sans-serif;
+    --font-body: 'Inter Variable', Arial, Helvetica, sans-serif;
+    --font-headline: 'Plus Jakarta Sans Variable', 'Inter Variable', Arial, sans-serif;
     --font-mono: "Courier New", Consolas, monospace;
     --background: 240 5% 96%;
     --foreground: 222 84% 5%;
