@@ -12,6 +12,8 @@
  * - La lista de actividades excluidas del RIMPE es la de la hoja; la oficial es más larga.
  */
 
+import { resolucionAgente, resolucionEspecial } from './resoluciones-sri';
+
 export type Categoria = 'natural' | 'sociedad' | 'publica';
 export type RegimenId = 'np' | 'emp' | 'general' | 'sectorial';
 
@@ -132,7 +134,9 @@ export function resolverPerfil(input: RespuestasAsistente) {
     if (input.calificaciones?.[c.id] !== true) continue;
     calif[c.id] = true;
     const res = String(input.resoluciones?.[c.id] ?? '').trim().slice(0, 60);
-    if (c.resolucion && res) resoluciones[c.id] = res;
+    const problema = problemaResolucion(c.id, res);
+    if (problema) throw new Error(problema);
+    if (c.resolucion && res) resoluciones[c.id] = c.id === 'agente' ? resolucionAgente(res) : res;
   }
 
   const obligaciones = {
@@ -162,13 +166,22 @@ export function resolverPerfil(input: RespuestasAsistente) {
   };
 }
 
+/** H-02: qué le falta al número de resolución para poder ir en el comprobante, o '' si está bien. */
+export function problemaResolucion(id: CalificacionId, valor: string | undefined): string {
+  const v = String(valor ?? '').trim();
+  if (id === 'especial' && !resolucionEspecial(v)) return 'Contribuyente especial: escribe el número de resolución (3 a 13 letras o números, sin guiones).';
+  if (id === 'agente' && v && !resolucionAgente(v)) return 'Agente de retención: escribe la resolución completa (NAC-DNCRASC20-00000001) o solo su número final.';
+  return '';
+}
+
 export function leyendas(regimen: RegimenId, calif: Partial<Record<CalificacionId, boolean>>, res: Partial<Record<CalificacionId, string>>) {
   const out: string[] = [];
   // Mismas leyendas que pone src/lib/sri.ts (leyendaRimpe) al emitir.
   if (regimen === 'np') out.push('CONTRIBUYENTE NEGOCIO POPULAR - RÉGIMEN RIMPE');
   if (regimen === 'emp') out.push('CONTRIBUYENTE RÉGIMEN RIMPE');
-  if (calif.especial) out.push(`Contribuyente especial Nro. ${res.especial || '[resolución]'}`);
-  if (calif.agente) out.push(`Agente de retención Resolución Nro. ${res.agente || '[resolución]'}`);
+  // Sin un número válido no se promete la leyenda: el comprobante tampoco la lleva (H-03).
+  if (calif.especial && resolucionEspecial(res.especial)) out.push(`Contribuyente especial Nro. ${resolucionEspecial(res.especial)}`);
+  if (calif.agente && resolucionAgente(res.agente)) out.push(`Agente de Retención Resolución No. ${resolucionAgente(res.agente)}`);
   return out;
 }
 
