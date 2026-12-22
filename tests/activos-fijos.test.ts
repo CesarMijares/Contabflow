@@ -33,20 +33,20 @@ const laptop: FixedAsset = {
   depAcumInicial: 0, cuentaActivoId: 'comp', cuentaDepAcumId: 'dacp', cuentaGastoId: 'gas',
 };
 
-test('empieza el mismo mes si entra en uso el día 1; si no, el mes siguiente', () => {
+test('empieza en el mes de uso, sea cual sea el día (NIC 16)', () => {
   assert.equal(startMonth('2025-02-01'), '2025-02');
-  assert.equal(startMonth('2026-03-15'), '2026-04');
-  assert.equal(startMonth('2026-12-20'), '2027-01');
+  assert.equal(startMonth('2026-03-15'), '2026-03');
+  assert.equal(startMonth('2026-12-20'), '2026-12');
   assert.equal(lastDayOfMonth('2026-02'), '2026-02-28');
   assert.equal(lastDayOfMonth('2028-02'), '2028-02-29');
 });
 
 test('monto mensual, antes del inicio, tope y último mes con el saldo', () => {
   assert.equal(monthAmount(camioneta, '2025-02', 0), 480);
-  assert.equal(monthAmount(laptop, '2026-03', 0), 0, 'aún no empieza');
-  assert.equal(monthAmount(laptop, '2026-04', 0), 27.78);
-  assert.equal(monthAmount(laptop, '2029-03', 27.78 * 35), 27.7, 'el último mes ajusta los centavos');
-  assert.equal(monthAmount(laptop, '2029-04', 1000), 0, 'ya depreciado');
+  assert.equal(monthAmount(laptop, '2026-02', 0), 0, 'aún no empieza');
+  assert.equal(monthAmount(laptop, '2026-03', 0), 27.78);
+  assert.equal(monthAmount(laptop, '2029-02', 27.78 * 35), 27.7, 'el último mes ajusta los centavos');
+  assert.equal(monthAmount(laptop, '2029-03', 1000), 0, 'ya depreciado');
   assert.equal(monthAmount({ ...camioneta, bajaDesde: '2026-06' }, '2026-06', 0), 0, 'de baja no se deprecia');
   assert.equal(monthAmount({ ...camioneta, depAcumInicial: 28700 }, '2026-12', 0), 100, 'respeta lo depreciado antes');
 });

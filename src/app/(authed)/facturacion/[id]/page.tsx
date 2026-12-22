@@ -61,6 +61,7 @@ type Invoice = {
   estadoSRI?: string;
   correo?: { estado?: 'enviado' | 'error' | 'omitido'; destinatario?: string; detalle?: string | null; at?: string };
   cobrosTotal?: number;
+  retencionesTotal?: number;
   saldoPendiente?: number;
   items?: InvoiceItem[];
 };
@@ -202,7 +203,7 @@ export default function FacturaDetallePage() {
     if (!companyId || !user || !payment.id) return;
 
     const confirmed = confirm(
-      `Deseas reversar este cobro por ${formatCurrency(payment.amount)}? Se generara un asiento inverso y el saldo de la factura quedara pendiente nuevamente.`
+      `¿Deseas reversar ${payment.method === 'retencion' ? 'esta retención' : 'este cobro'} por ${formatCurrency(payment.amount)}? Se generará un asiento inverso y el saldo de la factura quedara pendiente nuevamente.`
     );
     if (!confirmed) return;
 
@@ -504,7 +505,10 @@ export default function FacturaDetallePage() {
               <div className="grid gap-4 md:grid-cols-4">
                 <MetricCard label="Subtotal" value={formatCurrency(invoice.subtotal)} />
                 <MetricCard label="IVA" value={formatCurrency(invoice.ivaTotal)} />
-                <MetricCard label="Cobrado" value={formatCurrency(invoice.cobrosTotal)} />
+                <MetricCard
+                  label={numberValue(invoice.retencionesTotal) > 0 ? `Cobrado (y ${formatCurrency(invoice.retencionesTotal)} retenido)` : 'Cobrado'}
+                  value={formatCurrency(numberValue(invoice.cobrosTotal) - numberValue(invoice.retencionesTotal))}
+                />
                 <MetricCard label="Saldo" value={formatCurrency(invoiceBalance(invoice))} highlight />
               </div>
 
@@ -512,7 +516,7 @@ export default function FacturaDetallePage() {
                 <Card>
                   <CardHeader>
                     <CardTitle>Historial de cobros</CardTitle>
-                    <CardDescription>Pagos aplicados a esta factura.</CardDescription>
+                    <CardDescription>Cobros y retenciones aplicados a esta factura.</CardDescription>
                   </CardHeader>
                   <CardContent>
                     {payments.length === 0 ? (
@@ -535,7 +539,7 @@ export default function FacturaDetallePage() {
                               <span>{payment.date || 'Sin fecha'}</span>
                             </div>
                             <p className="mt-1 text-xs text-muted-foreground">
-                              {payment.method || 'Metodo no registrado'} | {payment.reference || 'Sin referencia'}
+                              {payment.method === 'retencion' ? 'Retención recibida' : payment.method || 'Método no registrado'} | {payment.reference || 'Sin referencia'}
                             </p>
                             <div className="mt-2 flex flex-wrap gap-2">
                               {payment.journalEntryId && (
@@ -568,7 +572,7 @@ export default function FacturaDetallePage() {
                                   ) : (
                                     <RotateCcw className="mr-2 h-4 w-4" />
                                   )}
-                                  Reversar cobro
+                                  {payment.method === 'retencion' ? 'Reversar retención' : 'Reversar cobro'}
                                 </Button>
                               )}
                             </div>

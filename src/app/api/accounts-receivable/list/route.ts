@@ -52,7 +52,10 @@ export async function GET(request: NextRequest) {
         estadoPago: clean(data.estadoPago),
         estadoSRI: clean(data.estadoSRI),
         total: Number(data.total ?? 0),
+        subtotal: Number(data.subtotal ?? 0),
+        ivaTotal: Number(data.ivaTotal ?? 0),
         cobrosTotal: Number(data.cobrosTotal ?? 0),
+        retencionesTotal: Number(data.retencionesTotal ?? 0),
         saldoPendiente:
           data.saldoPendiente == null ? undefined : Number(data.saldoPendiente ?? 0),
       };

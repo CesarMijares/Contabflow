@@ -146,7 +146,8 @@ export async function GET(request: NextRequest) {
     );
     const monthCollectionsCents = receivablePaymentsSnap.docs
       .map((item) => item.data())
-      .filter((payment) => payment.status !== 'reversed' && isCurrentMonth(payment.date))
+      // La retención recibida baja el saldo, pero no es dinero cobrado (H-25).
+      .filter((payment) => payment.status !== 'reversed' && payment.method !== 'retencion' && isCurrentMonth(payment.date))
       .reduce((sum, payment) => sum + toCents(payment.amount), 0);
     const monthPaymentsCents = payablePaymentsSnap.docs
       .map((item) => item.data())

@@ -9,6 +9,7 @@ import {
   HandCoins,
   Loader2,
   Lock,
+  ReceiptText,
   Search,
 } from 'lucide-react';
 import { format } from 'date-fns';
@@ -44,6 +45,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
 import { evaluateAccess } from '@/lib/access-control';
+import { WithholdingDialog } from './_components/withholding-dialog';
 
 type Invoice = {
   id: string;
@@ -58,7 +60,10 @@ type Invoice = {
   estadoPago?: string;
   estadoSRI?: string;
   total?: number;
+  subtotal?: number;
+  ivaTotal?: number;
   cobrosTotal?: number;
+  retencionesTotal?: number;
   saldoPendiente?: number;
 };
 
@@ -136,6 +141,7 @@ export default function CuentasPorCobrarPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [search, setSearch] = useState('');
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
+  const [withholdingInvoice, setWithholdingInvoice] = useState<Invoice | null>(null);
   const [collectionForm, setCollectionForm] = useState<CollectionForm>({
     amount: '',
     date: format(new Date(), 'yyyy-MM-dd'),
@@ -217,7 +223,7 @@ export default function CuentasPorCobrarPage() {
     () => ({
       documents: receivableInvoices.length,
       pending: receivableInvoices.reduce((sum, invoice) => sum + invoiceBalance(invoice), 0),
-      collected: invoices.reduce((sum, invoice) => sum + numberValue(invoice.cobrosTotal), 0),
+      collected: invoices.reduce((sum, invoice) => sum + numberValue(invoice.cobrosTotal) - numberValue(invoice.retencionesTotal), 0),
     }),
     [invoices, receivableInvoices]
   );
@@ -383,7 +389,7 @@ export default function CuentasPorCobrarPage() {
                         <TableHead className="text-right">Total</TableHead>
                         <TableHead className="text-right">Cobrado</TableHead>
                         <TableHead className="text-right">Saldo</TableHead>
-                        <TableHead className="w-[170px] text-right">Acciones</TableHead>
+                        <TableHead className="w-[290px] text-right">Acciones</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -402,7 +408,12 @@ export default function CuentasPorCobrarPage() {
                             {invoice.fechaVencimiento && <p className="text-xs text-muted-foreground">Vence {invoice.fechaVencimiento}</p>}
                           </TableCell>
                           <TableCell className="text-right">{formatCurrency(invoice.total)}</TableCell>
-                          <TableCell className="text-right">{formatCurrency(invoice.cobrosTotal)}</TableCell>
+                          <TableCell className="text-right">
+                            {formatCurrency(numberValue(invoice.cobrosTotal) - numberValue(invoice.retencionesTotal))}
+                            {numberValue(invoice.retencionesTotal) > 0 && (
+                              <p className="text-xs text-muted-foreground">Retenido {formatCurrency(invoice.retencionesTotal)}</p>
+                            )}
+                          </TableCell>
                           <TableCell className="text-right font-semibold text-green-700">
                             {formatCurrency(invoiceBalance(invoice))}
                           </TableCell>
@@ -416,6 +427,17 @@ export default function CuentasPorCobrarPage() {
                                   </Link>
                                 </Button>
                               )}
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="rounded-[3px]"
+                                disabled={!access.allowed}
+                                onClick={() => setWithholdingInvoice(invoice)}
+                              >
+                                <ReceiptText className="mr-2 h-4 w-4" />
+                                Retención
+                              </Button>
                               <Button
                                 type="button"
                                 size="sm"
@@ -438,6 +460,20 @@ export default function CuentasPorCobrarPage() {
           </Card>
         </div>
       </main>
+
+      {withholdingInvoice && companyId && (
+        <WithholdingDialog
+          companyId={companyId}
+          invoice={withholdingInvoice}
+          balance={invoiceBalance(withholdingInvoice)}
+          accounts={accounts}
+          onClose={() => setWithholdingInvoice(null)}
+          onSaved={() => {
+            setWithholdingInvoice(null);
+            void loadData();
+          }}
+        />
+      )}
 
       <Dialog open={Boolean(selectedInvoice)} onOpenChange={(open) => !open && setSelectedInvoice(null)}>
         <DialogContent>
