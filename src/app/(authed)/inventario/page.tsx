@@ -27,6 +27,7 @@ import {
   type Producto,
   type Proveedor,
 } from './_lib/inventory-catalogs'
+import { isServiceProduct } from '@/lib/sales-accounts-core'
 
 export default function ProductosServiciosPage() {
   const { userProfile, user } = useAuth()
@@ -162,8 +163,10 @@ export default function ProductosServiciosPage() {
       codigo_principal: p.codigo_principal,
       codigo_auxiliar: p.codigo_auxiliar || '',
       nombre: p.nombre,
+      tipo: p.tipo || 'producto',
       categoria_id: p.categoria_id || '',
       proveedor_principal_id: p.proveedor_principal_id || '',
+      proveedores: p.proveedor_ids || [],
       image_url: p.image_url || '',
       image_pathname: p.image_pathname || '',
       image_name: p.image_name || '',
@@ -241,18 +244,14 @@ export default function ProductosServiciosPage() {
         }
       }
 
-      const proveedorPrincipal = proveedores.find(p => p.id === form.proveedor_principal_id)
-
       const data: Record<string, unknown> = {
         codigo_principal: form.codigo_principal.trim().toUpperCase().slice(0, 25),
         codigo_auxiliar: form.codigo_auxiliar.trim().slice(0, 25) || null,
         nombre: form.nombre.trim(),
+        tipo: form.tipo,
         categoria_id: form.categoria_id,
-        proveedor_ids: proveedorPrincipal ? [proveedorPrincipal.id] : [],
-        proveedor_nombres: proveedorPrincipal ? [proveedorPrincipal.nombre] : [],
-        proveedor_rucs: proveedorPrincipal?.ruc ? [proveedorPrincipal.ruc] : [],
-        proveedor_principal_id: proveedorPrincipal?.id || null,
-        proveedor_principal_nombre: proveedorPrincipal?.nombre || null,
+        proveedor_principal_id: form.proveedor_principal_id || null,
+        proveedores: form.proveedores,
         ...imageData,
         unidad_medida: form.unidad_medida,
         cantidad: Math.max(0, Number(form.cantidad) || 0),
@@ -382,7 +381,15 @@ export default function ProductosServiciosPage() {
     ? CODIGOS_ICE.filter(c => c.l.toLowerCase().includes(iceSearch.toLowerCase()))
     : CODIGOS_ICE
 
-  const f = (k: string, v: string | number | boolean) => setForm(p => ({ ...p, [k]: v }))
+  const f = (k: string, v: string | number | boolean | string[]) => setForm(p => {
+    const siguiente = { ...p, [k]: v }
+    // Al crear en una categoría de servicios se propone «Servicio»; la persona puede cambiarlo.
+    if (k === 'categoria_id' && !editando) {
+      const nombre = categorias.find(c => c.id === v)?.nombre || ''
+      siguiente.tipo = isServiceProduct({ categoria_nombre: nombre }) ? 'servicio' : 'producto'
+    }
+    return siguiente
+  })
 
   function seleccionarImagenProducto(file: File | null) {
     if (productImagePreview) URL.revokeObjectURL(productImagePreview)

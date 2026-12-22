@@ -83,11 +83,11 @@ export async function POST(request: NextRequest) {
       if (provider.nombre) providers.set(key(provider.nombre), provider);
     });
 
-    const productsByCode = new Map<string, { id: string; created_at?: string }>();
+    const productsByCode = new Map<string, { id: string; created_at?: string; data: FirebaseFirestore.DocumentData }>();
     productsSnap.docs.forEach((docSnap) => {
       const data = docSnap.data();
       const code = clean(data.codigo_principal).toUpperCase();
-      if (code) productsByCode.set(code, { id: docSnap.id, created_at: data.created_at });
+      if (code) productsByCode.set(code, { id: docSnap.id, created_at: data.created_at, data });
     });
 
     const batch = adminDb.batch();
@@ -157,17 +157,21 @@ export async function POST(request: NextRequest) {
           : { cantidad: 0, kardex_valor: 0, costo_promedio: 0 }
         : { cantidad: cantidadImportada };
 
+      // Reimportar no quita proveedores ya vinculados (H-14): suma el del archivo, si trae uno.
+      const previo = existing?.data ?? {};
+      const sumar = (lista: unknown, valor?: string) => Array.from(new Set([...(Array.isArray(lista) ? lista : []), valor].filter(Boolean)));
+
       batch.set(productRef, {
         codigo_principal: codigoPrincipal,
         codigo_auxiliar: clean(rawItem.codigo_auxiliar).slice(0, 25) || null,
         nombre,
         categoria_id: category.id,
         categoria_nombre: category.nombre,
-        proveedor_ids: provider ? [provider.id] : [],
-        proveedor_nombres: provider ? [provider.nombre] : [],
-        proveedor_rucs: provider?.ruc ? [provider.ruc] : [],
-        proveedor_principal_id: provider?.id || null,
-        proveedor_principal_nombre: provider?.nombre || null,
+        proveedor_ids: sumar(previo.proveedor_ids, provider?.id),
+        proveedor_nombres: sumar(previo.proveedor_nombres, provider?.nombre),
+        proveedor_rucs: sumar(previo.proveedor_rucs, provider?.ruc),
+        proveedor_principal_id: provider?.id || previo.proveedor_principal_id || null,
+        proveedor_principal_nombre: provider?.nombre || previo.proveedor_principal_nombre || null,
         unidad_medida: clean(rawItem.unidad_medida) || 'unidad',
         ...existencia,
         precio_unitario: numberValue(rawItem.precio_unitario),
