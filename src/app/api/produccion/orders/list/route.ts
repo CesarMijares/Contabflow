@@ -3,6 +3,8 @@ import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { averageCost, stateOf } from '@/lib/kardex';
+import { isServiceProduct } from '@/lib/sales-accounts-core';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -34,14 +36,16 @@ export async function GET(request: NextRequest) {
       companyRef.collection('production_orders').orderBy('createdAt', 'desc').get(),
     ]);
 
-    const products = productsSnap.docs.map((docSnap) => {
+    const products = productsSnap.docs.filter((docSnap) => !isServiceProduct(docSnap.data())).map((docSnap) => {
       const data = docSnap.data();
 
       return {
         id: docSnap.id,
         codigo_principal: clean(data.codigo_principal),
         nombre: clean(data.nombre),
-        precio_unitario: Number(data.precio_unitario ?? 0),
+        // Costo promedio del inventario, no el precio de venta (H-27).
+        costo: averageCost(stateOf(data)),
+        cantidad: Number(data.cantidad ?? 0),
         info_adicional: clean(data.info_adicional),
         unidad_medida: clean(data.unidad_medida) || 'unidad',
       };

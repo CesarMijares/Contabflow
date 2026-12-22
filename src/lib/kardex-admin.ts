@@ -217,14 +217,47 @@ const line = (a: ResolvedAccount, debe: number, haber: number, detalle: string) 
   detalle,
 });
 
-/** Asiento de dos líneas con id fijo (idempotente: si ya existe, no se repite). */
+/** Parte de un asiento que va a cada cuenta de inventario. */
+export type InventoryLeg = { account: ResolvedAccount; amount: number };
+
+/**
+ * Reparte el costo por la cuenta de inventario de cada producto (H-27): lo que se fabrica se guarda en
+ * «Inventario de productos terminados» y lo demás en la cuenta de inventario de la empresa.
+ */
+export async function inventoryLegs(companyId: string, costo: DocCost, main: ResolvedAccount): Promise<InventoryLeg[]> {
+  const ids = Object.keys(costo);
+  const propias = await productInventoryAccounts(companyId, await getByIds(company(companyId).collection('productos'), ids));
+  const legs = new Map<string, InventoryLeg>();
+  for (const id of ids) {
+    const account = propias.get(id) ?? main;
+    const leg = legs.get(account.id) ?? { account, amount: 0 };
+    leg.amount = r2(leg.amount + (Number(costo[id]?.total) || 0));
+    legs.set(account.id, leg);
+  }
+  return [...legs.values()].filter((l) => l.amount > 0);
+}
+
+/** Cuenta de inventario propia de cada producto que la tenga (y siga activa). */
+export async function productInventoryAccounts(companyId: string, productos: Array<{ id: string; data: () => any }>) {
+  const porProducto = productos
+    .map((d) => [d.id, String(d.data()?.cuentaInventarioId ?? '')] as const)
+    .filter(([, cuenta]) => cuenta);
+  const cuentas = new Map(
+    (await getByIds(company(companyId).collection('chart_of_accounts'), [...new Set(porProducto.map(([, c]) => c))]))
+      .filter((d) => d.exists && d.data()?.isActive !== false && d.data()?.acceptsEntries !== false)
+      .map((d) => [d.id, { id: d.id, code: String(d.data()?.code ?? d.id), name: String(d.data()?.name ?? '') } as ResolvedAccount])
+  );
+  return new Map(porProducto.flatMap(([id, c]) => (cuentas.has(c) ? [[id, cuentas.get(c)!] as const] : [])));
+}
+
+/** Asiento con id fijo (idempotente: si ya existe, no se repite). */
 async function postTwoLineEntry(input: {
   companyId: string;
   entryId: string;
   date: string;
   description: string;
-  debit: ResolvedAccount;
-  credit: ResolvedAccount;
+  debit: ResolvedAccount | InventoryLeg[];
+  credit: ResolvedAccount | InventoryLeg[];
   amount: number;
   module: string;
   operationId: string;
@@ -233,7 +266,11 @@ async function postTwoLineEntry(input: {
 }) {
   const ref = company(input.companyId).collection('journal_entries').doc(input.entryId);
   if ((await ref.get()).exists) return input.entryId;
-  const lines = [line(input.debit, input.amount, 0, input.description), line(input.credit, 0, input.amount, input.description)];
+  const legs = (x: ResolvedAccount | InventoryLeg[]) => (Array.isArray(x) ? x : [{ account: x, amount: input.amount }]);
+  const lines = [
+    ...legs(input.debit).map((l) => line(l.account, l.amount, 0, input.description)),
+    ...legs(input.credit).map((l) => line(l.account, 0, l.amount, input.description)),
+  ];
   if (input.validate) await validateFiscalRules(input.companyId, input.date, lines);
   await writePostedEntry(
     { companyId: input.companyId, date: input.date, description: input.description, reference: { module: input.module, operationId: input.operationId }, lines } as any,
@@ -264,7 +301,7 @@ export async function postSaleCostSafely(companyId: string, docId: string) {
       date: String(doc.fechaEmision || doc.fecha || hoyEcuador()).slice(0, 10),
       description: `Costo de ventas ${pos ? 'nota de venta POS' : 'factura'} ${numero}`,
       debit: acc.costoVentas,
-      credit: acc.inventario,
+      credit: await inventoryLegs(companyId, doc.kardexCosto as DocCost, acc.inventario),
       amount: total,
       module: 'kardex',
       operationId: `facturas/${docId}`,
@@ -293,7 +330,7 @@ export async function postReturnCostSafely(companyId: string, notaId: string) {
       entryId: `kardex-devolucion-${notaId}`,
       date: String(nota.fechaEmision || hoyEcuador()).slice(0, 10),
       description: `Devolución al inventario, nota de crédito ${nota.numero || notaId}`,
-      debit: acc.inventario,
+      debit: await inventoryLegs(companyId, nota.kardexCosto as DocCost, acc.inventario),
       credit: acc.costoVentas,
       amount: total,
       module: 'kardex',
@@ -352,7 +389,7 @@ async function accountBalance(companyId: string, account: ResolvedAccount, desde
   const entryMap = new Map(entries.filter((e) => e.exists).map((e) => [e.id, e.data() ?? {}]));
   let saldo = 0;
   const externos = new Map<string, { id: string; fecha: string; descripcion: string; importe: number }>();
-  const PROPIOS = new Set(['kardex', 'purchases', 'purchase_void']);
+  const PROPIOS = new Set(['kardex', 'purchases', 'purchase_void', 'produccion']);
   for (const d of lines) {
     const l = d.data();
     const e = entryMap.get(String(l.entryId));
@@ -378,7 +415,11 @@ export async function loadValuation(companyId: string) {
   ]);
   const filas = productos.docs.map((d) => valuationRow(d.id, d.data())).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   const total = r2(filas.reduce((s, f) => s + f.valor, 0));
-  const contable = acc.inventario ? await accountBalance(companyId, acc.inventario, config.fechaCorte) : { saldo: 0, externos: [] };
+  // El inventario contable es la cuenta de la empresa más las propias de los productos fabricados.
+  const cuentas = new Map([...(await productInventoryAccounts(companyId, productos.docs)).values()].map((a) => [a.id, a]));
+  if (acc.inventario) cuentas.set(acc.inventario.id, acc.inventario);
+  const saldos = await Promise.all([...cuentas.values()].map((a) => accountBalance(companyId, a, config.fechaCorte)));
+  const contable = { saldo: r2(saldos.reduce((s, x) => s + x.saldo, 0)), externos: saldos.flatMap((x) => x.externos) };
   const plan = (await ref.collection('chart_of_accounts').get()).docs
     .map((d) => ({ id: d.id, ...(d.data() as any) }))
     .filter((a) => a.isActive !== false && a.acceptsEntries !== false);
@@ -602,18 +643,19 @@ export async function registerAdjustment(companyId: string, uid: string, input: 
       createdBy: uid,
       createdAt: FieldValue.serverTimestamp(),
     });
-    return { numero, step: plan.steps[0], nombre: String(snap.data()?.nombre ?? ''), existencia: plan.state.cantidad };
+    return { numero, step: plan.steps[0], productoId: snap.id, nombre: String(snap.data()?.nombre ?? ''), existencia: plan.state.cantidad };
   });
 
   let journalEntryId: string | null = null;
   if (result.step.total > 0) {
+    const inventario = await inventoryLegs(companyId, { [result.productoId]: { cantidad: result.step.cantidad, total: result.step.total } }, acc.inventario);
     journalEntryId = await postTwoLineEntry({
       companyId,
       entryId: `kardex-ajuste-${result.numero}`,
       date: input.fecha,
       description: `Ajuste de inventario ${result.numero}: ${result.nombre} (${input.motivo})`,
-      debit: input.tipo === 'salida' ? contra : acc.inventario,
-      credit: input.tipo === 'salida' ? acc.inventario : contra,
+      debit: input.tipo === 'salida' ? contra : inventario,
+      credit: input.tipo === 'salida' ? inventario : contra,
       amount: result.step.total,
       module: 'kardex',
       operationId: `ajuste/${result.numero}`,

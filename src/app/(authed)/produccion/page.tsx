@@ -37,12 +37,14 @@ import {
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
+import { MEASUREMENT_UNITS, defaultUnitFor, toInventoryQuantity, unitOptionsFor } from '@/lib/production-units';
 
 type Producto = {
   id: string;
   codigo_principal: string;
   nombre: string;
-  precio_unitario: number;
+  costo: number;
+  cantidad: number;
   info_adicional?: string;
   unidad_medida?: string;
 };
@@ -78,37 +80,7 @@ type ProductionOrder = {
   notes?: string;
 };
 
-const MEASUREMENT_UNITS = [
-  'unidad',
-  'gramos',
-  'kilogramos',
-  'libras',
-  'mililitros',
-  'litros',
-  'galones',
-] as const;
-
 const SHIFT_OPTIONS = ['Mañana', 'Tarde', 'Noche'] as const;
-
-const UNIT_FAMILY_MAP: Record<string, 'weight' | 'volume' | 'count'> = {
-  gramos: 'weight',
-  kilogramos: 'weight',
-  libras: 'weight',
-  mililitros: 'volume',
-  litros: 'volume',
-  galones: 'volume',
-  unidad: 'count',
-};
-
-const UNIT_BASE_FACTOR: Record<string, number> = {
-  gramos: 1,
-  kilogramos: 1000,
-  libras: 400,
-  mililitros: 1,
-  litros: 1000,
-  galones: 3785.41,
-  unidad: 1,
-};
 
 const formatCurrency = (value: number) =>
   new Intl.NumberFormat('es-EC', {
@@ -163,35 +135,13 @@ const createEmptyLine = (): ProductionLine => ({
   subtotal: 0,
 });
 
-const getUnitFamily = (unit?: string) => {
-  const normalizedUnit = normalize(unit || 'unidad');
-  return UNIT_FAMILY_MAP[normalizedUnit] || 'count';
+/** Costo de una unidad de consumo; null si no se puede convertir a la del inventario. */
+const convertCostPerUnit = (costo: number, inventoryUnit?: string, targetUnit?: string) => {
+  const enInventario = toInventoryQuantity(1, targetUnit || inventoryUnit, inventoryUnit);
+  return enInventario === null ? null : costo * enInventario;
 };
 
-const getBaseFactor = (unit?: string) => {
-  const normalizedUnit = normalize(unit || 'unidad');
-  return UNIT_BASE_FACTOR[normalizedUnit] || 1;
-};
-
-const convertCostPerUnit = (
-  pricePerInventoryUnit: number,
-  inventoryUnit?: string,
-  targetUnit?: string
-) => {
-  const sourceUnit = normalize(inventoryUnit || 'unidad');
-  const destinationUnit = normalize(targetUnit || sourceUnit);
-
-  if (getUnitFamily(sourceUnit) !== getUnitFamily(destinationUnit)) {
-    return null;
-  }
-
-  return pricePerInventoryUnit * (getBaseFactor(destinationUnit) / getBaseFactor(sourceUnit));
-};
-
-const unitOptionsFor = (inventoryUnit?: string) => {
-  const family = getUnitFamily(inventoryUnit);
-  return MEASUREMENT_UNITS.filter((unit) => getUnitFamily(unit) === family);
-};
+const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
 export default function ProduccionPage() {
   const { toast } = useToast();
@@ -326,13 +276,13 @@ export default function ProduccionPage() {
           updated.productCode = selected?.codigo_principal ?? '';
           updated.productName = selected?.nombre ?? '';
           updated.inventoryUnit = inventoryUnit;
-          updated.unit = unitOptionsFor(inventoryUnit)[0] || 'unidad';
+          updated.unit = defaultUnitFor(inventoryUnit);
           updated.unitCost =
             convertCostPerUnit(
-              Number(selected?.precio_unitario ?? 0),
+              Number(selected?.costo ?? 0),
               inventoryUnit,
               updated.unit
-            ) ?? Number(selected?.precio_unitario ?? 0);
+            ) ?? Number(selected?.costo ?? 0);
         }
 
         if (field === 'quantity') {
@@ -344,7 +294,7 @@ export default function ProduccionPage() {
           const selected = products.find((product) => product.id === updated.productId);
           const inventoryUnit = selected?.unidad_medida || updated.inventoryUnit || 'unidad';
           const convertedCost = convertCostPerUnit(
-            Number(selected?.precio_unitario ?? 0),
+            Number(selected?.costo ?? 0),
             inventoryUnit,
             String(value)
           );
@@ -362,7 +312,10 @@ export default function ProduccionPage() {
           updated.unitCost = convertedCost;
         }
 
-        updated.subtotal = updated.quantity * updated.unitCost;
+        // Mismo redondeo que el Kardex: la cantidad en la unidad del inventario por el costo promedio.
+        const material = products.find((product) => product.id === updated.productId);
+        const consumo = toInventoryQuantity(updated.quantity, updated.unit, updated.inventoryUnit) ?? 0;
+        updated.subtotal = round2(consumo * Number(material?.costo ?? 0));
         return updated;
       })
     );
@@ -661,7 +614,7 @@ export default function ProduccionPage() {
                     <div>
                       <p className="font-medium">Materiales y consumos</p>
                       <p className="text-sm text-muted-foreground">
-                        El costo se recalcula desde la unidad base del inventario a la unidad de consumo elegida.
+                        El costo es el promedio del inventario y no se escribe a mano. Al registrar, los materiales salen del inventario.
                       </p>
                     </div>
                     <Button variant="outline" size="sm" onClick={addIngredient}>
@@ -686,7 +639,7 @@ export default function ProduccionPage() {
                         {ingredients.map((ingredient) => {
                           const selectedProduct = products.find((product) => product.id === ingredient.productId);
                           const availableUnits = unitOptionsFor(selectedProduct?.unidad_medida || ingredient.inventoryUnit);
-                          const basePrice = Number(selectedProduct?.precio_unitario ?? 0);
+                          const basePrice = Number(selectedProduct?.costo ?? 0);
                           const breakdown =
                             selectedProduct && ingredient.quantity > 0
                               ? `${formatCurrency(basePrice)}/${unitAbbreviation(
@@ -769,7 +722,10 @@ export default function ProduccionPage() {
                                     <div className="space-y-1 px-1 py-2">
                                       {selectedProduct?.unidad_medida ? (
                                         <p className="text-xs text-muted-foreground">
-                                          Base inventario: {selectedProduct.unidad_medida} a {formatCurrency(selectedProduct.precio_unitario)}
+                                          Costo promedio: {formatCurrency(selectedProduct.costo)} por {selectedProduct.unidad_medida} · existencia {formatDecimal(selectedProduct.cantidad)}
+                                          {(toInventoryQuantity(ingredient.quantity, ingredient.unit, ingredient.inventoryUnit) ?? 0) > selectedProduct.cantidad ? (
+                                            <span className="ml-2 font-medium text-destructive">No alcanza la existencia.</span>
+                                          ) : null}
                                         </p>
                                       ) : null}
                                       {breakdown ? (
@@ -808,7 +764,7 @@ export default function ProduccionPage() {
                   <div>
                     <CardTitle>Resumen de costo</CardTitle>
                     <CardDescription>
-                      El costo se calcula desde la unidad base registrada en inventario.
+                      Costo promedio de los materiales que se consumen.
                     </CardDescription>
                   </div>
                 </CardHeader>
@@ -855,7 +811,7 @@ export default function ProduccionPage() {
                     <AlertTriangle className="h-4 w-4" />
                     <AlertTitle>Contabilización automática</AlertTitle>
                     <AlertDescription>
-                      La orden solo se contabiliza si el plan de cuentas tiene una cuenta de inventario y una cuenta de contrapartida para producción o ajuste. Si no, queda pendiente y registrada igual.
+                      Los materiales salen del inventario y el producto terminado entra con ese costo. El asiento va a «Inventario de productos terminados» si tu plan de cuentas la tiene.
                     </AlertDescription>
                   </Alert>
 
@@ -888,10 +844,10 @@ export default function ProduccionPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm text-muted-foreground">
-                  <p>1. Usa productos reales de inventario.</p>
-                  <p>2. Convierte costo entre libras, gramos, kilos, litros y otras unidades compatibles.</p>
-                  <p>3. Guarda órdenes reales en Firestore.</p>
-                  <p>4. Contabiliza solo cuando la configuración contable existe.</p>
+                  <p>1. Los materiales salen del inventario al costo promedio.</p>
+                  <p>2. El producto terminado entra al inventario con el costo de los materiales.</p>
+                  <p>3. Puedes consumir en otra unidad: libras, gramos, kilos, litros y otras compatibles.</p>
+                  <p>4. Si la existencia no alcanza, la orden no se registra.</p>
                 </CardContent>
               </Card>
           </div>
