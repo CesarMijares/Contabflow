@@ -1121,7 +1121,7 @@ export default function TributosSriPage() {
           <SidebarTrigger className="md:hidden" />
           <div className="flex flex-col">
             <h1 className="font-headline text-2xl font-semibold text-foreground">
-              Módulos Tributarios SRI
+              Declaraciones y calendario
             </h1>
             <p className="text-sm text-muted-foreground">
               Herramientas interactivas para IVA, anticipo de renta y ATS integradas con ContabFlow.

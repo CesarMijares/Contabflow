@@ -36,18 +36,18 @@ const TOUR_STEPS: TourStep[] = [
       'Desde aqui vuelves al panel principal para revisar metricas, actividad y accesos frecuentes.',
   },
   {
-    id: 'sidebar-plan',
-    selector: '[data-tour="sidebar-plan-cuentas"]',
-    title: 'Plan de cuentas',
+    id: 'sidebar-sales',
+    selector: '[data-tour="sidebar-ventas"]',
+    title: 'Ventas',
     description:
-      'Aqui defines la estructura contable de la empresa. Es la base para libro diario, tesoreria, inventario y produccion.',
+      'Facturas, punto de venta, notas de crédito, guías y lo que te deben tus clientes. Pulsa el grupo para ver sus opciones.',
   },
   {
     id: 'sidebar-diary',
-    selector: '[data-tour="sidebar-libro-diario"]',
-    title: 'Libro diario',
+    selector: '[data-tour="sidebar-contabilidad"]',
+    title: 'Contabilidad',
     description:
-      'Aqui registras y consultas los asientos contables cronologicos, incluyendo reversion y validacion.',
+      'Libro diario, asientos, mayor, estados financieros y plan de cuentas. Casi todos los asientos se crean solos.',
   },
   {
     id: 'sidebar-inventory',
@@ -68,7 +68,7 @@ const TOUR_STEPS: TourStep[] = [
     selector: '[data-tour="header-help"]',
     title: 'Ayuda rapida',
     description:
-      'Tu guía de primeros pasos está en el Resumen y se marca sola. Para cualquier duda usa el botón «?» de abajo a la derecha: abre la ayuda de la pantalla donde estás. Esta visita puedes repetirla desde este botón.',
+      'Tu guía de primeros pasos está en el Resumen y se marca sola. Para cualquier duda usa el botón «?» de abajo a la derecha: abre la ayuda de la pantalla donde estás. Con Ctrl + K buscas cualquier pantalla. Este recorrido puedes repetirlo desde este botón.',
   },
 ];
 

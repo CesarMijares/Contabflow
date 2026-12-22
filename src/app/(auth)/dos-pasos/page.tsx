@@ -2,15 +2,16 @@
 
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Copy, Download, KeyRound, Loader2, LogOut, ShieldCheck, Smartphone } from 'lucide-react';
+import { Copy, Download } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Aviso, BOTON, BOTON_BORDE, CAMPO, ENLACE, ETIQUETA_CAMPO, Encabezado, Girando } from '@/components/auth/auth-ui';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
 import { safeNextPath } from '@/lib/safe-next';
+
+const CAMPO_CODIGO = `${CAMPO} text-center font-mono text-2xl tracking-[0.35em] md:text-2xl`;
 
 type MfaStatus = {
   enabled: boolean;
@@ -125,145 +126,165 @@ function DosPasos() {
     URL.revokeObjectURL(a.href);
   };
 
+  const salir = (
+    <button type="button" className={`${ENLACE} min-h-11 w-fit`} onClick={() => logout()}>
+      Cerrar sesión
+    </button>
+  );
+
   if (!status) {
-    return (
-      <div className="flex h-full items-center justify-center p-8">
-        {error ? <p className="text-sm text-red-600">{error}</p> : <Loader2 className="h-6 w-6 animate-spin text-slate-400" />}
+    return error ? (
+      <div className="flex w-full flex-col gap-4">
+        <Aviso tono="error">{error}</Aviso>
+        {salir}
+      </div>
+    ) : (
+      <div role="status" aria-label="Cargando" className="text-[#526077]">
+        <Girando />
       </div>
     );
   }
 
+  if (recoveryCodes) {
+    return (
+      <div className="flex w-full flex-col gap-4">
+        <Encabezado titulo="Guarda tus códigos">
+          Si pierdes el teléfono, cada código te deja entrar una vez. No los volverás a ver.
+        </Encabezado>
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border-[1.5px] border-[#D5DCE6] p-4 font-mono">
+          {recoveryCodes.map((c) => (
+            <span key={c}>{c}</span>
+          ))}
+        </div>
+        <div className="flex gap-3">
+          <button type="button" className={BOTON_BORDE} onClick={() => navigator.clipboard.writeText(codesText)}>
+            <Copy className="h-4 w-4" aria-hidden="true" />
+            Copiar
+          </button>
+          <button type="button" className={BOTON_BORDE} onClick={download}>
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Descargar
+          </button>
+        </div>
+        <label className="flex min-h-11 items-center gap-3">
+          <Checkbox checked={saved} onCheckedChange={(v) => setSaved(v === true)} />
+          Ya guardé los códigos en un lugar seguro
+        </label>
+        <button type="button" className={BOTON} disabled={!saved} onClick={() => router.replace(next)}>
+          Continuar
+        </button>
+      </div>
+    );
+  }
+
+  if (status.enabled) {
+    return (
+      <form
+        className="flex w-full flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (code && !busy) void verify();
+        }}
+      >
+        <Encabezado titulo="Escribe tu código">
+          {useRecovery ? 'Usa uno de tus códigos de recuperación (XXXX-XXXX).' : 'Abre tu app de autenticación y copia los 6 dígitos de ContabFlow.'}
+        </Encabezado>
+        {error && <Aviso tono="error">{error}</Aviso>}
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="codigo" className={ETIQUETA_CAMPO}>
+            {useRecovery ? 'Código de recuperación' : 'Código'}
+          </Label>
+          <Input
+            id="codigo"
+            autoFocus
+            autoComplete="one-time-code"
+            inputMode={useRecovery ? 'text' : 'numeric'}
+            maxLength={useRecovery ? 9 : 6}
+            value={code}
+            onChange={(e) => setCode(useRecovery ? e.target.value.toUpperCase() : e.target.value.replace(/\D/g, ''))}
+            className={CAMPO_CODIGO}
+          />
+        </div>
+        <button type="submit" className={BOTON} disabled={busy || !code}>
+          {busy && <Girando />}Verificar
+        </button>
+        <button
+          type="button"
+          className={`${ENLACE} min-h-11 w-fit text-left`}
+          onClick={() => {
+            setUseRecovery(!useRecovery);
+            setCode('');
+            setError(null);
+          }}
+        >
+          {useRecovery ? 'Usar el código de la app' : 'Perdí el teléfono: usar un código de recuperación'}
+        </button>
+        {salir}
+      </form>
+    );
+  }
+
   return (
-    <div className="flex h-full items-center justify-center overflow-y-auto p-6">
-      <Card className="w-full max-w-md">
-        {recoveryCodes ? (
-          <>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><KeyRound className="h-5 w-5 text-blue-600" />Guarda tus códigos de recuperación</CardTitle>
-              <CardDescription>
-                Si pierdes el teléfono, cada código te deja entrar una vez. No los volverás a ver en esta pantalla.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-2 rounded-md border bg-slate-50 p-3 font-mono text-sm">
-                {recoveryCodes.map((c) => (
-                  <span key={c}>{c}</span>
-                ))}
-              </div>
-              <div className="flex gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => navigator.clipboard.writeText(codesText)}>
-                  <Copy className="mr-2 h-4 w-4" />Copiar
-                </Button>
-                <Button type="button" variant="outline" size="sm" onClick={download}>
-                  <Download className="mr-2 h-4 w-4" />Descargar
-                </Button>
-              </div>
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox checked={saved} onCheckedChange={(v) => setSaved(v === true)} />
-                Ya guardé los códigos en un lugar seguro
-              </label>
-            </CardContent>
-            <CardFooter>
-              <Button className="w-full" disabled={!saved} onClick={() => router.replace(next)}>Continuar</Button>
-            </CardFooter>
-          </>
-        ) : status.enabled ? (
-          <>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-blue-600" />Verificación en dos pasos</CardTitle>
-              <CardDescription>
-                {useRecovery
-                  ? 'Escribe uno de tus códigos de recuperación (formato XXXX-XXXX).'
-                  : 'Abre tu app de autenticación y escribe el código de 6 dígitos de ContabFlow.'}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <Label htmlFor="codigo">{useRecovery ? 'Código de recuperación' : 'Código'}</Label>
-              <Input
-                id="codigo"
-                autoFocus
-                autoComplete="one-time-code"
-                inputMode={useRecovery ? 'text' : 'numeric'}
-                maxLength={useRecovery ? 9 : 6}
-                value={code}
-                onChange={(e) => setCode(useRecovery ? e.target.value.toUpperCase() : e.target.value.replace(/\D/g, ''))}
-                onKeyDown={(e) => e.key === 'Enter' && code && !busy && verify()}
-                className="text-center text-lg tracking-[0.4em]"
-              />
-              {error && <p className="text-sm text-red-600">{error}</p>}
-              <button type="button" className="text-sm text-blue-600 hover:underline" onClick={() => { setUseRecovery(!useRecovery); setCode(''); setError(null); }}>
-                {useRecovery ? 'Usar el código de la app' : 'Perdí el teléfono: usar un código de recuperación'}
-              </button>
-            </CardContent>
-            <CardFooter className="flex flex-col gap-2">
-              <Button className="w-full" disabled={busy || !code} onClick={verify}>
-                {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Verificar
-              </Button>
-              <Button variant="ghost" className="w-full" onClick={() => logout()}><LogOut className="mr-2 h-4 w-4" />Cerrar sesión</Button>
-            </CardFooter>
-          </>
-        ) : (
-          <>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Smartphone className="h-5 w-5 text-blue-600" />Activa la verificación en dos pasos</CardTitle>
-              <CardDescription>
-                {status.required
-                  ? 'Como dueño o administrador, ContabFlow te pide un código del teléfono además de la contraseña. Así nadie entra a tu contabilidad solo con tu clave.'
-                  : 'Agrega un código del teléfono además de la contraseña.'}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {!setup ? (
-                <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600">
-                  <li>Instala Google Authenticator, Microsoft Authenticator o Authy en tu teléfono.</li>
-                  <li>Genera el código QR y escanéalo con la app.</li>
-                  <li>Escribe el código de 6 dígitos que muestra la app.</li>
-                </ol>
-              ) : (
-                <>
-                  <div className="flex justify-center">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={setup.qrDataUrl} alt="Código QR para la app de autenticación" width={200} height={200} className="rounded border" />
-                  </div>
-                  <p className="text-center text-xs text-slate-500">
-                    ¿No puedes escanear? Clave manual:
-                    <span className="mt-1 block break-all font-mono text-sm text-slate-800">{setup.secret.match(/.{1,4}/g)?.join(' ')}</span>
-                  </p>
-                  <Label htmlFor="codigo-nuevo">Código de 6 dígitos</Label>
-                  <Input
-                    id="codigo-nuevo"
-                    autoFocus
-                    autoComplete="one-time-code"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={code}
-                    onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-                    onKeyDown={(e) => e.key === 'Enter' && code.length === 6 && !busy && enable()}
-                    className="text-center text-lg tracking-[0.4em]"
-                  />
-                </>
-              )}
-              {error && <p className="text-sm text-red-600">{error}</p>}
-            </CardContent>
-            <CardFooter className="flex flex-col gap-2">
-              {!setup ? (
-                <Button className="w-full" disabled={busy} onClick={startSetup}>
-                  {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Generar código QR
-                </Button>
-              ) : (
-                <Button className="w-full" disabled={busy || code.length !== 6} onClick={enable}>
-                  {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Activar
-                </Button>
-              )}
-              {!status.required && (
-                <Button variant="ghost" className="w-full" onClick={() => router.replace(next)}>Ahora no</Button>
-              )}
-              <Button variant="ghost" className="w-full" onClick={() => logout()}><LogOut className="mr-2 h-4 w-4" />Cerrar sesión</Button>
-            </CardFooter>
-          </>
-        )}
-      </Card>
-    </div>
+    <form
+      className="flex w-full flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!busy && setup && code.length === 6) void enable();
+      }}
+    >
+      <Encabezado titulo="Protege tu cuenta con tu teléfono">
+        {status.required
+          ? 'Como dueño o administrador, además de la contraseña escribes un código del teléfono. Así nadie entra a tu contabilidad solo con tu clave.'
+          : 'Agrega un código del teléfono además de la contraseña.'}
+      </Encabezado>
+      {!setup ? (
+        <ol className="list-decimal space-y-2 pl-5 text-[#526077]">
+          <li>Instala Google Authenticator, Microsoft Authenticator o Authy en tu teléfono.</li>
+          <li>Genera el código QR y escanéalo con la app.</li>
+          <li>Escribe el código de 6 dígitos que muestra la app.</li>
+        </ol>
+      ) : (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={setup.qrDataUrl} alt="Código QR para la app de autenticación" width={200} height={200} className="rounded-lg border-[1.5px] border-[#D5DCE6]" />
+          <p className="text-sm text-[#526077]">
+            ¿No puedes escanear? Escribe esta clave en la app:
+            <span className="mt-1 block break-all font-mono text-base text-[#0A1B33]">{setup.secret.match(/.{1,4}/g)?.join(' ')}</span>
+          </p>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="codigo-nuevo" className={ETIQUETA_CAMPO}>
+              Código de 6 dígitos
+            </Label>
+            <Input
+              id="codigo-nuevo"
+              autoFocus
+              autoComplete="one-time-code"
+              inputMode="numeric"
+              maxLength={6}
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+              className={CAMPO_CODIGO}
+            />
+          </div>
+        </>
+      )}
+      {error && <Aviso tono="error">{error}</Aviso>}
+      {!setup ? (
+        <button key="qr" type="button" className={BOTON} disabled={busy} onClick={startSetup}>
+          {busy && <Girando />}Generar código QR
+        </button>
+      ) : (
+        <button key="activar" type="submit" className={BOTON} disabled={busy || code.length !== 6}>
+          {busy && <Girando />}Activar
+        </button>
+      )}
+      {!status.required && (
+        <button type="button" className={BOTON_BORDE} onClick={() => router.replace(next)}>
+          Ahora no
+        </button>
+      )}
+      {salir}
+    </form>
   );
 }
 

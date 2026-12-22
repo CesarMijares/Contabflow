@@ -922,7 +922,7 @@ describe('critical accounting API contracts', () => {
     const scannerClient = readFileSync('src/lib/local-scanner-agent.ts', 'utf8');
     const scannerButton = readFileSync('src/components/documents/local-scanner-button.tsx', 'utf8');
     const scannerDiagnosticPage = readFileSync('src/app/(authed)/scanner-diagnostico/page.tsx', 'utf8');
-    const sidebar = readFileSync('src/components/layout/main-sidebar.tsx', 'utf8');
+    const sidebar = readFileSync('src/lib/navigation.ts', 'utf8');
     const accessControl = readFileSync('src/lib/access-control.ts', 'utf8');
     const globalsCss = readFileSync('src/app/globals.css', 'utf8');
     const scannerContract = readFileSync('docs/local-scanner-agent-contract.md', 'utf8');
@@ -946,7 +946,10 @@ describe('critical accounting API contracts', () => {
     const firebaseProvider = readFileSync('src/firebase/provider.tsx', 'utf8');
 
     assert.doesNotMatch(rootLayout, /next\/font\/google/);
-    assert.match(globalsCss, /--font-body: Arial/);
+    // Fuentes servidas por la app, sin Google Fonts, y con Arial de respaldo si no cargan.
+    assert.doesNotMatch(rootLayout + globalsCss, /fonts\.(googleapis|gstatic)\.com/);
+    assert.match(rootLayout, /@fontsource-variable\/inter/);
+    assert.match(globalsCss, /--font-body: 'Inter Variable', Arial/);
     assert.match(firebaseProvider, /console\.warn\('FirebaseProvider: onAuthStateChanged error:'/);
     assert.match(route, /collection\('sessions'\)/);
     assert.match(route, /parseDevice/);
@@ -1032,7 +1035,7 @@ describe('critical accounting API contracts', () => {
     assert.match(scannerDiagnosticPage, /CONTABFLOW_ALLOWED_ORIGINS/);
     assert.match(scannerDiagnosticPage, /Copiar origen/);
     assert.match(sidebar, /scanner-diagnostico/);
-    assert.match(sidebar, /Scanner Local/);
+    assert.match(sidebar, /Scanner local/);
     assert.match(accessControl, /\/scanner-diagnostico/);
     assert.match(scannerContract, /GET \/health/);
     assert.match(scannerContract, /POST \/scan/);

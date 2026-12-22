@@ -2,15 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Loader2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { BOTON, CAMPO, ETIQUETA_CAMPO, Encabezado, Girando } from '@/components/auth/auth-ui';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -55,7 +47,7 @@ export default function CompanyOnboardingPage() {
 
       toast({
         title: 'Empresa creada',
-        description: 'Tu empresa quedo lista para trabajar.',
+        description: 'Tu empresa quedó lista para trabajar.',
       });
       // Paso siguiente: el asistente tributario (se puede omitir y volver desde Configuración fiscal).
       router.replace('/configuracion-fiscal/asistente?origen=crear-empresa');
@@ -72,17 +64,11 @@ export default function CompanyOnboardingPage() {
   };
 
   return (
-    <Card className="w-full max-w-md rounded-[5px]">
-      <CardHeader>
-        <CardTitle>Crear Empresa</CardTitle>
-        <CardDescription>
-          Registra tu primera empresa para activar el espacio de trabajo.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form className="space-y-4" onSubmit={handleSubmit}>
-          <div className="space-y-2">
-            <Label htmlFor="companyName">Nombre de la Empresa</Label>
+    <div className="flex flex-col gap-6">
+      <Encabezado titulo="Crea tu empresa">Después te hacemos 5 preguntas para dejar lista tu configuración de impuestos.</Encabezado>
+        <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="companyName" className={ETIQUETA_CAMPO}>Nombre de la empresa</Label>
             <Input
               id="companyName"
               value={formData.companyName}
@@ -92,39 +78,40 @@ export default function CompanyOnboardingPage() {
                   companyName: event.target.value,
                 }))
               }
-              placeholder="Mi Empresa"
+              placeholder="Como la conocen tus clientes"
+              className={CAMPO}
             />
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="country">Pais</Label>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="country" className={ETIQUETA_CAMPO}>País</Label>
               <Select
                 value={formData.country}
                 onValueChange={(country) =>
                   setFormData((current) => ({ ...current, country }))
                 }
               >
-                <SelectTrigger id="country">
+                <SelectTrigger id="country" className={CAMPO}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="EC">Ecuador</SelectItem>
                   <SelectItem value="CO">Colombia</SelectItem>
-                  <SelectItem value="PE">Peru</SelectItem>
+                  <SelectItem value="PE">Perú</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="currency">Moneda</Label>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="currency" className={ETIQUETA_CAMPO}>Moneda</Label>
               <Select
                 value={formData.currency}
                 onValueChange={(currency) =>
                   setFormData((current) => ({ ...current, currency }))
                 }
               >
-                <SelectTrigger id="currency">
+                <SelectTrigger id="currency" className={CAMPO}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -136,16 +123,10 @@ export default function CompanyOnboardingPage() {
             </div>
           </div>
 
-          <Button
-            type="submit"
-            className="w-full rounded-[3px]"
-            disabled={isSubmitting}
-          >
-            {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Crear Empresa
-          </Button>
+          <button type="submit" className={BOTON} disabled={isSubmitting}>
+            {isSubmitting && <Girando />}Crear empresa
+          </button>
         </form>
-      </CardContent>
-    </Card>
+    </div>
   );
 }

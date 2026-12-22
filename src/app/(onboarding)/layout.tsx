@@ -1,20 +1,11 @@
-import { Logo } from '@/components/icons/logo';
+import Image from 'next/image';
 
-export default function OnboardingLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+/** Alta de la primera empresa, justo después de crear la cuenta. */
+export default function OnboardingLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen w-full flex-col items-center justify-center bg-muted/40 font-body">
-       <div className="absolute top-8 flex items-center gap-2 font-headline text-lg font-bold">
-          <Logo className="h-6 w-6" />
-          <span>
-            <span className="text-[#4CAF50]">Contab</span>
-            <span className="text-primary">Flow</span>
-          </span>
-        </div>
-      {children}
+    <div className="flex min-h-screen w-full flex-col bg-white px-5 py-8 font-body text-[#0A1B33] [color-scheme:light] sm:px-10 lg:px-14">
+      <Image src="/imagenes/contabflow-logo-grande.webp" alt="ContabFlow" width={900} height={143} priority className="h-auto w-[320px] max-w-full lg:w-[400px]" />
+      <main className="m-auto w-full max-w-[420px] py-8">{children}</main>
     </div>
   );
 }
