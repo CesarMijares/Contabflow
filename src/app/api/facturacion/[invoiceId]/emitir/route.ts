@@ -1,3 +1,4 @@
+import { resolucionEspecial } from '@/lib/resoluciones-sri';
 import { daysUntil } from '@/lib/certificate-expiry';
 import { sriPayment } from '@/lib/invoice-payment';
 import {
@@ -159,7 +160,7 @@ export async function POST(
 
     if (
       obligaciones.contribuyente_especial &&
-      !/^[A-Za-z0-9]{3,13}$/.test(String(obligaciones.contribuyente_especial_resolucion || '').trim())
+      !resolucionEspecial(obligaciones.contribuyente_especial_resolucion)
     ) {
       return NextResponse.json(
         {

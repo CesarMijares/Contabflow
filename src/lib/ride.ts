@@ -26,6 +26,8 @@ export type RideFactura = {
   obligadoContabilidad: string;
   contribuyenteEspecial: string;
   contribuyenteRimpe: string;
+  /** N.º de resolución de agente de retención, o vacío. */
+  agenteRetencion: string;
   numero: string;
   claveAcceso: string;
   ambiente: string;
@@ -104,6 +106,7 @@ function parseGuia(gr: Dict, autorizacion: Dict): RideFactura {
     obligadoContabilidad: str(inf.obligadoContabilidad) || 'NO',
     contribuyenteEspecial: str(inf.contribuyenteEspecial),
     contribuyenteRimpe: str(it.contribuyenteRimpe),
+    agenteRetencion: str(it.agenteRetencion),
     numero: `${str(it.estab)}-${str(it.ptoEmi)}-${str(it.secuencial)}`,
     claveAcceso: str(it.claveAcceso),
     ambiente: str(it.ambiente) === '2' ? 'PRODUCCIÓN' : 'PRUEBAS',
@@ -169,6 +172,7 @@ function parseRetencion(ret: Dict, autorizacion: Dict): RideFactura {
     obligadoContabilidad: str(inf.obligadoContabilidad) || 'NO',
     contribuyenteEspecial: str(inf.contribuyenteEspecial),
     contribuyenteRimpe: str(it.contribuyenteRimpe),
+    agenteRetencion: str(it.agenteRetencion),
     numero: `${str(it.estab)}-${str(it.ptoEmi)}-${str(it.secuencial)}`,
     claveAcceso: str(it.claveAcceso),
     ambiente: str(it.ambiente) === '2' ? 'PRODUCCIÓN' : 'PRUEBAS',
@@ -265,6 +269,7 @@ export function parseRide(xml: string): RideFactura {
     obligadoContabilidad: str(inf.obligadoContabilidad) || 'NO',
     contribuyenteEspecial: str(inf.contribuyenteEspecial),
     contribuyenteRimpe: str(it.contribuyenteRimpe),
+    agenteRetencion: str(it.agenteRetencion),
     numero: `${str(it.estab)}-${str(it.ptoEmi)}-${str(it.secuencial)}`,
     claveAcceso: str(it.claveAcceso),
     ambiente: str(it.ambiente) === '2' ? 'PRODUCCIÓN' : 'PRUEBAS',
@@ -491,6 +496,7 @@ export async function buildRidePdf(r: RideFactura, options: RideOptions = {}): P
   etiquetaValor('Dirección sucursal:', r.dirEstablecimiento);
   if (r.contribuyenteEspecial) etiquetaValor('Contribuyente especial Nro.:', r.contribuyenteEspecial);
   etiquetaValor('Obligado a llevar contabilidad:', r.obligadoContabilidad);
+  if (r.agenteRetencion) etiquetaValor('Agente de Retención Resolución No.:', r.agenteRetencion);
   if (r.contribuyenteRimpe) {
     for (const linea of wrap(f.b, r.contribuyenteRimpe, 8, colIzq - 16)) {
       text(page, f.b, linea, M + 8, yi, 8);
