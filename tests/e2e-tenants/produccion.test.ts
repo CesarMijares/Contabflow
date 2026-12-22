@@ -97,5 +97,7 @@ test('al vender lo producido, el costo sale de productos terminados', async () =
 test('conversión de unidades', () => {
   assert.equal(toInventoryQuantity(500, 'gramos', 'kilogramos'), 0.5);
   assert.equal(toInventoryQuantity(2, 'unidad', 'unidad'), 2);
+  assert.equal(toInventoryQuantity(1, 'libras', 'gramos'), 453.59237);
+  assert.equal(toInventoryQuantity(110, 'libras', 'kilogramos'), 49.895161);
   assert.equal(toInventoryQuantity(1, 'litros', 'kilogramos'), null);
 });

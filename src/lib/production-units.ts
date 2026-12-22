@@ -5,8 +5,8 @@ export type MeasurementUnit = (typeof MEASUREMENT_UNITS)[number];
 const UNITS: Record<string, { family: 'weight' | 'volume' | 'count'; factor: number }> = {
   gramos: { family: 'weight', factor: 1 },
   kilogramos: { family: 'weight', factor: 1000 },
-  // Regla de la operación (no es la libra de 453,59 g).
-  libras: { family: 'weight', factor: 400 },
+  // Libra real (avoirdupois): 453,59237 g exactos.
+  libras: { family: 'weight', factor: 453.59237 },
   mililitros: { family: 'volume', factor: 1 },
   litros: { family: 'volume', factor: 1000 },
   galones: { family: 'volume', factor: 3785.41 },
