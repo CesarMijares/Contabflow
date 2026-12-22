@@ -1,3 +1,4 @@
+import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb, rawAdminAuth } from '@/lib/firebase-admin';
 import { isPlanExpired } from '@/lib/billing';
 import { HttpError } from '@/lib/http-error';
@@ -7,6 +8,8 @@ import { HttpError } from '@/lib/http-error';
  * 1. Correo verificado (Google ya lo trae verificado; con contraseña hay que confirmar el enlace).
  * 2. El usuario existe en la base (users/{uid}) y está activo. Una cuenta de Google que nunca se
  *    registró se rechaza y se borra la cuenta vacía que Firebase crea sola al usar el popup.
+ *    Con correo y contraseña la cuenta solo nace en el registro: si falta el perfil es que el registro
+ *    se cortó (H-01), y se crea aquí para que la persona siga al asistente de alta.
  * 3. Si ya tiene empresas, al menos una membresía válida (se corrige la empresa activa si apunta
  *    a una sin acceso). Sin empresas = registro reciente → asistente de alta.
  * 4. Plan vencido o suscripción inactiva: dueño/admin entran solo a renovar; los demás no entran.
@@ -15,6 +18,7 @@ export type LoginDecoded = {
   uid: string;
   email?: string;
   email_verified?: boolean;
+  name?: string;
   firebase?: { sign_in_provider?: string };
 };
 
@@ -44,6 +48,25 @@ async function deleteOrphanGoogleAccount(uid: string) {
   return false;
 }
 
+/** Crea el perfil vacío de una cuenta nueva; si ya existe, no lo toca. */
+export async function ensureUserProfile(input: { uid: string; email: string; name: string }) {
+  const ref = adminDb.collection('users').doc(input.uid);
+  await adminDb.runTransaction(async (tx) => {
+    if ((await tx.get(ref)).exists) return;
+    tx.set(ref, {
+      id: input.uid,
+      email: input.email,
+      name: input.name || 'Usuario',
+      companyIds: [],
+      activeCompanyId: null,
+      role: null,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+      status: 'active',
+    });
+  });
+}
+
 export function companyNeedsRenewal(company: Record<string, any> | undefined) {
   if (!company) return false;
   if (isPlanExpired(company.planExpiresAt)) return true;
@@ -62,7 +85,11 @@ export async function evaluateLoginAccess(decoded: LoginDecoded): Promise<LoginA
   }
 
   const userRef = adminDb.collection('users').doc(decoded.uid);
-  const userSnap = await userRef.get();
+  let userSnap = await userRef.get();
+  if (!userSnap.exists && decoded.firebase?.sign_in_provider === 'password') {
+    await ensureUserProfile({ uid: decoded.uid, email: clean(decoded.email), name: clean(decoded.name) });
+    userSnap = await userRef.get();
+  }
   if (!userSnap.exists) {
     if (provider === 'google.com') await deleteOrphanGoogleAccount(decoded.uid);
     throw new HttpError(
