@@ -1,3 +1,4 @@
+import { isServiceProduct } from '@/lib/sales-accounts-core';
 import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
@@ -76,6 +77,7 @@ export async function GET(request: NextRequest) {
         unidad_medida: clean(data.unidad_medida) || 'unidad',
         cantidad: numberValue(data.cantidad),
         precio_unitario: numberValue(data.precio_unitario),
+        es_servicio: isServiceProduct(data),
         tarifa_iva: clean(data.tarifa_iva),
         image_pathname: clean(data.image_pathname) || null,
       };

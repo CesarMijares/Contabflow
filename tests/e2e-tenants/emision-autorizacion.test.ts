@@ -277,3 +277,25 @@ test('dos cobros a la vez no superan el saldo', async () => {
   assert.equal(f.cobrosTotal, 8);
   assert.equal(f.saldoPendiente, 3.5);
 });
+
+test('H-17: un servicio con stock 0 se factura, no mueve stock y un rechazo no le suma unidades', async () => {
+  const previo = (await producto().get()).data()!;
+  await producto().set({ cantidad: 0, categoria_nombre: 'Servicios' }, { merge: true });
+  try {
+    respuesta = 'DEVUELTA';
+    const id = await borrador(1);
+    await emitir(id);
+    assert.equal(envios, 1, 'sí se envía al SRI');
+    assert.equal(await stock(), 0, 'el rechazo no inventa existencias');
+
+    respuesta = 'AUTORIZADO';
+    const otra = await borrador(1);
+    const r = await emitir(otra);
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.contabilizada, true);
+    assert.equal(await stock(), 0);
+    assert.equal(await asientos(otra), 1);
+  } finally {
+    await producto().set({ categoria_nombre: previo.categoria_nombre ?? '' }, { merge: true });
+  }
+});

@@ -4,7 +4,7 @@ import { FieldValue, type DocumentReference, type Transaction } from 'firebase-a
 import { adminDb } from '@/lib/firebase-admin';
 import { HttpError } from '@/lib/http-error';
 import { invoiceBalanceCents } from '@/lib/invoice-status';
-import { findSalesAccounts, serviceProductIds, splitSalesBase } from '@/lib/sales-accounts';
+import { findSalesAccounts, isServiceProduct, serviceProductIds, splitSalesBase } from '@/lib/sales-accounts';
 import { sendInvoiceEmailSafely } from '@/lib/invoice-email';
 import { collectionMethod, type InvoicePayment } from '@/lib/invoice-payment';
 import { registerInvoiceCollection } from '@/lib/receivable-collection';
@@ -64,14 +64,18 @@ export async function reserveInvoiceStockInTx(
     if (!snap.exists) {
       throw new HttpError(`El producto ${group.nombre} ya no existe en el inventario.`, 400, 'STOCK_PRODUCTO');
     }
-    if ((Number(snap.data()?.cantidad) || 0) + 1e-6 < group.cantidad) {
+    if (!isServiceProduct(snap.data()) && (Number(snap.data()?.cantidad) || 0) + 1e-6 < group.cantidad) {
       throw new HttpError(`No hay stock suficiente para emitir ${group.nombre}.`, 400, 'STOCK_INSUFICIENTE');
     }
   });
+  // Los servicios no llevan stock ni costo (H-17). Se anotan en la factura para que un rechazo del SRI
+  // no «devuelva» unidades que nunca salieron.
+  const servicios = snaps.filter((snap) => isServiceProduct(snap.data())).map((snap) => snap.id);
   return {
     apply: (invoiceRef) => {
       const costo: DocCost = {};
       snaps.forEach((snap, index) => {
+        if (servicios.includes(snap.id)) return;
         if (kardex.activo) {
           // Kardex (ítem 59): sale al costo promedio; el costo queda en la factura para su asiento.
           const plan = applyMovesInTx(tx, snap, [saleOp(invoice, invoiceRef.id, groups[index].cantidad)], 'sistema');
@@ -86,6 +90,7 @@ export async function reserveInvoiceStockInTx(
       tx.update(invoiceRef, {
         stockReservado: true,
         stockReservadoAt: new Date().toISOString(),
+        serviciosSinStock: servicios,
         ...(kardex.activo ? { kardexCosto: costo } : {}),
       });
     },
@@ -116,6 +121,7 @@ export async function releaseInvoiceStock(companyId: string, invoiceId: string) 
     const costo = (invoice.kardexCosto ?? {}) as DocCost;
     productos.forEach((producto, index) => {
       if (!producto.exists) return;
+      if (Array.isArray(invoice.serviciosSinStock) && invoice.serviciosSinStock.includes(producto.id)) return;
       if (kardex.activo) {
         // Vuelve al mismo costo con que salió (si salió antes de activar el Kardex, al promedio actual).
         const salio = costo[producto.id];
@@ -261,7 +267,7 @@ export async function postInvoiceAccounting(companyId: string, invoiceId: string
     }
     const costo: DocCost = {};
     productos.forEach((producto, index) => {
-      if (!producto.exists) return;
+      if (!producto.exists || isServiceProduct(producto.data())) return;
       if (kardex.activo) {
         const plan = applyMovesInTx(tx, producto, [saleOp(invoice, invoiceId, groups[index].cantidad)], 'sistema');
         addDocCost(costo, producto.id, plan.steps[0]);

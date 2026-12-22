@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accountType, chooseSalesAccounts, rateOfLine, splitSalesBase, type AccountData } from '@/lib/sales-accounts-core';
+import { accountType, chooseSalesAccounts, isServiceProduct, rateOfLine, splitSalesBase, type AccountData } from '@/lib/sales-accounts-core';
 
 // Plan de cuentas de referencia del plan de pruebas (sin campo type, como lo deja la importación de Excel).
 const PLAN: AccountData[] = [
@@ -96,4 +96,13 @@ test('las tarifas se leen de números, textos y códigos del SRI', () => {
   assert.equal(rateOfLine(15), '15');
   assert.equal(rateOfLine('0'), '0');
   assert.equal(rateOfLine(5), '5');
+});
+
+test('H-17: servicio es el tipo o una categoría que empieza por «Servicio»; lo demás controla stock', () => {
+  for (const p of [{ categoria_nombre: 'Servicios' }, { categoria_nombre: 'servicio técnico' }, { tipo: 'Servicio' }]) {
+    assert.equal(isServiceProduct(p), true, JSON.stringify(p));
+  }
+  for (const p of [{ categoria_nombre: 'Repuestos y servicios' }, { categoria_nombre: 'Autoservicio' }, { categoria_nombre: 'Materiales' }, {}, undefined]) {
+    assert.equal(isServiceProduct(p), false, JSON.stringify(p));
+  }
 });

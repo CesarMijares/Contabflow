@@ -65,6 +65,7 @@ type ProductoCatalogo = {
   cantidad: number;
   precio_unitario: number;
   tarifa_iva?: string;
+  es_servicio?: boolean;
   image_pathname?: string | null;
 };
 
@@ -229,7 +230,7 @@ export default function PuntoVentaPage() {
   }, [busqueda, productosCatalogo]);
 
   const addToCart = (producto: ProductoCatalogo) => {
-    if (posConfig.descontar_inventario && producto.cantidad <= 0) {
+    if (posConfig.descontar_inventario && !producto.es_servicio && producto.cantidad <= 0) {
       toast({
         variant: 'destructive',
         title: 'Sin stock',
@@ -259,7 +260,7 @@ export default function PuntoVentaPage() {
           codigo: producto.codigo_principal,
           nombre: producto.nombre,
           unidad: producto.unidad_medida || 'unidad',
-          stock: producto.cantidad,
+          stock: producto.es_servicio ? Number.MAX_SAFE_INTEGER : producto.cantidad,
           imagePathname: producto.image_pathname ?? null,
           cantidad: 1,
           precioUnitario: producto.precio_unitario,
@@ -450,7 +451,7 @@ export default function PuntoVentaPage() {
                 ) : (
                   <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
                     {productosFiltrados.map((producto) => {
-                      const sinStock = posConfig.descontar_inventario && producto.cantidad <= 0;
+                      const sinStock = posConfig.descontar_inventario && !producto.es_servicio && producto.cantidad <= 0;
                       return (
                         <button
                           key={producto.id}
@@ -481,7 +482,9 @@ export default function PuntoVentaPage() {
                               {producto.categoria_nombre || 'Sin categoria'}
                             </span>
                             <span className={sinStock ? 'font-semibold text-red-600' : 'font-medium text-green-700'}>
-                              Stock: {producto.cantidad.toLocaleString('es-EC')} {producto.unidad_medida || 'u'}
+                              {producto.es_servicio
+                                ? 'Servicio'
+                                : `Stock: ${producto.cantidad.toLocaleString('es-EC')} ${producto.unidad_medida || 'u'}`}
                             </span>
                           </div>
                         </button>

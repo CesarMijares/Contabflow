@@ -1,5 +1,5 @@
 import { adminDb } from '@/lib/firebase-admin';
-import { accountType, normalizeText, usableAccounts, type AccountData, type SalesAccounts, chooseSalesAccounts } from '@/lib/sales-accounts-core';
+import { accountType, isServiceProduct, usableAccounts, type AccountData, type SalesAccounts, chooseSalesAccounts } from '@/lib/sales-accounts-core';
 
 export * from '@/lib/sales-accounts-core';
 
@@ -27,10 +27,7 @@ export async function serviceProductIds(companyId: string, productIds: string[])
   const ref = adminDb.collection('companies').doc(companyId).collection('productos');
   const snaps = await Promise.all(ids.map((id) => ref.doc(id).get()));
   for (const s of snaps) {
-    const d = s.data() || {};
-    const tipo = normalizeText(String(d.tipo || d.tipo_producto || ''));
-    const categoria = normalizeText(String(d.categoria_nombre || d.categoria || ''));
-    if (tipo.includes('servicio') || categoria.includes('servicio')) out.add(s.id);
+    if (isServiceProduct(s.data())) out.add(s.id);
   }
   return out;
 }
