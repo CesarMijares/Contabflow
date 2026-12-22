@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { ambienteOf, documentNumberOf, posSerie } from '@/lib/pos-emision';
 import { readPresentaciones } from '@/lib/presentations';
 
 const DEFAULT_POS_CONFIG = {
@@ -42,11 +43,25 @@ export async function GET(request: NextRequest) {
     await requireCompanyPlan(companyId, 'basic', 'POS Ventas', 'consultar datos POS');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const [clientesSnap, productosSnap, configSnap] = await Promise.all([
+    const [clientesSnap, productosSnap, configSnap, firmaSnap, obligacionesSnap, companySnap] = await Promise.all([
       companyRef.collection('clientes').orderBy('nombre').get(),
       companyRef.collection('productos').orderBy('nombre').get(),
       companyRef.collection('config').doc('facturacion_fisica').get(),
+      companyRef.collection('config').doc('perfil_firma').get(),
+      companyRef.collection('config').doc('obligaciones').get(),
+      companyRef.get(),
     ]);
+    // Solo un negocio popular (RIMPE) vende con nota de venta; los demás emiten factura electrónica (H-26).
+    const firma = firmaSnap.data() ?? {};
+    const serie = posSerie(firma, configSnap.data());
+    const emision = {
+      electronica: obligacionesSnap.data()?.negocio_popular !== true,
+      serie: serie.clave,
+      proxima: documentNumberOf(serie, serie.ultimo + 1),
+      ambiente: ambienteOf(firma),
+      empresa: clean(firma.razon_social) || clean(companySnap.data()?.legalName) || clean(companySnap.data()?.name),
+      ruc: clean(companySnap.data()?.ruc),
+    };
 
     const config = configSnap.exists
       ? {
@@ -62,6 +77,7 @@ export async function GET(request: NextRequest) {
         id: docSnap.id,
         nombre: clean(data.nombre) || clean(data.razon_social),
         ruc: clean(data.ruc),
+        email: clean(data.email),
         telefono: clean(data.telefono),
         direccion: clean(data.direccion),
       };
@@ -85,7 +101,7 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    return NextResponse.json({ clientes, productos, config });
+    return NextResponse.json({ clientes, productos, config, emision });
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;

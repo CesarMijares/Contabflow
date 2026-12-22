@@ -176,7 +176,14 @@ export async function POST(request: NextRequest) {
     const entryRef = companyRef.collection('journal_entries').doc();
     const auditRef = companyRef.collection('auditoria').doc();
     const productRefs = cart.map((item) => companyRef.collection('productos').doc(item.productId));
-    const date = hoyEcuador();
+    const date = clean(body.fechaEmision) || hoyEcuador();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > hoyEcuador()) {
+      return NextResponse.json({ error: 'La fecha de la venta no es válida o es futura.' }, { status: 400 });
+    }
+    // Solo un negocio popular (RIMPE) puede vender con nota de venta (H-26).
+    if ((await companyRef.collection('config').doc('obligaciones').get()).data()?.negocio_popular !== true) {
+      return NextResponse.json({ error: 'Tu empresa debe emitir factura electrónica. Actualiza la página del Punto de venta e intenta de nuevo.' }, { status: 409 });
+    }
 
     const result = await adminDb.runTransaction(async (tx) => {
       const [configSnap, kardexSnap, ...productSnaps] = await Promise.all([

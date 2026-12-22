@@ -1,5 +1,6 @@
 ﻿'use client'
 
+import { documentNumberOf, posSerie } from '@/lib/pos-emision'
 import Image from 'next/image'
 import type { ChangeEvent, Dispatch, RefObject, SetStateAction } from 'react'
 import { AlertCircle, Building2, CheckCircle2, FileCheck, Receipt, RefreshCw, Scale, ShoppingCart, Upload } from 'lucide-react'
@@ -479,11 +480,17 @@ export function FiscalObligationsSection({ obligaciones, setObligaciones }: Fisc
 }
 
 type FiscalPosSectionProps = {
+  firma: PerfilFirma
+  negocioPopular: boolean
   facturacionFisica: FacturacionFisicaConfig
   setFacturacionFisica: Dispatch<SetStateAction<FacturacionFisicaConfig>>
 }
 
-export function FiscalPosSection({ facturacionFisica, setFacturacionFisica }: FiscalPosSectionProps) {
+export function FiscalPosSection({ firma, negocioPopular, facturacionFisica, setFacturacionFisica }: FiscalPosSectionProps) {
+  const escrito = String(facturacionFisica.punto_emision ?? '')
+  const serie = posSerie(firma, facturacionFisica)
+  const ultimo = facturacionFisica.ultimo_electronico ?? serie.ultimo
+  const campo = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:bg-gray-100'
   return (
             <div className="rounded-xl border border-gray-200 bg-white p-5">
               <div className="flex items-start gap-3 mb-5">
@@ -491,14 +498,15 @@ export function FiscalPosSection({ facturacionFisica, setFacturacionFisica }: Fi
                   <ShoppingCart className="h-5 w-5 text-emerald-600" />
                 </div>
                 <div>
-                  <h2 className="text-base font-bold text-gray-900">Facturación física / POS</h2>
+                  <h2 className="text-base font-bold text-gray-900">Punto de venta</h2>
                   <p className="text-sm text-gray-500">
-                    Parámetros fiscales y operativos del punto de venta de productos.
+                    {negocioPopular ? 'Tu empresa es negocio popular: el Punto de venta emite notas de venta.' : 'El Punto de venta emite facturas electrónicas autorizadas por el SRI.'}
                   </p>
                 </div>
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
+                {negocioPopular ? (<>
                 <label className="space-y-2">
                   <span className="text-sm font-semibold text-gray-900">Prefijo de comprobante</span>
                   <input
@@ -521,6 +529,33 @@ export function FiscalPosSection({ facturacionFisica, setFacturacionFisica }: Fi
                   />
                   <span className="block text-xs text-gray-500">La siguiente venta usará este número + 1.</span>
                 </label>
+                </>) : (<>
+                <label className="space-y-2">
+                  <span className="text-sm font-semibold text-gray-900">Punto de emisión</span>
+                  <input
+                    value={escrito}
+                    inputMode="numeric"
+                    maxLength={3}
+                    onChange={e => setFacturacionFisica(p => ({ ...p, punto_emision: e.target.value.replace(/\D/g, ''), ultimo_electronico: undefined }))}
+                    className={campo}
+                    placeholder={`${firma.punto_emision || '001'} (el mismo de Facturas)`}
+                  />
+                  <span className="block text-xs text-gray-500">Déjalo vacío para compartir la numeración de Facturas. Con uno propio, por ejemplo 002, debe estar autorizado para ti en el SRI.</span>
+                </label>
+
+                <label className="space-y-2">
+                  <span className="text-sm font-semibold text-gray-900">Último número emitido</span>
+                  <input
+                    type="number"
+                    min={serie.ultimo}
+                    disabled={!serie.propia}
+                    value={ultimo}
+                    onChange={e => setFacturacionFisica(p => ({ ...p, ultimo_electronico: Number(e.target.value) || 0 }))}
+                    className={campo}
+                  />
+                  <span className="block text-xs text-gray-500">La próxima venta será {documentNumberOf(serie, ultimo + 1)}. El número solo puede subir.</span>
+                </label>
+                </>)}
 
                 <label className="space-y-2">
                   <span className="text-sm font-semibold text-gray-900">IVA por defecto</span>
@@ -550,6 +585,7 @@ export function FiscalPosSection({ facturacionFisica, setFacturacionFisica }: Fi
                 </label>
               </div>
 
+              {negocioPopular ? (
               <label className="mt-4 flex items-center justify-between p-4 rounded-xl border border-gray-200 hover:bg-gray-50 transition-colors cursor-pointer">
                 <div>
                   <p className="text-sm font-semibold text-gray-900">Descontar inventario automáticamente</p>
@@ -568,6 +604,7 @@ export function FiscalPosSection({ facturacionFisica, setFacturacionFisica }: Fi
                   <div className="absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-all peer-checked:translate-x-5 shadow-sm" />
                 </div>
               </label>
+              ) : null}
             </div>
   )
 }

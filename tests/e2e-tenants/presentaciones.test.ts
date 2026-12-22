@@ -52,6 +52,8 @@ before(async () => {
     direccion_matriz: 'Av. Principal 123', direccion_establecimiento: 'Av. Principal 123',
     codigo_establecimiento: '001', punto_emision: '002', secuencial_actual: 0,
   }, { merge: true });
+  // La nota de venta POS solo la usa un negocio popular (H-26).
+  await company().collection('config').doc('obligaciones').set({ negocio_popular: true }, { merge: true });
   setEmailTransportForTests(async () => ({ id: 're_x' }));
   setSriSendForTests((async (a: { signedXml: string; accessKey: string }) => {
     xmlFactura = a.signedXml;
