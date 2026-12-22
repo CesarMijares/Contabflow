@@ -469,7 +469,7 @@ export default function FacturacionPage() {
       });
       if (result.avisoFirma) {
         toast({
-          title:
+          variant: 'warning', title:
             result.avisoFirma.dias === 0
               ? 'Tu firma electrónica vence hoy'
               : `Tu firma electrónica vence en ${result.avisoFirma.dias} día${result.avisoFirma.dias === 1 ? '' : 's'}`,

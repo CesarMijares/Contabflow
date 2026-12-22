@@ -7,15 +7,17 @@ import type {
   ToastActionElement,
   ToastProps,
 } from "@/components/ui/toast"
+import { addToast } from "@/lib/toast-policy"
 
-const TOAST_LIMIT = 3
-const TOAST_REMOVE_DELAY = 1000000
+/** Lo que tarda la animación de salida. */
+const TOAST_REMOVE_DELAY = 400
 
 type ToasterToast = ToastProps & {
   id: string
   title?: React.ReactNode
   description?: React.ReactNode
   action?: ToastActionElement
+  createdAt?: number
 }
 
 let count = 0
@@ -70,7 +72,7 @@ export const reducer = (state: State, action: Action): State => {
     case "ADD_TOAST":
       return {
         ...state,
-        toasts: [action.toast, ...state.toasts].slice(0, TOAST_LIMIT),
+        toasts: addToast(state.toasts, action.toast),
       }
 
     case "UPDATE_TOAST":
@@ -148,6 +150,7 @@ function toast({ ...props }: Toast) {
     toast: {
       ...props,
       id,
+      createdAt: Date.now(),
       open: true,
       onOpenChange: (open) => {
         if (!open) dismiss()
