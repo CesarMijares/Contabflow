@@ -803,7 +803,7 @@ export default function ProduccionPage() {
                       <span className="font-medium">{formatCurrency(costPerUnit)}</span>
                     </div>
                     <div className="mt-3 rounded-md bg-slate-50 p-3 text-xs text-slate-600">
-                      Regla de conversión de peso usada por la operación: 1 libra = 400 gramos.
+                      Conversión de peso: 1 libra = 453,59 gramos.
                     </div>
                   </div>
 
