@@ -10,12 +10,20 @@ import { kardexConfigRef, applyMovesInTx } from '@/lib/kardex-admin';
 import { r2, type MoveOp } from '@/lib/kardex';
 import { OPENING_DOC_BLOCKED, isOpeningDocument } from '@/lib/opening-documents';
 import { baseQuantity, lineFactor } from '@/lib/presentations';
+import { lastPurchasePrices, type LastPrice } from '@/lib/purchase-prices';
 
 type Params = { params: Promise<{ compraId: string }> };
 
 const numberValue = (value: unknown) => {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
+};
+
+/** Sin otra compra vigente se usa el costo promedio del Kardex; si tampoco hay, no se toca. */
+const ultimoCosto = (ultimo: LastPrice | undefined, promedio = 0) => {
+  const costo = ultimo?.precio ?? promedio;
+  if (!(costo > 0)) return {};
+  return { ultimo_precio_compra: costo, precio_compra_unitario: costo, ultima_compra_at: ultimo?.fecha ?? null };
 };
 
 const normalize = (value: string) =>
@@ -191,6 +199,10 @@ export async function POST(request: NextRequest, { params }: Params) {
       opsPorProducto.set(String(item.productoId), ops);
     });
 
+    // El último costo vuelve al de la compra vigente anterior (H-19).
+    const previas = await companyRef.collection('compras').orderBy('fecha', 'desc').limit(300).get();
+    const ultimos = lastPurchasePrices(previas.docs.filter((d) => d.id !== compraId).map((d) => d.data()));
+
     await adminDb.runTransaction(async (tx) => {
       const kardexActivo = productRefs.length ? (await tx.get(kardexConfigRef(companyRef))).data()?.activo === true : false;
       const productSnaps = await Promise.all(productRefs.map(({ ref }) => tx.get(ref)));
@@ -245,11 +257,13 @@ export async function POST(request: NextRequest, { params }: Params) {
 
       productRefs.forEach(({ ref, quantity }, index) => {
         if (kardexActivo) {
-          applyMovesInTx(tx, productSnaps[index], opsPorProducto.get(ref.id) ?? [], decoded.uid, { updatedAt: FieldValue.serverTimestamp() });
+          const plan = applyMovesInTx(tx, productSnaps[index], opsPorProducto.get(ref.id) ?? [], decoded.uid, { updatedAt: FieldValue.serverTimestamp() });
+          tx.update(ref, ultimoCosto(ultimos.get(ref.id), Number(plan.fields.costo_promedio)));
           return;
         }
         tx.update(ref, {
           cantidad: numberValue(productSnaps[productRefs.findIndex((entry) => entry.ref.path === ref.path)].data()?.cantidad) - quantity,
+          ...ultimoCosto(ultimos.get(ref.id)),
           updated_at: new Date().toISOString(),
           updatedAt: FieldValue.serverTimestamp(),
         });

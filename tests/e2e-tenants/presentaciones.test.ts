@@ -111,6 +111,7 @@ test('anular una compra por saco saca los kilos que entraron', async () => {
   const p = await leer();
   assert.equal(p.cantidad, 2500);
   assert.equal(p.kardex_valor, 2250);
+  assert.equal(p.ultimo_precio_compra, 0.9, 'vuelve al costo de la compra vigente, no al de la anulada (H-19)');
 });
 
 test('facturar 3 sacos y 5 kilos baja 80 kg; la factura dice sacos', async () => {
