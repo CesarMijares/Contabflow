@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import {
   Search,
@@ -6,7 +6,7 @@ import {
   Eye,
   Trash2,
   CalendarDays,
-  FileText,
+  ChevronRight,
   Printer,
   Book,
   RefreshCcw,
@@ -18,10 +18,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { LoadMore, PeriodBar, listParams, periodFor, type Period } from '@/components/period-list';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
+import { diaDelDiario, moduloDelAsiento, textoBuscableDelAsiento } from '@/lib/libro-diario';
+import { matchScore } from '@/lib/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AsientoDetalle, type JournalEntry } from './asiento-detalle';
@@ -88,6 +91,8 @@ export default function LibroDiarioPage() {
   const { toast } = useToast();
 
   const [searchTerm, setSearchTerm] = useState('');
+  // O-27: fechas abiertas. Por defecto, solo la más reciente; al buscar, todas.
+  const [abiertas, setAbiertas] = useState<Set<string> | 'primera' | 'todas'>('primera');
   // Ítem 48: el período lo filtra el servidor, en páginas de 50.
   const [period, setPeriod] = useState<Period>(() => periodFor('mes'));
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -161,21 +166,9 @@ export default function LibroDiarioPage() {
   const filteredAsientos = useMemo(() => {
     if (!asientos) return [];
 
-    const normalizedSearch = searchTerm.trim().toLowerCase();
-
-    return asientos.filter((asiento) => {
-      const reference = asiento.ref?.operationId?.toLowerCase() ?? '';
-      const referenceModule = asiento.ref?.module?.toLowerCase() ?? '';
-
-      const matchesSearch =
-        asiento.id.toLowerCase().includes(normalizedSearch) ||
-        asiento.description.toLowerCase().includes(normalizedSearch) ||
-        reference.includes(normalizedSearch) ||
-        referenceModule.includes(normalizedSearch) ||
-        normalizedSearch.length === 0;
-
-      return matchesSearch;
-    });
+    const consulta = searchTerm.trim();
+    if (!consulta) return asientos;
+    return asientos.filter((asiento) => matchScore(asiento.description, textoBuscableDelAsiento(asiento), consulta) > 0);
   }, [asientos, searchTerm]);
 
   const { totalAsientos, totalDebitos, totalCreditos, balance } = useMemo(() => {
@@ -192,7 +185,7 @@ export default function LibroDiarioPage() {
   }, [filteredAsientos]);
 
   const formatCurrency = (value: number) => {
-    return value.toLocaleString('es-ES', {
+    return value.toLocaleString('es-EC', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     });
@@ -275,7 +268,17 @@ export default function LibroDiarioPage() {
   const sortedDates = Object.keys(groupedAsientos).sort(
     (a, b) => new Date(b).getTime() - new Date(a).getTime()
   );
-
+  const estaAbierta = (date: string) =>
+    abiertas === 'todas' || (abiertas === 'primera' ? date === sortedDates[0] : abiertas.has(date));
+  const todasAbiertas = sortedDates.every(estaAbierta);
+  const alternarFecha = (date: string, abrir: boolean) => {
+    const next = new Set(sortedDates.filter(estaAbierta));
+    if (abrir) next.add(date);
+    else next.delete(date);
+    setAbiertas(next);
+  };
+  // Las páginas llegan de la fecha más reciente a la más antigua: solo la última puede estar incompleta.
+  const fechaIncompleta = nextCursor && asientos.length ? asientos[asientos.length - 1].date : null;
 
   return (
     <>
@@ -304,10 +307,13 @@ export default function LibroDiarioPage() {
               <div className="relative w-full flex-grow">
                 <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
                 <Input
-                  placeholder="Buscar por número, descripción o referencia..."
+                  placeholder="Buscar por tercero, documento o descripción..."
                   className="w-full pl-10"
                   value={searchTerm}
-                  onChange={(event) => setSearchTerm(event.target.value)}
+                  onChange={(event) => {
+                    setSearchTerm(event.target.value);
+                    setAbiertas(event.target.value.trim() ? 'todas' : 'primera');
+                  }}
                 />
               </div>
             </div>
@@ -315,6 +321,7 @@ export default function LibroDiarioPage() {
               period={period}
               onChange={(next) => {
                 setNumeroBuscado('');
+                if (!searchTerm.trim()) setAbiertas('primera');
                 setPeriod(next);
               }}
               options={['mes', '3m', 'anio', 'todo', 'custom']}
@@ -382,30 +389,61 @@ export default function LibroDiarioPage() {
 
             {!isLoading && sortedDates.length > 0 ? (
               <TooltipProvider>
-                {sortedDates.map((date) => (
-                  <div key={date} className="space-y-4">
-                    <div className="flex items-center gap-4">
-                      <div className="flex items-center gap-2 rounded-full bg-muted px-3 py-1 text-sm text-muted-foreground">
-                        <CalendarDays className="h-4 w-4" />
-                        <span>{formatDateHeader(date)}</span>
-                      </div>
-                      <div className="flex-grow border-t" />
-                      <Badge variant="outline" className="font-normal">
-                        {groupedAsientos[date].length}{' '}
-                        {groupedAsientos[date].length === 1 ? 'asiento' : 'asientos'}
-                      </Badge>
-                    </div>
+                <div className="space-y-3">
+                  <div className="flex justify-end">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setAbiertas(todasAbiertas ? new Set<string>() : 'todas')}
+                    >
+                      {todasAbiertas ? 'Contraer todo' : 'Expandir todo'}
+                    </Button>
+                  </div>
+                {sortedDates.map((date) => {
+                  const dia = diaDelDiario(groupedAsientos[date]);
+                  const incompleta = date === fechaIncompleta;
+                  return (
+                  <Collapsible
+                    key={date}
+                    open={estaAbierta(date)}
+                    onOpenChange={(open) => alternarFecha(date, open)}
+                    className="overflow-hidden rounded-[5px] border border-blue-100 bg-card shadow-sm"
+                  >
+                    <CollapsibleTrigger className="group flex min-h-12 w-full flex-wrap items-center gap-x-3 gap-y-1 bg-blue-50 px-4 py-2.5 text-left text-sm hover:bg-blue-100/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1e61f0]">
+                      <ChevronRight
+                        aria-hidden
+                        className="h-4 w-4 shrink-0 text-[#1e61f0] transition-transform duration-200 group-data-[state=open]:rotate-90 motion-reduce:transition-none"
+                      />
+                      <span className="min-w-52 flex-1 font-semibold">{formatDateHeader(date)}</span>
+                      {dia.borradores > 0 && (
+                        <Badge variant="outline" className="border-yellow-300 bg-yellow-100 font-normal text-yellow-800">
+                          {dia.borradores} {dia.borradores === 1 ? 'borrador' : 'borradores'}
+                        </Badge>
+                      )}
+                      {dia.descuadrados > 0 && (
+                        <Badge variant="outline" className="border-red-300 bg-red-100 font-normal text-red-800">
+                          {dia.descuadrados} {dia.descuadrados === 1 ? 'descuadrado' : 'descuadrados'}
+                        </Badge>
+                      )}
+                      <span className="text-muted-foreground">
+                        {dia.cantidad} {dia.cantidad === 1 ? 'asiento' : 'asientos'}
+                        {incompleta ? (dia.cantidad === 1 ? ' cargado' : ' cargados') : ''}
+                      </span>
+                      <span className="min-w-24 text-right font-semibold tabular-nums">{formatCurrency(dia.total)}</span>
+                    </CollapsibleTrigger>
 
+                    <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down motion-reduce:animate-none">
                     {groupedAsientos[date].map((asiento) => (
-                      <Card key={asiento.id} className="overflow-hidden rounded-[5px] border-blue-100 shadow-sm">
-                        <CardContent className="p-4">
-                          <div className="flex items-start justify-between gap-4">
-                            <div className="flex-grow space-y-1.5">
-                              <div className="flex items-center gap-2">
-                                <h3 className="text-lg font-semibold tracking-tight">{asiento.id}</h3>
+                      <div key={asiento.id} className="border-t border-blue-100 px-4 py-3">
+                          <div className="flex items-center justify-between gap-4">
+                            <div className="min-w-0 flex-grow space-y-1.5">
+                              <h3 className="break-words font-semibold">{asiento.description || 'Asiento sin descripción'}</h3>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Badge variant="secondary" className="font-normal">{moduloDelAsiento(asiento.ref?.module)}</Badge>
                                 <Badge
                                   variant="outline"
                                   className={cn(
+                                    'font-normal',
                                     asiento.status === 'POSTED' && 'border-green-300 bg-green-100 text-green-800',
                                     asiento.status === 'DRAFT' && 'border-yellow-300 bg-yellow-100 text-yellow-800',
                                     asiento.status === 'REVERSED' && 'border-red-300 bg-red-100 text-red-800'
@@ -414,16 +452,8 @@ export default function LibroDiarioPage() {
                                   {statusLabels[asiento.status]}
                                 </Badge>
                               </div>
-                              <p className="text-sm text-muted-foreground">{asiento.description}</p>
-                              <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
-                                {asiento.ref?.operationId && (
-                                  <div className="flex items-center gap-1.5">
-                                    <FileText className="h-4 w-4" />
-                                    <span>Ref: {asiento.ref.operationId}</span>
-                                  </div>
-                                )}
-                              </div>
                             </div>
+                            <span className="shrink-0 tabular-nums">{formatCurrency(asiento.totals.debe)}</span>
                             <div className="flex items-center gap-1">
                               <Tooltip>
                                 <TooltipTrigger asChild>
@@ -431,6 +461,7 @@ export default function LibroDiarioPage() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8 text-[#1e61f0] hover:text-[#1e61f0]"
+                                    aria-label={`Visualizar ${asiento.description}`}
                                     onClick={() => handleViewClick(asiento)}
                                   >
                                     <Eye className="h-4 w-4" />
@@ -441,7 +472,7 @@ export default function LibroDiarioPage() {
                                 </TooltipContent>
                               </Tooltip>
 
-{asiento.status === 'POSTED' && (
+                              {asiento.status === 'POSTED' && (
                                 <AlertDialog>
                                   <Tooltip>
                                     <TooltipTrigger asChild>
@@ -450,6 +481,7 @@ export default function LibroDiarioPage() {
                                           variant="ghost"
                                           size="icon"
                                           className="h-8 w-8 text-orange-500 hover:text-orange-600"
+                                          aria-label={`Reversar ${asiento.description}`}
                                         >
                                           <RefreshCcw className="h-4 w-4" />
                                         </Button>
@@ -476,28 +508,15 @@ export default function LibroDiarioPage() {
                                   </AlertDialogContent>
                                 </AlertDialog>
                               )}
-
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8 text-destructive hover:text-destructive"
-                                  >
-                                    <Trash2 className="h-4 w-4" />
-                                  </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                  <p>Eliminar (solo borradores)</p>
-                                </TooltipContent>
-                              </Tooltip>
                             </div>
                           </div>
-                        </CardContent>
-                      </Card>
+                      </div>
                     ))}
-                  </div>
-                ))}
+                    </CollapsibleContent>
+                  </Collapsible>
+                  );
+                })}
+                </div>
               </TooltipProvider>
             ) : (
               <Card className="rounded-[5px]">
@@ -519,6 +538,7 @@ export default function LibroDiarioPage() {
                         className="rounded-[3px]"
                         onClick={() => {
                           setSearchTerm('');
+                          setAbiertas('primera');
                         }}
                       >
                         Limpiar filtros
