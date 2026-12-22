@@ -193,7 +193,7 @@ export async function POST(request: NextRequest) {
             throw new Error(`El producto ${cart[index].nombre} no existe.`);
           }
           const stock = numberValue(snap.data()?.cantidad);
-          if (stock + 0.000001 < cart[index].cantidad) {
+          if (!servicios.has(snap.id) && stock + 0.000001 < cart[index].cantidad) {
             throw new Error(`No hay stock suficiente para vender ${cart[index].nombre}.`);
           }
         });
@@ -242,6 +242,7 @@ export async function POST(request: NextRequest) {
         // Kardex (ítem 59): una sola actualización por producto, con un movimiento por línea.
         const porProducto = new Map<string, { snap: (typeof productSnaps)[number]; ops: MoveOp[] }>();
         cart.forEach((item, index) => {
+          if (servicios.has(item.productId)) return; // sin stock ni costo (H-17)
           const entry = porProducto.get(item.productId) ?? { snap: productSnaps[index], ops: [] };
           entry.ops.push({
             tipo: 'pos',
@@ -259,6 +260,7 @@ export async function POST(request: NextRequest) {
         }
       } else if (posConfig.descontar_inventario !== false) {
         productRefs.forEach((ref, index) => {
+          if (servicios.has(ref.id)) return;
           tx.update(ref, {
             cantidad: money(numberValue(productSnaps[index].data()?.cantidad) - cart[index].cantidad),
             updated_at: new Date().toISOString(),

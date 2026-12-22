@@ -1,6 +1,6 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
-import { findSalesAccounts, serviceProductIds, splitSalesBase } from '@/lib/sales-accounts';
+import { isServiceProduct, findSalesAccounts, serviceProductIds, splitSalesBase } from '@/lib/sales-accounts';
 import { invoiceBalanceCents } from '@/lib/invoice-status';
 import { sendCreditNoteEmailSafely } from '@/lib/invoice-email';
 import { applyMovesInTx, postReturnCostSafely, readKardexConfigInTx } from '@/lib/kardex-admin';
@@ -168,6 +168,8 @@ export async function postCreditNoteAccounting(companyId: string, notaId: string
     for (const { id, ref, snap } of productos) {
       // Si el producto se borró, no se recrea: la devolución queda anotada en la nota.
       if (!snap.exists) continue;
+      // Un servicio no vuelve al inventario (H-17).
+      if (isServiceProduct(snap.data())) continue;
       if (kardex.activo) {
         const c = returnCost(salioFactura[id], devueltoAntes[id], devoluciones.get(id) ?? 0);
         const cantidad = devoluciones.get(id) ?? 0;
@@ -215,7 +217,7 @@ export async function postCreditNoteAccounting(companyId: string, notaId: string
             inventarioDevueltoDetalle: productos.map(({ id, snap }) => ({
               productoId: id,
               cantidad: devoluciones.get(id) ?? 0,
-              aplicado: snap.exists,
+              aplicado: snap.exists && !isServiceProduct(snap.data()),
             })),
           }
         : {}),

@@ -156,3 +156,13 @@ export function splitSalesBase(
 }
 
 /** Ids de los productos de servicio (por su tipo o su categoría) entre los usados en un documento. */
+/**
+ * ¿El producto es un servicio? (H-17) Un servicio no lleva stock y su venta va a «Prestación de servicios».
+ * Cuenta el tipo, o una categoría que EMPIECE por «Servicio»: «Repuestos y servicios» o «Autoservicio»
+ * pueden ser mercadería, y ahí el control de stock se mantiene.
+ */
+export function isServiceProduct(product: Record<string, unknown> | null | undefined): boolean {
+  const tipo = normalizeText(String(product?.tipo || product?.tipo_producto || '')).trim();
+  const categoria = normalizeText(String(product?.categoria_nombre || product?.categoria || '')).trim();
+  return /^servicios?\b/.test(tipo) || /^servicios?\b/.test(categoria);
+}
