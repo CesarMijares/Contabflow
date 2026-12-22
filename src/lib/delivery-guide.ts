@@ -17,7 +17,7 @@ export const MOTIVOS_TRASLADO: Record<string, string> = {
   otros: 'Otros',
 };
 
-export type GuideItem = { codigo: string; descripcion: string; cantidad: number; productoId?: string | null };
+export type GuideItem = { codigo: string; descripcion: string; cantidad: number; productoId?: string | null; presentacionId?: string };
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -49,6 +49,7 @@ export function normalizeGuideItems(raw: unknown): GuideItem[] {
         descripcion,
         cantidad,
         productoId: clean(x?.productoId) || null,
+        ...(clean(x?.presentacionId) ? { presentacionId: clean(x.presentacionId) } : {}),
       };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
@@ -57,8 +58,9 @@ export function normalizeGuideItems(raw: unknown): GuideItem[] {
 }
 
 /** Clave para comparar una línea de la guía con la de la factura. */
-export const itemKey = (x: { productoId?: unknown; codigo?: unknown; descripcion?: unknown }) =>
-  clean(x.productoId) || clean(x.codigo).toUpperCase() || clean(x.descripcion).toLowerCase();
+export const itemKey = (x: { productoId?: unknown; presentacionId?: unknown; codigo?: unknown; descripcion?: unknown }) =>
+  // Sacos y kilos del mismo producto se cuentan por separado (H-05).
+  (clean(x.productoId) && [clean(x.productoId), clean(x.presentacionId)].filter(Boolean).join('|')) || clean(x.codigo).toUpperCase() || clean(x.descripcion).toLowerCase();
 
 /**
  * Lo trasladado con guías de una factura no puede superar lo facturado.

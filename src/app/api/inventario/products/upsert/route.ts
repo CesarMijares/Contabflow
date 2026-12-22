@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { isServiceProduct } from '@/lib/sales-accounts-core';
 import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
@@ -6,6 +7,7 @@ import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireActiveSession } from '@/lib/session-guard';
 import { loadKardexConfig } from '@/lib/kardex-admin';
+import { readPresentaciones, reviewPresentaciones } from '@/lib/presentations';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 const numberValue = (value: unknown) => {
@@ -95,6 +97,12 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Presentaciones (H-05). Si no llegan, se conservan las que tenía; un servicio no lleva.
+    const revision = Array.isArray(product.presentaciones) && tipo === 'producto'
+      ? reviewPresentaciones(product.presentaciones, readPresentaciones(actual), clean(product.unidad_medida) || 'unidad', () => randomUUID().slice(0, 8))
+      : null;
+    if (revision && 'error' in revision) return NextResponse.json({ error: revision.error }, { status: 400 });
+
     const now = new Date().toISOString();
     const category = categorySnap.data() || {};
     const payload = {
@@ -115,6 +123,7 @@ export async function POST(request: NextRequest) {
       unidad_medida: clean(product.unidad_medida) || 'unidad',
       cantidad: tipo === 'servicio' ? 0 : Math.max(0, numberValue(product.cantidad)),
       stock_minimo: product.stock_minimo === null || product.stock_minimo === undefined || product.stock_minimo === '' ? null : Math.max(0, numberValue(product.stock_minimo)),
+      ...(tipo === 'servicio' ? { presentaciones: [] } : revision ? { presentaciones: revision.presentaciones } : {}),
       precio_unitario: numberValue(product.precio_unitario),
       info_adicional: clean(product.info_adicional) || null,
       tarifa_iva: tarifaIva,

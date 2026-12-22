@@ -4,6 +4,7 @@ import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { loadKardexConfig } from '@/lib/kardex-admin';
+import { readPresentaciones } from '@/lib/presentations';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 const numberValue = (value: unknown) => {
@@ -85,6 +86,7 @@ export async function GET(request: NextRequest) {
           image_pathname: clean(data.image_pathname) || null,
           image_name: clean(data.image_name) || null,
           unidad_medida: clean(data.unidad_medida) || 'unidad',
+          presentaciones: readPresentaciones(data),
           cantidad: numberValue(data.cantidad),
           stock_minimo: data.stock_minimo == null ? null : numberValue(data.stock_minimo),
           tipo: isServiceProduct(data) ? 'servicio' : 'producto',

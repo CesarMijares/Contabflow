@@ -26,6 +26,7 @@ import {
   type Categoria,
   type Producto,
   type Proveedor,
+  type PresentacionForm,
 } from './_lib/inventory-catalogs'
 import { isServiceProduct } from '@/lib/sales-accounts-core'
 
@@ -167,6 +168,7 @@ export default function ProductosServiciosPage() {
       categoria_id: p.categoria_id || '',
       proveedor_principal_id: p.proveedor_principal_id || '',
       proveedores: p.proveedor_ids || [],
+      presentaciones: p.presentaciones || [],
       image_url: p.image_url || '',
       image_pathname: p.image_pathname || '',
       image_name: p.image_name || '',
@@ -252,6 +254,7 @@ export default function ProductosServiciosPage() {
         categoria_id: form.categoria_id,
         proveedor_principal_id: form.proveedor_principal_id || null,
         proveedores: form.proveedores,
+        presentaciones: form.presentaciones,
         ...imageData,
         unidad_medida: form.unidad_medida,
         cantidad: Math.max(0, Number(form.cantidad) || 0),
@@ -381,7 +384,7 @@ export default function ProductosServiciosPage() {
     ? CODIGOS_ICE.filter(c => c.l.toLowerCase().includes(iceSearch.toLowerCase()))
     : CODIGOS_ICE
 
-  const f = (k: string, v: string | number | boolean | string[]) => setForm(p => {
+  const f = (k: string, v: string | number | boolean | string[] | PresentacionForm[]) => setForm(p => {
     const siguiente = { ...p, [k]: v }
     // Al crear en una categoría de servicios se propone «Servicio»; la persona puede cambiarlo.
     if (k === 'categoria_id' && !editando) {

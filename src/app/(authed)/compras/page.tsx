@@ -50,6 +50,7 @@ import { PurchaseDetailDialog } from './_components/purchase-detail-dialog';
 import { PurchaseDocumentCard } from './_components/purchase-document-card';
 import { PurchaseHistorySection } from './_components/purchase-history-section';
 import { isServiceProduct } from '@/lib/sales-accounts-core';
+import { readPresentaciones, type Presentacion } from '@/lib/presentations';
 
 type Proveedor = {
   id: string;
@@ -69,6 +70,7 @@ type Producto = {
   nombre: string;
   categoria_nombre?: string;
   unidad_medida?: string;
+  presentaciones?: Presentacion[];
   cantidad?: number;
   precio_unitario?: number;
   precio_compra_unitario?: number;
@@ -126,6 +128,9 @@ type CompraHistorica = {
 };
 
 type CompraLinea = {
+  presentacionId?: string;
+  unidadBase?: string;
+  presentaciones?: Presentacion[];
   id: string;
   productId?: string;
   codigo: string;
@@ -417,6 +422,9 @@ export default function ComprasPage() {
             codigo: product?.codigo_principal ?? product?.codigo ?? item.code ?? '',
             nombre: product?.nombre ?? item.productMatch?.nombre ?? item.description,
             unidad: product?.unidad_medida ?? item.productMatch?.unidad ?? 'unidad',
+            unidadBase: product?.unidad_medida ?? 'unidad',
+            presentacionId: '',
+            presentaciones: readPresentaciones(product),
             stockActual: numberValue(product?.cantidad),
             cantidad: item.quantity,
             precioCompra: item.unitPrice,
@@ -664,10 +672,10 @@ export default function ComprasPage() {
     }
 
     setLineas((current) => {
-      const existing = current.find((linea) => linea.productId === producto.id);
+      const existing = current.find((linea) => linea.productId === producto.id && !linea.presentacionId);
       if (existing) {
         return current.map((linea) =>
-          linea.productId === producto.id
+          linea.id === existing.id
             ? { ...linea, cantidad: linea.cantidad + 1 }
             : linea
         );
@@ -687,6 +695,9 @@ export default function ComprasPage() {
           codigo: producto.codigo_principal ?? producto.codigo ?? producto.id,
           nombre: producto.nombre,
           unidad: producto.unidad_medida ?? 'unidad',
+          unidadBase: producto.unidad_medida ?? 'unidad',
+          presentacionId: '',
+          presentaciones: readPresentaciones(producto),
           stockActual: numberValue(producto.cantidad),
           cantidad: 1,
           precioCompra: lastPurchasePrice,
@@ -700,6 +711,26 @@ export default function ComprasPage() {
   };
 
   const updateLine = (id: string, field: keyof CompraLinea, value: number | string) => {
+    if (field === 'presentacionId') {
+      // Al cambiar de presentación se convierte el costo y se toma su precio de venta (H-05).
+      setLineas((current) =>
+        current.map((linea) => {
+          if (linea.id !== id) return linea;
+          const formas = linea.presentaciones ?? [];
+          const antes = formas.find((p) => p.id === linea.presentacionId)?.factor ?? 1;
+          const forma = formas.find((p) => p.id === value);
+          const producto = productos.find((p) => p.id === linea.productId);
+          return {
+            ...linea,
+            presentacionId: forma?.id ?? '',
+            unidad: forma?.nombre ?? linea.unidadBase ?? 'unidad',
+            precioCompra: Math.round((linea.precioCompra / antes) * (forma?.factor ?? 1) * 10000) / 10000,
+            precioVenta: forma ? forma.precio : numberValue(producto?.precio_unitario),
+          };
+        })
+      );
+      return;
+    }
     setLineas((current) =>
       current.map((linea) =>
         linea.id === id
@@ -828,6 +859,7 @@ export default function ComprasPage() {
           ...(tipoCompra === 'gasto' ? { expenseAccountId, ...costCenter.payload } : {}),
           items: validLines.map((linea) => ({
             productId: linea.productId,
+            presentacionId: linea.presentacionId || '',
             codigo: linea.codigo,
             nombre: linea.nombre,
             unidad: linea.unidad,

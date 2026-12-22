@@ -1,3 +1,4 @@
+import { presentationLabel } from '@/lib/presentations';
 import { HttpError } from '@/lib/http-error';
 import { purchaseSettlementTotals } from '@/lib/sri';
 import { OPENING_DOC_BLOCKED, isOpeningDocument } from '@/lib/opening-documents';
@@ -21,7 +22,7 @@ export function settlementItemsFromPurchase(compra: Record<string, any>) {
     .filter((it: any) => Number(it.cantidad) > 0)
     .map((it: any) => ({
       codigo: clean(it.codigo),
-      descripcion: clean(it.nombre || it.descripcion),
+      descripcion: presentationLabel(clean(it.nombre || it.descripcion), clean(it.presentacion)),
       cantidad: Number(it.cantidad),
       precioUnitario: Number(it.precioCompra) || 0,
       descuento: 0,

@@ -16,6 +16,8 @@ import {
   creditedCents,
   normalizeCreditNoteLines,
 } from '@/lib/credit-note';
+import { matchInvoicePresentation } from '@/lib/presentations';
+import { HttpError } from '@/lib/http-error';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -50,8 +52,8 @@ export async function POST(request: NextRequest) {
     await requireCompanyPlan(companyId, 'basic', 'Notas de credito', 'crear notas de credito');
 
     const motivoSri = creditNoteMotivoSri(motivo, concepto);
-    const items = normalizeCreditNoteLines(body.items);
-    const totales = creditNoteTotals(items);
+    const pedidas = normalizeCreditNoteLines(body.items);
+    const totales = creditNoteTotals(pedidas);
     if (totales.total <= 0) {
       return NextResponse.json({ error: 'El valor de la nota de crédito debe ser mayor que 0.' }, { status: 400 });
     }
@@ -67,6 +69,9 @@ export async function POST(request: NextRequest) {
       const facturaSnap = await tx.get(facturaRef);
       const factura = facturaSnap.data();
       assertInvoiceCreditable(factura);
+      const forma = matchInvoicePresentation(pedidas, factura!.items);
+      if ('error' in forma) throw new HttpError(forma.error, 400, 'NC_PRESENTACION');
+      const items = forma.lines;
       const acreditado = await creditedCents(tx, companyRef, facturaId);
       const devuelveInventario = NC_MOTIVOS_CON_DEVOLUCION.includes(motivo);
       if (devuelveInventario) {

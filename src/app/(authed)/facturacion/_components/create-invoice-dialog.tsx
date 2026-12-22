@@ -15,6 +15,7 @@ import { MEDIOS_PAGO } from '@/lib/invoice-payment';
 import { CostCenterSelect, type useCostCenter } from '@/components/cost-center-select';
 import { FileUp, Loader2, Plus, Save, Send, Trash2 } from 'lucide-react';
 import { formatCurrency, type PagoForm, type Cliente, type Empresa, type FacturaItem, type Producto } from '../_lib/invoice-utils';
+import { PresentationSelect } from '@/components/presentation-select';
 
 type CreateInvoiceDialogProps = {
   /** Centro de costo de la venta (ítem 65). */
@@ -105,6 +106,12 @@ export function CreateInvoiceDialog({
                                       keywords: `${producto.codigo_principal} ${producto.nombre}`,
                                     })),
                                   ]}
+                                />
+                                <PresentationSelect
+                                  product={productos.find((product) => product.id === item.productoId)}
+                                  value={item.presentacionId}
+                                  quantity={item.cantidad}
+                                  onChange={(presentacionId) => updateItem(item.id, { presentacionId })}
                                 />
                               </TableCell>
                               <TableCell className="w-[280px] min-w-[280px]">

@@ -8,6 +8,8 @@ import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { applyMovesInTx, kardexConfigRef, postSaleCostSafely } from '@/lib/kardex-admin';
 import { addDocCost, type DocCost, type MoveOp } from '@/lib/kardex';
 import { accountType, findSalesAccounts, serviceProductIds, splitSalesBase, usableAccounts } from '@/lib/sales-accounts';
+import { baseQuantity, linePresentation } from '@/lib/presentations';
+import { HttpError } from '@/lib/http-error';
 
 type AccountData = {
   id: string;
@@ -26,6 +28,7 @@ type PosCartItem = {
   cantidad: number;
   precioUnitario: number;
   ivaPorcentaje: number;
+  presentacionId: string;
 };
 
 const DEFAULT_POS_CONFIG = {
@@ -109,6 +112,7 @@ export async function POST(request: NextRequest) {
         cantidad: numberValue(item.cantidad),
         precioUnitario: money(item.precioUnitario),
         ivaPorcentaje: numberValue(item.ivaPorcentaje),
+        presentacionId: clean(item.presentacionId),
       }))
       .filter((item: PosCartItem) => item.productId && item.nombre && item.cantidad > 0 && item.precioUnitario >= 0);
 
@@ -187,13 +191,23 @@ export async function POST(request: NextRequest) {
       };
       const numero = `${posConfig.prefijo}-${String(numberValue(posConfig.secuencial_actual) + 1).padStart(9, '0')}`;
 
+      // Presentación de cada línea según la ficha, y cantidad en unidad base por producto (H-05).
+      const formas = cart.map((item, index) => {
+        const forma = linePresentation(productSnaps[index].data(), item.presentacionId);
+        if (!forma) throw new HttpError(`La presentación elegida de ${item.nombre} ya no existe. Vuelve a elegirla.`, 400, 'PRESENTACION');
+        return forma;
+      });
+      const enBase = cart.map((item, index) => baseQuantity({ cantidad: item.cantidad, ...formas[index] }));
+      const pedido = new Map<string, number>();
+      cart.forEach((item, index) => pedido.set(item.productId, (pedido.get(item.productId) ?? 0) + enBase[index]));
+
       if (posConfig.descontar_inventario !== false) {
         productSnaps.forEach((snap, index) => {
           if (!snap.exists) {
             throw new Error(`El producto ${cart[index].nombre} no existe.`);
           }
           const stock = numberValue(snap.data()?.cantidad);
-          if (!servicios.has(snap.id) && stock + 0.000001 < cart[index].cantidad) {
+          if (!servicios.has(snap.id) && stock + 0.000001 < (pedido.get(snap.id) ?? 0)) {
             throw new Error(`No hay stock suficiente para vender ${cart[index].nombre}.`);
           }
         });
@@ -246,7 +260,7 @@ export async function POST(request: NextRequest) {
           const entry = porProducto.get(item.productId) ?? { snap: productSnaps[index], ops: [] };
           entry.ops.push({
             tipo: 'pos',
-            cantidad: item.cantidad,
+            cantidad: enBase[index],
             fecha: date,
             documento: `Nota de venta POS ${numero}`,
             detalle: clean(cliente.nombre) || posConfig.consumidor_final_nombre,
@@ -259,10 +273,13 @@ export async function POST(request: NextRequest) {
           plan.steps.forEach((step) => addDocCost(kardexCosto, snap.id, step));
         }
       } else if (posConfig.descontar_inventario !== false) {
+        // Una sola actualización por producto, aunque esté en varias líneas.
+        const vistos = new Set<string>();
         productRefs.forEach((ref, index) => {
-          if (servicios.has(ref.id)) return;
+          if (servicios.has(ref.id) || vistos.has(ref.id)) return;
+          vistos.add(ref.id);
           tx.update(ref, {
-            cantidad: money(numberValue(productSnaps[index].data()?.cantidad) - cart[index].cantidad),
+            cantidad: Math.round((numberValue(productSnaps[index].data()?.cantidad) - (pedido.get(ref.id) ?? 0)) * 1e6) / 1e6,
             updated_at: new Date().toISOString(),
             updatedAt: FieldValue.serverTimestamp(),
           });
@@ -291,12 +308,13 @@ export async function POST(request: NextRequest) {
         accountingStatus: 'contabilizado',
         journalEntryId: entryRef.id,
         ...(Object.keys(kardexCosto).length ? { kardexCosto } : {}),
-        items: cart.map((item) => ({
+        items: cart.map((item, index) => ({
           productoId: item.productId,
           codigo: item.codigo,
           descripcion: item.nombre,
-          unidad: item.unidad,
+          unidad: formas[index].presentacion ?? item.unidad,
           cantidad: item.cantidad,
+          ...formas[index],
           precioUnitario: item.precioUnitario,
           ivaPorcentaje: item.ivaPorcentaje,
           total: money(item.cantidad * item.precioUnitario),
@@ -371,7 +389,7 @@ export async function POST(request: NextRequest) {
     if (accessDenied) return accessDenied;
     return NextResponse.json(
       { error: safeErrorMessage(error, 'No se pudo registrar la venta POS.') },
-      { status: 500 }
+      { status: error instanceof HttpError ? error.status : 500 }
     );
   }
 }
