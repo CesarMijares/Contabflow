@@ -75,6 +75,8 @@ type Producto = {
   cantidad?: number;
   precio_unitario?: number;
   precio_compra_unitario?: number;
+  /** Promedio del Kardex: sirve de sugerencia si aún no hay compras. */
+  costo_promedio?: number;
   ultimo_precio_compra?: number;
   ultima_compra_at?: string;
   ultimo_proveedor_id?: string;
@@ -671,7 +673,8 @@ export default function ComprasPage() {
       const lastPurchasePrice =
         stats?.precio ||
         numberValue(producto.ultimo_precio_compra) ||
-        numberValue(producto.precio_compra_unitario);
+        numberValue(producto.precio_compra_unitario) ||
+        numberValue(producto.costo_promedio);
 
       return [
         ...current,
@@ -1156,7 +1159,8 @@ export default function ComprasPage() {
                           const lastPrice =
                             stats?.precio ||
                             numberValue(producto.ultimo_precio_compra) ||
-                            numberValue(producto.precio_compra_unitario);
+                            numberValue(producto.precio_compra_unitario) ||
+        numberValue(producto.costo_promedio);
                           const lastDate = stats?.fecha || producto.ultima_compra_at || null;
                           return (
                             <Fragment key={producto.id}>
