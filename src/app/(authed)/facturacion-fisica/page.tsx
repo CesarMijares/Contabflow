@@ -32,14 +32,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Separator } from '@/components/ui/separator';
@@ -677,92 +669,64 @@ export default function PuntoVentaPage() {
                     Agrega productos desde el catálogo para iniciar la venta.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto rounded-md border">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Producto</TableHead>
-                          <TableHead className="w-[120px]">Cantidad</TableHead>
-                          <TableHead className="text-right">Total</TableHead>
-                          <TableHead className="w-[44px]" />
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {cart.map((item) => (
-                          <TableRow key={item.id}>
-                            <TableCell>
-                              <div className="flex items-center gap-3">
-                                <ProductImageThumbnail
-                                  companyId={companyId}
-                                  pathname={item.imagePathname}
-                                  alt={item.nombre}
-                                  getToken={getProductImageToken}
-                                  className="h-10 w-10"
-                                  placeholderClassName="h-10 w-10"
-                                />
-                                <div className="min-w-0">
-                                  <p className="truncate font-medium">{item.nombre}</p>
-                                  <p className="text-xs text-muted-foreground">
-                                    {item.codigo} | {formatCurrency(item.precioUnitario)} / {item.unidad}
-                                  </p>
-                                  <PresentationSelect
-                                    product={productosCatalogo.find((p) => p.id === item.productId)}
-                                    value={item.presentacionId}
-                                    quantity={item.cantidad}
-                                    onChange={(presentacionId) => updatePresentation(item.id, presentacionId)}
-                                  />
-                                </div>
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex items-center gap-1">
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="icon"
-                                  className="h-7 w-7"
-                                  onClick={() => updateQuantity(item.id, item.cantidad - 1)}
-                                >
-                                  <Minus className="h-3 w-3" />
-                                </Button>
-                                <Input
-                                  type="number"
-                                  min="0.01"
-                                  step="0.01"
-                                  value={item.cantidad}
-                                  onChange={(event) => updateQuantity(item.id, Number(event.target.value) || 0.01)}
-                                  className="h-7 w-16 text-center"
-                                />
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="icon"
-                                  className="h-7 w-7"
-                                  onClick={() => updateQuantity(item.id, item.cantidad + 1)}
-                                >
-                                  <Plus className="h-3 w-3" />
-                                </Button>
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-right font-medium">
-                              {formatCurrency(item.cantidad * item.precioUnitario)}
-                            </TableCell>
-                            <TableCell>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8 text-destructive"
-                                onClick={() => removeFromCart(item.id)}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
+                  <ul className="divide-y rounded-md border">
+                    {cart.map((item) => (
+                      <li key={item.id} className="space-y-2 p-3">
+                        <div className="flex items-start gap-3">
+                          <ProductImageThumbnail
+                            companyId={companyId}
+                            pathname={item.imagePathname}
+                            alt={item.nombre}
+                            getToken={getProductImageToken}
+                            className="h-10 w-10"
+                            placeholderClassName="h-10 w-10"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="break-words font-medium">{item.nombre}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {item.codigo} | {formatCurrency(item.precioUnitario)} / {item.unidad}
+                            </p>
+                            <PresentationSelect
+                              product={productosCatalogo.find((p) => p.id === item.productId)}
+                              value={item.presentacionId}
+                              quantity={item.cantidad}
+                              onChange={(presentacionId) => updatePresentation(item.id, presentacionId)}
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Quitar ${item.nombre}`}
+                            className="h-8 w-8 shrink-0 text-destructive"
+                            onClick={() => removeFromCart(item.id)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-1">
+                            <Button type="button" variant="outline" size="icon" aria-label={`Restar ${item.nombre}`} className="h-8 w-8" onClick={() => updateQuantity(item.id, item.cantidad - 1)}>
+                              <Minus className="h-3 w-3" />
+                            </Button>
+                            <Input
+                              type="number"
+                              min="0.01"
+                              step="0.01"
+                              aria-label={`Cantidad de ${item.nombre}`}
+                              value={item.cantidad}
+                              onChange={(event) => updateQuantity(item.id, Number(event.target.value) || 0.01)}
+                              className="h-8 w-20 text-center"
+                            />
+                            <Button type="button" variant="outline" size="icon" aria-label={`Sumar ${item.nombre}`} className="h-8 w-8" onClick={() => updateQuantity(item.id, item.cantidad + 1)}>
+                              <Plus className="h-3 w-3" />
+                            </Button>
+                          </div>
+                          <span className="font-medium tabular-nums">{formatCurrency(item.cantidad * item.precioUnitario)}</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </CardContent>
               <CardFooter className="flex-col gap-3 border-t">
