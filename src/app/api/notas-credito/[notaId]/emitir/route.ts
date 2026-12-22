@@ -7,7 +7,7 @@ import { enforceRateLimit } from '@/lib/rate-limit';
 import { requireActiveSession } from '@/lib/session-guard';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { problemaFechaEmision } from '@/lib/fecha-ecuador';
-import { buildCreditNoteXml, createAccessKey, sendToSri, signXml } from '@/lib/sri';
+import { buildCreditNoteXml, createAccessKey, sendToSri, signXml, razonSocialEmisor } from '@/lib/sri';
 import { assertUsableCertificate, encryptSecret, readCertificatePassword, resolveCertificatePathname } from '@/lib/sri-certificate';
 import { readCertificate } from '@/lib/sri-certificate-store';
 import { ambienteDeClave, normalizeAmbiente } from '@/lib/sri-environment';
@@ -139,7 +139,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       codDoc: '04',
     });
     const xml = buildCreditNoteXml({
-      company: { name: company.name, ruc: company.ruc },
+      company: { name: razonSocialEmisor(company, firma), ruc: company.ruc },
       firma: {
         ambiente,
         codigo_establecimiento: firma.codigo_establecimiento,
