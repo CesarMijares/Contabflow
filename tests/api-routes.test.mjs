@@ -1299,6 +1299,7 @@ describe('production security and observability contracts', () => {
       'src/app/api/accounts-payable/pay/route.ts',
       'src/app/api/accounts-payable/payments/[paymentId]/reverse/route.ts',
       'src/app/api/accounts-receivable/collect/route.ts',
+      'src/app/api/accounts-receivable/withholding/route.ts',
       'src/app/api/accounts-receivable/payments/[paymentId]/reverse/route.ts',
       'src/app/api/inventario/products/upsert/route.ts',
       'src/app/api/inventario/products/delete/route.ts',
@@ -1323,6 +1324,7 @@ describe('production security and observability contracts', () => {
       'src/app/api/accounts-payable/pay/route.ts',
       'src/app/api/accounts-payable/payments/[paymentId]/reverse/route.ts',
       'src/app/api/accounts-receivable/collect/route.ts',
+      'src/app/api/accounts-receivable/withholding/route.ts',
       'src/app/api/accounts-receivable/payments/[paymentId]/reverse/route.ts',
       'src/app/api/produccion/orders/create/route.ts',
     ];

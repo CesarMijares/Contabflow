@@ -413,7 +413,7 @@ export default function ComprobantesRecibidosPage() {
             )}
             <p className="text-xs text-muted-foreground">
               El tipo de registro se recuerda por proveedor. Forma de pago: crédito (queda en Cuentas por pagar). «Revisar» = el total trae ICE, propina u otros cargos, o no cuadra:
-              regístrala a mano en Compras. Notas de crédito y retenciones recibidas se listan pero no se importan en esta versión.
+              regístrala a mano en Compras. Las retenciones que te hacen tus clientes se registran en Ventas → Cuentas por cobrar, en la factura. Las notas de crédito se listan, pero no se importan en esta versión.
             </p>
           </CardContent>
         </Card>

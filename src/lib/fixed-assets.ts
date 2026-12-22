@@ -51,12 +51,12 @@ export const lastDayOfMonth = (ym: string) => {
   return `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
 };
 
-/** Mes en que empieza a depreciarse: el mismo si entra en uso el día 1; si no, el siguiente. */
+/**
+ * Mes en que empieza a depreciarse: el mes en que el activo entra en uso, completo.
+ * NIC 16, párr. 55: la depreciación comienza cuando el activo está disponible para su uso.
+ */
 export function startMonth(fechaUso: string) {
-  const [y, m, d] = fechaUso.split('-').map(Number);
-  if (d === 1) return fechaUso.slice(0, 7);
-  const next = new Date(Date.UTC(y, m, 1));
-  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`;
+  return fechaUso.slice(0, 7);
 }
 
 export const depreciable = (a: FixedAsset) => round2(Math.max(0, a.costo - a.residual));

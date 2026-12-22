@@ -1,3 +1,4 @@
+import { receivedVatWithheld } from '@/lib/received-withholding-admin';
 import { fechaDeValor } from '@/lib/fecha-ecuador';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
@@ -649,7 +650,6 @@ export async function POST(request: NextRequest) {
     const monthNumber = Number(body.month);
     const tarifaIva = numberValue(body.tarifaIva || 15);
     const creditoAnterior = money(body.creditoAnterior);
-    const retIvaRecibidas = money(body.retIvaRecibidas);
     const shouldSave = Boolean(body.save);
     const shouldCreateDrafts = Boolean(body.createDrafts);
 
@@ -665,12 +665,12 @@ export async function POST(request: NextRequest) {
     );
     await requireCompanyPlan(companyId, 'pro', 'Tributos SRI', 'generar el formulario 104');
 
-    const { summary, source, sourceDetails } = await buildMonthly104(
-      companyId,
-      year,
-      monthNumber,
-      tarifaIva
-    );
+    const [{ summary, source, sourceDetails }, retIvaRegistradas] = await Promise.all([
+      buildMonthly104(companyId, year, monthNumber, tarifaIva),
+      receivedVatWithheld(companyId, year, monthNumber),
+    ]);
+    // Casillero 609: lo registrado en Cuentas por cobrar, salvo que el usuario escriba otro valor.
+    const retIvaRecibidas = body.retIvaRecibidas == null ? retIvaRegistradas : money(body.retIvaRecibidas);
     const monthCode = String(monthNumber).padStart(2, '0');
     const result = calcularFormulario104({
       facturasVentas: source.ventas,
@@ -762,6 +762,7 @@ export async function POST(request: NextRequest) {
       source,
       sourceDetails,
       result,
+      retIvaRegistradas,
       saved: shouldSave,
       draftEntries,
     });

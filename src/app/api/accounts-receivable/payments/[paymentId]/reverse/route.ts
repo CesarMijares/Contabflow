@@ -105,6 +105,9 @@ export async function POST(request: NextRequest, { params }: Params) {
 
     const invoice = invoiceSnap.data() || {};
     const currentCollected = roundMoney(invoice.cobrosTotal);
+    // Una retención recibida (H-25) se guarda como abono: al reversarla también baja retencionesTotal.
+    const esRetencion = payment.method === 'retencion';
+    const concepto = esRetencion ? `retención ${payment.reference || ''} recibida` : 'cobro';
     const nextCollected = Math.max(fromCents(toCents(currentCollected) - toCents(amount)), 0);
     // Las notas de crédito autorizadas siguen descontando del saldo.
     const nextBalance = Math.max(
@@ -119,7 +122,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       tx.set(entryRef, {
         companyId: cleanCompanyId,
         date: hoyEcuador(),
-        description: `Reverso de cobro a cliente ${payment.clienteNombre || ''}${payment.numero ? ` factura ${payment.numero}` : ''}`,
+        description: `Reverso de ${esRetencion ? concepto : 'cobro a cliente'} ${payment.clienteNombre || ''}${payment.numero ? ` factura ${payment.numero}` : ''}`,
         status: 'POSTED',
         reference: {
           module: 'accounts_receivable_collection_reversal',
@@ -149,6 +152,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 
       tx.update(invoiceRef, {
         cobrosTotal: nextCollected,
+        ...(esRetencion ? { retencionesTotal: Math.max(fromCents(toCents(invoice.retencionesTotal) - toCents(amount)), 0) } : {}),
         saldoPendiente: nextBalance,
         estadoPago: nextBalance <= 0.01 ? 'Pagada' : 'Pendiente',
         updatedAt: FieldValue.serverTimestamp(),
@@ -161,7 +165,7 @@ export async function POST(request: NextRequest, { params }: Params) {
         userAvatar: '',
         action: 'REVERSAR',
         module: 'Cuentas por Cobrar',
-        description: `Reverso cobro de ${amount.toFixed(2)} a ${payment.clienteNombre || 'cliente'} con asiento ${entryRef.id}.`,
+        description: `Reverso ${concepto} de ${amount.toFixed(2)} a ${payment.clienteNombre || 'cliente'} con asiento ${entryRef.id}.`,
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });

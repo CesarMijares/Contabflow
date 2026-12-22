@@ -1,7 +1,7 @@
 ﻿'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { AnticipoIRSection } from './_components/anticipo-ir-section';
@@ -187,6 +187,9 @@ export default function TributosSriPage() {
     void loadSavedForm102Status();
   }, [loadSavedForm102Status]);
 
+  // Último valor del casillero 609 que puso el sistema: si el usuario escribió otro, se respeta.
+  const retIvaAuto = useRef(0);
+
   const loadMonthlyIvaData = useCallback(async () => {
     if (!companyId || !user) return;
 
@@ -223,8 +226,12 @@ export default function TributosSriPage() {
       setMonthlyIvaSummary(summary);
       setMonthly104Source(source);
       setMonthly104SourceDetails(result.sourceDetails ?? []);
+      const anterior = retIvaAuto.current;
+      const registradas = ivaSafe(result.retIvaRegistradas);
+      retIvaAuto.current = registradas;
       setIvaForm((current) => ({
         ...current,
+        retIvaRecibidas: current.retIvaRecibidas === anterior ? registradas : current.retIvaRecibidas,
         ventas15: ivaSafe(summary.ventas15),
         ventas0: ivaSafe(summary.ventas0),
         compras15: ivaSafe(summary.compras15),
