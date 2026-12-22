@@ -122,7 +122,7 @@ export async function POST(request: NextRequest) {
       );
     }
     if (entryData?.reference?.module === 'f103-pago') {
-      return NextResponse.json({ error: 'El pago del formulario 103 se anula desde Módulos tributarios.' }, { status: 400 });
+      return NextResponse.json({ error: 'El pago del formulario 103 se anula desde Impuestos → Declaraciones y calendario.' }, { status: 400 });
     }
     if (entryData?.reference?.module === 'nomina' || entryData?.reference?.module === 'nomina-pago') {
       return NextResponse.json(

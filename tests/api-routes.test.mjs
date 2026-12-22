@@ -922,7 +922,7 @@ describe('critical accounting API contracts', () => {
     const scannerClient = readFileSync('src/lib/local-scanner-agent.ts', 'utf8');
     const scannerButton = readFileSync('src/components/documents/local-scanner-button.tsx', 'utf8');
     const scannerDiagnosticPage = readFileSync('src/app/(authed)/scanner-diagnostico/page.tsx', 'utf8');
-    const sidebar = readFileSync('src/components/layout/main-sidebar.tsx', 'utf8');
+    const sidebar = readFileSync('src/lib/navigation.ts', 'utf8');
     const accessControl = readFileSync('src/lib/access-control.ts', 'utf8');
     const globalsCss = readFileSync('src/app/globals.css', 'utf8');
     const scannerContract = readFileSync('docs/local-scanner-agent-contract.md', 'utf8');
@@ -1035,7 +1035,7 @@ describe('critical accounting API contracts', () => {
     assert.match(scannerDiagnosticPage, /CONTABFLOW_ALLOWED_ORIGINS/);
     assert.match(scannerDiagnosticPage, /Copiar origen/);
     assert.match(sidebar, /scanner-diagnostico/);
-    assert.match(sidebar, /Scanner Local/);
+    assert.match(sidebar, /Scanner local/);
     assert.match(accessControl, /\/scanner-diagnostico/);
     assert.match(scannerContract, /GET \/health/);
     assert.match(scannerContract, /POST \/scan/);

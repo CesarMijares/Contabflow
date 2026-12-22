@@ -14,6 +14,7 @@ import { formatPlanDate, getRemainingPlanDays, isPlanExpired } from '@/lib/billi
 import { AuthGuard } from '@/components/auth/auth-guard';
 import { LockScreen } from '@/components/auth/lock-screen';
 import { MainSidebar } from '@/components/layout/main-sidebar';
+import { ScreenSearch } from '@/components/layout/screen-search';
 import { UserNav } from '@/components/layout/user-nav';
 import { InteractiveTour } from '@/components/onboarding/interactive-tour';
 import { HelpCenter } from '@/components/help/help-center';
@@ -258,9 +259,9 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
                 <PanelLeft className="h-5 w-5" />
               </Button>
 
-              <div className="hidden h-5 w-px bg-border md:block" />
+              <ScreenSearch />
 
-              <div className="hidden items-center gap-4 text-sm text-muted-foreground lg:flex">
+              <div className="hidden items-center gap-4 text-sm text-muted-foreground 2xl:flex">
                 {currentDateTime ? (
                   <>
                     <div className="flex items-center gap-2">
@@ -312,19 +313,27 @@ export default function AuthedLayout({ children }: { children: React.ReactNode }
                 ) : null}
               </div>
 
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 rounded-full"
-                data-tour="header-help"
-                onClick={() => setTourOpenSignal((current) => current + 1)}
-              >
-                <HelpCircle className="h-5 w-5" />
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full" data-tour="header-help" aria-label="Ayuda y soporte">
+                    <HelpCircle className="h-5 w-5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem asChild>
+                    <Link href="/ayuda">Centro de ayuda</Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link href="/soporte">Soporte</Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => setTourOpenSignal((current) => current + 1)}>Repetir el recorrido</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
 
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="relative h-8 w-8 rounded-full">
+                  <Button variant="ghost" size="icon" className="relative h-8 w-8 rounded-full" aria-label="Notificaciones">
                     <Bell className="h-5 w-5" />
                     {notificationItems.length > 0 ? (
                       <div className="absolute right-0 top-0 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-xs font-bold text-white">
