@@ -3,6 +3,7 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { moduloDelAsiento } from '@/lib/libro-diario';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 
@@ -42,7 +43,7 @@ export function AsientoDetalle({ asiento }: AsientoDetalleProps) {
 
   const formatCurrency = (value: number) => {
     return value !== 0
-      ? `$${value.toLocaleString('en-US', {
+      ? `$${value.toLocaleString('es-EC', {
           minimumFractionDigits: 2,
           maximumFractionDigits: 2,
         })}`
@@ -69,12 +70,13 @@ export function AsientoDetalle({ asiento }: AsientoDetalleProps) {
 
   return (
     <div className="p-6">
-      <div className="mb-4 flex items-start justify-between">
+      <div className="mb-4 flex items-start justify-between gap-4">
         <div>
-          <h2 className="font-headline text-2xl font-bold tracking-tight">{asiento.id}</h2>
+          <h2 className="font-headline text-xl font-bold tracking-tight">{asiento.description || 'Asiento sin descripción'}</h2>
           <div className="mt-1 text-sm text-muted-foreground">
             <p>Fecha: {formatDate(asiento.date)}</p>
-            {asiento.ref && <p>Referencia: {asiento.ref.module} / {asiento.ref.operationId}</p>}
+            <p>Origen: {moduloDelAsiento(asiento.ref?.module)}</p>
+            <p className="break-all text-xs">Número interno: {asiento.id}</p>
           </div>
         </div>
         <Badge
@@ -91,11 +93,6 @@ export function AsientoDetalle({ asiento }: AsientoDetalleProps) {
       </div>
 
       <div className="space-y-6">
-        <div>
-          <h4 className="mb-1 text-xs font-semibold uppercase text-muted-foreground">Descripción</h4>
-          <p className="text-sm">{asiento.description}</p>
-        </div>
-
         <div>
           <h4 className="mb-2 text-xs font-semibold uppercase text-muted-foreground">Partidas Contables</h4>
           <div className="overflow-x-auto rounded-md border">
