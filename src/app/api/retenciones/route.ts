@@ -21,6 +21,7 @@ import {
   supplierDocumentDigits,
   withholdingTotals,
 } from '@/lib/withholding';
+import { isOpeningDocument } from '@/lib/opening-documents';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 const toCents = (value: unknown) => Math.round((Number(value) || 0) * 100);
@@ -57,7 +58,7 @@ export async function GET(request: NextRequest) {
     const obligaciones = obligacionesSnap.data() ?? {};
     const compras = comprasSnap.docs
       .map((d): Record<string, any> => ({ id: d.id, ...d.data() }))
-      .filter((c) => !clean(c.estado).toLowerCase().includes('anulad') && !c.retencionId)
+      .filter((c) => !isOpeningDocument(c) && !clean(c.estado).toLowerCase().includes('anulad') && !c.retencionId)
       .map((c) => ({
         id: c.id,
         fecha: clean(c.fecha),

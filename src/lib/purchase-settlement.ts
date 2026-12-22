@@ -1,5 +1,6 @@
 import { HttpError } from '@/lib/http-error';
 import { purchaseSettlementTotals } from '@/lib/sri';
+import { OPENING_DOC_BLOCKED, isOpeningDocument } from '@/lib/opening-documents';
 
 /**
  * Liquidación de compra de bienes y prestación de servicios (código 03, esquema 1.1.0).
@@ -45,6 +46,7 @@ export function settlementPaymentCode(formaPago: unknown) {
  */
 export function assertPurchaseSettleable(compra: Record<string, any> | undefined, liquidacionId?: string) {
   if (!compra) throw new HttpError('Compra no encontrada.', 404, 'LC_COMPRA');
+  if (isOpeningDocument(compra)) throw new HttpError(OPENING_DOC_BLOCKED, 400, 'APERTURA_BLOQUEADA');
   if (clean(compra.estado).toLowerCase().includes('anulad')) {
     throw new HttpError('No se puede liquidar una compra anulada.', 400, 'LC_ANULADA');
   }

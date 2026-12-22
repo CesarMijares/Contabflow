@@ -1,6 +1,6 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
-import { findAccount, normalizeText, type AccountData } from '@/lib/sales-accounts';
+import { findAccount, findPayableAccount, normalizeText, type AccountData } from '@/lib/sales-accounts';
 import { purchaseBalanceCents } from '@/lib/withholding';
 import { sendDocumentEmail } from '@/lib/invoice-email';
 
@@ -64,10 +64,7 @@ export async function postWithholdingAccounting(companyId: string, retencionId: 
   if (!previa) return { contabilizada: false, motivo: 'Retención no encontrada.' };
   if (previa.journalEntryId) return { contabilizada: true, journalEntryId: previa.journalEntryId as string };
 
-  const payable = await findAccount(companyId, (a) => {
-    const name = normalizeText(String(a.name || ''));
-    return name.includes('cuentas por pagar') || name.includes('proveedores');
-  });
+  const payable = await findPayableAccount(companyId);
   if (!payable) {
     await retRef.set({ accountingStatus: 'pendiente', accountingError: 'Falta la cuenta Cuentas por pagar.' }, { merge: true });
     return { contabilizada: false, motivo: 'Falta la cuenta Cuentas por pagar.' };

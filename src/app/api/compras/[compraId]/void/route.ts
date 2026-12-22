@@ -8,6 +8,7 @@ import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { requireActiveSession } from '@/lib/session-guard';
 import { kardexConfigRef, applyMovesInTx } from '@/lib/kardex-admin';
 import { r2, type MoveOp } from '@/lib/kardex';
+import { OPENING_DOC_BLOCKED, isOpeningDocument } from '@/lib/opening-documents';
 
 type Params = { params: Promise<{ compraId: string }> };
 
@@ -66,6 +67,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     }
 
     const compra = compraSnap.data() || {};
+    if (isOpeningDocument(compra)) return NextResponse.json({ error: OPENING_DOC_BLOCKED }, { status: 400 });
     if (normalize(String(compra.estado || '')).includes('anulad')) {
       return NextResponse.json({ error: 'La compra ya esta anulada.' }, { status: 400 });
     }

@@ -54,6 +54,8 @@ type Purchase = {
   proveedorNombre?: string;
   proveedorRuc?: string;
   fecha?: string;
+  fechaVencimiento?: string | null;
+  esApertura?: boolean;
   numeroDocumento?: string | null;
   formaPago?: string | null;
   estado?: string;
@@ -521,8 +523,14 @@ export default function CuentasPorPagarPage() {
                               </Link>
                             )}
                           </TableCell>
-                          <TableCell>{purchase.numeroDocumento || 'Sin número'}</TableCell>
-                          <TableCell>{purchase.fecha || 'Sin fecha'}</TableCell>
+                          <TableCell>
+                            {purchase.numeroDocumento || 'Sin número'}
+                            {purchase.esApertura && <span className="ml-2 rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800">Apertura</span>}
+                          </TableCell>
+                          <TableCell>
+                            {purchase.fecha || 'Sin fecha'}
+                            {purchase.fechaVencimiento && <p className="text-xs text-muted-foreground">Vence {purchase.fechaVencimiento}</p>}
+                          </TableCell>
                           <TableCell className="text-right">{formatCurrency(purchase.total)}</TableCell>
                           <TableCell className="text-right">{formatCurrency(purchase.pagosTotal)}</TableCell>
                           <TableCell className="text-right font-semibold text-red-600">
@@ -530,12 +538,14 @@ export default function CuentasPorPagarPage() {
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex justify-end gap-2">
-                              <Button asChild variant="outline" size="sm" className="rounded-[3px]">
-                                <Link href={`/compras/${purchase.id}`}>
-                                  <ExternalLink className="mr-2 h-4 w-4" />
-                                  Ficha
-                                </Link>
-                              </Button>
+                              {!purchase.esApertura && (
+                                <Button asChild variant="outline" size="sm" className="rounded-[3px]">
+                                  <Link href={`/compras/${purchase.id}`}>
+                                    <ExternalLink className="mr-2 h-4 w-4" />
+                                    Ficha
+                                  </Link>
+                                </Button>
+                              )}
                               <Button
                                 type="button"
                                 size="sm"

@@ -89,6 +89,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       'Llena el debe o el haber con los saldos al cierre del periodo anterior.',
       'Súbela: ContabFlow muestra el asiento de apertura antes de guardarlo.',
       'Si no cuadra, la diferencia aparece y no se registra hasta corregirla.',
+      'Después, en «Documentos pendientes de apertura», detalla las facturas por cobrar y por pagar para poder cobrarlas y pagarlas.',
     ],
     ruta: '/saldos-iniciales',
     rutaNombre: 'Saldos iniciales',

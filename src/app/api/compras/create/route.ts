@@ -8,6 +8,7 @@ import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { requireActiveSession } from '@/lib/session-guard';
 import { findKardexAccounts, kardexConfigRef, writeMovementsInTx } from '@/lib/kardex-admin';
 import { planMoves, r2 } from '@/lib/kardex';
+import { findPayableAccount } from '@/lib/sales-accounts';
 
 type AccountData = {
   id: string;
@@ -230,14 +231,7 @@ export async function POST(request: NextRequest) {
       },
       'ASSET'
     );
-    const accountsPayable = await findAccount(
-      companyId,
-      (account) => {
-        const name = normalize(String(account.name || ''));
-        return name.includes('cuentas por pagar') || name.includes('proveedores');
-      },
-      'LIABILITY'
-    );
+    const accountsPayable = await findPayableAccount(companyId);
     const cashAccount = await findAccount(
       companyId,
       (account) => {

@@ -51,6 +51,8 @@ type Invoice = {
   clienteNombre?: string;
   clienteIdentificacion?: string;
   fechaEmision?: string;
+  fechaVencimiento?: string | null;
+  esApertura?: boolean;
   numero?: string | null;
   estado?: string;
   estadoPago?: string;
@@ -391,8 +393,14 @@ export default function CuentasPorCobrarPage() {
                             <p className="font-medium">{invoice.clienteNombre || 'Cliente sin nombre'}</p>
                             <p className="text-xs text-muted-foreground">{invoice.clienteIdentificacion || 'Sin identificacion'}</p>
                           </TableCell>
-                          <TableCell>{invoice.numero || 'Sin numero'}</TableCell>
-                          <TableCell>{invoice.fechaEmision || 'Sin fecha'}</TableCell>
+                          <TableCell>
+                            {invoice.numero || 'Sin numero'}
+                            {invoice.esApertura && <span className="ml-2 rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800">Apertura</span>}
+                          </TableCell>
+                          <TableCell>
+                            {invoice.fechaEmision || 'Sin fecha'}
+                            {invoice.fechaVencimiento && <p className="text-xs text-muted-foreground">Vence {invoice.fechaVencimiento}</p>}
+                          </TableCell>
                           <TableCell className="text-right">{formatCurrency(invoice.total)}</TableCell>
                           <TableCell className="text-right">{formatCurrency(invoice.cobrosTotal)}</TableCell>
                           <TableCell className="text-right font-semibold text-green-700">
@@ -400,12 +408,14 @@ export default function CuentasPorCobrarPage() {
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex justify-end gap-2">
-                              <Button asChild variant="outline" size="sm" className="rounded-[3px]">
-                                <Link href={`/facturacion/${invoice.id}`}>
-                                  <ExternalLink className="mr-2 h-4 w-4" />
-                                  Factura
-                                </Link>
-                              </Button>
+                              {!invoice.esApertura && (
+                                <Button asChild variant="outline" size="sm" className="rounded-[3px]">
+                                  <Link href={`/facturacion/${invoice.id}`}>
+                                    <ExternalLink className="mr-2 h-4 w-4" />
+                                    Factura
+                                  </Link>
+                                </Button>
+                              )}
                               <Button
                                 type="button"
                                 size="sm"

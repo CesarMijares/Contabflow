@@ -2,7 +2,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { HttpError } from '@/lib/http-error';
 import { invoiceBalanceCents, invoiceHasReceivable } from '@/lib/invoice-status';
-import { findAccount, normalizeText } from '@/lib/sales-accounts';
+import { findAccount, findSalesAccounts, normalizeText } from '@/lib/sales-accounts';
 
 /**
  * Registra un cobro de una factura: asiento Caja/Bancos contra Cuentas por cobrar,
@@ -35,14 +35,8 @@ export async function registerInvoiceCollection(input: CollectionInput) {
   }
 
   const [receivable, cash, bank] = await Promise.all([
-    findAccount(
-      companyId,
-      (a) => {
-        const name = normalizeText(String(a.name || ''));
-        return name.includes('cuentas por cobrar') || name.includes('clientes');
-      },
-      'ASSET'
-    ),
+    // La misma cuenta que usa la factura y el saldo de apertura.
+    findSalesAccounts(companyId).then((x) => x.receivable),
     findAccount(
       companyId,
       (a) => {

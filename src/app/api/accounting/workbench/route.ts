@@ -3,6 +3,7 @@ import { parsePageParams } from '@/lib/paged-list';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { isOpeningDocument } from '@/lib/opening-documents';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -126,7 +127,7 @@ export async function GET(request: NextRequest) {
       entries: entriesSnap.docs.map(serializeEntry),
       accounts: accountsSnap.docs.map(serializeAccount),
       closedPeriods: closedPeriodsSnap.docs.map((docSnap) => ({ id: docSnap.id })),
-      invoices: invoicesSnap.docs.map(serializeInvoice),
+      invoices: invoicesSnap.docs.filter((d) => !isOpeningDocument(d.data())).map(serializeInvoice),
       creditNotes: creditNotesSnap.docs.map(serializeCreditNote),
     });
   } catch (error: any) {

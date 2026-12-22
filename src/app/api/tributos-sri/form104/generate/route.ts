@@ -16,6 +16,7 @@ import {
   type AccountingLineInput,
 } from '@/lib/accounting-admin';
 import { recordUsage } from '@/lib/usage-admin';
+import { isOpeningDocument } from '@/lib/opening-documents';
 
 type AccountData = {
   id: string;
@@ -125,6 +126,8 @@ const isDateInPeriod = (value: any, year: number, monthNumber: number) => {
 };
 
 const isCancelledDocument = (data: any) => {
+  // Documentos de apertura (H-08): ya se declararon en el sistema anterior.
+  if (isOpeningDocument(data)) return true;
   if (data.excludeFrom104 === true || data.usedForTax === false) return true;
 
   const status = normalize(

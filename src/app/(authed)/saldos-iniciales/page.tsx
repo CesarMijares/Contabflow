@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Download, Upload } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
@@ -30,6 +30,7 @@ import {
   type OpeningAccount,
   type OpeningRowInput,
 } from '@/lib/opening-balances';
+import { DocumentosApertura } from './_components/documentos-apertura';
 
 /** Saldos iniciales desde Excel → asiento de apertura (prototipo 41 aprobado). */
 
@@ -55,6 +56,7 @@ export default function SaldosInicialesPage() {
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [done, setDone] = useState<{ entryId: string; lineCount: number } | null>(null);
 
+  const getToken = useCallback(async () => (user ? user.getIdToken() : ''), [user]);
   const authHeaders = async () => ({ Authorization: `Bearer ${await user!.getIdToken()}` });
 
   useEffect(() => {
@@ -382,6 +384,10 @@ export default function SaldosInicialesPage() {
               </div>
             </CardContent>
           </Card>
+
+          {companyId && existing ? (
+            <DocumentosApertura companyId={companyId} year={year} getToken={getToken} version={`${existing.date}-${existing.lineCount}-${done?.entryId ?? ''}`} />
+          ) : null}
         </div>
       </main>
 

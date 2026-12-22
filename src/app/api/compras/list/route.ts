@@ -3,6 +3,7 @@ import { pageByDate, parsePageParams } from '@/lib/paged-list';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { isOpeningDocument } from '@/lib/opening-documents';
 
 const readString = (value: unknown) => String(value ?? '').trim();
 
@@ -39,7 +40,8 @@ export async function GET(request: NextRequest) {
     const page = numero
       ? { docs: (await comprasRef.where('numeroDocumento', '==', numero).get()).docs, nextCursor: null }
       : await pageByDate(comprasRef, 'fecha', params);
-    const comprasSnap = { docs: page.docs };
+    // Las de apertura se ven en Cuentas por pagar, no entre las compras registradas aquí.
+    const comprasSnap = { docs: page.docs.filter((d) => !isOpeningDocument(d.data())) };
     const [proveedoresSnap, productosSnap, cuentasSnap] = soloLista
       ? [{ docs: [] }, { docs: [] }, { docs: [] }]
       : await Promise.all([

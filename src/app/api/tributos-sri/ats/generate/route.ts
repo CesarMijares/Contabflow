@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { invoiceHasTaxEffect } from '@/lib/invoice-status';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { isOpeningDocument } from '@/lib/opening-documents';
 
 type AtsTransaction = {
   id: string;
@@ -45,6 +46,8 @@ const isDateInPeriod = (value: any, year: number, monthNumber: number) => {
 };
 
 const isCancelledDocument = (data: any) => {
+  // Documentos de apertura (H-08): ya se declararon en el sistema anterior.
+  if (isOpeningDocument(data)) return true;
   const status = normalize(
     [data.estado, data.estadoPago, data.estadoSRI, data.status, data.accountingStatus]
       .filter(Boolean)
