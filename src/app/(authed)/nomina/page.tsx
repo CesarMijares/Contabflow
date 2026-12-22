@@ -58,6 +58,7 @@ type Payload = {
   roles: { id: string; status: string }[];
   pendientes: { id: string; nombre: string; decimoTercero: number; decimoCuarto: number }[];
   cuentasPago: Cuenta[];
+  sugeridas?: Record<string, string>;
 };
 type Center = { id: string; code: string; name: string; active: boolean };
 
@@ -454,7 +455,7 @@ export default function NominaPage() {
                           {hecho ? (
                             <Badge className="bg-green-100 text-green-800 hover:bg-green-100">Pagado</Badge>
                           ) : (
-                            <Button size="sm" disabled={ocupado} onClick={() => setPago({ concepto: c, fecha: hoy(), cuentaId: data.cuentasPago.find((x) => /banco/i.test(x.name))?.id ?? data.cuentasPago[0]?.id ?? '' })}>
+                            <Button size="sm" disabled={ocupado} onClick={() => setPago({ concepto: c, fecha: hoy(), cuentaId: data.sugeridas?.[c === 'iess' ? 'iess' : 'nomina'] || data.cuentasPago[0]?.id || '' })}>
                               Registrar pago
                             </Button>
                           )}
@@ -639,7 +640,7 @@ export default function NominaPage() {
                           setPago({
                             concepto: c,
                             fecha: hoy(),
-                            cuentaId: data.cuentasPago.find((x) => /banco/i.test(x.name))?.id ?? data.cuentasPago[0]?.id ?? '',
+                            cuentaId: data.sugeridas?.nomina || data.cuentasPago[0]?.id || '',
                             empleadoIds: data.pendientes.filter((p) => p[c] > 0).map((p) => p.id),
                           })
                         }

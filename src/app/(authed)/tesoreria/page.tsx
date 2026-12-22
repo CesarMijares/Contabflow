@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import {
@@ -33,7 +34,7 @@ type CuentaTesoreria = {
 };
 
 const formatCurrency = (value: number) =>
-  `$${value.toLocaleString('en-US', {
+  `$${value.toLocaleString('es-EC', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
@@ -54,10 +55,12 @@ export default function TesoreriaPage() {
   const { user, userProfile } = useAuth();
   const [treasuryData, setTreasuryData] = useState<{
     saldoBancos: number;
+    bancos: { id: string; etiqueta: string; saldo: number }[];
     cuentasPorCobrar: CuentaTesoreria[];
     cuentasPorPagar: CuentaTesoreria[];
   }>({
     saldoBancos: 0,
+    bancos: [],
     cuentasPorCobrar: [],
     cuentasPorPagar: [],
   });
@@ -65,7 +68,7 @@ export default function TesoreriaPage() {
 
   const loadTreasury = useCallback(async () => {
     if (!user || !userProfile?.activeCompanyId) {
-      setTreasuryData({ saldoBancos: 0, cuentasPorCobrar: [], cuentasPorPagar: [] });
+      setTreasuryData({ saldoBancos: 0, bancos: [], cuentasPorCobrar: [], cuentasPorPagar: [] });
       setIsLoading(false);
       return;
     }
@@ -83,6 +86,7 @@ export default function TesoreriaPage() {
       }
       setTreasuryData({
         saldoBancos: Number(result?.saldoBancos ?? 0),
+        bancos: result?.bancos ?? [],
         cuentasPorCobrar: (result?.cuentasPorCobrar ?? []) as CuentaTesoreria[],
         cuentasPorPagar: (result?.cuentasPorPagar ?? []) as CuentaTesoreria[],
       });
@@ -130,6 +134,19 @@ export default function TesoreriaPage() {
                   {isLoading ? <Skeleton className="h-9 w-28" /> : formatCurrency(treasuryData.saldoBancos)}
                 </CardTitle>
               </CardHeader>
+              <CardContent className="space-y-1 text-sm">
+                {treasuryData.bancos.length > 1
+                  ? treasuryData.bancos.map((banco) => (
+                      <div key={banco.id} className="flex justify-between gap-3">
+                        <span className="min-w-0 break-words text-muted-foreground">{banco.etiqueta}</span>
+                        <span className="tabular-nums">{formatCurrency(banco.saldo)}</span>
+                      </div>
+                    ))
+                  : null}
+                <Link href="/cuentas-bancarias" className="inline-block text-blue-700 underline">
+                  Administrar cuentas
+                </Link>
+              </CardContent>
             </Card>
             <Card>
               <CardHeader className="pb-2">

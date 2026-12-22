@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
+import { cuentasRef } from '@/lib/money-accounts-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireActiveSession } from '@/lib/session-guard';
@@ -84,12 +85,14 @@ export async function GET(request: NextRequest) {
     if (!companyId) return NextResponse.json({ error: 'Empresa obligatoria.' }, { status: 400 });
     await authorize(request, companyId, 'consultar la conciliación bancaria');
     const accountsSnap = await adminDb.collection('companies').doc(companyId).collection('chart_of_accounts').get();
+    // O-26: los bancos registrados van primero, se llamen como se llamen.
+    const bancos = new Set((await cuentasRef(companyId).get()).docs.map((d) => d.data()).filter((c) => c.tipo === 'banco' && c.activa).map((c) => String(c.accountId)));
     const accounts = accountsSnap.docs
       .map((d) => ({ id: d.id, code: clean(d.data().code), name: clean(d.data().name), type: clean(d.data().type), acceptsEntries: d.data().acceptsEntries, isActive: d.data().isActive }))
       .filter((a) => a.acceptsEntries !== false && a.isActive !== false);
     const bankAccounts = accounts
       .filter((a) => a.type === 'ASSET')
-      .map((a) => ({ id: a.id, code: a.code, name: a.name, likelyBank: /banco|bank|cta\.? ?cte|cuenta corriente|ahorro/i.test(a.name) }));
+      .map((a) => ({ id: a.id, code: a.code, name: a.name, likelyBank: bancos.has(a.id) || /banco|bank|cta\.? ?cte|cuenta corriente|ahorro/i.test(a.name) }));
 
     const accountId = clean(request.nextUrl.searchParams.get('accountId'));
     const month = parseMonth(request.nextUrl.searchParams.get('month'));

@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { invoiceHasTaxEffect } from '@/lib/invoice-status';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { taxPaymentAccount } from '@/lib/money-accounts-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import {
   calcularFormulario104,
@@ -563,9 +564,8 @@ async function createForm104Drafts(params: {
   const creditoIvaAccount =
     findAccount(accounts, { include: ['credito', 'tributario', 'iva'], types: ['ASSET'] }) ??
     ivaComprasAccount;
-  const bancosAccount =
-    findAccount(accounts, { include: ['banco'], types: ['ASSET'] }) ??
-    findAccount(accounts, { include: ['caja'], types: ['ASSET'] });
+  // O-26: la cuenta asignada a «Impuestos del SRI».
+  const bancosAccount = await taxPaymentAccount(params.companyId);
 
   if (!ivaVentasAccount || !ivaComprasAccount) {
     const missing = [

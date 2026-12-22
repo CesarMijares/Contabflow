@@ -52,6 +52,7 @@ type CompraHistorica = {
   accountingStatus?: string | null;
   journalEntryId?: string | null;
   formaPago?: string | null;
+  paymentDetails?: { cuentaId?: string; bankName?: string; reference?: string } | null;
   items?: Array<{
     productoId?: string;
     codigo?: string;
@@ -144,12 +145,13 @@ const getPurchaseAccountingRows = (
     findAccount(cuentas, ['compras'], 'EXPENSE');
   const ivaAccount = findAccount(cuentas, ['iva', 'compras'], 'ASSET');
   const creditAccount =
-    formaPago === 'credito'
+    cuentas.find((c) => c.id === compra.paymentDetails?.cuentaId) ??
+    (formaPago === 'credito'
       ? findAccount(cuentas, ['cuentas', 'pagar'], 'LIABILITY') ??
         findAccount(cuentas, ['proveedor'], 'LIABILITY')
       : formaPago === 'efectivo'
         ? findAccount(cuentas, ['caja'], 'ASSET')
-        : findAccount(cuentas, ['banco'], 'ASSET');
+        : findAccount(cuentas, ['banco'], 'ASSET'));
 
   return [
     {

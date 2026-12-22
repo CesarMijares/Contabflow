@@ -1,5 +1,6 @@
 'use client';
 
+import { SIN_CUENTAS, type CuentasDinero } from '@/components/money/money-account-field';
 import { CATEGORIES, categoryOfAccount, isFixedAssetAccount } from '@/lib/fixed-assets';
 import { useCostCenter } from '@/components/cost-center-select';
 import { LoadMore } from '@/components/period-list';
@@ -118,6 +119,7 @@ type CompraHistorica = {
   accountingStatus?: string | null;
   journalEntryId?: string | null;
   formaPago?: string | null;
+  paymentDetails?: { cuentaId?: string; bankName?: string; reference?: string } | null;
   items?: Array<{
     productoId?: string;
     codigo?: string;
@@ -263,7 +265,8 @@ export default function ComprasPage() {
   const [fechaCompra, setFechaCompra] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [numeroDocumento, setNumeroDocumento] = useState('');
   const [formaPago, setFormaPago] = useState<PaymentMethod>('efectivo');
-  const [bancoPago, setBancoPago] = useState('');
+  const [cuentasDinero, setCuentasDinero] = useState<CuentasDinero>(SIN_CUENTAS);
+  const [cuentaPago, setCuentaPago] = useState('');
   const [referenciaPago, setReferenciaPago] = useState('');
   const [lineas, setLineas] = useState<CompraLinea[]>([]);
   const [facturaImageFile, setFacturaImageFile] = useState<File | null>(null);
@@ -334,6 +337,7 @@ export default function ComprasPage() {
       setProveedores(result.proveedores ?? []);
       setProductos((result.productos ?? []) as Producto[]);
       setCuentas(result.cuentas ?? []);
+      setCuentasDinero(result.cuentasDinero ?? SIN_CUENTAS);
       setComprasHistoricas(result.compras ?? []);
     } catch (error) {
       console.error('Error cargando compras:', error);
@@ -782,11 +786,11 @@ export default function ComprasPage() {
       return;
     }
 
-    if (formaPago === 'transferencia' && (!bancoPago.trim() || !referenciaPago.trim())) {
+    if (formaPago === 'transferencia' && !referenciaPago.trim()) {
       toast({
         variant: 'destructive',
         title: 'Datos bancarios incompletos',
-        description: 'Selecciona el banco y registra la referencia de la transferencia.',
+        description: 'Escribe el número de referencia de la transferencia.',
       });
       return;
     }
@@ -845,7 +849,7 @@ export default function ComprasPage() {
           numeroDocumento,
           formaPago,
           paymentDetails: {
-            bankName: formaPago === 'transferencia' ? bancoPago.trim() : '',
+            cuentaId: cuentaPago,
             reference: formaPago === 'transferencia' ? referenciaPago.trim() : '',
           },
           facturaImagen: facturaImageData,
@@ -888,7 +892,7 @@ export default function ComprasPage() {
       costCenter.reset();
       setNumeroDocumento('');
       setFormaPago('efectivo');
-      setBancoPago('');
+      setCuentaPago('');
       setReferenciaPago('');
       handleFacturaImageChange(null);
       await cargar();
@@ -1271,7 +1275,8 @@ export default function ComprasPage() {
           <div className="space-y-6">
             <PurchaseCartCard
               formaPago={formaPago}
-              bancoPago={bancoPago}
+              cuentasDinero={cuentasDinero}
+              cuentaPago={cuentaPago}
               referenciaPago={referenciaPago}
               lineas={lineas}
               subtotal={subtotal}
@@ -1282,8 +1287,11 @@ export default function ComprasPage() {
               saving={saving}
               ocrLoading={ocrLoading}
               hasProviderSelected={Boolean(proveedorSeleccionado)}
-              setFormaPago={setFormaPago}
-              setBancoPago={setBancoPago}
+              setFormaPago={(value) => {
+                setCuentaPago('');
+                setFormaPago(value);
+              }}
+              setCuentaPago={setCuentaPago}
               setReferenciaPago={setReferenciaPago}
               removeLine={removeLine}
               updateLine={updateLine}

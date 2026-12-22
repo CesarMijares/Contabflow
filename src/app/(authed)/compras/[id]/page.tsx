@@ -84,6 +84,7 @@ type Compra = {
   canceledAt?: unknown;
   canceledBy?: string | null;
   formaPago?: string | null;
+  paymentDetails?: { cuentaId?: string; bankName?: string; reference?: string } | null;
   items?: Array<{
     productoId?: string;
     codigo?: string;
@@ -206,7 +207,8 @@ const getPurchaseAccountingRows = (
     'ASSET'
   );
   const creditAccount =
-    formaPago === 'credito' ? payableAccount : formaPago === 'efectivo' ? cashAccount : bankAccount;
+    cuentas.find((c) => c.id === compra.paymentDetails?.cuentaId) ??
+    (formaPago === 'credito' ? payableAccount : formaPago === 'efectivo' ? cashAccount : bankAccount);
 
   return [
     { account: inventoryAccount, label: 'Inventario / mercaderia', debe: numberValue(compra.subtotal), haber: 0 },

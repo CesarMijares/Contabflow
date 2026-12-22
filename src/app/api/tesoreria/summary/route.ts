@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getByIds, whereIn } from '@/lib/firestore-batches';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
+import { loadMoneyAccounts } from '@/lib/money-accounts-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 
@@ -57,9 +58,13 @@ export async function GET(request: NextRequest) {
     });
     const accountMap = new Map(accounts.map((account) => [account.code, account]));
 
+    // O-26: bancos registrados y los que se reconocen por su nombre.
+    const { opciones } = await loadMoneyAccounts(companyId);
+    const bancos = new Map(opciones.filter((o) => o.tipo === 'banco').map((o) => [o.id, { ...o, saldo: 0 }]));
+    const bancoPorCodigo = new Map([...bancos.values()].map((b) => [b.code || b.id, b]));
     const bankCodes = new Set(
       accounts
-        .filter((account) => account.type === 'ASSET' && account.name.toLowerCase().includes('banco'))
+        .filter((account) => bancos.has(account.id))
         .map((account) => account.code)
     );
     const receivableCodes = new Set(
@@ -90,6 +95,7 @@ export async function GET(request: NextRequest) {
           {
             id: docSnap.id,
             date: clean(data.date),
+            draft: clean(data.status) === 'DRAFT',
             description: clean(data.description),
           },
         ];
@@ -111,8 +117,11 @@ export async function GET(request: NextRequest) {
       const debe = numberValue(line.debe);
       const haber = numberValue(line.haber);
 
-      if (bankCodes.has(accountCode) || normalizedName.includes('banco')) {
+      // Un borrador todavía no mueve el banco.
+      if (bankCodes.has(accountCode) && !entry?.draft) {
         saldoBancos += debe - haber;
+        const banco = bancoPorCodigo.get(accountCode);
+        if (banco) banco.saldo += debe - haber;
       }
 
       if (receivableCodes.has(accountCode) || normalizedName.includes('cobrar')) {
@@ -148,6 +157,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       saldoBancos,
+      bancos: [...bancos.values()].map((b) => ({ id: b.id, etiqueta: b.etiqueta, saldo: Math.round(b.saldo * 100) / 100 })),
       cuentasPorCobrar,
       cuentasPorPagar,
     });

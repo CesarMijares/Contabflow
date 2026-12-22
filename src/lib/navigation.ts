@@ -54,6 +54,7 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'bancos',
     label: 'Bancos',
     items: [
+      { href: '/cuentas-bancarias', label: 'Cuentas bancarias', busca: 'banco cooperativa caja chica tarjeta de crédito número de cuenta uso' },
       { href: '/tesoreria', label: 'Tesorería', busca: 'caja banco dinero' },
       { href: '/conciliacion', label: 'Conciliación bancaria', busca: 'estado de cuenta' },
     ],

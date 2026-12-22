@@ -5,7 +5,7 @@ import { validateFiscalRules, writePostedEntry } from '@/lib/accounting-admin';
 import { applyCostCentersAdmin } from '@/lib/cost-centers-admin';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { authorizePayroll, httpError, parsePeriod, payrollFailure } from '@/lib/payroll-http';
-import { buildRol, ensurePayrollAccounts, paymentAccounts, pendingBenefits, periodLabel } from '@/lib/payroll-admin';
+import { buildRol, ensurePayrollAccounts, paymentAccountsWithDefaults, pendingBenefits, periodLabel } from '@/lib/payroll-admin';
 import { PAYROLL_MODULE, buildPayrollEntry, lastDayOf, patronalTotal, sanitizeNovedades, validatePayroll } from '@/lib/payroll';
 import { recordUsage } from '@/lib/usage-admin';
 
@@ -32,9 +32,9 @@ export async function GET(request: NextRequest) {
     if (!companyId || !periodo) return NextResponse.json({ error: 'Empresa y periodo (AAAA-MM) obligatorios.' }, { status: 400 });
     await authorizePayroll(request, companyId, 'ver la nómina');
     const rol = await buildRol(companyId, periodo.year, periodo.month);
-    const [pendientes, cuentasPago, companySnap] = await Promise.all([
+    const [pendientes, pago, companySnap] = await Promise.all([
       pendingBenefits(companyId, rol.roles),
-      paymentAccounts(companyId),
+      paymentAccountsWithDefaults(companyId),
       adminDb.collection('companies').doc(companyId).get(),
     ]);
     const empresa = companySnap.data() ?? {};
@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
       pendientes: [...pendientes.entries()]
         .map(([id, v]) => ({ id, ...v }))
         .filter((p) => p.decimoTercero > 0.004 || p.decimoCuarto > 0.004),
-      cuentasPago,
+      ...pago,
     });
   } catch (error: any) {
     return payrollFailure(error, 'No se pudo cargar la nómina.');

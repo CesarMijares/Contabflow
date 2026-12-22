@@ -2,7 +2,8 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { HttpError } from '@/lib/http-error';
 import { invoiceBalanceCents, invoiceHasReceivable } from '@/lib/invoice-status';
-import { findAccount, findSalesAccounts, normalizeText } from '@/lib/sales-accounts';
+import { moneyAccountFor } from '@/lib/money-accounts-admin';
+import { findSalesAccounts, normalizeText } from '@/lib/sales-accounts';
 
 /**
  * Registra un cobro de una factura: asiento Caja/Bancos contra Cuentas por cobrar,
@@ -18,8 +19,10 @@ export type CollectionInput = {
   facturaId: string;
   amount: number;
   date: string;
-  /** 'efectivo' va a Caja; cualquier otro medio va a Bancos. */
+  /** 'efectivo' va a la caja; cualquier otro medio, a un banco. */
   method: string;
+  /** Cuenta contable donde entra el dinero; vacía = la asignada al uso. */
+  cuentaId?: string;
   reference?: string;
   uid: string;
   userEmail?: string;
@@ -34,23 +37,13 @@ export async function registerInvoiceCollection(input: CollectionInput) {
     throw new HttpError('companyId, facturaId, fecha y monto son obligatorios.', 400);
   }
 
-  const [receivable, cash, bank] = await Promise.all([
+  const [receivable, collectionAccount] = await Promise.all([
     // La misma cuenta que usa la factura y el saldo de apertura.
     findSalesAccounts(companyId).then((x) => x.receivable),
-    findAccount(
-      companyId,
-      (a) => {
-        const name = normalizeText(String(a.name || ''));
-        return name.includes('caja') || name.includes('efectivo');
-      },
-      'ASSET'
-    ),
-    findAccount(companyId, (a) => normalizeText(String(a.name || '')).includes('banco'), 'ASSET'),
+    // O-26: la elegida al cobrar o la asignada al uso.
+    moneyAccountFor(companyId, input.origen === 'contado' ? 'ventas' : 'cobros', method === 'efectivo' ? 'efectivo' : 'transferencia', input.cuentaId),
   ]);
-  const collectionAccount = method === 'efectivo' ? cash : bank;
-  if (!receivable || !collectionAccount) {
-    throw new HttpError('Faltan cuentas contables para Cuentas por Cobrar o la forma de cobro.', 400);
-  }
+  if (!receivable) throw new HttpError('Falta la cuenta contable de Cuentas por Cobrar.', 400);
 
   const companyRef = adminDb.collection('companies').doc(companyId);
   const invoiceRef = companyRef.collection('facturas').doc(facturaId);
@@ -109,6 +102,8 @@ export async function registerInvoiceCollection(input: CollectionInput) {
       amount,
       date,
       method,
+      cuentaId: collectionAccount.id,
+      cuentaNombre: collectionAccount.name,
       reference: input.reference || null,
       origen: input.origen ?? 'manual',
       journalEntryId: entryRef.id,

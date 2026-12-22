@@ -17,6 +17,8 @@ import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { MoneyAccountField, SIN_CUENTAS, type CuentasDinero } from '@/components/money/money-account-field';
+import { cuentaSugerida } from '@/lib/money-accounts';
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
@@ -139,6 +141,8 @@ export default function CuentasPorCobrarPage() {
   const [saving, setSaving] = useState(false);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [cuentasDinero, setCuentasDinero] = useState<CuentasDinero>(SIN_CUENTAS);
+  const [cuentaCobro, setCuentaCobro] = useState('');
   const [search, setSearch] = useState('');
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [withholdingInvoice, setWithholdingInvoice] = useState<Invoice | null>(null);
@@ -188,6 +192,7 @@ export default function CuentasPorCobrarPage() {
 
       setInvoices((result?.invoices ?? []) as Invoice[]);
       setAccounts((result?.accounts ?? []) as Account[]);
+      setCuentasDinero(result?.cuentasDinero ?? SIN_CUENTAS);
     } finally {
       setLoading(false);
     }
@@ -271,6 +276,7 @@ export default function CuentasPorCobrarPage() {
           date: collectionForm.date,
           method: collectionForm.method,
           reference: collectionForm.reference,
+          cuentaId: cuentaCobro,
         }),
       });
 
@@ -297,21 +303,8 @@ export default function CuentasPorCobrarPage() {
       },
       'ASSET'
     );
-    const cashAccount = pickAccount(
-      accounts,
-      (account) => {
-        const name = normalize(account.name);
-        return name.includes('caja') || name.includes('efectivo');
-      },
-      'ASSET'
-    );
-    const bankAccount = pickAccount(
-      accounts,
-      (account) => normalize(account.name).includes('banco'),
-      'ASSET'
-    );
-    return Boolean(accountsReceivable && (collectionForm.method === 'efectivo' ? cashAccount : bankAccount));
-  }, [accounts, collectionForm.method]);
+    return Boolean(accountsReceivable && cuentaSugerida(cuentasDinero.opciones, cuentasDinero.usos, 'cobros', collectionForm.method));
+  }, [accounts, cuentasDinero, collectionForm.method]);
 
   return (
     <div className="flex h-full flex-col bg-background">
@@ -538,12 +531,13 @@ export default function CuentasPorCobrarPage() {
                   <Label>Forma de cobro</Label>
                   <Select
                     value={collectionForm.method}
-                    onValueChange={(value) =>
+                    onValueChange={(value) => {
+                      setCuentaCobro('');
                       setCollectionForm((current) => ({
                         ...current,
                         method: value as CollectionForm['method'],
-                      }))
-                    }
+                      }));
+                    }}
                   >
                     <SelectTrigger>
                       <SelectValue />
@@ -554,6 +548,14 @@ export default function CuentasPorCobrarPage() {
                     </SelectContent>
                   </Select>
                 </div>
+                <MoneyAccountField
+                  label="Entra a"
+                  datos={cuentasDinero}
+                  uso="cobros"
+                  metodo={collectionForm.method}
+                  value={cuentaCobro}
+                  onChange={setCuentaCobro}
+                />
                 <div className="space-y-2">
                   <Label>Referencia</Label>
                   <Input

@@ -19,6 +19,8 @@ import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { MoneyAccountField, SIN_CUENTAS, type CuentasDinero } from '@/components/money/money-account-field';
+import { cuentaSugerida } from '@/lib/money-accounts';
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
@@ -88,6 +90,8 @@ type PaymentLine = {
   amount: string;
   method: PaymentMethod;
   reference: string;
+  /** Cuenta de donde sale; vacía = la sugerida. */
+  cuentaId: string;
 };
 
 const paymentMethodOptions: Array<{ value: PaymentMethod; label: string; accountKind: 'cash' | 'bank' }> = [
@@ -133,6 +137,7 @@ const createPaymentLine = (amount = ''): PaymentLine => ({
   amount,
   method: 'transferencia',
   reference: '',
+  cuentaId: '',
 });
 
 const paymentLinesTotal = (payments: Array<{ amount: string | number }>) =>
@@ -165,6 +170,7 @@ export default function CuentasPorPagarPage() {
   const [saving, setSaving] = useState(false);
   const [reconciling, setReconciling] = useState(false);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
+  const [cuentasDinero, setCuentasDinero] = useState<CuentasDinero>(SIN_CUENTAS);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [search, setSearch] = useState('');
   const [selectedPurchase, setSelectedPurchase] = useState<Purchase | null>(null);
@@ -212,6 +218,7 @@ export default function CuentasPorPagarPage() {
 
       setPurchases((result?.purchases ?? []) as Purchase[]);
       setAccounts((result?.accounts ?? []) as Account[]);
+      setCuentasDinero(result?.cuentasDinero ?? SIN_CUENTAS);
     } finally {
       setLoading(false);
     }
@@ -337,6 +344,7 @@ export default function CuentasPorPagarPage() {
         method: payment.method,
         amount: numberValue(payment.amount),
         reference: payment.reference.trim(),
+        cuentaId: payment.cuentaId,
       }))
       .filter((payment) => payment.amount > 0);
     const amount = paymentLinesTotal(payments);
@@ -398,23 +406,11 @@ export default function CuentasPorPagarPage() {
       },
       'LIABILITY'
     );
-    const cashAccount = pickAccount(
-      accounts,
-      (account) => {
-        const name = normalize(account.name);
-        return name.includes('caja') || name.includes('efectivo');
-      },
-      'ASSET'
+    return Boolean(
+      accountsPayable &&
+        paymentForm.payments.every((payment) => cuentaSugerida(cuentasDinero.opciones, cuentasDinero.usos, 'proveedores', payment.method))
     );
-    const bankAccount = pickAccount(
-      accounts,
-      (account) => normalize(account.name).includes('banco'),
-      'ASSET'
-    );
-    const needsCash = paymentForm.payments.some((payment) => payment.method === 'efectivo');
-    const needsBank = paymentForm.payments.some((payment) => payment.method !== 'efectivo');
-    return Boolean(accountsPayable && (!needsCash || cashAccount) && (!needsBank || bankAccount));
-  }, [accounts, paymentForm.payments]);
+  }, [accounts, cuentasDinero, paymentForm.payments]);
 
   return (
     <div className="flex h-full flex-col bg-background">
@@ -656,7 +652,7 @@ export default function CuentasPorPagarPage() {
                         <Select
                           value={payment.method}
                           onValueChange={(value) =>
-                            updatePaymentLine(payment.id, { method: value as PaymentMethod })
+                            updatePaymentLine(payment.id, { method: value as PaymentMethod, cuentaId: '' })
                           }
                         >
                           <SelectTrigger>
@@ -677,6 +673,16 @@ export default function CuentasPorPagarPage() {
                           value={payment.reference}
                           onChange={(event) => updatePaymentLine(payment.id, { reference: event.target.value })}
                           placeholder={index === 0 ? 'Comprobante, voucher, memo...' : 'Referencia opcional'}
+                        />
+                      </div>
+                      <div className="sm:order-last sm:col-span-4">
+                        <MoneyAccountField
+                          label="Sale de"
+                          datos={cuentasDinero}
+                          uso="proveedores"
+                          metodo={payment.method}
+                          value={payment.cuentaId}
+                          onChange={(cuentaId) => updatePaymentLine(payment.id, { cuentaId })}
                         />
                       </div>
                       <div className="flex items-end">
