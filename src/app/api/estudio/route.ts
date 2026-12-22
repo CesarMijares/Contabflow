@@ -15,7 +15,7 @@ import { buildAgenda, buildRow, previousPeriod, type CompanySignals } from '@/li
 const clean = (v: unknown) => String(v ?? '').trim();
 const ROLES = ['owner', 'admin', 'accountant', 'contador'];
 const MAX_EMPRESAS = 100;
-const SIN_AUTORIZAR_EXCLUIDOS = ['AUTORIZADO', 'No enviado', 'No aplica', 'ANULADA'];
+const SIN_AUTORIZAR_EXCLUIDOS = ['AUTORIZADO', 'No enviado', 'No aplica', 'Apertura', 'ANULADA'];
 
 async function pool<T, R>(items: T[], size: number, fn: (item: T) => Promise<R>) {
   const out: R[] = new Array(items.length);

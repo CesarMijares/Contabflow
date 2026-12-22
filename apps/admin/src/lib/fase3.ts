@@ -41,7 +41,7 @@ export function classifySriState(estado: unknown): SriClass {
   const e = clean(estado).toUpperCase();
   if (!e || e === 'NO ENVIADO' || e === 'BORRADOR') return 'sin_enviar';
   if (e === 'AUTORIZADO' || e === 'AUTORIZADA') return 'autorizado';
-  if (e === 'NO APLICA') return 'no_aplica';
+  if (e === 'NO APLICA' || e === 'APERTURA') return 'no_aplica';
   if ((RETRYABLE_SRI_STATES as readonly string[]).includes(e)) return 'pendiente';
   if (e.includes('RECHAZ') || e.includes('DEVUELT') || e.includes('NO AUTORIZADO')) return 'rechazado';
   if (e.includes('ERROR') || e.includes('FALL')) return 'error';

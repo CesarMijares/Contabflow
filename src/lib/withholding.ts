@@ -1,4 +1,5 @@
 import { HttpError } from '@/lib/http-error';
+import { OPENING_DOC_BLOCKED, isOpeningDocument } from '@/lib/opening-documents';
 
 /**
  * Comprobante de retención electrónico (código 07, esquema 2.0.0).
@@ -166,6 +167,7 @@ export function supplierDocumentDigits(numero: unknown) {
 /** Comprueba que la compra pueda sustentar una retención. */
 export function assertPurchaseWithholdable(compra: Record<string, any> | undefined) {
   if (!compra) throw new HttpError('Compra no encontrada.', 404, 'RET_COMPRA');
+  if (isOpeningDocument(compra)) throw new HttpError(OPENING_DOC_BLOCKED, 400, 'APERTURA_BLOQUEADA');
   if (clean(compra.estado).toLowerCase().includes('anulad')) {
     throw new HttpError('No se puede retener sobre una compra anulada.', 400, 'RET_COMPRA_ANULADA');
   }

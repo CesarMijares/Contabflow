@@ -43,6 +43,8 @@ export async function GET(request: NextRequest) {
         proveedorNombre: clean(data.proveedorNombre),
         proveedorRuc: clean(data.proveedorRuc),
         fecha: clean(data.fecha),
+        fechaVencimiento: clean(data.fechaVencimiento) || null,
+        esApertura: data.esApertura === true,
         numeroDocumento: clean(data.numeroDocumento) || null,
         formaPago: clean(data.formaPago) || null,
         estado: clean(data.estado),

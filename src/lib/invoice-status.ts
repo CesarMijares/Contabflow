@@ -16,7 +16,9 @@ export const isPosOrPhysical = (data: InvoiceLike) => {
 
 /** ¿Se declara en el 104 y el ATS? Autorizada por el SRI, o de POS/física. */
 export const invoiceHasTaxEffect = (data: InvoiceLike) =>
-  String(data.estadoSRI || '').toUpperCase() === 'AUTORIZADO' || isPosOrPhysical(data);
+  // Las de apertura (H-08) ya se declararon en el sistema anterior.
+  data.esApertura !== true &&
+  (String(data.estadoSRI || '').toUpperCase() === 'AUTORIZADO' || isPosOrPhysical(data));
 
 /**
  * ¿Existe la cuenta por cobrar? Cuando ya tiene asiento: autorizada, de POS, o un borrador

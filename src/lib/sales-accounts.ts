@@ -1,5 +1,5 @@
 import { adminDb } from '@/lib/firebase-admin';
-import { accountType, isServiceProduct, usableAccounts, type AccountData, type SalesAccounts, chooseSalesAccounts } from '@/lib/sales-accounts-core';
+import { accountType, isServiceProduct, normalizeText, usableAccounts, type AccountData, type SalesAccounts, chooseSalesAccounts } from '@/lib/sales-accounts-core';
 
 export * from '@/lib/sales-accounts-core';
 
@@ -19,6 +19,17 @@ export async function findAccount(
   if (!fallbackType) return null;
   return accounts.find((account) => accountType(account) === fallbackType) ?? null;
 }
+
+/** Cuentas por pagar a proveedores: la misma para comprar, pagar, retener y la apertura (siempre un pasivo). */
+export const findPayableAccount = (companyId: string) =>
+  findAccount(
+    companyId,
+    (a) => {
+      const name = normalizeText(String(a.name || ''));
+      return name.includes('cuentas por pagar') || name.includes('proveedores');
+    },
+    'LIABILITY'
+  );
 
 export async function serviceProductIds(companyId: string, productIds: string[]): Promise<Set<string>> {
   const ids = Array.from(new Set(productIds.filter(Boolean)));

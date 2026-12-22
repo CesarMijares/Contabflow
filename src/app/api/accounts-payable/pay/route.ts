@@ -5,6 +5,7 @@ import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { requireActiveSession } from '@/lib/session-guard';
 import { purchaseBalanceCents } from '@/lib/withholding';
+import { findPayableAccount } from '@/lib/sales-accounts';
 
 const numberValue = (value: unknown) => {
   const parsed = Number(value ?? 0);
@@ -168,14 +169,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const accountsPayable = await findAccount(
-      companyId,
-      (account) => {
-        const name = normalize(String(account.name || ''));
-        return name.includes('cuentas por pagar') || name.includes('proveedores');
-      },
-      'LIABILITY'
-    );
+    const accountsPayable = await findPayableAccount(companyId);
     const cashAccount = await findAccount(
       companyId,
       (account) => {

@@ -45,6 +45,8 @@ export async function GET(request: NextRequest) {
         clienteNombre: clean(data.clienteNombre),
         clienteIdentificacion: clean(data.clienteIdentificacion),
         fechaEmision: clean(data.fechaEmision),
+        fechaVencimiento: clean(data.fechaVencimiento) || null,
+        esApertura: data.esApertura === true,
         numero: clean(data.numero) || null,
         estado: clean(data.estado),
         estadoPago: clean(data.estadoPago),

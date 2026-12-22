@@ -24,6 +24,7 @@ import {
   resolveCertificatePathname,
 } from '@/lib/sri-certificate';
 import { readCertificate } from '@/lib/sri-certificate-store';
+import { OPENING_DOC_BLOCKED, isOpeningDocument } from '@/lib/opening-documents';
 
 type PerfilFirma = {
   certificado_url?: string;
@@ -105,6 +106,8 @@ export async function POST(
     if (!invoiceSnap.exists) {
       return NextResponse.json({ error: 'Factura no encontrada' }, { status: 404 });
     }
+
+    if (isOpeningDocument(invoiceSnap.data())) return NextResponse.json({ error: OPENING_DOC_BLOCKED }, { status: 400 });
 
     if (!firmaSnap.exists) {
       return NextResponse.json(

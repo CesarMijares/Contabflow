@@ -8,6 +8,7 @@ import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { isValidEmail } from '@/lib/email';
 import { PURCHASE_SETTLEMENT_COUNTER, formatPurchaseSettlementNumber, reserveCounter } from '@/lib/document-counter';
 import { assertPurchaseSettleable, normalizeSupplierId, settlementPaymentCode } from '@/lib/purchase-settlement';
+import { isOpeningDocument } from '@/lib/opening-documents';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 const fail = (message: string, status = 400, code?: string) => Object.assign(new Error(message), { status, code });
@@ -38,7 +39,7 @@ export async function GET(request: NextRequest) {
       .map((d): Record<string, any> => ({ id: d.id, ...d.data() }))
       .filter(
         (c) =>
-          !clean(c.estado).toLowerCase().includes('anulad') && !c.liquidacionId && !c.autorizacionProveedor && !c.retencionId
+          !isOpeningDocument(c) && !clean(c.estado).toLowerCase().includes('anulad') && !c.liquidacionId && !c.autorizacionProveedor && !c.retencionId
       )
       .map((c) => {
         const prov = proveedores.get(clean(c.proveedorId)) ?? {};

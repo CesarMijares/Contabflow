@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { pageByDate, parsePageParams } from '@/lib/paged-list';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { isOpeningDocument } from '@/lib/opening-documents';
 
 const toDateString = (value: any) => fechaDeValor(value) ?? hoyEcuador();
 
@@ -79,7 +80,8 @@ export async function GET(request: NextRequest) {
         }
       : null;
 
-    const facturas = page.docs.map((docSnap) => {
+    // Las de apertura se ven en Cuentas por cobrar, no entre las facturas emitidas aquí.
+    const facturas = page.docs.filter((d) => !isOpeningDocument(d.data())).map((docSnap) => {
       const data = docSnap.data();
       return {
         id: docSnap.id,

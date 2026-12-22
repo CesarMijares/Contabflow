@@ -13,6 +13,7 @@ import { buildF103, buildRdep, round2, type RdepPago } from '@/lib/f103-rdep';
 import { RDEP_SCHEMA, buildRdepXml } from '@/lib/rdep-xml';
 import { listEmployees, loadPayrollConfig, loadRoles } from '@/lib/payroll-admin';
 import { lastDayOf } from '@/lib/payroll';
+import { isOpeningDocument } from '@/lib/opening-documents';
 
 /** Formularios 103 y RDEP: dueño, administrador o contador, con plan Pro. */
 export async function authorizeTaxForms(request: NextRequest, companyId: string, action: string) {
@@ -87,7 +88,7 @@ export async function loadF103(companyId: string, year: number, month: number) {
   const result = buildF103({
     periodo,
     retenciones: retSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
-    compras: comprasSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
+    compras: comprasSnap.docs.filter((d) => !isOpeningDocument(d.data())).map((d) => ({ id: d.id, ...(d.data() as any) })),
     rol: rol ? { aprobado: rol.status === 'aprobado', lines: Array.isArray(rol.lines) ? rol.lines : [] } : null,
   });
   const ruc = clean(companySnap.data()?.ruc || firmaSnap.data()?.ruc);
