@@ -118,3 +118,20 @@ test('los enlaces de invitación solo los ve el dueño o el admin', async () => 
   assert.equal(visto.passwordResetLink, null);
   assert.equal(visto.invitationLink, null);
 });
+
+test('H-01: cuenta con contraseña y sin perfil (registro cortado) entra al alta y queda con su perfil', async () => {
+  const u = await createUser('registro-cortado', 'cortado@x.test', { provider: 'password', withProfile: false });
+  // El perfil y el control de entrada se piden a la vez, como hace el navegador.
+  const [r, creado] = await Promise.all([login(u), call('auth/profile', 'POST', { user: u, body: { action: 'create', name: 'Ana' } })]);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(creado.status, 200, creado.text);
+  assert.equal(r.json.access.mode, 'onboarding');
+  const perfil = (await adminDb.collection('users').doc('registro-cortado').get()).data()!;
+  assert.equal(perfil.email, 'cortado@x.test');
+  assert.deepEqual(perfil.companyIds, []);
+
+  // Sin confirmar el correo no se crea nada.
+  const sin = await createUser('cortado-sin-verificar', 'sv@x.test', { provider: 'password', withProfile: false, emailVerified: false });
+  assert.equal((await login(sin)).json.code, 'EMAIL_NOT_VERIFIED');
+  assert.equal((await adminDb.collection('users').doc('cortado-sin-verificar').get()).exists, false);
+});

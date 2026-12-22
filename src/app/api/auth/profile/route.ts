@@ -4,7 +4,7 @@ import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb, rawAdminAuth } from '@/lib/firebase-admin';
 import { LEGAL_DOCUMENTS } from '@/lib/legal';
-import { evaluateLoginAccess } from '@/lib/login-gate';
+import { ensureUserProfile, evaluateLoginAccess } from '@/lib/login-gate';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -112,21 +112,7 @@ export async function POST(request: NextRequest) {
       }
       const name = clean(body.name) || clean(decoded.name) || 'Usuario';
       const email = clean(body.email) || clean(decoded.email);
-      const existingSnap = await userRef.get();
-
-      if (!existingSnap.exists) {
-        await userRef.set({
-          id: decoded.uid,
-          email,
-          name,
-          companyIds: [],
-          activeCompanyId: null,
-          role: null,
-          createdAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-          status: 'active',
-        });
-      }
+      await ensureUserProfile({ uid: decoded.uid, email, name });
 
       const profile = await buildProfile(decoded.uid);
       return NextResponse.json({ success: true, profile });
