@@ -316,6 +316,16 @@ test('el cliente no puede escribir el secuencial de guías', async () => {
   assert.notEqual((await firma().get()).data()!.secuencial_gr_por_ambiente?.pruebas, 999);
 });
 
+test('O-21: el acompañante se guarda, sale en el XML y en la lista, y no se copia a la guía siguiente', async () => {
+  const creada = await crear({ acompanante: { nombre: 'Luis Pérez', identificacion: '1809924036' } });
+  assert.equal((await emitir(creada.json.guiaId)).status, 200);
+  assert.match(envios[0].signedXml, /Luis P[ée]rez - 1809924036/);
+  const lista = await call('guias-remision', 'GET', { user: A.contador, query: { companyId: A.companyId } });
+  assert.equal(lista.json.guias.find((g: any) => g.id === creada.json.guiaId).acompanante, 'Luis Pérez');
+  assert.equal(lista.json.predeterminados.transportista.acompanante, undefined);
+  assert.equal((await crear({ acompanante: { nombre: 'Luis' } })).status, 400);
+});
+
 test('H-20: con nombre comercial guardado en Configuración fiscal, el XML lleva la razón social', async () => {
   const antes = (await company().get()).data()!;
   const guardado = await call('configuracion-fiscal/save', 'POST', {

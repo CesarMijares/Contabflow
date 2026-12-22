@@ -5,7 +5,8 @@ import { describe, it, before } from 'node:test';
 import { validateXML } from 'xmllint-wasm';
 import { makeP12 } from './p12-helper';
 import { buildDeliveryGuideXml, createAccessKey, signXml } from '../src/lib/sri';
-import { assertWithinInvoiceQuantities, normalizeGuideItems, normalizeTransportDates, normalizeTransportista } from '../src/lib/delivery-guide';
+import { buildRidePdf, parseRide } from '../src/lib/ride';
+import { assertWithinInvoiceQuantities, normalizeAcompanante, normalizeGuideItems, normalizeTransportDates, normalizeTransportista } from '../src/lib/delivery-guide';
 
 const XSD_DIR = path.join(__dirname, 'fixtures', 'sri-xsd');
 const grXsd = fs.readFileSync(path.join(XSD_DIR, 'GuiaRemision_V1.1.0.xsd'), 'utf8');
@@ -21,7 +22,7 @@ const validar = (xml: string) =>
     preload: [{ fileName: 'xmldsig-core-schema.xsd', contents: dsigXsd }],
   });
 
-function guia({ conFactura = true, obligaciones = {} as Record<string, unknown>, transportista = '1712345678' } = {}) {
+function guia({ conFactura = true, obligaciones = {} as Record<string, unknown>, transportista = '1712345678', acompanante = undefined as { nombre: string; identificacion: string } | undefined } = {}) {
   const accessKey = createAccessKey({
     fechaEmision: '2026-12-04', ruc: '1760758613001', ambiente: 'pruebas',
     establecimiento: '001', puntoEmision: '002', secuencial: '000000001', codDoc: '06',
@@ -35,6 +36,7 @@ function guia({ conFactura = true, obligaciones = {} as Record<string, unknown>,
       numero: '001-002-000000001',
       dirPartida: 'Av. Cevallos y Montalvo, Ambato',
       transportista: t,
+      acompanante,
       fechaIniTransporte: '2026-12-04',
       fechaFinTransporte: '2026-12-05',
       destinatario: {
@@ -62,6 +64,29 @@ describe('guía de remisión electrónica (guiaRemision V1.1.0)', () => {
   const password = 'clave-prueba';
   before(() => {
     p12 = makeP12(password);
+  });
+
+  it('O-21: el acompañante va en la información adicional, pasa el XSD oficial y sale en el RIDE', async () => {
+    const { xml } = guia({ acompanante: { nombre: 'Luis <Pérez> & Co', identificacion: '1809924036' } });
+    assert.match(xml, /<campoAdicional nombre="Acompañante">Luis &lt;Pérez&gt; &amp; Co - 1809924036<\/campoAdicional>/);
+    const firmado = signXml({ xml, p12, password, tipo: 'guiaRemision' });
+    const v = await validar(firmado);
+    assert.equal(v.valid, true, JSON.stringify(v.errors));
+    const ride = parseRide(firmado);
+    assert.equal(ride.guia?.acompanante, 'Luis <Pérez> & Co - 1809924036');
+    assert.deepEqual(ride.adicionales, []);
+    const pdf = await buildRidePdf(ride);
+    assert.ok(pdf.length > 1000);
+    assert.doesNotMatch(guia().xml, /infoAdicional/);
+  });
+
+  it('O-21: el acompañante es opcional, pero si se escribe se piden nombre e identificación', () => {
+    assert.equal(normalizeAcompanante(undefined), null);
+    assert.equal(normalizeAcompanante({ nombre: ' ', identificacion: '' }), null);
+    assert.deepEqual(normalizeAcompanante({ nombre: ' Luis  Pérez ', identificacion: 'ab 12345' }), { nombre: 'Luis Pérez', identificacion: 'AB12345' });
+    assert.throws(() => normalizeAcompanante({ nombre: 'Luis' }), /cédula/);
+    assert.throws(() => normalizeAcompanante({ nombre: 'Luis', identificacion: '123' }), /cédula/);
+    assert.throws(() => normalizeAcompanante({ identificacion: '1809924036' }), /nombre del acompañante/);
   });
 
   it('clave con tipo 06 y transportista normalizado', () => {

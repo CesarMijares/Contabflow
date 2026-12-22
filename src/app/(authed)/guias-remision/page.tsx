@@ -40,6 +40,7 @@ type Guia = {
   motivo: string;
   transportista: string;
   placa: string;
+  acompanante?: string | null;
   items: { descripcion: string; cantidad: number }[];
   estadoSRI: string;
   sriProximoReintento: string | null;
@@ -76,6 +77,8 @@ export default function GuiasRemisionPage() {
   const [fechaFin, setFechaFin] = useState(hoyEcuador());
   const [dirPartida, setDirPartida] = useState('');
   const [transportista, setTransportista] = useState<Transportista>({ razonSocial: '', identificacion: '', placa: '' });
+  const [conAcompanante, setConAcompanante] = useState(false);
+  const [acompanante, setAcompanante] = useState({ nombre: '', identificacion: '' });
   const [destinatario, setDestinatario] = useState({ identificacion: '', razonSocial: '', direccion: '', email: '' });
   const [motivo, setMotivo] = useState('venta');
   const [motivoTexto, setMotivoTexto] = useState('');
@@ -172,6 +175,10 @@ export default function GuiasRemisionPage() {
       toast({ variant: 'destructive', title: 'Falta el origen', description: 'Elige la factura que respalda el traslado, o "Sin factura".' });
       return;
     }
+    if (conAcompanante && (!acompanante.nombre.trim() || !acompanante.identificacion.trim())) {
+      toast({ variant: 'destructive', title: 'Faltan datos del acompañante', description: 'Escribe su nombre y su cédula o pasaporte, o desmarca la casilla.' });
+      return;
+    }
     setSaving(true);
     try {
       const response = await authFetch('/api/guias-remision', {
@@ -184,6 +191,7 @@ export default function GuiasRemisionPage() {
           fechaFinTransporte: fechaFin,
           dirPartida,
           transportista,
+          acompanante: conAcompanante ? acompanante : undefined,
           destinatario: { identificacion: destinatario.identificacion, razonSocial: destinatario.razonSocial, direccion: destinatario.direccion },
           destinatarioEmail: destinatario.email.trim() || undefined,
           motivo,
@@ -208,6 +216,8 @@ export default function GuiasRemisionPage() {
       setItems([]);
       setDestinatario({ identificacion: '', razonSocial: '', direccion: '', email: '' });
       setRuta('');
+      setConAcompanante(false);
+      setAcompanante({ nombre: '', identificacion: '' });
       setCodEstabDestino('');
       await loadData();
     } catch (error: any) {
@@ -289,7 +299,7 @@ export default function GuiasRemisionPage() {
     const term = searchTerm.trim().toLowerCase();
     if (!term) return guias;
     return guias.filter((g) =>
-      [g.numero, g.facturaNumero, g.destinatarioNombre, g.transportista, g.placa].filter(Boolean).some((v) => String(v).toLowerCase().includes(term))
+      [g.numero, g.facturaNumero, g.destinatarioNombre, g.transportista, g.placa, g.acompanante].filter(Boolean).some((v) => String(v).toLowerCase().includes(term))
     );
   }, [guias, searchTerm]);
 
@@ -382,6 +392,16 @@ export default function GuiasRemisionPage() {
               <Input placeholder="Cédula, RUC o pasaporte *" value={transportista.identificacion} onChange={(e) => setTransportista((t) => ({ ...t, identificacion: e.target.value.trim() }))} />
               <Input placeholder="Placa del vehículo *" value={transportista.placa} onChange={(e) => setTransportista((t) => ({ ...t, placa: e.target.value.toUpperCase() }))} />
             </div>
+            <label className="mt-3 flex w-fit cursor-pointer items-center gap-2 text-sm">
+              <input type="checkbox" className="h-4 w-4 accent-primary" checked={conAcompanante} onChange={(e) => setConAcompanante(e.target.checked)} />
+              Viaja con un acompañante
+            </label>
+            {conAcompanante && (
+              <div className="mt-3 grid gap-3 md:grid-cols-3">
+                <Input className="md:col-span-2" aria-label="Nombre del acompañante" placeholder="Nombre del acompañante *" value={acompanante.nombre} onChange={(e) => setAcompanante((a) => ({ ...a, nombre: e.target.value }))} />
+                <Input aria-label="Cédula o pasaporte del acompañante" placeholder="Cédula o pasaporte *" value={acompanante.identificacion} onChange={(e) => setAcompanante((a) => ({ ...a, identificacion: e.target.value }))} />
+              </div>
+            )}
           </div>
 
           <div>
@@ -511,7 +531,10 @@ export default function GuiasRemisionPage() {
                         </TableCell>
                         <TableCell className="text-sm">
                           {g.transportista}
-                          <p className="text-xs text-muted-foreground">{g.placa}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {g.placa}
+                            {g.acompanante ? ` · con ${g.acompanante}` : ''}
+                          </p>
                         </TableCell>
                         <TableCell className="max-w-xs truncate text-sm">{g.items.map((x) => `${x.cantidad} ${x.descripcion}`).join(' · ')}</TableCell>
                         <TableCell>{sriBadge(g)}</TableCell>

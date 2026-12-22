@@ -1,5 +1,6 @@
 import { XMLParser } from 'fast-xml-parser';
 import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb } from 'pdf-lib';
+import { ACOMPANANTE_CAMPO } from '@/lib/delivery-guide';
 import { code128Widths } from '@/lib/code128';
 
 /**
@@ -55,6 +56,8 @@ export type RideFactura = {
   guia?: {
     dirPartida: string;
     transportista: { razonSocial: string; identificacion: string; placa: string };
+    /** Nombre e identificación, o vacío si viaja solo. */
+    acompanante: string;
     fechaIni: string;
     fechaFin: string;
     destinatarios: {
@@ -116,7 +119,7 @@ function parseGuia(gr: Dict, autorizacion: Dict): RideFactura {
     adicionales: asArray(((gr.infoAdicional ?? {}) as Dict).campoAdicional as Dict | Dict[]).map((c) => ({
       nombre: str((c as Dict)['@_nombre']),
       valor: str(c),
-    })),
+    })).filter((c) => c.nombre !== ACOMPANANTE_CAMPO),
     autorizacion: {
       numero: str(autorizacion.numeroAutorizacion) || str(it.claveAcceso),
       fecha: str(autorizacion.fechaAutorizacion),
@@ -125,6 +128,7 @@ function parseGuia(gr: Dict, autorizacion: Dict): RideFactura {
     guia: {
       dirPartida: str(inf.dirPartida),
       transportista: { razonSocial: str(inf.razonSocialTransportista), identificacion: str(inf.rucTransportista), placa: str(inf.placa) },
+      acompanante: str(asArray(((gr.infoAdicional ?? {}) as Dict).campoAdicional as Dict | Dict[]).find((c) => str((c as Dict)['@_nombre']) === ACOMPANANTE_CAMPO)),
       fechaIni: str(inf.fechaIniTransporte),
       fechaFin: str(inf.fechaFinTransporte),
       destinatarios,
@@ -821,11 +825,16 @@ function drawGuiaBody({
   };
 
   // Traslado y transportista
-  box(page, M, y, ancho, 72);
+  const extra = g.acompanante ? 13 : 0;
+  box(page, M, y, ancho, 72 + extra);
   fila('Punto de partida:', g.dirPartida, M + 8, y - 14, ancho - 150);
   fila('Transportista:', g.transportista.razonSocial, M + 8, y - 27, ancho * 0.45);
   text(page, f.b, 'Identificación:', M + ancho * 0.62, y - 27, 8);
   text(page, f.r, g.transportista.identificacion, M + ancho * 0.62 + 62, y - 27, 8);
+  if (extra) {
+    fila('Acompañante:', g.acompanante, M + 8, y - 40, ancho - 150);
+    y -= extra;
+  }
   fila('Placa:', g.transportista.placa, M + 8, y - 40, ancho * 0.45);
   fila('Inicio del transporte:', g.fechaIni, M + 8, y - 53, 120);
   text(page, f.b, 'Fin del transporte:', M + ancho * 0.62, y - 53, 8);
