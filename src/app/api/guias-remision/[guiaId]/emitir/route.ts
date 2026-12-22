@@ -153,6 +153,7 @@ export async function POST(request: NextRequest, { params }: Params) {
         numero: numeroSri,
         dirPartida: clean(guia.dirPartida),
         transportista: guia.transportista,
+        acompanante: guia.acompanante ?? null,
         fechaIniTransporte: clean(guia.fechaIniTransporte),
         fechaFinTransporte: clean(guia.fechaFinTransporte),
         destinatario: {

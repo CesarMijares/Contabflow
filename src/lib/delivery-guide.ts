@@ -35,6 +35,21 @@ export function normalizeTransportista(raw: Record<string, any> | undefined) {
   return { razonSocial, identificacion, placa, tipoIdentificacion };
 }
 
+/** El esquema de la guía no tiene un campo para el acompañante: va en <infoAdicional>. */
+export const ACOMPANANTE_CAMPO = 'Acompañante';
+
+/** Persona que viaja con el transportista (opcional). Si se escribe un dato, se piden los dos. */
+export function normalizeAcompanante(raw: Record<string, any> | null | undefined) {
+  const nombre = clean(raw?.nombre).replace(/\s+/g, ' ').slice(0, 200);
+  const identificacion = clean(raw?.identificacion).replace(/\s/g, '').toUpperCase();
+  if (!nombre && !identificacion) return null;
+  if (!nombre) throw new HttpError('Indica el nombre del acompañante.', 400, 'GR_ACOMPANANTE');
+  if (!/^(\d{10}|(?=.*[A-Z])[A-Z0-9-]{5,20})$/.test(identificacion)) {
+    throw new HttpError('La identificación del acompañante debe ser cédula (10 dígitos) o pasaporte.', 400, 'GR_ACOMPANANTE');
+  }
+  return { nombre, identificacion };
+}
+
 export function normalizeGuideItems(raw: unknown): GuideItem[] {
   const lista = Array.isArray(raw) ? raw : [];
   const items = lista

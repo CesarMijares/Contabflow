@@ -1,3 +1,4 @@
+import { ACOMPANANTE_CAMPO } from '@/lib/delivery-guide';
 import { fakeSriAuthorization, isBrowserE2E } from '@/lib/e2e-mode';
 import {
   signCreditNoteXml,
@@ -241,16 +242,17 @@ export function sriProviderRuc(): string | null {
 }
 
 let avisoSinRucProveedor = false;
-const infoAdicionalXml = () => {
+const infoAdicionalXml = (extra: { nombre: string; valor: string }[] = []) => {
   const ruc = sriProviderRuc();
   if (!ruc) {
     if (!avisoSinRucProveedor && process.env.VERCEL_ENV === 'production') {
       avisoSinRucProveedor = true;
       console.error('[sri] Falta SRI_PROVEEDOR_RUC: los comprobantes salen sin «RUC Proveedor» (Anexo 26, obligatorio desde 26-sep-2026).');
     }
-    return '';
   }
-  return `\n  <infoAdicional>\n    <campoAdicional nombre="${RUC_PROVEEDOR_CAMPO}">${ruc}</campoAdicional>\n  </infoAdicional>`;
+  const campos = [...extra, ...(ruc ? [{ nombre: RUC_PROVEEDOR_CAMPO, valor: ruc }] : [])];
+  if (!campos.length) return '';
+  return `\n  <infoAdicional>${campos.map((c) => `\n    <campoAdicional nombre="${c.nombre}">${text(c.valor)}</campoAdicional>`).join('')}\n  </infoAdicional>`;
 };
 
 export const buildInvoiceXml = ({
@@ -799,6 +801,7 @@ export type DeliveryGuideData = {
   numero: string;
   dirPartida: string;
   transportista: { razonSocial: string; tipoIdentificacion: string; identificacion: string; placa: string };
+  acompanante?: { nombre: string; identificacion: string } | null;
   /** AAAA-MM-DD; la fecha de inicio es también la de la clave de acceso. */
   fechaIniTransporte: string;
   fechaFinTransporte: string;
@@ -921,7 +924,9 @@ export const buildDeliveryGuideXml = ({
         .join('')}
       </detalles>
     </destinatario>
-  </destinatarios>${infoAdicionalXml()}
+  </destinatarios>${infoAdicionalXml(
+    guia.acompanante ? [{ nombre: ACOMPANANTE_CAMPO, valor: `${guia.acompanante.nombre} - ${guia.acompanante.identificacion}` }] : []
+  )}
 </guiaRemision>`;
 };
 
