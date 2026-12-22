@@ -11,6 +11,7 @@ import { registerInvoiceCollection } from '@/lib/receivable-collection';
 import { recordUsage } from '@/lib/usage-admin';
 import { applyMovesInTx, postSaleCostSafely, readKardexConfigInTx } from '@/lib/kardex-admin';
 import { addDocCost, type DocCost } from '@/lib/kardex';
+import { baseQuantity } from '@/lib/presentations';
 
 /**
  * Ciclo de la factura electrónica (opción "asiento al autorizarse"):
@@ -36,7 +37,8 @@ export function invoiceStockGroups(items: unknown): StockGroup[] {
     const id = String((item as any)?.productoId || '').trim();
     if (!id) continue;
     const group = groups.get(id) ?? { productoId: id, cantidad: 0, nombre: String((item as any)?.descripcion || id) };
-    group.cantidad += Number((item as any)?.cantidad) || 0;
+    // En la unidad base: 3 sacos de 25 kg son 75 kg (H-05).
+    group.cantidad += baseQuantity(item as any);
     groups.set(id, group);
   }
   return Array.from(groups.values());

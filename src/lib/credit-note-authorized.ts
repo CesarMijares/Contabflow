@@ -5,6 +5,7 @@ import { invoiceBalanceCents } from '@/lib/invoice-status';
 import { sendCreditNoteEmailSafely } from '@/lib/invoice-email';
 import { applyMovesInTx, postReturnCostSafely, readKardexConfigInTx } from '@/lib/kardex-admin';
 import { addDocCost, returnCost, type DocCost } from '@/lib/kardex';
+import { baseQuantity } from '@/lib/presentations';
 
 /**
  * Lo que pasa cuando el SRI autoriza una nota de crédito:
@@ -61,7 +62,7 @@ export async function postCreditNoteAccounting(companyId: string, notaId: string
     if (nota.devuelveInventario && !nota.inventarioDevuelto) {
       for (const item of Array.isArray(nota.items) ? nota.items : []) {
         const id = String(item?.productoId || '').trim();
-        if (id) devoluciones.set(id, (devoluciones.get(id) ?? 0) + (Number(item?.cantidad) || 0));
+        if (id) devoluciones.set(id, (devoluciones.get(id) ?? 0) + baseQuantity(item));
       }
     }
     const productos = await Promise.all(

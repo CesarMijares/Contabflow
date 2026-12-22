@@ -10,6 +10,7 @@ import {
   TARIFAS_IVA,
   UNIT_OPTIONS,
   type Categoria,
+  type PresentacionForm,
   type Producto,
   type Proveedor,
 } from '../_lib/inventory-catalogs'
@@ -22,6 +23,7 @@ type ProductForm = {
   categoria_id: string
   proveedor_principal_id: string
   proveedores: string[]
+  presentaciones: PresentacionForm[]
   image_pathname: string
   image_name: string
   unidad_medida: string
@@ -48,7 +50,7 @@ type InventoryProductDialogProps = {
   iceSearch: string
   iceFiltered: typeof CODIGOS_ICE
   guardando: boolean
-  f: (key: string, value: string | number | boolean | string[]) => void
+  f: (key: string, value: string | number | boolean | string[] | PresentacionForm[]) => void
   getProductImageToken: () => Promise<string>
   seleccionarImagenProducto: (file: File | null) => void
   abrirNuevaCategoria: () => void
@@ -340,7 +342,7 @@ export function InventoryProductDialog({
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
-              Precio unitario <span className="text-red-500">*</span>
+              {esServicio ? 'Precio unitario' : `Precio por ${form.unidad_medida}`} <span className="text-red-500">*</span>
             </label>
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-gray-400">$</span>
@@ -355,6 +357,64 @@ export function InventoryProductDialog({
               />
             </div>
           </div>
+
+          {!esServicio && (
+            <div className="rounded-xl border border-gray-200 p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-600">Presentaciones</p>
+              <p className="mt-1 text-xs text-gray-500">
+                Cómo lo compras y lo vendes: saco, caja, funda. El Kardex siempre cuenta en {form.unidad_medida}.
+              </p>
+              {form.presentaciones.map((pres, index) => {
+                const cambiar = (cambio: Partial<PresentacionForm>) =>
+                  f('presentaciones', form.presentaciones.map((x, i) => (i === index ? { ...x, ...cambio } : x)))
+                const campo = 'mt-1 w-full rounded-lg border border-gray-300 px-2 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:bg-gray-100'
+                return (
+                  <div key={pres.id || `nueva-${index}`} className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-[2fr_1fr_1fr_auto]">
+                    <label className="col-span-2 text-xs text-gray-600 sm:col-span-1">
+                      Nombre
+                      <input value={pres.nombre} maxLength={40} placeholder="Saco de 25 kg" onChange={event => cambiar({ nombre: event.target.value })} className={campo} />
+                    </label>
+                    <label className="text-xs text-gray-600">
+                      Contiene
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={pres.factor}
+                        disabled={Boolean(pres.id)}
+                        title={pres.id ? 'Para cambiarlo, quítala y crea otra' : undefined}
+                        placeholder="25"
+                        onChange={event => cambiar({ factor: event.target.value })}
+                        className={campo}
+                      />
+                    </label>
+                    <label className="text-xs text-gray-600">
+                      Precio venta
+                      <input type="number" min="0" step="0.01" value={pres.precio} placeholder="0.00" onChange={event => cambiar({ precio: event.target.value })} className={campo} />
+                    </label>
+                    <button
+                      type="button"
+                      aria-label={`Quitar ${pres.nombre || 'presentación'}`}
+                      onClick={() => f('presentaciones', form.presentaciones.filter((_, i) => i !== index))}
+                      className="self-end rounded-lg p-2.5 text-gray-500 hover:bg-gray-100"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                )
+              })}
+              <button
+                type="button"
+                onClick={() => f('presentaciones', [...form.presentaciones, { id: '', nombre: '', factor: '', precio: '' }])}
+                className="mt-3 text-xs font-semibold text-blue-600 hover:text-blue-700"
+              >
+                + Agregar presentación
+              </button>
+              <p className="mt-2 text-xs text-gray-500">
+                Lo que contiene no se edita después de guardar: quítala y crea otra. Los documentos anteriores no cambian.
+              </p>
+            </div>
+          )}
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">

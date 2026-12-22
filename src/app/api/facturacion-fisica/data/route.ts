@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { readPresentaciones } from '@/lib/presentations';
 
 const DEFAULT_POS_CONFIG = {
   prefijo: 'POS-001-001',
@@ -75,6 +76,7 @@ export async function GET(request: NextRequest) {
         nombre: clean(data.nombre),
         categoria_nombre: clean(data.categoria_nombre) || clean(data.categoria),
         unidad_medida: clean(data.unidad_medida) || 'unidad',
+        presentaciones: readPresentaciones(data),
         cantidad: numberValue(data.cantidad),
         precio_unitario: numberValue(data.precio_unitario),
         es_servicio: isServiceProduct(data),

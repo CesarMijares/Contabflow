@@ -1,3 +1,5 @@
+import type { Presentacion } from '@/lib/presentations'
+
 ﻿export const TARIFAS_IVA = [
   { v: '0', l: '0%' },
   { v: '5', l: '5%' },
@@ -86,6 +88,9 @@ export const CODIGOS_ICE = [
   { v: '3885', l: '3885 - ICE VEH HÍBRID O ELÉCTRICOS CUYO PVP MAYOR A USD. 70.000 SENAE' },
 ]
 
+/** Fila del formulario: id vacío = nueva. */
+export type PresentacionForm = { id: string; nombre: string; factor: number | string; precio: number | string }
+
 export type Producto = {
   id: string
   codigo_principal: string
@@ -103,6 +108,7 @@ export type Producto = {
   image_pathname?: string | null
   image_name?: string | null
   unidad_medida?: string
+  presentaciones?: Presentacion[]
   cantidad?: number
   stock_minimo?: number | null
   costo_promedio?: number
@@ -141,6 +147,7 @@ export const DEFAULT_FORM = {
   categoria_id: '',
   proveedor_principal_id: '',
   proveedores: [] as string[],
+  presentaciones: [] as PresentacionForm[],
   image_url: '',
   image_pathname: '',
   image_name: '',

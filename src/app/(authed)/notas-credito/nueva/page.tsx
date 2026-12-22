@@ -38,6 +38,8 @@ interface ItemNC {
   id: string;
   /** Producto del inventario (si la línea se cargó de la factura). */
   productoId?: string | null;
+  /** Presentación con que se vendió; '' = unidad base. */
+  presentacionId?: string;
   codigo: string;
   descripcion: string;
   cantidad: number;
@@ -164,6 +166,7 @@ export default function NuevaNotaCreditoPage() {
         const linea: ItemNC = {
           id: `${Date.now()}-${index}`,
           productoId: item.productoId ? String(item.productoId) : null,
+          presentacionId: String(item.presentacionId ?? ''),
           codigo: String(item.codigo || ''),
           descripcion: String(item.descripcion || ''),
           cantidad: Number(item.cantidad || 0),
@@ -280,6 +283,7 @@ export default function NuevaNotaCreditoPage() {
           motivo,
           items: items.map((i) => ({
             productoId: i.productoId || null,
+            presentacionId: i.presentacionId,
             codigo: i.codigo,
             descripcion: i.descripcion,
             cantidad: i.cantidad,

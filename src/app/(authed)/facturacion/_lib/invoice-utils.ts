@@ -1,3 +1,4 @@
+import type { Presentacion } from '@/lib/presentations';
 ﻿export type Cliente = {
   id: string;
   nombre: string;
@@ -9,6 +10,8 @@
 
 export type Producto = {
   id: string;
+  unidad_medida?: string;
+  presentaciones?: Presentacion[];
   codigo_principal: string;
   nombre: string;
   precio_unitario: number;
@@ -50,6 +53,8 @@ export type Factura = {
 
 export type FacturaItem = {
   id: string;
+  /** Presentación elegida (H-05); vacío = unidad base. */
+  presentacionId: string;
   productoId: string;
   codigo: string;
   descripcion: string;
@@ -71,6 +76,7 @@ export const PAGO_INICIAL: PagoForm = { condicion: 'contado', medio: 'efectivo',
 export const EMPTY_ITEM = (): FacturaItem => ({
   id: crypto.randomUUID(),
   productoId: '__manual__',
+  presentacionId: '',
   codigo: '',
   descripcion: '',
   cantidad: 1,

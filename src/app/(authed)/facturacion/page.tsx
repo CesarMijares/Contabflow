@@ -58,6 +58,7 @@ import {
   type SourceDocumentData,
 } from './_lib/invoice-utils';
 import { CreateInvoiceDialog } from './_components/create-invoice-dialog';
+import { presentationLabel } from '@/lib/presentations';
 
 export default function FacturacionPage() {
   const { userProfile, user } = useAuth();
@@ -234,13 +235,24 @@ export default function FacturacionPage() {
             : null;
 
         if (selectedProduct) {
+          next.presentacionId = '';
           next.codigo = selectedProduct.codigo_principal;
           next.descripcion = selectedProduct.nombre;
           next.precioUnitario = Number(selectedProduct.precio_unitario ?? 0);
           next.tarifaIva = normalizeIva(selectedProduct.tarifa_iva);
         }
 
+        if (patch.presentacionId !== undefined && !selectedProduct) {
+          const producto = productos.find((product) => product.id === next.productoId);
+          const forma = producto?.presentaciones?.find((x) => x.id === patch.presentacionId);
+          if (producto) {
+            next.descripcion = presentationLabel(producto.nombre, forma?.nombre);
+            next.precioUnitario = forma ? forma.precio : Number(producto.precio_unitario ?? 0);
+          }
+        }
+
         if (patch.productoId === '__manual__') {
+          next.presentacionId = '';
           next.codigo = '';
         }
 
@@ -377,6 +389,7 @@ export default function FacturacionPage() {
           documentoFuente,
           items: validItems.map((item) => ({
             productoId: item.productoId === '__manual__' ? null : item.productoId,
+            presentacionId: item.presentacionId,
             codigo: item.codigo.trim(),
             descripcion: item.descripcion.trim(),
             cantidad: item.cantidad,

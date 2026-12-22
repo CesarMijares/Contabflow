@@ -16,7 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 
-type FacturaItem = { productoId: string | null; codigo: string; descripcion: string; cantidad: number; pendiente: number };
+type FacturaItem = { productoId: string | null; presentacionId?: string; codigo: string; descripcion: string; cantidad: number; pendiente: number };
 type Factura = {
   id: string;
   numero: string;
@@ -45,7 +45,7 @@ type Guia = {
   sriProximoReintento: string | null;
   correo: { estado: string; destinatario: string } | null;
 };
-type ItemForm = { id: string; productoId: string | null; codigo: string; descripcion: string; cantidad: string; maximo: number | null };
+type ItemForm = { id: string; productoId: string | null; presentacionId?: string; codigo: string; descripcion: string; cantidad: string; maximo: number | null };
 
 const nuevoItem = (x: Partial<ItemForm> = {}): ItemForm => ({
   id: crypto.randomUUID(),
@@ -130,7 +130,7 @@ export default function GuiasRemisionPage() {
       setItems(
         f.items
           .filter((it) => it.pendiente > 0)
-          .map((it) => nuevoItem({ productoId: it.productoId, codigo: it.codigo, descripcion: it.descripcion, cantidad: String(it.pendiente), maximo: it.pendiente }))
+          .map((it) => nuevoItem({ productoId: it.productoId, presentacionId: it.presentacionId, codigo: it.codigo, descripcion: it.descripcion, cantidad: String(it.pendiente), maximo: it.pendiente }))
       );
       if (fechaIni < f.fechaEmision) setFechaIni(f.fechaEmision);
     } else {
@@ -190,7 +190,7 @@ export default function GuiasRemisionPage() {
           motivoTexto,
           ruta,
           codEstabDestino: codEstabDestino || undefined,
-          items: items.map((x) => ({ productoId: x.productoId, codigo: x.codigo, descripcion: x.descripcion, cantidad: Number(x.cantidad) })),
+          items: items.map((x) => ({ productoId: x.productoId, presentacionId: x.presentacionId, codigo: x.codigo, descripcion: x.descripcion, cantidad: Number(x.cantidad) })),
         }),
       });
       const result = await response.json().catch(() => null);

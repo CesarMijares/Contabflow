@@ -47,6 +47,8 @@ import { Separator } from '@/components/ui/separator';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
 import { ProductImageThumbnail } from '@/components/product-image-thumbnail';
+import { PresentationSelect } from '@/components/presentation-select';
+import { presentationLabel, type Presentacion } from '@/lib/presentations';
 
 type Cliente = {
   id: string;
@@ -66,6 +68,7 @@ type ProductoCatalogo = {
   precio_unitario: number;
   tarifa_iva?: string;
   es_servicio?: boolean;
+  presentaciones?: Presentacion[];
   image_pathname?: string | null;
 };
 
@@ -83,6 +86,10 @@ type CartItem = {
   codigo: string;
   nombre: string;
   unidad: string;
+  /** Presentación elegida (H-05); vacío = unidad base. */
+  presentacionId: string;
+  factor: number;
+  /** Existencia en la unidad base. */
   stock: number;
   imagePathname?: string | null;
   cantidad: number;
@@ -240,10 +247,10 @@ export default function PuntoVentaPage() {
     }
 
     setCart((current) => {
-      const existing = current.find((item) => item.productId === producto.id);
+      const existing = current.find((item) => item.productId === producto.id && !item.presentacionId);
       if (existing) {
         return current.map((item) =>
-          item.productId === producto.id
+          item.id === existing.id
             ? {
                 ...item,
                 cantidad: Math.min(item.cantidad + 1, posConfig.descontar_inventario ? item.stock : item.cantidad + 1),
@@ -260,6 +267,8 @@ export default function PuntoVentaPage() {
           codigo: producto.codigo_principal,
           nombre: producto.nombre,
           unidad: producto.unidad_medida || 'unidad',
+          presentacionId: '',
+          factor: 1,
           stock: producto.es_servicio ? Number.MAX_SAFE_INTEGER : producto.cantidad,
           imagePathname: producto.image_pathname ?? null,
           cantidad: 1,
@@ -274,10 +283,30 @@ export default function PuntoVentaPage() {
     setCart((current) =>
       current.map((item) => {
         if (item.id !== id) return item;
-        const maxQuantity = posConfig.descontar_inventario ? item.stock : Number.MAX_SAFE_INTEGER;
+        const maxQuantity = posConfig.descontar_inventario ? item.stock / item.factor : Number.MAX_SAFE_INTEGER;
         return {
           ...item,
           cantidad: Math.max(0.01, Math.min(value, maxQuantity)),
+        };
+      })
+    );
+  };
+
+  const updatePresentation = (id: string, presentacionId: string) => {
+    setCart((current) =>
+      current.map((item) => {
+        if (item.id !== id) return item;
+        const producto = productosCatalogo.find((p) => p.id === item.productId);
+        const forma = producto?.presentaciones?.find((p) => p.id === presentacionId);
+        if (!producto) return item;
+        return {
+          ...item,
+          presentacionId: forma?.id ?? '',
+          factor: forma?.factor ?? 1,
+          unidad: forma?.nombre ?? (producto.unidad_medida || 'unidad'),
+          nombre: presentationLabel(producto.nombre, forma?.nombre),
+          precioUnitario: forma ? forma.precio : producto.precio_unitario,
+          cantidad: 1,
         };
       })
     );
@@ -598,6 +627,12 @@ export default function PuntoVentaPage() {
                                   <p className="text-xs text-muted-foreground">
                                     {item.codigo} | {formatCurrency(item.precioUnitario)} / {item.unidad}
                                   </p>
+                                  <PresentationSelect
+                                    product={productosCatalogo.find((p) => p.id === item.productId)}
+                                    value={item.presentacionId}
+                                    quantity={item.cantidad}
+                                    onChange={(presentacionId) => updatePresentation(item.id, presentacionId)}
+                                  />
                                 </div>
                               </div>
                             </TableCell>

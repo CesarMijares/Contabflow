@@ -10,8 +10,11 @@ import { HttpError } from '@/lib/http-error';
 import { INVOICE_DRAFT_COUNTER, formatInvoiceDraftNumber, reserveCounter } from '@/lib/document-counter';
 import { findSalesAccounts, isServiceProduct } from '@/lib/sales-accounts';
 import { PaymentError, dueDate, normalizeInvoicePayment, paymentLabel, type InvoicePayment } from '@/lib/invoice-payment';
+import { baseQuantity, linePresentation, type LinePresentation } from '@/lib/presentations';
 
 type InvoiceLine = {
+  presentacionId?: string;
+  forma?: LinePresentation;
   productoId: string | null;
   codigo: string;
   descripcion: string;
@@ -68,6 +71,7 @@ export async function POST(request: NextRequest) {
         const iva = roundMoney(base * (tarifaIva / 100));
         return {
           productoId: item.productoId ? String(item.productoId).trim() : null,
+          presentacionId: String(item.presentacionId ?? '').trim(),
           codigo: String(item.codigo || '').trim(),
           descripcion: String(item.descripcion || '').trim(),
           cantidad,
@@ -126,6 +130,18 @@ export async function POST(request: NextRequest) {
     const companyRef = adminDb.collection('companies').doc(companyId);
     const invoiceRef = companyRef.collection('facturas').doc();
     const auditRef = companyRef.collection('auditoria').doc();
+    // Presentación de cada línea, resuelta con la ficha (H-05): define cuánto sale del Kardex.
+    const ids = Array.from(new Set(validItems.map((item: InvoiceLine) => item.productoId).filter(Boolean))) as string[];
+    const fichas = new Map(
+      (await Promise.all(ids.map((id) => companyRef.collection('productos').doc(id).get()))).map((snap) => [snap.id, snap])
+    );
+    for (const item of validItems) {
+      const forma = item.productoId ? linePresentation(fichas.get(item.productoId)?.data(), item.presentacionId) : {};
+      if (!forma) {
+        return NextResponse.json({ error: `La presentación elegida de ${item.descripcion} ya no existe. Vuelve a elegirla.` }, { status: 400 });
+      }
+      item.forma = forma;
+    }
     const productGroups = new Map<
       string,
       { ref: FirebaseFirestore.DocumentReference; quantity: number; label: string }
@@ -136,17 +152,17 @@ export async function POST(request: NextRequest) {
         const productId = String(item.productoId);
         const current = productGroups.get(productId);
         if (current) {
-          current.quantity += item.cantidad;
+          current.quantity += baseQuantity({ ...item, ...item.forma });
           return;
         }
         productGroups.set(productId, {
           ref: companyRef.collection('productos').doc(productId),
-          quantity: item.cantidad,
+          quantity: baseQuantity({ ...item, ...item.forma }),
           label: item.descripcion || item.codigo || productId,
         });
       });
     const productRefs = Array.from(productGroups.values());
-    const productSnaps = await Promise.all(productRefs.map(({ ref }) => ref.get()));
+    const productSnaps = productRefs.map(({ ref }) => fichas.get(ref.id)!);
 
     for (const [index, snap] of productSnaps.entries()) {
       if (!snap.exists) {
@@ -207,6 +223,7 @@ export async function POST(request: NextRequest) {
           codigo: item.codigo,
           descripcion: item.descripcion,
           cantidad: item.cantidad,
+          ...item.forma,
           precioUnitario: item.precioUnitario,
           descuento: item.descuento,
           tarifaIva: item.tarifaIva,

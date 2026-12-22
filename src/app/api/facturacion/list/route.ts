@@ -5,6 +5,7 @@ import { pageByDate, parsePageParams } from '@/lib/paged-list';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { isOpeningDocument } from '@/lib/opening-documents';
+import { readPresentaciones } from '@/lib/presentations';
 
 const toDateString = (value: any) => fechaDeValor(value) ?? hoyEcuador();
 
@@ -125,6 +126,8 @@ export async function GET(request: NextRequest) {
         nombre: data.nombre ?? '',
         precio_unitario: toNumber(data.precio_unitario),
         tarifa_iva: data.tarifa_iva ?? '0',
+        unidad_medida: data.unidad_medida ?? 'unidad',
+        presentaciones: readPresentaciones(data),
         info_adicional: data.info_adicional ?? '',
       };
     });

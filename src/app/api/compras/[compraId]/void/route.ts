@@ -9,6 +9,7 @@ import { requireActiveSession } from '@/lib/session-guard';
 import { kardexConfigRef, applyMovesInTx } from '@/lib/kardex-admin';
 import { r2, type MoveOp } from '@/lib/kardex';
 import { OPENING_DOC_BLOCKED, isOpeningDocument } from '@/lib/opening-documents';
+import { baseQuantity, lineFactor } from '@/lib/presentations';
 
 type Params = { params: Promise<{ compraId: string }> };
 
@@ -105,7 +106,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       );
     }
 
-    const items: Array<{ productoId?: string; cantidad?: number; nombre?: string; precioCompra?: number; subtotal?: number }> = Array.isArray(compra.items)
+    const items: Array<{ productoId?: string; cantidad?: number; nombre?: string; precioCompra?: number; subtotal?: number; factor?: number }> = Array.isArray(compra.items)
       ? compra.items
       : [];
     const productGroups = new Map<
@@ -122,12 +123,12 @@ export async function POST(request: NextRequest, { params }: Params) {
         const productId = String(item.productoId);
         const current = productGroups.get(productId);
         if (current) {
-          current.quantity += numberValue(item.cantidad);
+          current.quantity += baseQuantity(item);
           return;
         }
         productGroups.set(productId, {
           ref: companyRef.collection('productos').doc(productId),
-          quantity: numberValue(item.cantidad),
+          quantity: baseQuantity(item),
           label: item.nombre || productId,
         });
       });
@@ -179,8 +180,8 @@ export async function POST(request: NextRequest, { params }: Params) {
       const ops = opsPorProducto.get(String(item.productoId)) ?? [];
       ops.push({
         tipo: 'compra_anulada',
-        cantidad: numberValue(item.cantidad),
-        costo: numberValue(item.precioCompra),
+        cantidad: baseQuantity(item),
+        costo: numberValue(item.precioCompra) / lineFactor(item),
         total: t,
         fecha: hoyEcuador(),
         documento: `Compra ${compra.numeroDocumento || compraId} (anulada)`,

@@ -32,6 +32,8 @@ import {
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { CostCenterSelect, type useCostCenter } from '@/components/cost-center-select'
+import { PresentationSelect } from '@/components/presentation-select'
+import { type Presentacion } from '@/lib/presentations'
 
 type PurchaseLine = {
   id: string
@@ -47,6 +49,9 @@ type PurchaseLine = {
   precioVenta: number
   ivaPorcentaje: number
   isNewProduct?: boolean
+  presentacionId?: string
+  unidadBase?: string
+  presentaciones?: Presentacion[]
 }
 
 const PAYMENT_METHODS = [
@@ -96,8 +101,8 @@ type PurchaseCartCardProps = {
   removeLine: (lineId: string) => void
   updateLine: (
     lineId: string,
-    field: 'cantidad' | 'precioCompra' | 'precioVenta' | 'ivaPorcentaje',
-    value: number,
+    field: 'cantidad' | 'precioCompra' | 'precioVenta' | 'ivaPorcentaje' | 'presentacionId',
+    value: number | string,
   ) => void
   guardarCompra: () => void | Promise<void>
   /** Ítem 65: compra de mercadería (inventario) o de gasto (cuenta de gasto con centro de costo). */
@@ -315,11 +320,17 @@ export function PurchaseCartCard({
                     {esGasto ? null : (
                       <>
                         <p className="text-xs text-muted-foreground">
-                          {linea.codigo || 'Sin código'} | stock actual {linea.stockActual.toLocaleString('es-EC')} {linea.unidad}
+                          {linea.codigo || 'Sin código'} | stock actual {linea.stockActual.toLocaleString('es-EC')} {linea.unidadBase || linea.unidad}
                         </p>
                         <p className="mt-1 text-xs text-muted-foreground">
                           Último costo: {formatCurrency(linea.ultimoPrecioCompra)} | Última compra: {linea.ultimaCompra || 'sin registro'}
                         </p>
+                        <PresentationSelect
+                          product={{ unidad_medida: linea.unidadBase, presentaciones: linea.presentaciones }}
+                          value={linea.presentacionId ?? ''}
+                          quantity={linea.cantidad}
+                          onChange={(presentacionId) => updateLine(linea.id, 'presentacionId', presentacionId)}
+                        />
                       </>
                     )}
                   </div>

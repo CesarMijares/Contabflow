@@ -1,6 +1,7 @@
 import type { DocumentReference, Transaction } from 'firebase-admin/firestore';
 import { HttpError } from '@/lib/http-error';
 import { creditNoteTotals } from '@/lib/sri';
+import { baseQuantity } from '@/lib/presentations';
 
 /**
  * Reglas de la nota de crédito electrónica (código 04) que modifica una factura.
@@ -33,6 +34,10 @@ export type CreditNoteLine = {
   precioUnitario: number;
   descuento: number;
   tarifaIva: number;
+  /** Presentación con que se vendió (H-05); la pone el servidor desde la factura. */
+  presentacionId?: string;
+  presentacion?: string;
+  factor?: number;
 };
 
 const clean = (value: unknown) => String(value ?? '').trim();
@@ -47,6 +52,7 @@ export function normalizeCreditNoteLines(raw: unknown): CreditNoteLine[] {
     .map((item: any, index: number) => {
       const linea = {
         productoId: clean(item?.productoId) || null,
+        ...(item?.presentacionId === undefined || item?.presentacionId === null ? {} : { presentacionId: clean(item.presentacionId) }),
         codigo: clean(item?.codigo) || `ITEM-${index + 1}`,
         descripcion: clean(item?.descripcion),
         cantidad: num(item?.cantidad),
@@ -102,7 +108,7 @@ export async function assertReturnQuantities(
     const id = clean(item?.productoId);
     if (!id) continue;
     const actual = vendido.get(id) ?? { cantidad: 0, nombre: clean(item?.descripcion) || id };
-    actual.cantidad += Number(item?.cantidad) || 0;
+    actual.cantidad += baseQuantity(item);
     vendido.set(id, actual);
   }
   const otras = await tx.get(companyRef.collection('notasCredito').where('facturaId', '==', facturaId));
@@ -114,7 +120,7 @@ export async function assertReturnQuantities(
     if (NC_ESTADOS_SIN_EFECTO.includes(String(data.estadoSRI || '').toUpperCase())) continue;
     for (const item of Array.isArray(data.items) ? data.items : []) {
       const id = clean(item?.productoId);
-      if (id) devuelto.set(id, (devuelto.get(id) ?? 0) + (Number(item?.cantidad) || 0));
+      if (id) devuelto.set(id, (devuelto.get(id) ?? 0) + baseQuantity(item));
     }
   }
   const pedido = new Map<string, number>();
@@ -123,7 +129,7 @@ export async function assertReturnQuantities(
     if (!vendido.has(line.productoId)) {
       throw new HttpError(`El producto de la línea "${line.descripcion}" no está en la factura.`, 400, 'NC_PRODUCTO');
     }
-    pedido.set(line.productoId, (pedido.get(line.productoId) ?? 0) + line.cantidad);
+    pedido.set(line.productoId, (pedido.get(line.productoId) ?? 0) + baseQuantity(line));
   }
   for (const [id, cantidad] of pedido) {
     const { cantidad: vendida, nombre } = vendido.get(id)!;

@@ -1,3 +1,4 @@
+import { presentationLabel } from '@/lib/presentations';
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
@@ -59,7 +60,7 @@ export async function GET(request: NextRequest) {
           proveedorEmail: clean(prov.email),
           total: Number(c.total || 0),
           items: (Array.isArray(c.items) ? c.items : []).map((it: any) => ({
-            descripcion: clean(it.nombre || it.descripcion),
+            descripcion: presentationLabel(clean(it.nombre || it.descripcion), clean(it.presentacion)),
             cantidad: Number(it.cantidad) || 0,
             precio: Number(it.precioCompra) || 0,
           })),

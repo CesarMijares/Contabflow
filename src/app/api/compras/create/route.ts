@@ -9,6 +9,7 @@ import { requireActiveSession } from '@/lib/session-guard';
 import { findKardexAccounts, kardexConfigRef, writeMovementsInTx } from '@/lib/kardex-admin';
 import { planMoves, r2 } from '@/lib/kardex';
 import { findPayableAccount, isServiceProduct } from '@/lib/sales-accounts';
+import { baseQuantity, lineFactor, linePresentation, readPresentaciones, type LinePresentation } from '@/lib/presentations';
 
 type AccountData = {
   id: string;
@@ -29,6 +30,7 @@ type PurchaseLineInput = {
   precioVenta: number;
   ivaPorcentaje: number;
   isNewProduct?: boolean;
+  presentacionId?: unknown;
 };
 
 const numberValue = (value: unknown) => {
@@ -115,6 +117,17 @@ async function findAccount(
   return accounts.find((account) => account.type === fallbackType) ?? null;
 }
 
+function ventaPorForma(product: FirebaseFirestore.DocumentData, lines: { precioVenta: number; forma: LinePresentation }[]) {
+  const base = [...lines].reverse().find((l) => !l.forma.presentacionId);
+  const porId = new Map(lines.filter((l) => l.forma.presentacionId).map((l) => [l.forma.presentacionId, l.precioVenta]));
+  return {
+    ...(base ? { precio_unitario: base.precioVenta } : {}),
+    ...(porId.size
+      ? { presentaciones: readPresentaciones(product).map((p) => (porId.has(p.id) ? { ...p, precio: porId.get(p.id)! } : p)) }
+      : {}),
+  };
+}
+
 export async function POST(request: NextRequest) {
   try {
     const authHeader = request.headers.get('authorization');
@@ -181,6 +194,8 @@ export async function POST(request: NextRequest) {
             ivaPorcentaje: numberValue(line.ivaPorcentaje),
             categoryId: '',
             categoryName: '',
+            presentacionId: '',
+            forma: {} as LinePresentation,
           };
         }
         const providedProductId = clean(line.productId);
@@ -199,6 +214,8 @@ export async function POST(request: NextRequest) {
           ivaPorcentaje: numberValue(line.ivaPorcentaje),
           categoryId: ocrCategory.id,
           categoryName: ocrCategory.nombre,
+          presentacionId: isNewProduct ? '' : clean(line.presentacionId),
+          forma: {} as LinePresentation,
         };
       })
       .filter((line) => (esGasto || line.productId) && line.nombre && line.cantidad > 0 && line.precioCompra >= 0 && line.precioVenta >= 0);
@@ -316,6 +333,16 @@ export async function POST(request: NextRequest) {
       );
     }
     const productSnapById = new Map(productSnaps.map((snap) => [snap.id, snap]));
+    // Presentación de cada línea según la ficha (H-05): 100 sacos de 25 kg entran como 2.500 kg.
+    for (const line of validLines) {
+      if (!line.presentacionId) continue;
+      const forma = linePresentation(productSnapById.get(line.productId)?.data(), line.presentacionId);
+      if (!forma) {
+        return NextResponse.json({ error: `La presentación elegida de ${line.nombre} ya no existe. Vuelve a elegirla.` }, { status: 400 });
+      }
+      line.forma = forma;
+      line.unidad = forma.presentacion ?? line.unidad;
+    }
 
     const lines = [
       {
@@ -396,6 +423,7 @@ export async function POST(request: NextRequest) {
           nombre: line.nombre,
           unidad: line.unidad,
           cantidad: line.cantidad,
+          ...line.forma,
           precioCompra: line.precioCompra,
           precioVenta: line.precioVenta,
           ivaPorcentaje: line.ivaPorcentaje,
@@ -442,7 +470,7 @@ export async function POST(request: NextRequest) {
         const line = group.lines[group.lines.length - 1];
         const productSnap = productSnapById.get(productId);
         const product = productSnap?.data() || {};
-        const quantityToAdd = group.lines.reduce((sum, item) => sum + item.cantidad, 0);
+        const quantityToAdd = group.lines.reduce((sum, item) => sum + baseQuantity({ ...item, ...item.forma }), 0);
         const proveedorIds = Array.from(new Set([...(product.proveedor_ids ?? []), proveedor.id]));
         const proveedorNombres = Array.from(new Set([...(product.proveedor_nombres ?? []), proveedor.nombre || '']));
         const proveedorRucs = proveedor.ruc
@@ -454,8 +482,8 @@ export async function POST(request: NextRequest) {
               { id: productId, data: group.isNewProduct ? { nombre: line.nombre, codigo_principal: line.codigo } : product },
               group.lines.map((item) => ({
                 tipo: 'compra' as const,
-                cantidad: item.cantidad,
-                costo: item.precioCompra,
+                cantidad: baseQuantity({ ...item, ...item.forma }),
+                costo: item.precioCompra / lineFactor(item.forma),
                 total: kardexLineTotals.get(item),
                 fecha,
                 documento: `Compra ${numeroDocumento || compraRef.id}`,
@@ -469,12 +497,13 @@ export async function POST(request: NextRequest) {
         const productPayload = {
           cantidad: numberValue(product.cantidad) + quantityToAdd,
           ...(kardex ? kardex.fields : {}),
-          precio_compra_unitario: line.precioCompra,
-          ultimo_precio_compra: line.precioCompra,
+          precio_compra_unitario: line.precioCompra / lineFactor(line.forma),
+          ultimo_precio_compra: line.precioCompra / lineFactor(line.forma),
           ultima_compra_at: fecha,
           ultimo_proveedor_id: proveedor.id,
           ultimo_proveedor_nombre: proveedor.nombre || '',
-          precio_unitario: line.precioVenta,
+          // El precio de venta de una presentación es suyo; el del producto es el de la unidad base.
+          ...ventaPorForma(product, group.lines),
           proveedor_ids: proveedorIds,
           proveedor_nombres: proveedorNombres.filter(Boolean),
           proveedor_rucs: proveedorRucs.filter(Boolean),
@@ -520,6 +549,7 @@ export async function POST(request: NextRequest) {
           nombre: line.nombre,
           fecha,
           cantidad: line.cantidad,
+          ...line.forma,
           precioCompra: line.precioCompra,
           precioVenta: line.precioVenta,
           createdAt: FieldValue.serverTimestamp(),

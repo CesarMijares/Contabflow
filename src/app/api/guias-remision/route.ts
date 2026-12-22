@@ -64,6 +64,7 @@ export async function GET(request: NextRequest) {
           const cantidad = Number(it.cantidad) || 0;
           return {
             productoId: clean(it.productoId) || null,
+            presentacionId: clean(it.presentacionId),
             codigo: clean(it.codigo),
             descripcion: clean(it.descripcion || it.nombre),
             cantidad,
