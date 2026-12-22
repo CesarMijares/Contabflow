@@ -315,3 +315,22 @@ test('el cliente no puede escribir el secuencial de guías', async () => {
   assert.equal(r.status, 200, r.text);
   assert.notEqual((await firma().get()).data()!.secuencial_gr_por_ambiente?.pruebas, 999);
 });
+
+test('H-20: con nombre comercial guardado en Configuración fiscal, el XML lleva la razón social', async () => {
+  const antes = (await company().get()).data()!;
+  const guardado = await call('configuracion-fiscal/save', 'POST', {
+    user: A.contador,
+    body: {
+      companyId: A.companyId,
+      section: 'firma',
+      payload: { ruc: A.ruc, razon_social: 'Rosa Villacrés', nombre_comercial: 'Ferretería El Constructor', direccion_matriz: 'Av. Bolivariana km 3, Ambato', tipo_firma: 'archivo' },
+    },
+  });
+  assert.equal(guardado.status, 200, JSON.stringify(guardado.json));
+  assert.equal((await company().get()).data()!.name, 'Ferretería El Constructor');
+  const creada = await crear();
+  assert.equal((await emitir(creada.json.guiaId)).status, 200);
+  assert.match(envios[0].signedXml, /<razonSocial>Rosa Villacr[eé]s<\/razonSocial>/);
+  assert.match(envios[0].signedXml, /<nombreComercial>Ferreter[ií]a El Constructor<\/nombreComercial>/);
+  await company().set({ name: antes.name, legalName: antes.legalName }, { merge: true });
+});

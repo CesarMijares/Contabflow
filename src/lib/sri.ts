@@ -814,6 +814,13 @@ export type DeliveryGuideData = {
   };
 };
 
+/**
+ * Razón social que va en <razonSocial> de todo comprobante: la de Configuración fiscal.
+ * `company.name` no sirve: es el nombre con que se ve la empresa en la app (el comercial, si tiene).
+ */
+export const razonSocialEmisor = (company: Record<string, any>, firma: Record<string, any>): string =>
+  [firma.razon_social, company.legalName, company.name].map((x) => String(x ?? '').trim()).find(Boolean) ?? '';
+
 /** Tabla 6: tipo de identificación (RUC, cédula o pasaporte). */
 export const tipoIdentificacionPersona = (identificacion: string) => {
   const id = String(identificacion || '').trim();

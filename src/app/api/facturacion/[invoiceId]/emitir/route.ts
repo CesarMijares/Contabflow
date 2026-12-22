@@ -14,7 +14,7 @@ import { HttpError, accessDeniedResponse, safeErrorMessage } from '@/lib/http-er
 import { fechaEcuador, problemaFechaEmision } from '@/lib/fecha-ecuador';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
-import { buildInvoiceXml, createAccessKey, sendToSri, signXml } from '@/lib/sri';
+import { buildInvoiceXml, createAccessKey, sendToSri, signXml, razonSocialEmisor } from '@/lib/sri';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { requireActiveSession } from '@/lib/session-guard';
 import {
@@ -278,7 +278,7 @@ export async function POST(
 
     const xml = buildInvoiceXml({
       company: {
-        name: company.name,
+        name: razonSocialEmisor(company, firma),
         ruc: company.ruc,
       },
       firma: {
