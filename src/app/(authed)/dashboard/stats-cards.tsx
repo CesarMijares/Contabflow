@@ -13,10 +13,7 @@ type MonthlyStats = {
 };
 
 const formatCurrency = (value: number) =>
-  `$${value.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+  new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 
 export function StatsCards({
   stats,
@@ -32,7 +29,7 @@ export function StatsCards({
   const cards = useMemo(() => {
     return [
       {
-        title: 'INGRESOS DEL MES',
+        title: 'Ingresos del mes',
         value: stats.income,
         metric: 'income' as const,
         icon: TrendingUp,
@@ -40,7 +37,7 @@ export function StatsCards({
         borderColor: 'border-l-green-500',
       },
       {
-        title: 'EGRESOS DEL MES',
+        title: 'Gastos del mes',
         value: stats.expenses,
         metric: 'expenses' as const,
         icon: TrendingDown,
@@ -48,7 +45,7 @@ export function StatsCards({
         borderColor: 'border-l-red-500',
       },
       {
-        title: 'SALDO DEL MES',
+        title: 'Resultado del mes',
         value: stats.balance,
         metric: 'balance' as const,
         icon: DollarSign,

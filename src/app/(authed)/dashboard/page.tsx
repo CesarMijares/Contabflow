@@ -1,6 +1,6 @@
 'use client';
 
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
 import { SidebarTrigger } from '@/components/ui/sidebar';
@@ -14,21 +14,12 @@ import {
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import {
   AlertTriangle,
   ArrowDownCircle,
   ArrowUpCircle,
-  Bell,
   Building,
   CreditCard,
   TrendingUp,
-  User,
   Wallet,
 } from 'lucide-react';
 import { useCompanyAccess } from '@/hooks/use-company-access';
@@ -52,6 +43,8 @@ type DashboardTransaction = {
   };
 };
 
+const ROLES: Record<string, string> = { owner: 'dueño', admin: 'administrador', accountant: 'contador', contador: 'contador' };
+
 const numberValue = (value: unknown) => {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
@@ -68,7 +61,7 @@ const formatCurrency = (value: unknown) =>
 export default function DashboardPage() {
   const { user, userProfile, isLoading } = useAuth();
   const router = useRouter();
-  const { company } = useCompanyAccess();
+  const { company, role } = useCompanyAccess();
   const [dashboardMetrics, setDashboardMetrics] = useState<DashboardMetric>({
     monthlyTransactions: 0,
     growthPercentage: null,
@@ -149,7 +142,6 @@ export default function DashboardPage() {
     });
   }, [loadDashboardSummary]);
 
-  const notifications = useMemo(() => [], []);
   const remainingPlanDays = getRemainingPlanDays(company?.planExpiresAt);
   const planExpired = isPlanExpired(company?.planExpiresAt);
   const showPlanWarning =
@@ -161,7 +153,7 @@ export default function DashboardPage() {
       <div className="flex h-screen items-center justify-center bg-gradient-to-br from-gray-50 to-blue-50">
         <div className="text-center">
           <div className="mx-auto mb-4 h-16 w-16 animate-spin rounded-full border-4 border-blue-600 border-t-transparent" />
-          <p className="font-medium text-gray-600">Cargando dashboard...</p>
+          <p className="font-medium text-gray-600">Cargando el resumen…</p>
         </div>
       </div>
     );
@@ -176,7 +168,7 @@ export default function DashboardPage() {
       <div className="flex h-screen items-center justify-center bg-gradient-to-br from-gray-50 to-blue-50">
         <div className="text-center">
           <div className="mx-auto mb-4 h-16 w-16 animate-spin rounded-full border-4 border-blue-600 border-t-transparent" />
-          <p className="font-medium text-gray-600">Cargando perfil...</p>
+          <p className="font-medium text-gray-600">Cargando tu perfil…</p>
         </div>
       </div>
     );
@@ -187,30 +179,7 @@ export default function DashboardPage() {
       <header className="form-ribbon flex h-16 items-center justify-between border-b border-blue-100 px-6">
         <div className="flex items-center gap-4">
           <SidebarTrigger className="md:hidden" />
-          <h1 className="font-headline text-2xl font-semibold">Dashboard</h1>
-        </div>
-
-        <div className="flex items-center gap-4">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="relative">
-                <Bell className="h-5 w-5" />
-                {notifications.length > 0 && (
-                  <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full bg-red-500" />
-                )}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-72">
-              <DropdownMenuLabel>Notificaciones</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {notifications.length === 0 ? (
-                <div className="px-3 py-4 text-sm text-muted-foreground">
-                  No hay notificaciones nuevas.
-                </div>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
-
+          <h1 className="font-headline text-2xl font-semibold">Resumen</h1>
         </div>
       </header>
 
@@ -227,19 +196,8 @@ export default function DashboardPage() {
                     Bienvenido de nuevo, {userProfile.name?.split(' ')[0] || 'Usuario'}
                   </h1>
                   <p className="text-gray-600">
-                    Resumen completo de tu actividad financiera y metricas clave.
-                    {userProfile.role === 'admin' && ' (Modo Administrador)'}
+                    Así va {company?.name || 'tu empresa'} este mes.{role ? ` Entras como ${ROLES[role] ?? role}.` : ''}
                   </p>
-                  <div className="mt-4 flex flex-wrap items-center gap-4 text-sm text-gray-500">
-                    <span className="flex items-center gap-1">
-                      <User className="h-4 w-4" />
-                      {userProfile.role === 'admin' ? 'Administrador' : 'Usuario estandar'}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Building className="h-4 w-4" />
-                      Usuario activo
-                    </span>
-                  </div>
                 </div>
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <Button
@@ -247,11 +205,11 @@ export default function DashboardPage() {
                     className="bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800"
                   >
                     <Building className="mr-2 h-4 w-4" />
-                    Gestionar Empresas
+                    Gestionar empresas
                   </Button>
                   <Button variant="outline" onClick={() => router.push('/libro-diario')}>
                     <CreditCard className="mr-2 h-4 w-4" />
-                    Ver Transacciones
+                    Ver libro diario
                   </Button>
                 </div>
               </div>
@@ -271,14 +229,14 @@ export default function DashboardPage() {
                   </div>
                   <div>
                     <p className="font-semibold text-amber-950">
-                      {planExpired ? 'Tu plan esta vencido' : 'Tu plan esta por vencer'}
+                      {planExpired ? 'Tu plan está vencido' : 'Tu plan está por vencer'}
                     </p>
                     <p className="text-sm text-amber-900">
                       {planExpired
-                        ? `Vencio el ${formatPlanDate(company.planExpiresAt)}. Renueva para mantener el acceso completo.`
+                        ? `Venció el ${formatPlanDate(company.planExpiresAt)}. Renueva para mantener el acceso completo.`
                         : remainingPlanDays === 1
-                          ? 'Vence manana. Renueva para evitar interrupciones.'
-                          : `Vence en ${remainingPlanDays} dias. Renueva con tiempo para evitar interrupciones.`}
+                          ? 'Vence mañana. Renueva para evitar interrupciones.'
+                          : `Vence en ${remainingPlanDays} días. Renueva con tiempo para evitar interrupciones.`}
                     </p>
                   </div>
                 </div>
@@ -294,7 +252,7 @@ export default function DashboardPage() {
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium text-gray-500">Empresas Activas</p>
+                    <p className="text-sm font-medium text-gray-500">Empresas activas</p>
                     <p className="mt-2 text-2xl font-bold">
                       {userProfile.companyIds?.length || 0}
                     </p>
@@ -310,7 +268,7 @@ export default function DashboardPage() {
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium text-gray-500">Transacciones del Mes</p>
+                    <p className="text-sm font-medium text-gray-500">Asientos del mes</p>
                     <p className="mt-2 text-2xl font-bold">
                       {dashboardMetrics.monthlyTransactions}
                     </p>
@@ -326,11 +284,11 @@ export default function DashboardPage() {
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium text-gray-500">Crecimiento</p>
+                    <p className="text-sm font-medium text-gray-500">Ingresos frente al mes anterior</p>
                     <p className="mt-2 text-2xl font-bold">
                       {dashboardMetrics.growthPercentage === null
-                        ? 'Sin base'
-                        : `${dashboardMetrics.growthPercentage >= 0 ? '+' : ''}${dashboardMetrics.growthPercentage.toFixed(1)}%`}
+                        ? 'Sin comparación'
+                        : `${dashboardMetrics.growthPercentage >= 0 ? '+' : ''}${dashboardMetrics.growthPercentage.toLocaleString('es-EC', { maximumFractionDigits: 1 })} %`}
                     </p>
                   </div>
                   <div className="flex h-12 w-12 items-center justify-center rounded-full bg-purple-100">
@@ -343,7 +301,7 @@ export default function DashboardPage() {
 
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-5">
             <DashboardValueCard
-              title="Cuentas por Cobrar"
+              title="Cuentas por cobrar"
               value={formatCurrency(financialSnapshot.receivables)}
               detail={`${financialSnapshot.pendingInvoices} facturas pendientes`}
               tone="blue"
@@ -352,7 +310,7 @@ export default function DashboardPage() {
               onClick={() => setSelectedMetric('receivables')}
             />
             <DashboardValueCard
-              title="Cuentas por Pagar"
+              title="Cuentas por pagar"
               value={formatCurrency(financialSnapshot.payables)}
               detail={`${financialSnapshot.pendingPurchases} compras pendientes`}
               tone="red"
@@ -361,7 +319,7 @@ export default function DashboardPage() {
               onClick={() => setSelectedMetric('payables')}
             />
             <DashboardValueCard
-              title="Flujo Neto Esperado"
+              title="Flujo neto esperado"
               value={formatCurrency(financialSnapshot.netExpected)}
               detail="Cobros pendientes menos pagos pendientes"
               tone={financialSnapshot.netExpected >= 0 ? 'green' : 'red'}
@@ -370,7 +328,7 @@ export default function DashboardPage() {
               onClick={() => setSelectedMetric('netExpected')}
             />
             <DashboardValueCard
-              title="Cobrado este Mes"
+              title="Cobrado este mes"
               value={formatCurrency(financialSnapshot.monthCollections)}
               detail="Cobros registrados no reversados"
               tone="green"
@@ -379,7 +337,7 @@ export default function DashboardPage() {
               onClick={() => setSelectedMetric('monthCollections')}
             />
             <DashboardValueCard
-              title="Pagado este Mes"
+              title="Pagado este mes"
               value={formatCurrency(financialSnapshot.monthPayments)}
               detail="Pagos registrados no reversados"
               tone="amber"

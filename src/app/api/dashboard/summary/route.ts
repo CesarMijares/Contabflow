@@ -1,3 +1,6 @@
+import { whereIn } from '@/lib/firestore-batches';
+import type { CloseEntry, CloseLine } from '@/lib/fiscal-year-close';
+import { monthlyResults } from '@/lib/monthly-results';
 import { fechaDeValor, hoyEcuador } from '@/lib/fecha-ecuador';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
@@ -74,8 +77,6 @@ export async function GET(request: NextRequest) {
     const currentMonth = now.getMonth();
     const currentYear = now.getFullYear();
     const previousMonthDate = new Date(currentYear, currentMonth - 1, 1);
-    const previousMonth = previousMonthDate.getMonth();
-    const previousYear = previousMonthDate.getFullYear();
     // Ítem 47: solo lo que el Resumen muestra. El gráfico cubre 6 meses; los saldos, solo documentos
     // con saldo pendiente (las facturas en borrador y las pagadas tienen saldo 0).
     const windowStart = `${monthKey(new Date(currentYear, currentMonth - 5, 1))}-01`;
@@ -99,33 +100,24 @@ export async function GET(request: NextRequest) {
         entryDate.getFullYear() === currentYear
       );
     });
-    const previousMonthEntries = entries.filter((entry) => {
-      if (!entry.date) return false;
-      const entryDate = new Date(`${entry.date}T00:00:00`);
-      return (
-        !Number.isNaN(entryDate.getTime()) &&
-        entryDate.getMonth() === previousMonth &&
-        entryDate.getFullYear() === previousYear
-      );
-    });
-    const currentMonthVolume = currentMonthEntries.reduce(
-      (sum, entry) => sum + numberValue(entry.totals?.haber),
-      0
+
+    // Ingresos y gastos salen de las cuentas de resultado, no del total de cada asiento (H-24).
+    const asientos = entriesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CloseEntry, 'id'>) }));
+    const [accountsSnap, lines] = await Promise.all([
+      companyRef.collection('chart_of_accounts').get(),
+      whereIn(companyRef.collection('journal_lines'), 'entryId', asientos.map((e) => e.id)),
+    ]);
+    const resultados = monthlyResults(
+      accountsSnap.docs.map((d) => ({ id: d.id, code: String(d.data().code ?? ''), type: String(d.data().type ?? '') })),
+      asientos,
+      lines.map((d) => d.data() as CloseLine)
     );
-    const currentMonthExpenses = currentMonthEntries.reduce(
-      (sum, entry) => sum + numberValue(entry.totals?.debe),
-      0
-    );
-    const previousMonthVolume = previousMonthEntries.reduce(
-      (sum, entry) => sum + numberValue(entry.totals?.haber),
-      0
-    );
+    const delMes = resultados.get(monthKey(now)) ?? { incomeCents: 0, expensesCents: 0 };
+    const currentMonthIncome = fromCents(delMes.incomeCents);
+    const currentMonthExpenses = fromCents(delMes.expensesCents);
+    const previousMonthIncome = fromCents(resultados.get(monthKey(previousMonthDate))?.incomeCents ?? 0);
     const growthPercentage =
-      previousMonthVolume > 0
-        ? ((currentMonthVolume - previousMonthVolume) / previousMonthVolume) * 100
-        : currentMonthVolume > 0
-          ? 100
-          : null;
+      previousMonthIncome > 0 ? ((currentMonthIncome - previousMonthIncome) / previousMonthIncome) * 100 : null;
 
     const activeInvoices = invoicesSnap.docs
       .map((item) => item.data())
@@ -178,13 +170,9 @@ export async function GET(request: NextRequest) {
     });
     const monthMap = new Map(monthWindows.map((month) => [month.key, month]));
 
-    entries.forEach((entry) => {
-      const entryDate = parseLocalDate(entry.date);
-      if (!entryDate) return;
-      const month = monthMap.get(monthKey(entryDate));
-      if (!month) return;
-      month.incomeCents += toCents(entry.totals?.haber);
-      month.expensesCents += toCents(entry.totals?.debe);
+    resultados.forEach((r, mes) => {
+      const month = monthMap.get(mes);
+      if (month) Object.assign(month, r);
     });
 
     receivablePaymentsSnap.docs
@@ -245,9 +233,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       monthlyTransactions: currentMonthEntries.length,
       growthPercentage,
-      currentMonthIncome: currentMonthVolume,
+      currentMonthIncome,
       currentMonthExpenses,
-      currentMonthBalance: currentMonthVolume - currentMonthExpenses,
+      currentMonthBalance: fromCents(delMes.incomeCents - delMes.expensesCents),
       recentTransactions: recentSnap.docs
         .map((item) => {
           const entry = item.data();
