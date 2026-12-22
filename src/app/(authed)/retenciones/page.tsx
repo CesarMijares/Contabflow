@@ -33,6 +33,7 @@ type Compra = {
   saldo: number;
   numeroValido: boolean;
   autorizacionProveedor: string | null;
+  sustentoSugerido?: string;
   retencionEnCursoId: string | null;
 };
 
@@ -163,6 +164,7 @@ export default function RetencionesPage() {
     const c = compras.find((x) => x.id === id);
     if (!c) return;
     setAutorizacion(c.autorizacionProveedor || '');
+    setSustento(c.sustentoSugerido || '01');
     const sugeridas = [nuevaLinea('1', '312', c.subtotal.toFixed(2))];
     if (c.iva > 0) sugeridas.push(nuevaLinea('2', '1', c.iva.toFixed(2)));
     setLineas(sugeridas);

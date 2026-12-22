@@ -1,3 +1,4 @@
+import { postedByAsset, startMonth, type DepreciationRun } from '@/lib/fixed-assets';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { NextRequest, NextResponse } from 'next/server';
@@ -112,6 +113,18 @@ export async function POST(request: NextRequest, { params }: Params) {
         { error: 'No se puede anular una compra con pagos activos. Reversa los pagos primero.' },
         { status: 400 }
       );
+    }
+
+    // El activo que nació con esta compra deja de depreciarse; si ya se depreció, primero se reversa eso.
+    const activosSnap = compra.tipoCompra === 'activo' ? await companyRef.collection('activos_fijos').where('compraId', '==', compraId).get() : null;
+    if (activosSnap?.size) {
+      const depreciado = postedByAsset((await companyRef.collection('depreciaciones').get()).docs.map((d) => d.data() as DepreciationRun));
+      if (activosSnap.docs.some((d) => (depreciado.get(d.id) ?? 0) > 0)) {
+        return NextResponse.json(
+          { error: 'El activo de esta compra ya tiene depreciación registrada. Reversa primero esa depreciación en Activos fijos.' },
+          { status: 400 }
+        );
+      }
     }
 
     const items: Array<{ productoId?: string; cantidad?: number; nombre?: string; precioCompra?: number; subtotal?: number; factor?: number }> = Array.isArray(compra.items)
@@ -268,6 +281,10 @@ export async function POST(request: NextRequest, { params }: Params) {
           updatedAt: FieldValue.serverTimestamp(),
         });
       });
+
+      activosSnap?.docs.forEach((d) =>
+        tx.update(d.ref, { bajaDesde: startMonth(String(d.data().fechaUso)), updatedAt: FieldValue.serverTimestamp() })
+      );
 
       tx.update(compraRef, {
         estado: 'Anulada',

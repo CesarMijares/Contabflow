@@ -1,3 +1,5 @@
+import { categoryOfAccount, isFixedAssetAccount, suggestAccounts, validateAsset, type FixedAsset } from '@/lib/fixed-assets';
+import { loadAssets } from '@/lib/fixed-assets-admin';
 import { NextRequest, NextResponse } from 'next/server';
 import { checkDocumentCenter } from '@/lib/cost-centers-admin';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
@@ -150,8 +152,11 @@ export async function POST(request: NextRequest) {
     const items: PurchaseLineInput[] = Array.isArray(body.items) ? body.items : [];
     // Ítem 65: "mercaderia" va a Inventario (como siempre); "gasto" va a una cuenta de gasto con su
     // centro de costo y no mueve stock ni crea productos.
-    const tipoCompra: 'mercaderia' | 'gasto' = body.tipoCompra === 'gasto' ? 'gasto' : 'mercaderia';
+    // "activo" (H-23) va a una cuenta de activo fijo y, si se pide, se agrega a Activos fijos.
+    const tipoCompra: 'mercaderia' | 'gasto' | 'activo' = ['gasto', 'activo'].includes(body.tipoCompra) ? body.tipoCompra : 'mercaderia';
+    const esActivo = tipoCompra === 'activo';
     const esGasto = tipoCompra === 'gasto';
+    const sinInventario = esGasto || esActivo;
 
     if (!companyId || !proveedor.id || !fecha || items.length === 0) {
       return NextResponse.json(
@@ -176,18 +181,18 @@ export async function POST(request: NextRequest) {
     await requireCompanyPlan(companyId, 'basic', 'Compras', 'registrar compras');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const ocrCategory = esGasto ? { id: '', nombre: '' } : await ensureOcrCategory(companyRef, decoded.uid);
+    const ocrCategory = sinInventario ? { id: '', nombre: '' } : await ensureOcrCategory(companyRef, decoded.uid);
 
     const validLines = items
       .map((line) => {
-        if (esGasto) {
-          // Concepto de gasto: sin producto ni precio de venta.
+        if (sinInventario) {
+          // Concepto de gasto o activo: sin producto ni precio de venta.
           return {
             productId: '',
             isNewProduct: false,
             codigo: '',
             nombre: clean(line.nombre).slice(0, 120),
-            unidad: clean(line.unidad).slice(0, 30) || 'servicio',
+            unidad: esActivo ? 'unidad' : clean(line.unidad).slice(0, 30) || 'servicio',
             cantidad: numberValue(line.cantidad),
             precioCompra: numberValue(line.precioCompra),
             precioVenta: 0,
@@ -218,7 +223,7 @@ export async function POST(request: NextRequest) {
           forma: {} as LinePresentation,
         };
       })
-      .filter((line) => (esGasto || line.productId) && line.nombre && line.cantidad > 0 && line.precioCompra >= 0 && line.precioVenta >= 0);
+      .filter((line) => (sinInventario || line.productId) && line.nombre && line.cantidad > 0 && line.precioCompra >= 0 && line.precioVenta >= 0);
 
     const subtotal = roundMoney(
       validLines.reduce((sum, line) => sum + line.cantidad * line.precioCompra, 0)
@@ -233,7 +238,7 @@ export async function POST(request: NextRequest) {
 
     if (validLines.length === 0 || total <= 0) {
       return NextResponse.json(
-        { error: esGasto ? 'Agrega al menos un concepto con cantidad y valor.' : 'Agrega al menos un producto con cantidad y precio de compra.' },
+        { error: sinInventario ? 'Agrega al menos un concepto con cantidad y valor.' : 'Agrega al menos un producto con cantidad y precio de compra.' },
         { status: 400 }
       );
     }
@@ -269,7 +274,7 @@ export async function POST(request: NextRequest) {
           ? cashAccount
           : bankAccount;
 
-    if ((!esGasto && !inventoryAccount) || !ivaAccount || !creditAccount) {
+    if ((!sinInventario && !inventoryAccount) || !ivaAccount || !creditAccount) {
       return NextResponse.json(
         { error: 'Faltan cuentas para inventario, IVA en compras o forma de pago.' },
         { status: 400 }
@@ -291,6 +296,42 @@ export async function POST(request: NextRequest) {
       centroCostoId = centro.id;
     }
 
+    // Compra de activo fijo: su cuenta y, si se pide, un activo por línea listo para depreciarse.
+    const activos: Omit<FixedAsset, 'id'>[] = [];
+    if (esActivo) {
+      const { accounts } = await loadAssets(companyId);
+      const cuenta = accounts.find((a) => a.id === clean(body.assetAccountId));
+      if (!cuenta || !isFixedAssetAccount(cuenta)) {
+        return NextResponse.json({ error: 'Elige una cuenta de activo fijo que acepte movimientos.' }, { status: 400 });
+      }
+      debitAccount = cuenta as AccountData;
+      if (body.activo?.registrar === true) {
+        const categoria = categoryOfAccount(cuenta.name);
+        const sugeridas = suggestAccounts(categoria, accounts);
+        if (!sugeridas.cuentaDepAcumId || !sugeridas.cuentaGastoId) {
+          return NextResponse.json(
+            { error: 'Tu plan de cuentas no tiene «Depreciación acumulada» o «Gasto de depreciación». Desmarca «Agregarlo también a Activos fijos» o crea esas cuentas.' },
+            { status: 400 }
+          );
+        }
+        for (const line of validLines) {
+          const checked = validateAsset({
+            nombre: line.cantidad > 1 ? `${line.nombre} (${line.cantidad})` : line.nombre,
+            categoria,
+            fechaUso: fecha,
+            costo: roundMoney(line.cantidad * line.precioCompra),
+            vidaUtilMeses: body.activo.vidaUtilMeses,
+            cuentaActivoId: cuenta.id,
+            cuentaDepAcumId: sugeridas.cuentaDepAcumId,
+            cuentaGastoId: sugeridas.cuentaGastoId,
+            compraRef: numeroDocumento,
+          });
+          if ('error' in checked) return NextResponse.json({ error: checked.error }, { status: 400 });
+          activos.push(checked.asset);
+        }
+      }
+    }
+
     const compraRef = companyRef.collection('compras').doc();
     const entryRef = companyRef.collection('journal_entries').doc();
     const now = new Date().toISOString();
@@ -300,7 +341,7 @@ export async function POST(request: NextRequest) {
       { ref: FirebaseFirestore.DocumentReference; lines: typeof validLines; isNewProduct: boolean }
     >();
     // Las compras de gasto no tocan productos ni stock.
-    (esGasto ? [] : validLines).forEach((line) => {
+    (sinInventario ? [] : validLines).forEach((line) => {
       const current = productGroups.get(line.productId);
       if (current) {
         current.lines.push(line);
@@ -348,7 +389,7 @@ export async function POST(request: NextRequest) {
       {
         accountId: debitAccount.id,
         accountCode: debitAccount.code || debitAccount.id,
-        accountName: debitAccount.name || (esGasto ? 'Gasto' : 'Inventario'),
+        accountName: debitAccount.name || (esActivo ? 'Activo fijo' : esGasto ? 'Gasto' : 'Inventario'),
         debe: subtotal,
         haber: 0,
         ...(centroCostoId ? { centroCostoId } : {}),
@@ -374,7 +415,7 @@ export async function POST(request: NextRequest) {
     // Kardex (ítem 59): total de cada línea redondeado; la última se lleva el resto para que la suma
     // sea exactamente el subtotal que va a Inventario en el asiento.
     const kardexLineTotals = new Map<(typeof validLines)[number], number>();
-    if (!esGasto) {
+    if (!sinInventario) {
       let acumulado = 0;
       validLines.forEach((line, i) => {
         const t = i === validLines.length - 1 ? r2(subtotal - acumulado) : r2(line.cantidad * line.precioCompra);
@@ -385,7 +426,7 @@ export async function POST(request: NextRequest) {
 
     await adminDb.runTransaction(async (tx) => {
       // Lecturas primero (regla de Firestore): el Kardex y la existencia actual de cada producto.
-      const kardexActivo = esGasto ? false : (await tx.get(kardexConfigRef(companyRef))).data()?.activo === true;
+      const kardexActivo = sinInventario ? false : (await tx.get(kardexConfigRef(companyRef))).data()?.activo === true;
       if (kardexActivo) {
         const frescos = await Promise.all(productRefs.map((ref) => tx.get(ref)));
         frescos.forEach((snap) => productSnapById.set(snap.id, snap));
@@ -407,6 +448,7 @@ export async function POST(request: NextRequest) {
         total,
         tipoCompra,
         ...(esGasto ? { expenseAccountId: debitAccount.id, centroCostoId } : {}),
+        ...(esActivo ? { assetAccountId: debitAccount.id } : {}),
         facturaImagenUrl: imageData.url || null,
         facturaImagenPathname: imageData.pathname || null,
         facturaImagenNombre: imageData.nombre || null,
@@ -434,6 +476,16 @@ export async function POST(request: NextRequest) {
         createdBy: decoded.uid,
         updatedAt: FieldValue.serverTimestamp(),
       });
+
+      for (const activo of activos) {
+        tx.set(companyRef.collection('activos_fijos').doc(), {
+          ...activo,
+          compraId: compraRef.id,
+          createdBy: decoded.uid,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
 
       tx.set(entryRef, {
         companyId,
@@ -539,7 +591,7 @@ export async function POST(request: NextRequest) {
         tx.update(group.ref, productPayload);
       });
 
-      (esGasto ? [] : validLines).forEach((line) => {
+      (sinInventario ? [] : validLines).forEach((line) => {
         tx.set(companyRef.collection('purchase_price_history').doc(), {
           compraId: compraRef.id,
           proveedorId: proveedor.id,
@@ -571,6 +623,7 @@ export async function POST(request: NextRequest) {
       entryId: entryRef.id,
       total,
       saldoPendiente: isCredit ? total : 0,
+      activosCreados: activos.length,
     });
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
