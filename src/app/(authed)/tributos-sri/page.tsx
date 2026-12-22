@@ -825,7 +825,7 @@ export default function TributosSriPage() {
     if (!companyId || !user) return;
     if (!hasSavedForm102) {
       toast({
-        title: 'Declaración 102 pendiente',
+        variant: 'warning', title: 'Declaración 102 pendiente',
         description: 'Guarda la declaración 102 antes de exportar el Excel oficial.',
       });
       return;

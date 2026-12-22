@@ -647,7 +647,7 @@ export default function ComprasPage() {
 
   const addLine = (producto: Producto) => {
     if (tipoCompra === 'gasto') {
-      toast({ title: 'Compra de gasto', description: 'En una compra de gasto agrega conceptos, no productos del inventario.' });
+      toast({ variant: 'warning', title: 'Compra de gasto', description: 'En una compra de gasto agrega conceptos, no productos del inventario.' });
       return;
     }
     if (!proveedorSeleccionado) {

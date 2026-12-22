@@ -62,6 +62,7 @@ module.exports = {
         sm: "calc(var(--radius) - 4px)",
       },
       keyframes: {
+        "toast-bar": { from: { transform: "scaleX(1)" }, to: { transform: "scaleX(0)" } },
         "accordion-down": {
           from: { height: "0" },
           to: { height: "var(--radix-accordion-content-height)" },
@@ -72,6 +73,7 @@ module.exports = {
         },
       },
       animation: {
+        "toast-bar": "toast-bar linear forwards",
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
       },
