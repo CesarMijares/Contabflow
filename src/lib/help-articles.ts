@@ -73,7 +73,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       'Cuando tu factura de prueba salga AUTORIZADA, entra a Configuración fiscal.',
       'Cambia el ambiente a «Producción».',
       'Confirma escribiendo tu RUC: así se evita un cambio por error.',
-      'La numeración de producción va aparte de la de pruebas.',
+      'La numeración de producción va aparte de la de pruebas. Si vienes de otro sistema, escribe el último número emitido en «Numeración de comprobantes».',
     ],
     consejo: 'Desde aquí una factura autorizada no se anula: se corrige con una nota de crédito.',
     ruta: '/configuracion-fiscal',
