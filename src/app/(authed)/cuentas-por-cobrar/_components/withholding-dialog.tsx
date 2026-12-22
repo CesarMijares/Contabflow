@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useMemo, useRef, useState } from 'react';
 import { Loader2, Plus, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -183,23 +184,25 @@ export function WithholdingDialog({ companyId, invoice, balance, accounts, onClo
                 <div key={l.id} className="grid grid-cols-[60px_1fr_36px] items-center gap-2 sm:grid-cols-[60px_130px_1fr_90px_36px]">
                   <span className="text-sm font-medium">{tipo}</span>
                   <Input type="number" min="0" step="0.01" aria-label={`Base de ${tipo}`} className="col-span-2 min-w-0 sm:col-span-1" value={l.base} onChange={(e) => cambiar(l.id, { base: e.target.value })} />
-                  <select
-                    aria-label={`Porcentaje de ${tipo}`}
-                    className="col-span-3 h-10 w-full min-w-0 rounded-md border bg-background px-2 text-sm sm:col-span-1"
-                    value={clave}
-                    onChange={(e) => {
-                      const [codigo, porcentaje] = e.target.value.split('|');
-                      cambiar(l.id, { codigo: codigo || '', porcentaje: Number(porcentaje) || 0 });
-                    }}
-                  >
-                    <option value="">Sin retención</option>
-                    {!conocida && <option value={clave}>{l.codigo} · {l.porcentaje} %</option>}
-                    {opciones.map((c) => (
-                      <option key={c.codigo} value={`${c.codigo}|${c.porcentaje}`}>
-                        {l.impuesto === '1' ? `${c.codigo} · ${String(c.porcentaje).replace('.', ',')} % · ${c.concepto}` : c.concepto}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="col-span-3 min-w-0 sm:col-span-1">
+                    <SearchableSelect
+                      ariaLabel={`Porcentaje de ${tipo}`}
+                      searchPlaceholder="Código, porcentaje o concepto…"
+                      value={clave}
+                      onValueChange={(v) => {
+                        const [codigo, porcentaje] = v.split('|');
+                        cambiar(l.id, { codigo: codigo || '', porcentaje: Number(porcentaje) || 0 });
+                      }}
+                      items={[
+                        { value: '', label: 'Sin retención' },
+                        ...(conocida ? [] : [{ value: clave, label: `${l.codigo} · ${l.porcentaje} %` }]),
+                        ...opciones.map((c) => ({
+                          value: `${c.codigo}|${c.porcentaje}`,
+                          label: l.impuesto === '1' ? `${c.codigo} · ${String(c.porcentaje).replace('.', ',')} % · ${c.concepto}` : c.concepto,
+                        })),
+                      ]}
+                    />
+                  </div>
                   <span className="col-span-2 text-right text-sm font-medium tabular-nums sm:col-span-1">{money(l.porcentaje > 0 ? valorDe(l) : 0)}</span>
                   {lineas.length > 1 ? (
                     <Button type="button" variant="ghost" size="icon" className="h-9 w-9" aria-label={`Quitar línea de ${tipo}`} onClick={() => setLineas((ls) => ls.filter((x) => x.id !== l.id))}>

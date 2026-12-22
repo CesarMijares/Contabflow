@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { LoadMore, PeriodBar, listParams, periodFor, type Period } from '@/components/period-list';
 import Link from 'next/link';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
@@ -393,18 +394,15 @@ export default function RetencionesPage() {
           <div className="grid gap-4 md:grid-cols-3">
             <div className="space-y-2 md:col-span-2">
               <Label>Factura del proveedor (compra) *</Label>
-              <Select value={compraId} onValueChange={elegirCompra} disabled={!agente}>
-                <SelectTrigger>
-                  <SelectValue placeholder={compras.length ? 'Seleccione la compra' : 'No hay compras pendientes de retención'} />
-                </SelectTrigger>
-                <SelectContent>
-                  {compras.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.numeroDocumento || 'Sin número'} · {c.proveedorNombre} · {c.fecha} · {formatCurrency(c.total)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                ariaLabel="Factura del proveedor"
+                disabled={!agente}
+                placeholder={compras.length ? 'Seleccione la compra' : 'No hay compras pendientes de retención'}
+                searchPlaceholder="Número, proveedor o fecha…"
+                value={compraId}
+                onValueChange={elegirCompra}
+                items={compras.map((c) => ({ value: c.id, label: `${c.numeroDocumento || 'Sin número'} · ${c.proveedorNombre} · ${c.fecha} · ${formatCurrency(c.total)}` }))}
+              />
               {compra && !compra.numeroValido && (
                 <p className="text-xs text-red-600">
                   Esta compra no tiene un número de factura con formato 001-001-000000123. Corrígelo en Compras antes de retener.
@@ -483,18 +481,13 @@ export default function RetencionesPage() {
               return (
                 <div key={l.id} className="grid gap-2 md:grid-cols-[70px_1fr_130px_110px_40px] md:items-center">
                   <Badge variant="outline" className="justify-center">{l.impuesto === '1' ? 'Renta' : 'IVA'}</Badge>
-                  <Select value={l.codigo} onValueChange={(v) => actualizarLinea(l.id, { codigo: v })}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {opciones.map((o) => (
-                        <SelectItem key={o.codigo} value={o.codigo}>
-                          {o.codigo} · {o.concepto} · {o.porcentaje}%
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <SearchableSelect
+                    ariaLabel={`Concepto de ${l.impuesto === '1' ? 'renta' : 'IVA'}`}
+                    searchPlaceholder="Código o concepto…"
+                    value={l.codigo}
+                    onValueChange={(v) => actualizarLinea(l.id, { codigo: v })}
+                    items={opciones.map((o) => ({ value: o.codigo, label: `${o.codigo} · ${o.concepto} · ${o.porcentaje}%` }))}
+                  />
                   <Input
                     type="number"
                     min="0"

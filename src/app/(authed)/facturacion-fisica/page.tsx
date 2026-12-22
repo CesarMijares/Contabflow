@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { CostCenterSelect, useCostCenter } from '@/components/cost-center-select';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -598,20 +599,17 @@ export default function PuntoVentaPage() {
                 </div>
                 <div className="space-y-2">
                   <Label>Cliente</Label>
-                  <Select value={clienteSeleccionado} onValueChange={setClienteSeleccionado}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar cliente" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={CONSUMIDOR_FINAL_ID}>{posConfig.consumidor_final_nombre}</SelectItem>
-                      <SelectItem value={NUEVO_CLIENTE_ID}>Cliente nuevo…</SelectItem>
-                      {clientes.map((cliente) => (
-                        <SelectItem key={cliente.id} value={cliente.id}>
-                          {cliente.nombre} ({cliente.ruc || 'Sin identificacion'})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <SearchableSelect
+                    ariaLabel="Cliente"
+                    searchPlaceholder="Nombre, cédula o RUC…"
+                    value={clienteSeleccionado}
+                    onValueChange={setClienteSeleccionado}
+                    items={[
+                      { value: CONSUMIDOR_FINAL_ID, label: posConfig.consumidor_final_nombre },
+                      { value: NUEVO_CLIENTE_ID, label: 'Cliente nuevo…' },
+                      ...clientes.map((cliente) => ({ value: cliente.id, label: cliente.nombre, description: cliente.ruc || 'Sin identificación', keywords: cliente.ruc })),
+                    ]}
+                  />
                   {clienteSeleccionado === NUEVO_CLIENTE_ID && (
                     <div className="grid gap-2">
                       <Input aria-label="Cédula o RUC" inputMode="numeric" placeholder="Cédula o RUC" value={nuevo.identificacion} onChange={(e) => setNuevo({ ...nuevo, identificacion: e.target.value })} />

@@ -1,5 +1,6 @@
 'use client'
 
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useState } from 'react'
 import { FileCheck2, Loader2, Plus, Trash2 } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -268,18 +269,14 @@ export function PurchaseCartCard({
                     <div className="grid gap-3 sm:grid-cols-[1fr_140px]">
                       <label className="block text-sm">
                         <span className="mb-1 block font-medium">Cuenta del activo</span>
-                        <select
-                          className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                        <SearchableSelect
+                          ariaLabel="Cuenta del activo"
+                          placeholder="Elige la cuenta"
+                          searchPlaceholder="Código o nombre…"
                           value={gasto.activo.accountId}
-                          onChange={(event) => gasto.activo.setAccountId(event.target.value)}
-                        >
-                          <option value="">Elige la cuenta</option>
-                          {gasto.activo.accounts.map((cuenta) => (
-                            <option key={cuenta.id} value={cuenta.id}>
-                              {cuenta.code} {cuenta.name}
-                            </option>
-                          ))}
-                        </select>
+                          onValueChange={gasto.activo.setAccountId}
+                          items={gasto.activo.accounts.map((cuenta) => ({ value: cuenta.id, label: `${cuenta.code} ${cuenta.name}` }))}
+                        />
                       </label>
                       <label className="block text-sm">
                         <span className="mb-1 block font-medium">Vida útil (años)</span>
@@ -314,19 +311,14 @@ export function PurchaseCartCard({
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="block text-sm">
                     <span className="mb-1 block font-medium">Cuenta de gasto</span>
-                    <select
-                      aria-label="Cuenta de gasto"
-                      className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                    <SearchableSelect
+                      ariaLabel="Cuenta de gasto"
+                      placeholder="Elige la cuenta"
+                      searchPlaceholder="Código o nombre…"
                       value={gasto.expenseAccountId}
-                      onChange={(event) => gasto.setExpenseAccountId(event.target.value)}
-                    >
-                      <option value="">Elige la cuenta</option>
-                      {gasto.expenseAccounts.map((cuenta) => (
-                        <option key={cuenta.id} value={cuenta.id}>
-                          {cuenta.code} {cuenta.name}
-                        </option>
-                      ))}
-                    </select>
+                      onValueChange={gasto.setExpenseAccountId}
+                      items={gasto.expenseAccounts.map((cuenta) => ({ value: cuenta.id, label: `${cuenta.code} ${cuenta.name}` }))}
+                    />
                   </label>
                   <CostCenterSelect state={gasto.costCenter} />
                 </div>

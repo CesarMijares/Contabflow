@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -281,14 +282,15 @@ function KardexPage() {
       {tab === 'kardex' && config?.activo && (
         <section className="rounded-2xl border bg-card p-5">
           <div className="mb-4 flex flex-wrap items-center gap-2 print:hidden">
-            <select value={productoId} onChange={(e) => setProductoId(e.target.value)} className="w-80 rounded-lg border px-3 py-2 text-sm">
-              {productos.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.codigo_principal ? `${p.codigo_principal} · ` : ''}
-                  {p.nombre}
-                </option>
-              ))}
-            </select>
+            <div className="w-full sm:w-80">
+              <SearchableSelect
+                ariaLabel="Producto"
+                searchPlaceholder="Código o nombre…"
+                value={productoId}
+                onValueChange={setProductoId}
+                items={productos.map((p) => ({ value: p.id, label: `${p.codigo_principal ? `${p.codigo_principal} · ` : ''}${p.nombre}` }))}
+              />
+            </div>
             <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" />
           </div>
           {kardex && (
@@ -443,14 +445,18 @@ function KardexPage() {
             <h2 className="text-sm font-semibold">Nuevo ajuste de inventario</h2>
             <label className="block text-xs font-semibold text-slate-600">
               Producto
-              <select value={form.productoId} onChange={(e) => setForm({ ...form, productoId: e.target.value })} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal">
-                {productos.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.codigo_principal ? `${p.codigo_principal} · ` : ''}
-                    {p.nombre} · existencia {q(Number(p.cantidad) || 0)}
-                  </option>
-                ))}
-              </select>
+              <SearchableSelect
+                ariaLabel="Producto"
+                triggerClassName="mt-1"
+                searchPlaceholder="Código o nombre…"
+                value={form.productoId}
+                onValueChange={(id) => setForm({ ...form, productoId: id })}
+                items={productos.map((p) => ({
+                  value: p.id,
+                  label: `${p.codigo_principal ? `${p.codigo_principal} · ` : ''}${p.nombre}`,
+                  description: `Existencia ${q(Number(p.cantidad) || 0)}`,
+                }))}
+              />
             </label>
             <div className="flex overflow-hidden rounded-lg border">
               {(['salida', 'entrada'] as const).map((t) => (

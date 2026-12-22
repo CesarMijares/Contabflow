@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { fetchInvoicesForNotes } from '@/components/period-list';
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
@@ -377,24 +378,16 @@ export default function NuevaNotaCreditoPage() {
                 </div>
                 <div className="space-y-2">
                   <Label>Cliente *</Label>
-                  <Select
+                  <SearchableSelect
+                    ariaLabel="Cliente"
+                    placeholder="Seleccione cliente"
                     value={clienteSeleccionado}
                     onValueChange={(value) => {
                       setClienteSeleccionado(value);
                       setFacturaId('');
                     }}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccione cliente" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {clientes.map((c) => (
-                        <SelectItem key={c.id} value={c.id}>
-                          {c.nombre}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    items={clientes.map((c) => ({ value: c.id, label: c.nombre }))}
+                  />
                 </div>
               </div>
 
@@ -416,26 +409,21 @@ export default function NuevaNotaCreditoPage() {
                 </div>
                 <div className="space-y-2">
                   <Label>Factura que se modifica *</Label>
-                  <Select value={facturaId} onValueChange={setFacturaId} disabled={!clienteSeleccionado}>
-                    <SelectTrigger>
-                      <SelectValue
-                        placeholder={
-                          !clienteSeleccionado
-                            ? 'Primero elige el cliente'
-                            : facturasCliente.length
-                              ? 'Seleccione la factura autorizada'
-                              : 'El cliente no tiene facturas autorizadas'
-                        }
-                      />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {facturasCliente.map((f) => (
-                        <SelectItem key={f.id} value={f.id}>
-                          {f.numero} · {f.fechaEmision} · ${f.total.toFixed(2)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <SearchableSelect
+                    ariaLabel="Factura que se modifica"
+                    disabled={!clienteSeleccionado}
+                    placeholder={
+                      !clienteSeleccionado
+                        ? 'Primero elige el cliente'
+                        : facturasCliente.length
+                          ? 'Seleccione la factura autorizada'
+                          : 'El cliente no tiene facturas autorizadas'
+                    }
+                    searchPlaceholder="Número o fecha…"
+                    value={facturaId}
+                    onValueChange={setFacturaId}
+                    items={facturasCliente.map((f) => ({ value: f.id, label: `${f.numero} · ${f.fechaEmision} · $${f.total.toFixed(2)}` }))}
+                  />
                 </div>
               </div>
 
