@@ -1,7 +1,7 @@
 ﻿'use client'
 // src/app/(authed)/configuracion-fiscal/page.tsx
 
-import { useState, useEffect, useRef } from 'react'
+import { useCallback, useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { useAuth } from '@/contexts/auth-context'
 import { Button } from '@/components/ui/button'
@@ -40,6 +40,7 @@ import {
   FiscalSriGuideSection,
   FiscalTaxesSection,
 } from './_components/fiscal-sections'
+import { NumeracionComprobantes } from './_components/numeracion-comprobantes'
 
 export default function ConfiguracionFiscalPage() {
   const { userProfile, user }  = useAuth()
@@ -247,6 +248,8 @@ export default function ConfiguracionFiscalPage() {
   }
 
   
+  const getToken = useCallback(async () => (user ? user.getIdToken() : ''), [user])
+
   async function guardar(confirmacionAmbiente?: string) {
     if (!companyId || !user) return
     const cambiaAmbiente = tab === 'firma' && firma.ambiente !== firmaGuardada.ambiente
@@ -406,6 +409,8 @@ export default function ConfiguracionFiscalPage() {
               vigenciaOk={vigenciaOk}
             />
           )}
+
+          {tab === 'firma' && companyId && user && <NumeracionComprobantes companyId={companyId} getToken={getToken} />}
 
           {tab === 'impuestos' && <FiscalTaxesSection impuestos={impuestos} setImpuestos={setImpuestos} />}
 

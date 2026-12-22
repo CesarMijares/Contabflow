@@ -164,3 +164,33 @@ test('H-11: guardar la firma con nombre y RUC vacíos conserva los de la empresa
   assert.equal(firma.ruc, A_RUC());
   assert.equal(firma.razon_social, 'Ferretería Andina Alfa S.A.');
 });
+
+test('H-07: la numeración de cada comprobante se fija por ambiente, solo sube y solo la cambia dueño o admin', async () => {
+  const poner = (user: Tenant['owner'], ambiente: string, ultimos: Record<string, unknown>) =>
+    call('configuracion-fiscal/secuenciales', 'POST', { user, body: { companyId: A.companyId, ambiente, ultimos } });
+  assert.equal((await poner(A.contador, 'pruebas', { retencion: 300 })).status, 403);
+
+  const r = await poner(A.owner, 'pruebas', { retencion: 300, nota_credito: '20', factura: 130 });
+  assert.equal(r.status, 200, r.text);
+  const f = (await firmaRef().get()).data()!;
+  assert.equal(f.secuencial_ret_por_ambiente.pruebas, 300);
+  assert.equal(f.secuencial_nc_por_ambiente.pruebas, 20);
+  assert.equal(f.secuencial_actual, 130);
+  assert.equal(f.secuencial_por_ambiente.pruebas, 130);
+
+  // Un error en un número no guarda ninguno.
+  const baja = await poner(A.owner, 'pruebas', { retencion: 299, nota_debito: 8 });
+  assert.equal(baja.status, 400);
+  assert.match(baja.json.error, /Retención: No puede bajar de 300/);
+  assert.equal((await firmaRef().get()).data()!.secuencial_nd_por_ambiente?.pruebas ?? 0, 0);
+
+  // Producción se prepara aparte, sin tocar el ambiente activo.
+  assert.equal((await poner(A.owner, 'produccion', { factura: 5000, retencion: 900 })).status, 200);
+  const g = await call('configuracion-fiscal/secuenciales', 'GET', { user: A.contador, query: { companyId: A.companyId } });
+  assert.equal(g.status, 200, g.text);
+  assert.equal(g.json.puedeEditar, false);
+  assert.equal(g.json.secuenciales.produccion.factura, 5000);
+  assert.equal(g.json.secuenciales.pruebas.factura, 130);
+  assert.equal(g.json.secuenciales.pruebas.retencion, 300);
+  assert.equal(g.json.historial.length, 5);
+});
