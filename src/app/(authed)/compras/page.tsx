@@ -51,6 +51,7 @@ import { PurchaseDocumentCard } from './_components/purchase-document-card';
 import { PurchaseHistorySection } from './_components/purchase-history-section';
 import { isServiceProduct } from '@/lib/sales-accounts-core';
 import { readPresentaciones, type Presentacion } from '@/lib/presentations';
+import { lastPurchasePrices } from '@/lib/purchase-prices';
 
 type Proveedor = {
   id: string;
@@ -74,6 +75,8 @@ type Producto = {
   cantidad?: number;
   precio_unitario?: number;
   precio_compra_unitario?: number;
+  /** Promedio del Kardex: sirve de sugerencia si aún no hay compras. */
+  costo_promedio?: number;
   ultimo_precio_compra?: number;
   ultima_compra_at?: string;
   ultimo_proveedor_id?: string;
@@ -613,23 +616,8 @@ export default function ComprasPage() {
     historialProveedorId,
   ]);
 
-  const productoStats = useMemo(() => {
-    const stats = new Map<string, { precio: number; fecha: string | null }>();
-
-    for (const compra of comprasHistoricas) {
-      if (proveedorId && compra.proveedorId !== proveedorId) continue;
-      for (const item of compra.items ?? []) {
-        if (!item.productoId) continue;
-        if (stats.has(item.productoId)) continue;
-        stats.set(item.productoId, {
-          precio: numberValue(item.precioCompra),
-          fecha: compra.fecha ?? null,
-        });
-      }
-    }
-
-    return stats;
-  }, [comprasHistoricas, proveedorId]);
+  // Sin las compras anuladas y en la unidad base (H-19).
+  const productoStats = useMemo(() => lastPurchasePrices(comprasHistoricas, proveedorId), [comprasHistoricas, proveedorId]);
 
   const addConcept = (nombre: string) => {
     setLineas((current) => [
@@ -685,7 +673,8 @@ export default function ComprasPage() {
       const lastPurchasePrice =
         stats?.precio ||
         numberValue(producto.ultimo_precio_compra) ||
-        numberValue(producto.precio_compra_unitario);
+        numberValue(producto.precio_compra_unitario) ||
+        numberValue(producto.costo_promedio);
 
       return [
         ...current,
@@ -1170,7 +1159,8 @@ export default function ComprasPage() {
                           const lastPrice =
                             stats?.precio ||
                             numberValue(producto.ultimo_precio_compra) ||
-                            numberValue(producto.precio_compra_unitario);
+                            numberValue(producto.precio_compra_unitario) ||
+        numberValue(producto.costo_promedio);
                           const lastDate = stats?.fecha || producto.ultima_compra_at || null;
                           return (
                             <Fragment key={producto.id}>
