@@ -1,5 +1,6 @@
 'use client';
 
+import { CATEGORIES, categoryOfAccount, isFixedAssetAccount } from '@/lib/fixed-assets';
 import { useCostCenter } from '@/components/cost-center-select';
 import { LoadMore } from '@/components/period-list';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
@@ -249,7 +250,11 @@ export default function ComprasPage() {
   const [productos, setProductos] = useState<Producto[]>([]);
   const [cuentas, setCuentas] = useState<Cuenta[]>([]);
   // Ítem 65: compra de mercadería (inventario) o de gasto (cuenta de gasto con centro de costo).
-  const [tipoCompra, setTipoCompra] = useState<'mercaderia' | 'gasto'>('mercaderia');
+  const [tipoCompra, setTipoCompra] = useState<'mercaderia' | 'gasto' | 'activo'>('mercaderia');
+  // Compra de activo fijo (H-23): cuenta, alta en Activos fijos y vida útil.
+  const [assetAccountId, setAssetAccountId] = useState('');
+  const [registrarActivo, setRegistrarActivo] = useState(true);
+  const [vidaAnios, setVidaAnios] = useState('');
   const [expenseAccountId, setExpenseAccountId] = useState('');
   const costCenter = useCostCenter('purchases');
   const [comprasHistoricas, setComprasHistoricas] = useState<CompraHistorica[]>([]);
@@ -639,15 +644,15 @@ export default function ComprasPage() {
     ]);
   };
 
-  const cambiarTipoCompra = (tipo: 'mercaderia' | 'gasto') => {
+  const cambiarTipoCompra = (tipo: 'mercaderia' | 'gasto' | 'activo') => {
     if (tipo === tipoCompra) return;
     setTipoCompra(tipo);
     setLineas([]);
   };
 
   const addLine = (producto: Producto) => {
-    if (tipoCompra === 'gasto') {
-      toast({ variant: 'warning', title: 'Compra de gasto', description: 'En una compra de gasto agrega conceptos, no productos del inventario.' });
+    if (tipoCompra !== 'mercaderia') {
+      toast({ variant: 'warning', title: 'Esta compra no es de mercadería', description: 'En una compra de gasto o de activo fijo agrega conceptos, no productos del inventario.' });
       return;
     }
     if (!proveedorSeleccionado) {
@@ -846,6 +851,9 @@ export default function ComprasPage() {
           facturaImagen: facturaImageData,
           tipoCompra,
           ...(tipoCompra === 'gasto' ? { expenseAccountId, ...costCenter.payload } : {}),
+          ...(tipoCompra === 'activo'
+            ? { assetAccountId, activo: { registrar: registrarActivo, vidaUtilMeses: Math.round(Number(vidaAnios) * 12) } }
+            : {}),
           items: validLines.map((linea) => ({
             productId: linea.productId,
             presentacionId: linea.presentacionId || '',
@@ -871,6 +879,8 @@ export default function ComprasPage() {
         description:
           tipoCompra === 'gasto'
             ? `Gasto registrado. Asiento ${result.entryId}.`
+            : tipoCompra === 'activo'
+              ? `Activo registrado${result.activosCreados ? ' y agregado a Activos fijos' : ''}. Asiento ${result.entryId}.`
             : `Se actualizo inventario, precios e historial. Asiento ${result.entryId}.`,
       });
 
@@ -1288,6 +1298,21 @@ export default function ComprasPage() {
                   .sort((a, b) => a.code.localeCompare(b.code, 'es', { numeric: true })),
                 costCenter,
                 addConcept,
+                activo: {
+                  accountId: assetAccountId,
+                  setAccountId: (id) => {
+                    setAssetAccountId(id);
+                    const cuenta = cuentas.find((c) => c.id === id);
+                    if (cuenta) setVidaAnios(String(CATEGORIES[categoryOfAccount(cuenta.name)].minYears));
+                  },
+                  accounts: cuentas
+                    .filter(isFixedAssetAccount)
+                    .sort((a, b) => a.code.localeCompare(b.code, 'es', { numeric: true })),
+                  registrar: registrarActivo,
+                  setRegistrar: setRegistrarActivo,
+                  vidaAnios,
+                  setVidaAnios,
+                },
               }}
             />
           </div>

@@ -203,3 +203,11 @@ export function daysAfterPurchase(fechaCompra: string, fechaRetencion: string) {
   const b = Date.parse(`${fechaRetencion.slice(0, 10)}T00:00:00Z`);
   return Math.round((b - a) / 86_400_000);
 }
+
+/** Sustento tributario que corresponde a la compra (O-15): inventario, activo fijo o gasto, con o sin IVA. */
+export function suggestedSustento(compra: { tipoCompra?: unknown; iva?: unknown }) {
+  const conIva = Number(compra.iva ?? 0) > 0;
+  if (compra.tipoCompra === 'gasto') return conIva ? '01' : '02';
+  if (compra.tipoCompra === 'activo') return conIva ? '03' : '04';
+  return conIva ? '06' : '07';
+}

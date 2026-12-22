@@ -166,3 +166,19 @@ test('H-22: la retención de una compra importada propone la autorización del X
   await doc.ref.set({ autorizacionProveedor: '', numeroAutorizacion: '' }, { merge: true });
   assert.equal(await pedir(), k.gasto);
 });
+
+test('H-23: importar como activo fijo va a su cuenta, crea el activo y no cambia la preferencia del proveedor', async () => {
+  const chart = company().collection('chart_of_accounts');
+  await chart.doc('12018').set({ code: '1.2.01.08', name: 'Equipo de computación', type: 'ASSET', acceptsEntries: true, isActive: true });
+  await chart.doc('12099').set({ code: '1.2.01.99', name: '(-) Depreciación acumulada', type: 'ASSET', acceptsEntries: true, isActive: true });
+  await chart.doc('5400').set({ code: '5.2.02.07', name: 'Depreciación de activos fijos', type: 'EXPENSE', acceptsEntries: true, isActive: true });
+  const { clave, xml } = invoiceXml({ ruc: '1768152560001', razonSocial: 'CNT EP', comprador: RUC_A, fecha: '2026-11-09', secuencial: 991, lines: [{ codigo: 'L', descripcion: 'Laptop', cantidad: 1, precio: 1800, tarifa: 15 }] });
+  await procesar({ xmls: [xml] });
+  const antes = await bandeja();
+  assert.ok(antes.json.cuentasActivo.some((c: any) => c.id === '12018' && c.vidaAnios === 3));
+  assert.ok(!antes.json.cuentasActivo.some((c: any) => c.id === '12099'));
+  const r = await importar({ claveAcceso: clave, tipoCompra: 'activo', assetAccountId: '12018', vidaUtilMeses: 36 });
+  assert.equal(r.status, 200, r.text);
+  assert.equal((await company().collection('activos_fijos').where('compraId', '==', r.json.compraId).get()).size, 1);
+  assert.equal((await bandeja()).json.preferencias['1768152560001'].tipoCompra, 'gasto');
+});

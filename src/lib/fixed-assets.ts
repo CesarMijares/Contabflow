@@ -203,3 +203,15 @@ export function categoryFromText(value: unknown): AssetCategory | null {
   const found = (Object.keys(CATEGORIES) as AssetCategory[]).find((k) => CATEGORIES[k].keywords.test(t) || norm(CATEGORIES[k].label) === t);
   return found ?? null;
 }
+
+/** Cuentas en las que se puede registrar la compra de un activo fijo (H-23): propiedad, planta y equipo, sin su depreciación. */
+export function isFixedAssetAccount(a: { code?: string; name?: string; type?: string; acceptsEntries?: boolean; isActive?: boolean }) {
+  if (a.type !== 'ASSET' || a.acceptsEntries === false || a.isActive === false) return false;
+  const n = norm(String(a.name ?? ''));
+  if (/depreciac|amortizac|acumulad|deterioro/.test(n)) return false;
+  if (/^1\.?2/.test(String(a.code ?? '').trim())) return true;
+  const categoria = categoryFromText(n);
+  return !!categoria && categoria !== 'otros' && !/inventario|mercader|anticip|por cobrar|iva/.test(n);
+}
+
+export const categoryOfAccount = (name: unknown): AssetCategory => categoryFromText(name) ?? 'otros';

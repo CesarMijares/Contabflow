@@ -35,8 +35,8 @@ type Item = {
 type Producto = { id: string; codigo: string; nombre: string; precioVenta: number };
 type Cuenta = { id: string; code: string; name: string };
 type Pref = { tipoCompra: 'mercaderia' | 'gasto'; expenseAccountId?: string; centroCostoId?: string };
-type Payload = { items: Item[]; productos: Producto[]; cuentasGasto: Cuenta[]; preferencias: Record<string, Pref> };
-type Eleccion = { tipoCompra: 'mercaderia' | 'gasto'; expenseAccountId: string; productos?: (string | null | undefined)[] };
+type Payload = { items: Item[]; productos: Producto[]; cuentasGasto: Cuenta[]; cuentasActivo: (Cuenta & { vidaAnios: number })[]; preferencias: Record<string, Pref> };
+type Eleccion = { tipoCompra: 'mercaderia' | 'gasto' | 'activo'; expenseAccountId: string; assetAccountId?: string; vidaAnios?: string; productos?: (string | null | undefined)[] };
 
 const money = (n: number) => (Number(n) || 0).toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const ESTADOS: Record<string, { label: string; cls: string }> = {
@@ -162,10 +162,14 @@ export default function ComprobantesRecibidosPage() {
         fallas.push(`${i.numero}: elige la cuenta de gasto`);
         continue;
       }
+      if (e.tipoCompra === 'activo' && !(e.assetAccountId && Number(e.vidaAnios) > 0)) {
+        fallas.push(`${i.numero}: elige la cuenta del activo y su vida útil`);
+        continue;
+      }
       const res = await fetch('/api/compras/recibidos/importar', {
         method: 'POST',
         headers: await headers(),
-        body: JSON.stringify({ companyId, claveAcceso: i.claveAcceso, tipoCompra: e.tipoCompra, expenseAccountId: e.expenseAccountId, ...(e.productos ? { productos: e.productos } : {}) }),
+        body: JSON.stringify({ companyId, claveAcceso: i.claveAcceso, tipoCompra: e.tipoCompra, expenseAccountId: e.expenseAccountId, ...(e.tipoCompra === 'activo' ? { assetAccountId: e.assetAccountId, vidaUtilMeses: Math.round(Number(e.vidaAnios) * 12) } : {}), ...(e.productos ? { productos: e.productos } : {}) }),
       });
       const body = await res.json().catch(() => ({}));
       if (res.ok) ok += 1;
@@ -321,10 +325,11 @@ export default function ComprobantesRecibidosPage() {
                                   aria-label={`Tipo de ${i.numero}`}
                                   className="h-8 rounded-md border bg-background px-2 text-xs"
                                   value={e.tipoCompra}
-                                  onChange={(ev) => setEleccion(i.claveAcceso, { tipoCompra: ev.target.value as 'mercaderia' | 'gasto' }, i)}
+                                  onChange={(ev) => setEleccion(i.claveAcceso, { tipoCompra: ev.target.value as Eleccion['tipoCompra'] }, i)}
                                 >
                                   <option value="mercaderia">Mercadería</option>
                                   <option value="gasto">Gasto o servicio</option>
+                                  <option value="activo">Activo fijo</option>
                                 </select>
                                 {e.tipoCompra === 'gasto' ? (
                                   <select
@@ -340,6 +345,40 @@ export default function ComprobantesRecibidosPage() {
                                       </option>
                                     ))}
                                   </select>
+                                ) : e.tipoCompra === 'activo' ? (
+                                  <>
+                                    <select
+                                      aria-label={`Cuenta del activo de ${i.numero}`}
+                                      className="h-8 max-w-[220px] rounded-md border bg-background px-2 text-xs"
+                                      value={e.assetAccountId ?? ''}
+                                      onChange={(ev) =>
+                                        setEleccion(
+                                          i.claveAcceso,
+                                          { assetAccountId: ev.target.value, vidaAnios: String(data?.cuentasActivo.find((c) => c.id === ev.target.value)?.vidaAnios ?? '') },
+                                          i
+                                        )
+                                      }
+                                    >
+                                      <option value="">Cuenta del activo…</option>
+                                      {data?.cuentasActivo.map((c) => (
+                                        <option key={c.id} value={c.id}>
+                                          {c.code} {c.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <label className="flex items-center gap-1 text-xs text-muted-foreground">
+                                      Vida útil
+                                      <input
+                                        type="number"
+                                        min="1"
+                                        step="1"
+                                        className="h-8 w-14 rounded-md border bg-background px-2 text-xs text-foreground"
+                                        value={e.vidaAnios ?? ''}
+                                        onChange={(ev) => setEleccion(i.claveAcceso, { vidaAnios: ev.target.value }, i)}
+                                      />
+                                      años
+                                    </label>
+                                  </>
                                 ) : (
                                   <span className="self-center text-xs text-muted-foreground">{i.lines?.length ?? 0} líneas</span>
                                 )}

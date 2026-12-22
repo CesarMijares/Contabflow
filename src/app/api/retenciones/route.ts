@@ -18,6 +18,7 @@ import {
   normalizeWithholdingLines,
   purchaseBalanceCents,
   purchaseTaxBases,
+  suggestedSustento,
   supplierDocumentDigits,
   withholdingTotals,
 } from '@/lib/withholding';
@@ -72,6 +73,7 @@ export async function GET(request: NextRequest) {
         numeroValido: Boolean(supplierDocumentDigits(c.numeroDocumento)),
         // Una compra importada de Comprobantes recibidos ya trae la autorización en su XML (H-22).
         autorizacionProveedor: clean(c.autorizacionProveedor) || clean(c.numeroAutorizacion) || clean(c.claveAcceso) || null,
+        sustentoSugerido: clean(c.sustentoTributario) || suggestedSustento(c),
         retencionEnCursoId: clean(c.retencionEnCursoId) || null,
       }))
       .sort((a, b) => b.fecha.localeCompare(a.fecha));

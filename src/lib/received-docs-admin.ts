@@ -7,6 +7,7 @@
  * en Compras), error (el SRI no respondió: reintentar), otro_ruc (no es para esta empresa),
  * no_soportado (no es factura), importando, importado.
  */
+import { CATEGORIES, categoryOfAccount, isFixedAssetAccount } from '@/lib/fixed-assets';
 import { NextRequest, NextResponse } from 'next/server';
 import { FieldValue } from 'firebase-admin/firestore';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
@@ -207,6 +208,11 @@ export async function listInbox(companyId: string) {
       .map((d) => ({ id: d.id, ...(d.data() as any) }))
       .filter((a) => a.type === 'EXPENSE' && a.isActive !== false && a.acceptsEntries !== false)
       .map((a) => ({ id: a.id, code: clean(a.code), name: clean(a.name) }))
+      .sort((a, b) => a.code.localeCompare(b.code)),
+    cuentasActivo: accSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as any) }))
+      .filter(isFixedAssetAccount)
+      .map((a) => ({ id: a.id, code: clean(a.code), name: clean(a.name), vidaAnios: CATEGORIES[categoryOfAccount(a.name)].minYears }))
       .sort((a, b) => a.code.localeCompare(b.code)),
     preferencias: (prefSnap.data()?.proveedores ?? {}) as Record<string, { tipoCompra: 'mercaderia' | 'gasto'; expenseAccountId?: string; centroCostoId?: string }>,
   };

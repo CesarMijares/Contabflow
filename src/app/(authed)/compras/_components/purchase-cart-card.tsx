@@ -107,13 +107,23 @@ type PurchaseCartCardProps = {
   guardarCompra: () => void | Promise<void>
   /** Ítem 65: compra de mercadería (inventario) o de gasto (cuenta de gasto con centro de costo). */
   gasto?: {
-    tipo: 'mercaderia' | 'gasto'
-    setTipo: (value: 'mercaderia' | 'gasto') => void
+    tipo: 'mercaderia' | 'gasto' | 'activo'
+    setTipo: (value: 'mercaderia' | 'gasto' | 'activo') => void
     expenseAccountId: string
     setExpenseAccountId: (value: string) => void
     expenseAccounts: Array<{ id: string; code: string; name: string }>
     costCenter: ReturnType<typeof useCostCenter>
     addConcept: (nombre: string) => void
+    /** Compra de activo fijo (H-23). */
+    activo: {
+      accountId: string
+      setAccountId: (value: string) => void
+      accounts: Array<{ id: string; code: string; name: string }>
+      registrar: boolean
+      setRegistrar: (value: boolean) => void
+      vidaAnios: string
+      setVidaAnios: (value: string) => void
+    }
   }
 }
 
@@ -138,7 +148,10 @@ export function PurchaseCartCard({
   guardarCompra,
   gasto,
 }: PurchaseCartCardProps) {
-  const esGasto = gasto?.tipo === 'gasto'
+  const esActivo = gasto?.tipo === 'activo'
+  // Gasto y activo fijo comparten los conceptos: no llevan producto ni stock.
+  const esGasto = gasto?.tipo === 'gasto' || esActivo
+  const vidaMeses = Math.round(Number(gasto?.activo.vidaAnios) * 12)
   const [concepto, setConcepto] = useState('')
   const [banks, setBanks] = useState(DEFAULT_ECUADOR_BANKS)
   const [bankDialogOpen, setBankDialogOpen] = useState(false)
@@ -166,7 +179,7 @@ export function PurchaseCartCard({
           <FileCheck2 className="h-4 w-4 text-blue-700" />
           <AlertTitle>Contabilidad automática</AlertTitle>
           <AlertDescription>
-            Al registrar la compra se genera el asiento en Libro Diario: inventario al debe, IVA en compras al debe y la forma de pago al haber.
+            Al registrar la compra se genera el asiento en Libro Diario: inventario, gasto o activo al debe, IVA en compras al debe y la forma de pago al haber.
           </AlertDescription>
         </Alert>
 
@@ -227,11 +240,12 @@ export function PurchaseCartCard({
           <div className="space-y-3 rounded-[5px] border p-3">
             <div>
               <span className="mb-1 block text-xs font-medium text-muted-foreground">Tipo de compra</span>
-              <div className="inline-flex overflow-hidden rounded-md border text-sm" role="radiogroup" aria-label="Tipo de compra">
+              <div className="inline-flex flex-wrap overflow-hidden rounded-md border text-sm" role="radiogroup" aria-label="Tipo de compra">
                 {(
                   [
                     ['mercaderia', 'Mercadería → Inventario'],
                     ['gasto', 'Gasto o servicio'],
+                    ['activo', 'Activo fijo'],
                   ] as const
                 ).map(([value, label]) => (
                   <button
@@ -249,6 +263,54 @@ export function PurchaseCartCard({
             </div>
             {esGasto ? (
               <>
+                {esActivo ? (
+                  <div className="space-y-3">
+                    <div className="grid gap-3 sm:grid-cols-[1fr_140px]">
+                      <label className="block text-sm">
+                        <span className="mb-1 block font-medium">Cuenta del activo</span>
+                        <select
+                          className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                          value={gasto.activo.accountId}
+                          onChange={(event) => gasto.activo.setAccountId(event.target.value)}
+                        >
+                          <option value="">Elige la cuenta</option>
+                          {gasto.activo.accounts.map((cuenta) => (
+                            <option key={cuenta.id} value={cuenta.id}>
+                              {cuenta.code} {cuenta.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block text-sm">
+                        <span className="mb-1 block font-medium">Vida útil (años)</span>
+                        <Input
+                          type="number"
+                          min="1"
+                          step="1"
+                          disabled={!gasto.activo.registrar}
+                          value={gasto.activo.vidaAnios}
+                          onChange={(event) => gasto.activo.setVidaAnios(event.target.value)}
+                        />
+                      </label>
+                    </div>
+                    <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-primary"
+                        checked={gasto.activo.registrar}
+                        onChange={(event) => gasto.activo.setRegistrar(event.target.checked)}
+                      />
+                      Agregarlo también a Activos fijos
+                    </label>
+                    <p className="text-xs text-muted-foreground">
+                      {!gasto.activo.registrar
+                        ? 'Podrás agregarlo después desde Activos fijos.'
+                        : vidaMeses > 0 && subtotal > 0
+                          ? `Depreciación: ${formatCurrency(subtotal / vidaMeses)} al mes durante ${vidaMeses} meses.`
+                          : 'Con el valor y la vida útil verás aquí la depreciación mensual.'}
+                    </p>
+                  </div>
+                ) : (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="block text-sm">
                     <span className="mb-1 block font-medium">Cuenta de gasto</span>
@@ -268,10 +330,11 @@ export function PurchaseCartCard({
                   </label>
                   <CostCenterSelect state={gasto.costCenter} />
                 </div>
+                )}
                 <div className="flex gap-2">
                   <Input
-                    aria-label="Concepto del gasto"
-                    placeholder="Concepto (arriendo, honorarios, luz…)"
+                    aria-label={esActivo ? 'Qué compraste' : 'Concepto del gasto'}
+                    placeholder={esActivo ? 'Qué compraste (laptop, camioneta…)' : 'Concepto (arriendo, honorarios, luz…)'}
                     value={concepto}
                     onChange={(event) => setConcepto(event.target.value)}
                     onKeyDown={(event) => {
@@ -292,10 +355,12 @@ export function PurchaseCartCard({
                     }}
                   >
                     <Plus className="mr-2 h-4 w-4" />
-                    Concepto
+                    {esActivo ? 'Agregar' : 'Concepto'}
                   </Button>
                 </div>
-                <p className="text-xs text-muted-foreground">Va a la cuenta de gasto con su centro de costo. No crea productos ni mueve stock.</p>
+                <p className="text-xs text-muted-foreground">
+                  {esActivo ? 'Va a la cuenta del activo. No es un gasto ni entra al inventario.' : 'Va a la cuenta de gasto con su centro de costo. No crea productos ni mueve stock.'}
+                </p>
               </>
             ) : null}
           </div>
@@ -303,7 +368,7 @@ export function PurchaseCartCard({
 
         {lineas.length === 0 ? (
           <div className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">
-            {esGasto ? 'Agrega los conceptos de la factura del proveedor.' : 'Agrega productos del proveedor para registrar la compra.'}
+            {esActivo ? 'Escribe qué compraste y agrégalo.' : esGasto ? 'Agrega los conceptos de la factura del proveedor.' : 'Agrega productos del proveedor para registrar la compra.'}
           </div>
         ) : (
           <div className="space-y-3">
@@ -428,7 +493,8 @@ export function PurchaseCartCard({
             ocrLoading ||
             !hasProviderSelected ||
             lineas.length === 0 ||
-            (esGasto && !gasto?.expenseAccountId)
+            (gasto?.tipo === 'gasto' && !gasto.expenseAccountId) ||
+            (esActivo && (!gasto?.activo.accountId || (gasto.activo.registrar && !(vidaMeses > 0))))
           }
         >
           {saving ? (

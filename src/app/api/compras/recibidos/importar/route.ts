@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
     const clave = clean(body.claveAcceso);
     if (!companyId || !clave) return NextResponse.json({ error: 'Empresa y clave de acceso obligatorias.' }, { status: 400 });
     const uid = await authorizeReceived(request, companyId, 'importar compras');
-    const tipoCompra: 'mercaderia' | 'gasto' = body.tipoCompra === 'gasto' ? 'gasto' : 'mercaderia';
+    const tipoCompra: 'mercaderia' | 'gasto' | 'activo' = ['gasto', 'activo'].includes(body.tipoCompra) ? body.tipoCompra : 'mercaderia';
     const formaPago = body.formaPago === 'efectivo' ? 'efectivo' : 'credito';
     const companyRef = adminDb.collection('companies').doc(companyId);
     const ref = companyRef.collection('comprobantes_recibidos').doc(clave);
@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
 
     const lineas = purchaseLines(inv);
     let items: Record<string, unknown>[];
-    if (tipoCompra === 'gasto') {
+    if (tipoCompra !== 'mercaderia') {
       items = lineas.map((l) => ({ nombre: l.nombre, cantidad: l.cantidad, precioCompra: l.precioCompra, ivaPorcentaje: l.ivaPorcentaje }));
     } else {
       const prodSnap = await companyRef.collection('productos').get();
@@ -95,6 +95,7 @@ export async function POST(request: NextRequest) {
       formaPago,
       tipoCompra,
       ...(tipoCompra === 'gasto' ? { expenseAccountId: clean(body.expenseAccountId), centroCostoId: clean(body.centroCostoId) } : {}),
+      ...(tipoCompra === 'activo' ? { assetAccountId: clean(body.assetAccountId), activo: { registrar: true, vidaUtilMeses: Number(body.vidaUtilMeses) } } : {}),
       items,
     };
     const headers = new Headers({ 'content-type': 'application/json' });
@@ -115,13 +116,16 @@ export async function POST(request: NextRequest) {
     );
     await ref.set({ estado: 'importado', compraId, importadoAt: FieldValue.serverTimestamp(), importadoPor: uid, diferenciaTotal: diferencia > 0.01 ? diferencia : 0 }, { merge: true });
     lockRef = null;
-    await companyRef
-      .collection('config')
-      .doc('comprobantes_recibidos')
-      .set(
-        { proveedores: { [inv.rucEmisor]: { tipoCompra, ...(tipoCompra === 'gasto' ? { expenseAccountId: clean(body.expenseAccountId), centroCostoId: clean(body.centroCostoId) } : {}) } } },
-        { merge: true }
-      );
+    // Un activo fijo es una compra aislada: no cambia lo que se recuerda del proveedor.
+    if (tipoCompra !== 'activo') {
+      await companyRef
+        .collection('config')
+        .doc('comprobantes_recibidos')
+        .set(
+          { proveedores: { [inv.rucEmisor]: { tipoCompra, ...(tipoCompra === 'gasto' ? { expenseAccountId: clean(body.expenseAccountId), centroCostoId: clean(body.centroCostoId) } : {}) } } },
+          { merge: true }
+        );
+    }
     await createAuditRecordAdmin({ companyId, uid, action: 'create', module: 'Compras', description: `Importó la factura ${inv.numero} de ${inv.razonSocial} desde comprobantes recibidos (${compraId}).` });
     await recordUsage(companyId, 'compras_importadas');
     return NextResponse.json({ success: true, compraId, proveedorCreado, total: compra.total ?? null, diferencia: diferencia > 0.01 ? diferencia : 0 });

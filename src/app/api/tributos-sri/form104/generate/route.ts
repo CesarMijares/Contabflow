@@ -266,7 +266,9 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
           String(line.tipoAdquisicion || line.tipo)
         )
           ? line.tipoAdquisicion || line.tipo
-          : 'local';
+          : data.tipoCompra === 'activo'
+            ? 'activoFijo'
+            : 'local';
         source.compras.push({
           base: itemBaseAmount(line, tarifaIva),
           tarifa: normalizeIvaTariff104(rate),
