@@ -35,6 +35,7 @@ export async function POST(request: NextRequest) {
       amount,
       date,
       method: String(body.method || '').trim(),
+      cuentaId: String(body.cuentaId || '').trim(),
       reference: String(body.reference || '').trim(),
       uid: decoded.uid,
       userEmail: decoded.email || '',

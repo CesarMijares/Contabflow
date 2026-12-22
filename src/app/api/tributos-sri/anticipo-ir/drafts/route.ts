@@ -3,6 +3,7 @@ import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminDb } from '@/lib/firebase-admin';
+import { taxPaymentAccount } from '@/lib/money-accounts-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import {
   calculateDraftMetadata,
@@ -194,9 +195,7 @@ export async function POST(request: NextRequest) {
       include: ['anticipo', 'renta'],
       types: ['ASSET'],
     });
-    const bancosAccount =
-      findAccount(accounts, { include: ['banco'], types: ['ASSET'] }) ??
-      findAccount(accounts, { include: ['caja'], types: ['ASSET'] });
+    const bancosAccount = await taxPaymentAccount(companyId);
     const gastoIrAccount = findAccount(accounts, {
       include: ['impuesto', 'renta'],
       types: ['EXPENSE'],

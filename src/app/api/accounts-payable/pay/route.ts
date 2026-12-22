@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
+import { HttpError, accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { moneyAccountFor } from '@/lib/money-accounts-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { requireActiveSession } from '@/lib/session-guard';
 import { purchaseBalanceCents } from '@/lib/withholding';
@@ -31,6 +32,8 @@ type PaymentMethod = 'efectivo' | 'transferencia' | 'tarjeta_debito' | 'tarjeta_
 
 type PaymentLineInput = {
   method: PaymentMethod;
+  /** Cuenta contable de donde sale el dinero; vacía = la asignada al uso. */
+  cuentaId?: string;
   amount: number;
   reference?: string | null;
 };
@@ -69,27 +72,6 @@ function validateEntry(lines: Array<{ debe: number; haber: number }>) {
   return totals;
 }
 
-async function findAccount(
-  companyId: string,
-  matcher: (account: AccountData) => boolean,
-  fallbackType?: string
-) {
-  const snap = await adminDb
-    .collection('companies')
-    .doc(companyId)
-    .collection('chart_of_accounts')
-    .get();
-
-  const accounts: AccountData[] = snap.docs
-    .map((item) => ({ id: item.id, ...(item.data() as Omit<AccountData, 'id'>) }))
-    .filter((account) => account.isActive !== false && account.acceptsEntries !== false);
-
-  const direct = accounts.find(matcher);
-  if (direct) return direct;
-  if (!fallbackType) return null;
-  return accounts.find((account) => account.type === fallbackType) ?? null;
-}
-
 export async function POST(request: NextRequest) {
   try {
     const authHeader = request.headers.get('authorization');
@@ -117,6 +99,7 @@ export async function POST(request: NextRequest) {
     )
       .map((payment: any) => ({
         method: String(payment.method || '').trim() as PaymentMethod,
+        cuentaId: String((payment as { cuentaId?: unknown }).cuentaId || '').trim(),
         amount: roundMoney(payment.amount),
         reference: String(payment.reference || '').trim() || null,
       }))
@@ -170,28 +153,13 @@ export async function POST(request: NextRequest) {
     }
 
     const accountsPayable = await findPayableAccount(companyId);
-    const cashAccount = await findAccount(
-      companyId,
-      (account) => {
-        const name = normalize(String(account.name || ''));
-        return name.includes('caja') || name.includes('efectivo');
-      },
-      'ASSET'
-    );
-    const bankAccount = await findAccount(
-      companyId,
-      (account) => normalize(String(account.name || '')).includes('banco'),
-      'ASSET'
+    // O-26: cada forma de pago sale de la cuenta elegida o de la asignada a «Pago a proveedores».
+    const paymentAccounts = await Promise.all(
+      payments.map((payment) => moneyAccountFor(companyId, 'proveedores', payment.method, payment.cuentaId))
     );
 
-    const needsCash = payments.some((payment) => payment.method === 'efectivo');
-    const needsBank = payments.some((payment) => payment.method !== 'efectivo');
-
-    if (!accountsPayable || (needsCash && !cashAccount) || (needsBank && !bankAccount)) {
-      return NextResponse.json(
-        { error: 'Faltan cuentas contables para Cuentas por Pagar o la forma de pago.' },
-        { status: 400 }
-      );
+    if (!accountsPayable) {
+      return NextResponse.json({ error: 'Falta la cuenta contable de Cuentas por Pagar.' }, { status: 400 });
     }
 
     const lines = [
@@ -202,8 +170,8 @@ export async function POST(request: NextRequest) {
         debe: amount,
         haber: 0,
       },
-      ...payments.map((payment) => {
-        const paymentAccount = payment.method === 'efectivo' ? cashAccount! : bankAccount!;
+      ...payments.map((payment, index) => {
+        const paymentAccount = paymentAccounts[index];
         return {
           accountId: paymentAccount.id,
           accountCode: paymentAccount.code,
@@ -274,8 +242,10 @@ export async function POST(request: NextRequest) {
         date,
         method: payments.length === 1 ? payments[0].method : 'combinado',
         reference: payments.map((payment) => payment.reference).filter(Boolean).join(' | ') || null,
-        paymentBreakdown: payments.map((payment) => ({
+        paymentBreakdown: payments.map((payment, index) => ({
           method: payment.method,
+          cuentaId: paymentAccounts[index].id,
+          cuentaNombre: paymentAccounts[index].name,
           methodLabel: paymentMethodLabel[payment.method],
           amount: payment.amount,
           reference: payment.reference || null,
@@ -316,6 +286,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
+    if (error instanceof HttpError && error.status < 500) return NextResponse.json({ error: error.message }, { status: error.status });
     return NextResponse.json(
       { error: safeErrorMessage(error, 'No se pudo registrar el pago.') },
       { status: 500 }

@@ -75,6 +75,7 @@ const ROUTE_RULES: RouteRule[] = [
   { prefix: '/retenciones', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Retenciones' },
   { prefix: '/guias-remision', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Guias de remision' },
   { prefix: '/liquidaciones-compra', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Liquidaciones de compra' },
+  { prefix: '/cuentas-bancarias', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Cuentas bancarias' },
   { prefix: '/tesoreria', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Tesoreria' },
   { prefix: '/estados-financieros', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Estados Financieros' },
   { prefix: '/reports', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Reportes' },

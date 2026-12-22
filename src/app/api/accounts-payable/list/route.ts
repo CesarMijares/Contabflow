@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
+import { moneyAccountsForScreen } from '@/lib/money-accounts-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 
@@ -71,7 +72,7 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    return NextResponse.json({ purchases, accounts });
+    return NextResponse.json({ purchases, accounts, cuentasDinero: await moneyAccountsForScreen(companyId) });
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;

@@ -8,6 +8,7 @@
  */
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
+import { loadMoneyAccounts, sugeridasPorUso } from '@/lib/money-accounts-admin';
 import { normalizeText } from '@/lib/sales-accounts';
 import { loadCostCenters } from '@/lib/cost-centers-admin';
 import { usableCenter } from '@/lib/cost-centers';
@@ -221,14 +222,18 @@ export async function ensurePayrollAccounts(companyId: string, uid: string, keys
   return out;
 }
 
-/** Cuentas de caja y bancos para pagar. */
+/** Cuentas de caja y bancos para pagar (O-26: las registradas y las del plan de cuentas). */
 export async function paymentAccounts(companyId: string) {
-  const snap = await company(companyId).collection('chart_of_accounts').get();
-  return snap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as any) }))
-    .filter((a) => a.type === 'ASSET' && a.isActive !== false && a.acceptsEntries !== false && /banco|caja|efectivo/.test(normalizeText(String(a.name ?? ''))))
-    .map((a) => ({ id: a.id, code: String(a.code ?? ''), name: String(a.name ?? '') }))
-    .sort((a, b) => a.code.localeCompare(b.code));
+  return (await paymentAccountsWithDefaults(companyId)).cuentasPago;
+}
+
+/** Las mismas cuentas y la sugerida para cada uso. */
+export async function paymentAccountsWithDefaults(companyId: string) {
+  const { opciones, usos } = await loadMoneyAccounts(companyId);
+  return {
+    cuentasPago: opciones.filter((o) => o.tipo !== 'tarjeta').map((o) => ({ id: o.id, code: o.code, name: o.registrada ? o.etiqueta : o.name })),
+    sugeridas: sugeridasPorUso(opciones, usos),
+  };
 }
 
 export const periodLabel = (year: number, month: number) => `${MESES[month - 1]} ${year}`;

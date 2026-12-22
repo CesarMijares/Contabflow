@@ -2,7 +2,8 @@ import { categoryOfAccount, isFixedAssetAccount, suggestAccounts, validateAsset,
 import { loadAssets } from '@/lib/fixed-assets-admin';
 import { NextRequest, NextResponse } from 'next/server';
 import { checkDocumentCenter } from '@/lib/cost-centers-admin';
-import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
+import { HttpError, accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
+import { moneyAccountFor } from '@/lib/money-accounts-admin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
@@ -165,9 +166,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (formaPago === 'transferencia' && (!clean(paymentDetails.bankName) || !clean(paymentDetails.reference))) {
+    if (formaPago === 'transferencia' && !clean(paymentDetails.reference)) {
       return NextResponse.json(
-        { error: 'Banco y referencia son obligatorios para pagos por transferencia.' },
+        { error: 'El número de referencia es obligatorio para pagos por transferencia.' },
         { status: 400 }
       );
     }
@@ -254,25 +255,9 @@ export async function POST(request: NextRequest) {
       'ASSET'
     );
     const accountsPayable = await findPayableAccount(companyId);
-    const cashAccount = await findAccount(
-      companyId,
-      (account) => {
-        const name = normalize(String(account.name || ''));
-        return name.includes('caja') || name.includes('efectivo');
-      },
-      'ASSET'
-    );
-    const bankAccount = await findAccount(
-      companyId,
-      (account) => normalize(String(account.name || '')).includes('banco'),
-      'ASSET'
-    );
+    // O-26: de contado sale de la cuenta elegida o de la asignada a «Compras de contado».
     const creditAccount =
-      formaPago === 'credito'
-        ? accountsPayable
-        : formaPago === 'efectivo'
-          ? cashAccount
-          : bankAccount;
+      formaPago === 'credito' ? accountsPayable : await moneyAccountFor(companyId, 'compras', formaPago, paymentDetails.cuentaId);
 
     if ((!sinInventario && !inventoryAccount) || !ivaAccount || !creditAccount) {
       return NextResponse.json(
@@ -440,7 +425,9 @@ export async function POST(request: NextRequest) {
         numeroDocumento: numeroDocumento || null,
         formaPago,
         paymentDetails: {
-          bankName: formaPago === 'transferencia' ? clean(paymentDetails.bankName) : '',
+          cuentaId: formaPago === 'credito' ? '' : creditAccount.id,
+          cuentaNombre: formaPago === 'credito' ? '' : creditAccount.name,
+          bankName: formaPago === 'transferencia' && creditAccount && 'etiqueta' in creditAccount ? String(creditAccount.etiqueta) : '',
           reference: formaPago === 'transferencia' ? clean(paymentDetails.reference) : '',
         },
         subtotal,
@@ -628,6 +615,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
+    if (error instanceof HttpError && error.status < 500) return NextResponse.json({ error: error.message }, { status: error.status });
     return NextResponse.json(
       { error: safeErrorMessage(error, 'No se pudo registrar la compra.') },
       { status: 500 }

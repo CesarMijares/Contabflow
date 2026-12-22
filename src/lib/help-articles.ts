@@ -283,6 +283,20 @@ export const HELP_ARTICLES: HelpArticle[] = [
     palabras: 'cierre mes ejercicio bloquear periodo',
   },
   {
+    id: 'cuentas-bancarias',
+    categoria: 'Contabilidad',
+    titulo: 'Registra tus bancos, cajas y tarjetas',
+    pasos: [
+      'En Cuentas bancarias, pulsa Nueva cuenta y elige si es banco, caja o tarjeta de crédito.',
+      'Marca para qué la usas: proveedores, nómina, impuestos, cobros…',
+      'Compara el saldo con el de tus libros. Guardar la cuenta no crea ningún asiento.',
+      'En cada pago o cobro aparece elegida y la puedes cambiar solo para esa operación.',
+    ],
+    ruta: '/cuentas-bancarias',
+    rutaNombre: 'Cuentas bancarias',
+    palabras: 'banco cooperativa caja chica tarjeta credito numero cuenta uso pago nomina proveedores',
+  },
+  {
     id: 'conciliacion',
     categoria: 'Contabilidad',
     titulo: 'Concilia tu cuenta bancaria',
@@ -333,6 +347,7 @@ const ROUTE_ARTICLE: Array<[string, string]> = [
   ['/saldos-iniciales', 'saldos'],
   ['/usuarios-roles', 'equipo'],
   ['/periodos', 'cierre'],
+  ['/cuentas-bancarias', 'cuentas-bancarias'],
   ['/conciliacion', 'conciliacion'],
   ['/settings', 'exportar'],
 ];

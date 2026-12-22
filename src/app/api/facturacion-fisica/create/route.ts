@@ -9,6 +9,7 @@ import { applyMovesInTx, kardexConfigRef, postSaleCostSafely } from '@/lib/karde
 import { addDocCost, type DocCost, type MoveOp } from '@/lib/kardex';
 import { accountType, findSalesAccounts, serviceProductIds, splitSalesBase, usableAccounts } from '@/lib/sales-accounts';
 import { baseQuantity, linePresentation } from '@/lib/presentations';
+import { moneyAccountFor } from '@/lib/money-accounts-admin';
 import { HttpError } from '@/lib/http-error';
 
 type AccountData = {
@@ -50,28 +51,6 @@ const normalize = (value: string) =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
-
-async function findAccount(
-  companyId: string,
-  matcher: (account: AccountData) => boolean,
-  fallbackType?: string
-) {
-  const snap = await adminDb
-    .collection('companies')
-    .doc(companyId)
-    .collection('chart_of_accounts')
-    .get();
-
-  const accounts: AccountData[] = usableAccounts(
-    snap.docs.map((item) => ({ id: item.id, ...(item.data() as Omit<AccountData, 'id'>) }))
-  );
-
-  // El tipo manda (H-15): una cuenta de caja tiene que ser un activo, aunque otra cuenta diga «caja».
-  const direct = accounts.find((account) => (!fallbackType || accountType(account) === fallbackType) && matcher(account));
-  if (direct) return direct;
-  if (!fallbackType) return null;
-  return accounts.find((account) => accountType(account) === fallbackType) ?? null;
-}
 
 function validateEntry(lines: Array<{ debe: number; haber: number }>) {
   const totals = lines.reduce(
@@ -146,15 +125,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'El efectivo recibido no puede ser menor al total.' }, { status: 400 });
     }
 
-    const debitAccount = await findAccount(
-      companyId,
-      (account) => {
-        const name = normalize(String(account.name || ''));
-        if (paymentMethod === 'efectivo') return name.includes('efectivo') || name.includes('caja');
-        return name.includes('banco');
-      },
-      'ASSET'
-    );
+    // O-26: la caja, o el banco asignado a «Ventas de contado».
+    const debitAccount = await moneyAccountFor(companyId, 'ventas', paymentMethod === 'efectivo' ? 'efectivo' : 'transferencia');
     // Ventas por tarifa e IVA con los mismos criterios que la factura electrónica (H-15).
     const [salesAccounts, servicios] = await Promise.all([
       findSalesAccounts(companyId),

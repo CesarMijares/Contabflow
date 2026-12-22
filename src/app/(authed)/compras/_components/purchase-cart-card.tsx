@@ -2,6 +2,7 @@
 
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useState } from 'react'
+import { MoneyAccountField, type CuentasDinero } from '@/components/money/money-account-field'
 import { FileCheck2, Loader2, Plus, Trash2 } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -14,14 +15,6 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -61,21 +54,6 @@ const PAYMENT_METHODS = [
   { value: 'credito', label: 'Crédito proveedor' },
 ] as const
 
-const DEFAULT_ECUADOR_BANKS = [
-  'Banco Pichincha',
-  'Banco Guayaquil',
-  'Banco del Pacífico',
-  'Banco Internacional',
-  'Produbanco',
-  'Banco Bolivariano',
-  'Banco del Austro',
-  'Banco Solidario',
-  'Banco General Rumiñahui',
-  'Banco de Loja',
-  'Cooperativa JEP',
-  'Cooperativa 29 de Octubre',
-]
-
 const formatCurrency = (value: number) =>
   new Intl.NumberFormat('es-EC', {
     style: 'currency',
@@ -85,7 +63,9 @@ const formatCurrency = (value: number) =>
 
 type PurchaseCartCardProps = {
   formaPago: string
-  bancoPago: string
+  cuentasDinero: CuentasDinero
+  /** Cuenta de donde sale el dinero; vacía = la sugerida. */
+  cuentaPago: string
   referenciaPago: string
   lineas: PurchaseLine[]
   subtotal: number
@@ -97,7 +77,7 @@ type PurchaseCartCardProps = {
   ocrLoading: boolean
   hasProviderSelected: boolean
   setFormaPago: (value: (typeof PAYMENT_METHODS)[number]['value']) => void
-  setBancoPago: (value: string) => void
+  setCuentaPago: (value: string) => void
   setReferenciaPago: (value: string) => void
   removeLine: (lineId: string) => void
   updateLine: (
@@ -130,7 +110,8 @@ type PurchaseCartCardProps = {
 
 export function PurchaseCartCard({
   formaPago,
-  bancoPago,
+  cuentasDinero,
+  cuentaPago,
   referenciaPago,
   lineas,
   subtotal,
@@ -142,7 +123,7 @@ export function PurchaseCartCard({
   ocrLoading,
   hasProviderSelected,
   setFormaPago,
-  setBancoPago,
+  setCuentaPago,
   setReferenciaPago,
   removeLine,
   updateLine,
@@ -154,19 +135,6 @@ export function PurchaseCartCard({
   const esGasto = gasto?.tipo === 'gasto' || esActivo
   const vidaMeses = Math.round(Number(gasto?.activo.vidaAnios) * 12)
   const [concepto, setConcepto] = useState('')
-  const [banks, setBanks] = useState(DEFAULT_ECUADOR_BANKS)
-  const [bankDialogOpen, setBankDialogOpen] = useState(false)
-  const [newBankName, setNewBankName] = useState('')
-
-  const addBank = () => {
-    const bankName = newBankName.trim()
-    if (!bankName) return
-    setBanks((current) => Array.from(new Set([...current, bankName])).sort((a, b) => a.localeCompare(b)))
-    setBancoPago(bankName)
-    setNewBankName('')
-    setBankDialogOpen(false)
-  }
-
   return (
     <Card className="overflow-hidden border-blue-100">
       <CardHeader className="border-b border-blue-100 bg-blue-50/70">
@@ -200,40 +168,26 @@ export function PurchaseCartCard({
           </Select>
         </div>
 
-        {formaPago === 'transferencia' && (
-          <div className="grid gap-3 rounded-md border bg-slate-50/60 p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-            <div className="space-y-2">
-              <Label>Banco</Label>
-              <Select value={bancoPago} onValueChange={setBancoPago}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Seleccionar banco..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {banks.map((bank) => (
-                    <SelectItem key={bank} value={bank}>
-                      {bank}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Nro. referencia</Label>
-              <Input
-                value={referenciaPago}
-                onChange={(event) => setReferenciaPago(event.target.value)}
-                placeholder="Comprobante o transacción"
-              />
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              className="rounded-[3px]"
-              onClick={() => setBankDialogOpen(true)}
-            >
-              <Plus className="mr-2 h-4 w-4" />
-              Banco
-            </Button>
+        {formaPago !== 'credito' && (
+          <div className="grid gap-3 rounded-md border bg-slate-50/60 p-3 sm:grid-cols-2 sm:items-end">
+            <MoneyAccountField
+              label="Sale de"
+              datos={cuentasDinero}
+              uso="compras"
+              metodo={formaPago}
+              value={cuentaPago}
+              onChange={setCuentaPago}
+            />
+            {formaPago === 'transferencia' ? (
+              <div className="space-y-1">
+                <Label>Nro. referencia</Label>
+                <Input
+                  value={referenciaPago}
+                  onChange={(event) => setReferenciaPago(event.target.value)}
+                  placeholder="Comprobante o transacción"
+                />
+              </div>
+            ) : null}
           </div>
         )}
 
@@ -497,33 +451,6 @@ export function PurchaseCartCard({
           Registrar compra
         </Button>
       </CardFooter>
-
-      <Dialog open={bankDialogOpen} onOpenChange={setBankDialogOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Agregar banco</DialogTitle>
-            <DialogDescription>
-              Registra un banco o cooperativa que no esté en la lista.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label>Nombre del banco</Label>
-            <Input
-              value={newBankName}
-              onChange={(event) => setNewBankName(event.target.value)}
-              placeholder="Ej. Banco Amazonas"
-            />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setBankDialogOpen(false)}>
-              Cancelar
-            </Button>
-            <Button type="button" onClick={addBank} disabled={!newBankName.trim()}>
-              Agregar banco
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </Card>
   )
 }

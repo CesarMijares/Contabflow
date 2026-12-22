@@ -4,7 +4,7 @@ import { adminDb } from '@/lib/firebase-admin';
 import { validateFiscalRules, writePostedEntry } from '@/lib/accounting-admin';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { authorizeTaxForms, loadF103, taxFormsFailure } from '@/lib/f103-rdep-admin';
-import { ensurePayrollAccounts, paymentAccounts } from '@/lib/payroll-admin';
+import { ensurePayrollAccounts, paymentAccounts, paymentAccountsWithDefaults } from '@/lib/payroll-admin';
 import { httpError, parsePeriod } from '@/lib/payroll-http';
 import { round2 } from '@/lib/f103-rdep';
 import { recordUsage } from '@/lib/usage-admin';
@@ -26,8 +26,8 @@ export async function GET(request: NextRequest) {
     const periodo = parsePeriod(sp.get('periodo'));
     if (!companyId || !periodo) return NextResponse.json({ error: 'Empresa y periodo (AAAA-MM) obligatorios.' }, { status: 400 });
     await authorizeTaxForms(request, companyId, 'ver el formulario 103');
-    const [data, cuentasPago] = await Promise.all([loadF103(companyId, periodo.year, periodo.month), paymentAccounts(companyId)]);
-    return NextResponse.json({ ...data, cuentasPago });
+    const [data, pago] = await Promise.all([loadF103(companyId, periodo.year, periodo.month), paymentAccountsWithDefaults(companyId)]);
+    return NextResponse.json({ ...data, ...pago });
   } catch (error: any) {
     return taxFormsFailure(error, 'No se pudo calcular el formulario 103.');
   }

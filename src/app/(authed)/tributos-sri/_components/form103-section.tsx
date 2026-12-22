@@ -30,6 +30,7 @@ type Payload = {
     totales: { retenido: number } | null;
   };
   cuentasPago: Cuenta[];
+  sugeridas?: Record<string, string>;
 };
 
 const money = (n: number) => (Number(n) || 0).toLocaleString('es-EC', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -181,7 +182,7 @@ export function Form103Section() {
                     <Button
                       disabled={ocupado || !(d.totales?.retenido ?? 0)}
                       onClick={() => {
-                        setForm({ numero: '', fecha: hoy(), cuentaId: data.cuentasPago.find((c) => /banco/i.test(c.name))?.id ?? data.cuentasPago[0]?.id ?? '' });
+                        setForm({ numero: '', fecha: hoy(), cuentaId: data.sugeridas?.sri || data.cuentasPago[0]?.id || '' });
                         setDialogo('pagar');
                       }}
                     >

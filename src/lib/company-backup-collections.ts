@@ -11,6 +11,7 @@ export const BACKUP_COLLECTIONS = [
   'journal_lines',
   'accounting_templates',
   'centros_costo',
+  'cuentas_dinero',
   'accounting_recurring_entries',
   'closed_periods',
   'activos_fijos',

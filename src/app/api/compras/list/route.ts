@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { pageByDate, parsePageParams } from '@/lib/paged-list';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { moneyAccountsForScreen } from '@/lib/money-accounts-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { isOpeningDocument } from '@/lib/opening-documents';
 
@@ -52,6 +53,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       nextCursor: page.nextCursor,
+      ...(soloLista ? {} : { cuentasDinero: await moneyAccountsForScreen(companyId) }),
       proveedores: proveedoresSnap.docs.map((docSnap) => {
         const data = docSnap.data();
         return {
@@ -94,6 +96,7 @@ export async function GET(request: NextRequest) {
           documentStatus: data.documentStatus,
           documentCorrectionType: data.documentCorrectionType,
           formaPago: data.formaPago,
+          paymentDetails: data.paymentDetails ?? null,
           accountingStatus: data.accountingStatus,
           journalEntryId: data.journalEntryId,
           facturaImagenUrl: data.facturaImagenUrl,
