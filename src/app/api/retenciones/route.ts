@@ -70,7 +70,8 @@ export async function GET(request: NextRequest) {
         total: Number(c.total || 0),
         saldo: purchaseBalanceCents(c) / 100,
         numeroValido: Boolean(supplierDocumentDigits(c.numeroDocumento)),
-        autorizacionProveedor: clean(c.autorizacionProveedor) || null,
+        // Una compra importada de Comprobantes recibidos ya trae la autorización en su XML (H-22).
+        autorizacionProveedor: clean(c.autorizacionProveedor) || clean(c.numeroAutorizacion) || clean(c.claveAcceso) || null,
         retencionEnCursoId: clean(c.retencionEnCursoId) || null,
       }))
       .sort((a, b) => b.fecha.localeCompare(a.fecha));

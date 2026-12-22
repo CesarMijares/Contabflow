@@ -110,7 +110,7 @@ export async function POST(request: NextRequest) {
     const compra = (await companyRef.collection('compras').doc(compraId).get()).data() ?? {};
     const diferencia = Math.abs(Number(compra.total ?? 0) - inv.total);
     await companyRef.collection('compras').doc(compraId).set(
-      { claveAcceso: clave, numeroAutorizacion: inv.numeroAutorizacion || clave, origenComprobante: doc.origen === 'archivo' ? 'xml' : 'sri', comprobanteRecibidoId: clave },
+      { claveAcceso: clave, numeroAutorizacion: inv.numeroAutorizacion || clave, autorizacionProveedor: inv.numeroAutorizacion || clave, origenComprobante: doc.origen === 'archivo' ? 'xml' : 'sri', comprobanteRecibidoId: clave },
       { merge: true }
     );
     await ref.set({ estado: 'importado', compraId, importadoAt: FieldValue.serverTimestamp(), importadoPor: uid, diferenciaTotal: diferencia > 0.01 ? diferencia : 0 }, { merge: true });
