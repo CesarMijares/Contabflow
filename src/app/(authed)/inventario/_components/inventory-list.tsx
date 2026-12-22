@@ -189,7 +189,7 @@ export function InventoryList({
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right font-mono font-semibold text-gray-900">
-                      {Number(p.cantidad ?? 0).toLocaleString('es-EC', { maximumFractionDigits: 4 })}
+                      {p.tipo === 'servicio' ? 'Servicio' : Number(p.cantidad ?? 0).toLocaleString('es-EC', { maximumFractionDigits: 4 })}
                     </td>
                     <td className="px-4 py-3 text-right font-mono font-semibold text-gray-900">
                       $ {Number(p.precio_unitario).toFixed(2)}

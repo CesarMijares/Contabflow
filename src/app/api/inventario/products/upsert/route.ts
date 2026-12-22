@@ -1,3 +1,4 @@
+import { isServiceProduct } from '@/lib/sales-accounts-core';
 import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
@@ -58,14 +59,40 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'La categoria seleccionada no existe.' }, { status: 404 });
     }
 
+    const productRef = productId
+      ? companyRef.collection('productos').doc(productId)
+      : companyRef.collection('productos').doc();
+    const actual = productId ? (await productRef.get()).data() : undefined;
+    if (productId && !actual) {
+      return NextResponse.json({ error: 'Producto no encontrado.' }, { status: 404 });
+    }
+
+    // Un producto puede tener varios proveedores (H-14). Si no llega la lista, se conservan los que ya
+    // tenía y se suma el principal: antes, elegir otro principal borraba a los demás.
     const proveedorId = clean(product.proveedor_principal_id);
-    let proveedor: FirebaseFirestore.DocumentData | null = null;
-    if (proveedorId) {
-      const providerSnap = await companyRef.collection('proveedores').doc(proveedorId).get();
-      if (!providerSnap.exists) {
-        return NextResponse.json({ error: 'El proveedor seleccionado no existe.' }, { status: 404 });
+    const pedidos: string[] = (Array.isArray(product.proveedores) ? product.proveedores : (actual?.proveedor_ids ?? [])).map(clean);
+    const proveedorIds = Array.from(new Set([proveedorId, ...pedidos].filter((id) => id && !id.includes('/')))).slice(0, 50);
+    const providerSnaps = await Promise.all(proveedorIds.map((id) => companyRef.collection('proveedores').doc(id).get()));
+    if (proveedorId && !providerSnaps[0]?.exists) {
+      return NextResponse.json({ error: 'El proveedor seleccionado no existe.' }, { status: 404 });
+    }
+    const proveedores = providerSnaps
+      .filter((snap) => snap.exists)
+      .map((snap) => ({ id: snap.id, nombre: clean(snap.data()?.nombre), ruc: clean(snap.data()?.ruc) }));
+    const proveedor = proveedorId ? proveedores[0] : null;
+
+    // Producto o servicio (H-05/H-17). Sin el campo, se conserva lo que ya era.
+    const eraServicio = isServiceProduct(actual ?? { categoria_nombre: categorySnap.data()?.nombre });
+    const tipo = ['producto', 'servicio'].includes(clean(product.tipo)) ? clean(product.tipo) : eraServicio ? 'servicio' : 'producto';
+    const existencia = numberValue(actual?.cantidad);
+    if (actual && existencia > 0) {
+      if (tipo === 'servicio' && !eraServicio) {
+        return NextResponse.json({ error: 'Tiene existencia: no se puede pasar a servicio. Déjala en cero con un ajuste primero.' }, { status: 400 });
       }
-      proveedor = { id: providerSnap.id, ...providerSnap.data() };
+      const unidadActual = clean(actual.unidad_medida) || 'unidad';
+      if (tipo === 'producto' && (clean(product.unidad_medida) || 'unidad') !== unidadActual) {
+        return NextResponse.json({ error: `Tiene existencia en «${unidadActual}»: la unidad base no se puede cambiar.` }, { status: 400 });
+      }
     }
 
     const now = new Date().toISOString();
@@ -76,16 +103,17 @@ export async function POST(request: NextRequest) {
       nombre,
       categoria_id: categorySnap.id,
       categoria_nombre: clean(category.nombre),
-      proveedor_ids: proveedor ? [proveedor.id] : [],
-      proveedor_nombres: proveedor ? [clean(proveedor.nombre)] : [],
-      proveedor_rucs: proveedor?.ruc ? [clean(proveedor.ruc)] : [],
+      tipo,
+      proveedor_ids: proveedores.map((x) => x.id),
+      proveedor_nombres: proveedores.map((x) => x.nombre).filter(Boolean),
+      proveedor_rucs: proveedores.map((x) => x.ruc).filter(Boolean),
       proveedor_principal_id: proveedor?.id || null,
       proveedor_principal_nombre: proveedor ? clean(proveedor.nombre) : null,
       image_url: clean(product.image_url) || null,
       image_pathname: clean(product.image_pathname) || null,
       image_name: clean(product.image_name) || null,
       unidad_medida: clean(product.unidad_medida) || 'unidad',
-      cantidad: Math.max(0, numberValue(product.cantidad)),
+      cantidad: tipo === 'servicio' ? 0 : Math.max(0, numberValue(product.cantidad)),
       stock_minimo: product.stock_minimo === null || product.stock_minimo === undefined || product.stock_minimo === '' ? null : Math.max(0, numberValue(product.stock_minimo)),
       precio_unitario: numberValue(product.precio_unitario),
       info_adicional: clean(product.info_adicional) || null,
@@ -96,10 +124,6 @@ export async function POST(request: NextRequest) {
       updated_at: now,
       updatedBy: decoded.uid,
     };
-
-    const productRef = productId
-      ? companyRef.collection('productos').doc(productId)
-      : companyRef.collection('productos').doc();
 
     // Kardex (ítem 59): con el Kardex activo la existencia no se edita aquí; cambia solo con
     // compras, ventas y ajustes de inventario, para que cada cambio deje su movimiento y su asiento.
@@ -113,10 +137,6 @@ export async function POST(request: NextRequest) {
     }
 
     if (productId) {
-      const productSnap = await productRef.get();
-      if (!productSnap.exists) {
-        return NextResponse.json({ error: 'Producto no encontrado.' }, { status: 404 });
-      }
       await productRef.update(kardex.activo ? sinCantidad : payload);
     } else {
       await productRef.set({

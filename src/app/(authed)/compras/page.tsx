@@ -2,7 +2,7 @@
 
 import { useCostCenter } from '@/components/cost-center-select';
 import { LoadMore } from '@/components/period-list';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FileCheck2,
   Loader2,
@@ -49,6 +49,7 @@ import { PurchaseCartCard } from './_components/purchase-cart-card';
 import { PurchaseDetailDialog } from './_components/purchase-detail-dialog';
 import { PurchaseDocumentCard } from './_components/purchase-document-card';
 import { PurchaseHistorySection } from './_components/purchase-history-section';
+import { isServiceProduct } from '@/lib/sales-accounts-core';
 
 type Proveedor = {
   id: string;
@@ -58,6 +59,8 @@ type Proveedor = {
   telefono?: string;
   estado?: 'Activo' | 'Inactivo';
 };
+
+const MAX_PRODUCTOS_VISIBLES = 100;
 
 type Producto = {
   id: string;
@@ -72,6 +75,7 @@ type Producto = {
   ultimo_precio_compra?: number;
   ultima_compra_at?: string;
   ultimo_proveedor_id?: string;
+  tipo?: string;
   proveedor_ids?: string[];
   proveedor_nombres?: string[];
   proveedor_rucs?: string[];
@@ -530,22 +534,29 @@ export default function ComprasPage() {
     }
   };
 
-  const productosDelProveedor = useMemo(() => {
+  // H-14: se puede comprar cualquier producto del catálogo. Primero los ya vinculados al proveedor; el
+  // vínculo de los demás se crea al guardar la compra. Los servicios van como compra de gasto.
+  const productosComprables = useMemo(() => {
     const term = normalize(busqueda.trim());
+    const vinculado = (producto: Producto) => (producto.proveedor_ids ?? []).includes(proveedorId);
     return productos
-      .filter((producto) => {
-        const perteneceProveedor =
-          !proveedorId || (producto.proveedor_ids ?? []).includes(proveedorId);
-        const matchSearch =
-          !term ||
-          normalize(producto.nombre ?? '').includes(term) ||
-          normalize(producto.codigo_principal ?? producto.codigo ?? '').includes(term) ||
-          normalize(producto.categoria_nombre ?? '').includes(term);
-
-        return perteneceProveedor && matchSearch;
-      })
-      .sort((a, b) => (a.categoria_nombre ?? '').localeCompare(b.categoria_nombre ?? '') || a.nombre.localeCompare(b.nombre));
+      .filter(
+        (producto) =>
+          !isServiceProduct(producto) &&
+          (!term ||
+            normalize(producto.nombre ?? '').includes(term) ||
+            normalize(producto.codigo_principal ?? producto.codigo ?? '').includes(term) ||
+            normalize(producto.categoria_nombre ?? '').includes(term))
+      )
+      .sort(
+        (a, b) =>
+          Number(vinculado(b)) - Number(vinculado(a)) ||
+          (a.categoria_nombre ?? '').localeCompare(b.categoria_nombre ?? '') ||
+          a.nombre.localeCompare(b.nombre)
+      );
   }, [busqueda, productos, proveedorId]);
+  const totalVinculados = productosComprables.filter((p) => (p.proveedor_ids ?? []).includes(proveedorId)).length;
+  const productosVisibles = productosComprables.slice(0, Math.max(MAX_PRODUCTOS_VISIBLES, totalVinculados));
 
   const comprasFiltradas = useMemo(() => {
     const term = normalize(busquedaFactura.trim());
@@ -1062,9 +1073,9 @@ export default function ComprasPage() {
               <CardHeader className="border-b border-blue-100 bg-blue-50/70">
                 <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
                   <div>
-                    <CardTitle>Productos del proveedor</CardTitle>
+                    <CardTitle>Productos para comprar</CardTitle>
                     <CardDescription>
-                      Muestra stock, último precio, última compra y precio de venta actual.
+                      Primero los que ya le compraste a este proveedor; después, el resto de tu catálogo.
                     </CardDescription>
                   </div>
                   {proveedorSeleccionado && (
@@ -1096,15 +1107,15 @@ export default function ComprasPage() {
                     <ShoppingBasket className="h-4 w-4" />
                     <AlertTitle>Selecciona un proveedor</AlertTitle>
                     <AlertDescription>
-                      Al seleccionar un proveedor verás los productos vinculados y podrás agregarlos a la compra.
+                      Al seleccionar un proveedor podrás agregar cualquier producto de tu catálogo.
                     </AlertDescription>
                   </Alert>
-                ) : productosDelProveedor.length === 0 ? (
+                ) : productosComprables.length === 0 ? (
                   <Alert>
                     <PackagePlus className="h-4 w-4" />
-                    <AlertTitle>Sin productos vinculados</AlertTitle>
+                    <AlertTitle>{busqueda.trim() ? 'Sin resultados' : 'Tu catálogo está vacío'}</AlertTitle>
                     <AlertDescription>
-                      No hay productos asociados a este proveedor. Puedes vincularlos desde Inventario o agregarlos al guardar una compra futura.
+                      {busqueda.trim() ? 'Ningún producto coincide con la búsqueda.' : 'Crea primero el producto en Inventario.'}
                     </AlertDescription>
                   </Alert>
                 ) : (
@@ -1122,7 +1133,7 @@ export default function ComprasPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {productosDelProveedor.map((producto) => {
+                        {productosVisibles.map((producto, index) => {
                           const stats = productoStats.get(producto.id);
                           const lastPrice =
                             stats?.precio ||
@@ -1130,7 +1141,15 @@ export default function ComprasPage() {
                             numberValue(producto.precio_compra_unitario);
                           const lastDate = stats?.fecha || producto.ultima_compra_at || null;
                           return (
-                            <TableRow key={producto.id}>
+                            <Fragment key={producto.id}>
+                            {(index === 0 || index === totalVinculados) && (
+                              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                                <TableCell colSpan={7} className="py-2 text-xs font-semibold text-muted-foreground">
+                                  {index < totalVinculados ? `Ya vinculados a ${proveedorSeleccionado.nombre}` : 'Otros productos de tu catálogo (se vinculan al guardar)'}
+                                </TableCell>
+                              </TableRow>
+                            )}
+                            <TableRow>
                               <TableCell>
                                 <p className="font-medium">{producto.nombre}</p>
                                 <p className="text-xs text-muted-foreground">
@@ -1160,10 +1179,16 @@ export default function ComprasPage() {
                                 </Button>
                               </TableCell>
                             </TableRow>
+                            </Fragment>
                           );
                         })}
                       </TableBody>
                     </Table>
+                    {productosComprables.length > productosVisibles.length && (
+                      <p className="border-t p-3 text-xs text-muted-foreground">
+                        Se muestran {productosVisibles.length} de {productosComprables.length}. Usa el buscador para encontrar el resto.
+                      </p>
+                    )}
                   </div>
                 )}
               </CardContent>

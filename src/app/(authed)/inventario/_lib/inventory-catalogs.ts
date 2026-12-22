@@ -91,6 +91,7 @@ export type Producto = {
   codigo_principal: string
   codigo_auxiliar?: string
   nombre: string
+  tipo?: 'producto' | 'servicio'
   categoria_id?: string
   categoria_nombre?: string
   proveedor_ids?: string[]
@@ -136,8 +137,10 @@ export const DEFAULT_FORM = {
   codigo_principal: '',
   codigo_auxiliar: '',
   nombre: '',
+  tipo: 'producto',
   categoria_id: '',
   proveedor_principal_id: '',
+  proveedores: [] as string[],
   image_url: '',
   image_pathname: '',
   image_name: '',

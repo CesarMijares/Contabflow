@@ -99,10 +99,10 @@ test('las tarifas se leen de números, textos y códigos del SRI', () => {
 });
 
 test('H-17: servicio es el tipo o una categoría que empieza por «Servicio»; lo demás controla stock', () => {
-  for (const p of [{ categoria_nombre: 'Servicios' }, { categoria_nombre: 'servicio técnico' }, { tipo: 'Servicio' }]) {
+  for (const p of [{ categoria_nombre: 'Servicios' }, { categoria_nombre: 'servicio técnico' }, { tipo: 'Servicio' }, { tipo: 'servicio', categoria_nombre: 'Materiales' }]) {
     assert.equal(isServiceProduct(p), true, JSON.stringify(p));
   }
-  for (const p of [{ categoria_nombre: 'Repuestos y servicios' }, { categoria_nombre: 'Autoservicio' }, { categoria_nombre: 'Materiales' }, {}, undefined]) {
+  for (const p of [{ categoria_nombre: 'Repuestos y servicios' }, { categoria_nombre: 'Autoservicio' }, { categoria_nombre: 'Materiales' }, { tipo: 'producto', categoria_nombre: 'Servicios' }, {}, undefined]) {
     assert.equal(isServiceProduct(p), false, JSON.stringify(p));
   }
 });

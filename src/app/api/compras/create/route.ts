@@ -8,7 +8,7 @@ import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { requireActiveSession } from '@/lib/session-guard';
 import { findKardexAccounts, kardexConfigRef, writeMovementsInTx } from '@/lib/kardex-admin';
 import { planMoves, r2 } from '@/lib/kardex';
-import { findPayableAccount } from '@/lib/sales-accounts';
+import { findPayableAccount, isServiceProduct } from '@/lib/sales-accounts';
 
 type AccountData = {
   id: string;
@@ -307,6 +307,13 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+    }
+    const servicio = productSnaps.find((snap) => isServiceProduct(snap.data()));
+    if (servicio) {
+      return NextResponse.json(
+        { error: `«${servicio.data()?.nombre || servicio.id}» es un servicio y no lleva inventario. Regístralo como compra de gasto.` },
+        { status: 400 }
+      );
     }
     const productSnapById = new Map(productSnaps.map((snap) => [snap.id, snap]));
 

@@ -18,8 +18,10 @@ type ProductForm = {
   codigo_principal: string
   codigo_auxiliar: string
   nombre: string
+  tipo: string
   categoria_id: string
   proveedor_principal_id: string
+  proveedores: string[]
   image_pathname: string
   image_name: string
   unidad_medida: string
@@ -46,7 +48,7 @@ type InventoryProductDialogProps = {
   iceSearch: string
   iceFiltered: typeof CODIGOS_ICE
   guardando: boolean
-  f: (key: string, value: string | number | boolean) => void
+  f: (key: string, value: string | number | boolean | string[]) => void
   getProductImageToken: () => Promise<string>
   seleccionarImagenProducto: (file: File | null) => void
   abrirNuevaCategoria: () => void
@@ -77,6 +79,10 @@ export function InventoryProductDialog({
   onSave,
 }: InventoryProductDialogProps) {
   if (!open) return null
+
+  const esServicio = form.tipo === 'servicio'
+  const conExistencia = Boolean(editando && Number(editando.cantidad) > 0)
+  const otrosProveedores = form.proveedores.filter(id => id !== form.proveedor_principal_id)
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2 sm:p-4">
@@ -131,6 +137,29 @@ export function InventoryProductDialog({
               placeholder="Nombre del producto o servicio"
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
             />
+          </div>
+
+          <div>
+            <label htmlFor="producto-tipo" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
+              Tipo <span className="text-red-500">*</span>
+            </label>
+            <select
+              id="producto-tipo"
+              value={form.tipo}
+              disabled={conExistencia && !esServicio}
+              onChange={event => f('tipo', event.target.value)}
+              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 disabled:bg-gray-100"
+            >
+              <option value="producto">Producto (lleva existencia)</option>
+              <option value="servicio">Servicio (sin existencia)</option>
+            </select>
+            <p className="mt-1 text-xs text-gray-500">
+              {esServicio
+                ? 'Se factura sin controlar existencia y su venta va a Prestación de servicios.'
+                : conExistencia
+                  ? 'Ya tiene existencia: el tipo y la unidad base no se pueden cambiar.'
+                  : 'Se controla su existencia al comprar y vender.'}
+            </p>
           </div>
 
           <div className="rounded-xl border border-gray-200 p-3">
@@ -221,6 +250,29 @@ export function InventoryProductDialog({
             <p className="mt-1 text-xs text-gray-500">
               Esta relación permite encontrar a qué proveedor pedir este producto.
             </p>
+            {otrosProveedores.length > 0 && (
+              <div className="mt-2">
+                <p className="text-xs font-semibold text-gray-600">También lo compras a:</p>
+                <ul className="mt-1 flex flex-wrap gap-1.5">
+                  {otrosProveedores.map(id => {
+                    const nombre = proveedores.find(proveedor => proveedor.id === id)?.nombre || 'Proveedor'
+                    return (
+                      <li key={id} className="flex items-center gap-1 rounded-full bg-gray-100 py-0.5 pl-2.5 pr-1 text-xs text-gray-700">
+                        {nombre}
+                        <button
+                          type="button"
+                          aria-label={`Quitar a ${nombre}`}
+                          onClick={() => f('proveedores', form.proveedores.filter(x => x !== id))}
+                          className="rounded-full p-1 text-gray-500 hover:bg-gray-200"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            )}
           </div>
 
           <div>
@@ -229,6 +281,7 @@ export function InventoryProductDialog({
             </label>
             <select
               value={form.unidad_medida}
+              disabled={conExistencia && !esServicio}
               onChange={event => f('unidad_medida', event.target.value)}
               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
             >
@@ -239,6 +292,8 @@ export function InventoryProductDialog({
             </p>
           </div>
 
+          {!esServicio && (
+            <>
           <div>
             <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
               Cantidad en inventario
@@ -280,6 +335,8 @@ export function InventoryProductDialog({
             />
             <p className="mt-1 text-xs text-gray-500">Opcional. El Kardex avisa cuando la existencia baja de este número.</p>
           </div>
+            </>
+          )}
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
