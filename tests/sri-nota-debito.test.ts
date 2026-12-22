@@ -60,7 +60,7 @@ describe('nota de débito electrónica (notaDebito V1.0.0)', () => {
       {},
       { tarifaIva: 0 },
       { plazo: 30 },
-      { obligaciones: { contribuyente_especial: true, contribuyente_especial_resolucion: '12345', contribuyente_rimpe: true } },
+      { obligaciones: { contribuyente_especial: true, contribuyente_especial_resolucion: '12345', agente_retencion_resolucion: 'NAC-DNCRASC20-00000001', contribuyente_rimpe: true } },
     ]) {
       const { xml } = nota(opciones as any);
       const r = await validar(xml);

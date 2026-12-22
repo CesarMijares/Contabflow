@@ -12,6 +12,7 @@ import {
   MOTIVOS_TRASLADO,
   assertWithinInvoiceQuantities,
   itemKey,
+  normalizeAcompanante,
   normalizeGuideItems,
   normalizeTransportDates,
   normalizeTransportista,
@@ -107,6 +108,7 @@ export async function GET(request: NextRequest) {
           motivo: clean(d.destinatario?.motivoTraslado),
           transportista: clean(d.transportista?.razonSocial),
           placa: clean(d.transportista?.placa),
+          acompanante: clean(d.acompanante?.nombre) || null,
           items: Array.isArray(d.items) ? d.items : [],
           estado: clean(d.estado) || 'Borrador',
           estadoSRI: clean(d.estadoSRI) || 'No enviado',
@@ -135,6 +137,7 @@ export async function POST(request: NextRequest) {
     const decoded = await authorize(request, companyId);
 
     const transportista = normalizeTransportista(body.transportista);
+    const acompanante = normalizeAcompanante(body.acompanante);
     const items = normalizeGuideItems(body.items);
     const { fechaIni, fechaFin } = normalizeTransportDates(body.fechaIniTransporte || hoyEcuador(), body.fechaFinTransporte);
     const dirPartida = clean(body.dirPartida).slice(0, 300);
@@ -203,6 +206,7 @@ export async function POST(request: NextRequest) {
         docSustento,
         dirPartida,
         transportista,
+        acompanante,
         fechaIniTransporte: fechaIni,
         fechaFinTransporte: fechaFin,
         destinatario: {

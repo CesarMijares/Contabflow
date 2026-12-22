@@ -83,7 +83,7 @@ describe('nota de crédito electrónica (notaCredito V1.1.0)', () => {
 
   it('cumple el XSD con contribuyente especial y RIMPE', async () => {
     const { xml } = nota([{ tarifaIva: 15, precioUnitario: 1 }], {
-      obligaciones: { contribuyente_especial: true, contribuyente_especial_resolucion: '12345', contribuyente_rimpe: true },
+      obligaciones: { contribuyente_especial: true, contribuyente_especial_resolucion: '12345', agente_retencion_resolucion: 'NAC-DNCRASC20-00000001', contribuyente_rimpe: true },
     });
     const r = await validarXsd(xml);
     assert.equal(r.valid, true, JSON.stringify(r.errors));

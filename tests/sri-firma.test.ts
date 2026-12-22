@@ -330,6 +330,18 @@ describe('XML de la factura contra el esquema del SRI (factura V1.1.0)', () => {
     assert.equal((await validarXsd(con)).valid, true);
   });
 
+  it('H-21: la factura del agente de retención lleva su resolución, en el XML y en el RIDE', async () => {
+    const xml = factura([{ tarifaIva: 15, precioUnitario: 10 }], {
+      obligaciones: { agente_retencion: true, agente_retencion_resolucion: 'NAC-DNCRASC20-00000001', contribuyente_especial: true, contribuyente_especial_resolucion: '12345', contribuyente_rimpe: true },
+    });
+    assert.match(xml, /<\/dirMatriz>\s*<agenteRetencion>1<\/agenteRetencion>/);
+    assert.equal((await validarXsd(xml)).valid, true);
+    const { parseRide, buildRidePdf } = await import('../src/lib/ride');
+    const ride = parseRide(xml);
+    assert.equal(ride.agenteRetencion, '1');
+    assert.ok((await buildRidePdf(ride)).length > 1000);
+  });
+
   it('rechaza tarifas de IVA que el SRI no tiene', () => {
     assert.throws(() => factura([{ tarifaIva: 10, precioUnitario: 10 }]), /tarifa de IVA 10%/);
   });

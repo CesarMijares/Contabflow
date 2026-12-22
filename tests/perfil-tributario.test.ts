@@ -40,10 +40,10 @@ test('resolverPerfil arma las obligaciones que usan la emisión y el calendario'
   assert.equal(p.razonSocial, 'Ana Torres');
   assert.deepEqual(p.obligaciones, {
     contribuyente_rimpe: true, negocio_popular: true, obligado_contabilidad: false,
-    contribuyente_especial: false, contribuyente_especial_resolucion: '', agente_retencion: true, agente_retencion_resolucion: 'NAC-123',
+    contribuyente_especial: false, contribuyente_especial_resolucion: '', agente_retencion: true, agente_retencion_resolucion: '123',
   });
   assert.deepEqual(p.calificaciones, { agente: true, gran: true });
-  assert.deepEqual(p.resoluciones, { agente: 'NAC-123', gran: 'NAC-9' }, 'solo resoluciones de calificaciones marcadas que la piden');
+  assert.deepEqual(p.resoluciones, { agente: '123', gran: 'NAC-9' }, 'solo resoluciones de calificaciones marcadas que la piden');
   assert.ok(p.leyendas.includes('CONTRIBUYENTE NEGOCIO POPULAR - RÉGIMEN RIMPE'));
   assert.ok(!p.leyendas.some((l) => /gran/i.test(l)), 'la leyenda de Gran contribuyente no se aplica hasta verificarla');
 });

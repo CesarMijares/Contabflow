@@ -1,3 +1,5 @@
+import { agenteRetencionXml, contribuyenteEspecialXml } from '@/lib/resoluciones-sri';
+import { ACOMPANANTE_CAMPO } from '@/lib/delivery-guide';
 import { fakeSriAuthorization, isBrowserE2E } from '@/lib/e2e-mode';
 import {
   signCreditNoteXml,
@@ -37,6 +39,7 @@ type Obligaciones = {
   negocio_popular?: boolean;
   /** Número de la resolución que designa agente de retención (solo dígitos). */
   agente_retencion_resolucion?: string;
+  agente_retencion?: boolean;
 };
 
 type InvoiceItem = {
@@ -241,16 +244,17 @@ export function sriProviderRuc(): string | null {
 }
 
 let avisoSinRucProveedor = false;
-const infoAdicionalXml = () => {
+const infoAdicionalXml = (extra: { nombre: string; valor: string }[] = []) => {
   const ruc = sriProviderRuc();
   if (!ruc) {
     if (!avisoSinRucProveedor && process.env.VERCEL_ENV === 'production') {
       avisoSinRucProveedor = true;
       console.error('[sri] Falta SRI_PROVEEDOR_RUC: los comprobantes salen sin «RUC Proveedor» (Anexo 26, obligatorio desde 26-sep-2026).');
     }
-    return '';
   }
-  return `\n  <infoAdicional>\n    <campoAdicional nombre="${RUC_PROVEEDOR_CAMPO}">${ruc}</campoAdicional>\n  </infoAdicional>`;
+  const campos = [...extra, ...(ruc ? [{ nombre: RUC_PROVEEDOR_CAMPO, valor: ruc }] : [])];
+  if (!campos.length) return '';
+  return `\n  <infoAdicional>${campos.map((c) => `\n    <campoAdicional nombre="${c.nombre}">${text(c.valor)}</campoAdicional>`).join('')}\n  </infoAdicional>`;
 };
 
 export const buildInvoiceXml = ({
@@ -268,11 +272,7 @@ export const buildInvoiceXml = ({
 }) => {
   const ambienteCode = firma.ambiente === 'produccion' ? '2' : '1';
   const obligadoContabilidad = obligaciones.obligado_contabilidad ? 'SI' : 'NO';
-  const resolucionEspecial = String(obligaciones.contribuyente_especial_resolucion || '').trim();
-  const contribuyenteEspecial =
-    obligaciones.contribuyente_especial && /^[A-Za-z0-9]{3,13}$/.test(resolucionEspecial)
-      ? `\n    <contribuyenteEspecial>${resolucionEspecial}</contribuyenteEspecial>`
-      : '';
+  const contribuyenteEspecial = contribuyenteEspecialXml(obligaciones);
   const rimpe = leyendaRimpe(obligaciones);
 
   if (!invoice.items.length) {
@@ -357,7 +357,7 @@ export const buildInvoiceXml = ({
     <estab>${firma.codigo_establecimiento}</estab>
     <ptoEmi>${firma.punto_emision}</ptoEmi>
     <secuencial>${secuencial}</secuencial>
-    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
+    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${agenteRetencionXml(obligaciones)}${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
   </infoTributaria>
   <infoFactura>
     <fechaEmision>${formatDateSri(invoice.fechaEmision)}</fechaEmision>
@@ -440,11 +440,7 @@ export const buildCreditNoteXml = ({
 }) => {
   const ambienteCode = firma.ambiente === 'produccion' ? '2' : '1';
   const obligadoContabilidad = obligaciones.obligado_contabilidad ? 'SI' : 'NO';
-  const resolucionEspecial = String(obligaciones.contribuyente_especial_resolucion || '').trim();
-  const contribuyenteEspecial =
-    obligaciones.contribuyente_especial && /^[A-Za-z0-9]{3,13}$/.test(resolucionEspecial)
-      ? `\n    <contribuyenteEspecial>${resolucionEspecial}</contribuyenteEspecial>`
-      : '';
+  const contribuyenteEspecial = contribuyenteEspecialXml(obligaciones);
   const rimpe = leyendaRimpe(obligaciones);
 
   if (!nota.items.length) throw new Error('La nota de crédito no tiene líneas.');
@@ -518,7 +514,7 @@ export const buildCreditNoteXml = ({
     <estab>${firma.codigo_establecimiento}</estab>
     <ptoEmi>${firma.punto_emision}</ptoEmi>
     <secuencial>${secuencial}</secuencial>
-    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
+    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${agenteRetencionXml(obligaciones)}${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
   </infoTributaria>
   <infoNotaCredito>
     <fechaEmision>${formatDateSri(nota.fechaEmision)}</fechaEmision>
@@ -581,11 +577,7 @@ export const buildDebitNoteXml = ({
 }) => {
   const ambienteCode = firma.ambiente === 'produccion' ? '2' : '1';
   const obligadoContabilidad = obligaciones.obligado_contabilidad ? 'SI' : 'NO';
-  const resolucionEspecial = String(obligaciones.contribuyente_especial_resolucion || '').trim();
-  const contribuyenteEspecial =
-    obligaciones.contribuyente_especial && /^[A-Za-z0-9]{3,13}$/.test(resolucionEspecial)
-      ? `\n    <contribuyenteEspecial>${resolucionEspecial}</contribuyenteEspecial>`
-      : '';
+  const contribuyenteEspecial = contribuyenteEspecialXml(obligaciones);
   const rimpe = leyendaRimpe(obligaciones);
 
   const motivos = nota.motivos.filter((m) => String(m.razon || '').trim() && cents(m.valor) > 0);
@@ -617,7 +609,7 @@ export const buildDebitNoteXml = ({
     <estab>${firma.codigo_establecimiento}</estab>
     <ptoEmi>${firma.punto_emision}</ptoEmi>
     <secuencial>${secuencial}</secuencial>
-    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
+    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${agenteRetencionXml(obligaciones)}${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
   </infoTributaria>
   <infoNotaDebito>
     <fechaEmision>${formatDateSri(nota.fechaEmision)}</fechaEmision>
@@ -702,13 +694,7 @@ export const buildWithholdingXml = ({
 }) => {
   const ambienteCode = firma.ambiente === 'produccion' ? '2' : '1';
   const obligadoContabilidad = obligaciones.obligado_contabilidad ? 'SI' : 'NO';
-  const resolucionEspecial = String(obligaciones.contribuyente_especial_resolucion || '').trim();
-  const contribuyenteEspecial =
-    obligaciones.contribuyente_especial && /^[A-Za-z0-9]{3,13}$/.test(resolucionEspecial)
-      ? `\n    <contribuyenteEspecial>${resolucionEspecial}</contribuyenteEspecial>`
-      : '';
-  const resolucionAgente = String(obligaciones.agente_retencion_resolucion || '').trim();
-  const agente = /^\d{1,8}$/.test(resolucionAgente) ? `\n    <agenteRetencion>${resolucionAgente}</agenteRetencion>` : '';
+  const contribuyenteEspecial = contribuyenteEspecialXml(obligaciones);
   const rimpe = leyendaRimpe(obligaciones);
 
   const doc = retencion.docSustento;
@@ -736,7 +722,7 @@ export const buildWithholdingXml = ({
     <estab>${firma.codigo_establecimiento}</estab>
     <ptoEmi>${firma.punto_emision}</ptoEmi>
     <secuencial>${secuencial}</secuencial>
-    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${agente}${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
+    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${agenteRetencionXml(obligaciones)}${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
   </infoTributaria>
   <infoCompRetencion>
     <fechaEmision>${formatDateSri(retencion.fechaEmision)}</fechaEmision>
@@ -799,6 +785,7 @@ export type DeliveryGuideData = {
   numero: string;
   dirPartida: string;
   transportista: { razonSocial: string; tipoIdentificacion: string; identificacion: string; placa: string };
+  acompanante?: { nombre: string; identificacion: string } | null;
   /** AAAA-MM-DD; la fecha de inicio es también la de la clave de acceso. */
   fechaIniTransporte: string;
   fechaFinTransporte: string;
@@ -813,6 +800,13 @@ export type DeliveryGuideData = {
     detalles: { codigo?: string; descripcion: string; cantidad: number }[];
   };
 };
+
+/**
+ * Razón social que va en <razonSocial> de todo comprobante: la de Configuración fiscal.
+ * `company.name` no sirve: es el nombre con que se ve la empresa en la app (el comercial, si tiene).
+ */
+export const razonSocialEmisor = (company: Record<string, any>, firma: Record<string, any>): string =>
+  [firma.razon_social, company.legalName, company.name].map((x) => String(x ?? '').trim()).find(Boolean) ?? '';
 
 /** Tabla 6: tipo de identificación (RUC, cédula o pasaporte). */
 export const tipoIdentificacionPersona = (identificacion: string) => {
@@ -841,13 +835,7 @@ export const buildDeliveryGuideXml = ({
 }) => {
   const ambienteCode = firma.ambiente === 'produccion' ? '2' : '1';
   const obligadoContabilidad = obligaciones.obligado_contabilidad ? 'SI' : 'NO';
-  const resolucionEspecial = String(obligaciones.contribuyente_especial_resolucion || '').trim();
-  const contribuyenteEspecial =
-    obligaciones.contribuyente_especial && /^[A-Za-z0-9]{3,13}$/.test(resolucionEspecial)
-      ? `\n    <contribuyenteEspecial>${resolucionEspecial}</contribuyenteEspecial>`
-      : '';
-  const resolucionAgente = String(obligaciones.agente_retencion_resolucion || '').trim();
-  const agente = /^\d{1,8}$/.test(resolucionAgente) ? `\n    <agenteRetencion>${resolucionAgente}</agenteRetencion>` : '';
+  const contribuyenteEspecial = contribuyenteEspecialXml(obligaciones);
   const rimpe = leyendaRimpe(obligaciones);
 
   const d = guia.destinatario;
@@ -874,7 +862,7 @@ export const buildDeliveryGuideXml = ({
     <estab>${firma.codigo_establecimiento}</estab>
     <ptoEmi>${firma.punto_emision}</ptoEmi>
     <secuencial>${secuencial}</secuencial>
-    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${agente}${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
+    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${agenteRetencionXml(obligaciones)}${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
   </infoTributaria>
   <infoGuiaRemision>
     <dirEstablecimiento>${text(firma.direccion_establecimiento)}</dirEstablecimiento>
@@ -914,7 +902,9 @@ export const buildDeliveryGuideXml = ({
         .join('')}
       </detalles>
     </destinatario>
-  </destinatarios>${infoAdicionalXml()}
+  </destinatarios>${infoAdicionalXml(
+    guia.acompanante ? [{ nombre: ACOMPANANTE_CAMPO, valor: `${guia.acompanante.nombre} - ${guia.acompanante.identificacion}` }] : []
+  )}
 </guiaRemision>`;
 };
 
@@ -966,13 +956,7 @@ export const buildPurchaseSettlementXml = ({
 }) => {
   const ambienteCode = firma.ambiente === 'produccion' ? '2' : '1';
   const obligadoContabilidad = obligaciones.obligado_contabilidad ? 'SI' : 'NO';
-  const resolucionEspecial = String(obligaciones.contribuyente_especial_resolucion || '').trim();
-  const contribuyenteEspecial =
-    obligaciones.contribuyente_especial && /^[A-Za-z0-9]{3,13}$/.test(resolucionEspecial)
-      ? `\n    <contribuyenteEspecial>${resolucionEspecial}</contribuyenteEspecial>`
-      : '';
-  const resolucionAgente = String(obligaciones.agente_retencion_resolucion || '').trim();
-  const agente = /^\d{1,8}$/.test(resolucionAgente) ? `\n    <agenteRetencion>${resolucionAgente}</agenteRetencion>` : '';
+  const contribuyenteEspecial = contribuyenteEspecialXml(obligaciones);
   const rimpe = leyendaRimpe(obligaciones);
 
   if (!liquidacion.items.length) throw new Error('La liquidación de compra no tiene líneas.');
@@ -1007,7 +991,7 @@ export const buildPurchaseSettlementXml = ({
     <estab>${firma.codigo_establecimiento}</estab>
     <ptoEmi>${firma.punto_emision}</ptoEmi>
     <secuencial>${secuencial}</secuencial>
-    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${agente}${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
+    <dirMatriz>${text(firma.direccion_matriz)}</dirMatriz>${agenteRetencionXml(obligaciones)}${rimpe ? `\n    <contribuyenteRimpe>${rimpe}</contribuyenteRimpe>` : ''}
   </infoTributaria>
   <infoLiquidacionCompra>
     <fechaEmision>${formatDateSri(liquidacion.fechaEmision)}</fechaEmision>

@@ -162,7 +162,7 @@ export function PricingCards() {
   const handleSelectPlan = async (planId: PlanId) => {
     if (!user) {
       toast({
-        title: 'Inicia sesión',
+        variant: 'warning', title: 'Inicia sesión',
         description: 'Debes iniciar sesión para seleccionar un plan.',
       });
       router.push('/login');

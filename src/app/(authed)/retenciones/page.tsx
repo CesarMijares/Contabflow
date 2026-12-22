@@ -225,7 +225,7 @@ export default function RetencionesPage() {
       });
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(result?.error || 'No se pudo guardar la retención.');
-      if (result.aviso) toast({ title: 'Fuera de plazo', description: result.aviso, duration: 12000 });
+      if (result.aviso) toast({ variant: 'warning', title: 'Fuera de plazo', description: result.aviso });
 
       if (conEmision) {
         try {

@@ -154,3 +154,15 @@ test('aislamiento: otra empresa no ve ni importa', async () => {
   const r = await call('compras/recibidos/importar', 'POST', { user: B.owner, body: { companyId: A.companyId, claveAcceso: k.archivo, tipoCompra: 'gasto', expenseAccountId: '5300' } });
   assert.equal(r.status, 403);
 });
+
+test('H-22: la retención de una compra importada propone la autorización del XML', async () => {
+  const doc = (await company().collection('compras').where('claveAcceso', '==', k.gasto).get()).docs[0];
+  assert.match(String(doc.data().autorizacionProveedor), /^\d{10}$|^\d{37}$|^\d{49}$/);
+  await doc.ref.set({ fecha: new Date().toISOString().slice(0, 10) }, { merge: true });
+  const pedir = async () =>
+    (await call('retenciones', 'GET', { user: A.contador, query: { companyId: A.companyId } })).json.compras.find((c: any) => c.id === doc.id)?.autorizacionProveedor;
+  assert.equal(await pedir(), doc.data().autorizacionProveedor);
+  // Las importadas antes del arreglo solo guardaron la clave de acceso.
+  await doc.ref.set({ autorizacionProveedor: '', numeroAutorizacion: '' }, { merge: true });
+  assert.equal(await pedir(), k.gasto);
+});

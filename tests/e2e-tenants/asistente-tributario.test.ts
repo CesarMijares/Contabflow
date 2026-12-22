@@ -40,7 +40,7 @@ test('guarda lo que calcula el servidor, aunque el navegador mande otra cosa', a
   assert.equal(ob.negocio_popular, false, 'una sociedad nunca queda como Negocio Popular');
   assert.equal(ob.obligado_contabilidad, true);
   assert.equal(ob.agente_retencion, true);
-  assert.equal(ob.agente_retencion_resolucion, 'NAC-DNCRASC20-00000001');
+  assert.equal(ob.agente_retencion_resolucion, '1');
   const perfil = (await cfg(A, 'perfil_tributario').get()).data()!;
   assert.equal(perfil.categoria, 'sociedad');
   assert.equal(perfil.regimenSugerido, 'emp');

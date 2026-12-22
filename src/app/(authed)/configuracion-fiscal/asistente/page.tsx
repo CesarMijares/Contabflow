@@ -5,6 +5,7 @@
  * calificaciones a partir del RUC, la forma jurídica, los ingresos y la actividad. La lógica está en
  * src/lib/perfil-tributario.ts y el servidor la recalcula al guardar.
  */
+import { resolucionAgente } from '@/lib/resoluciones-sri';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -20,7 +21,7 @@ import {
   FORMAS,
   INGRESOS,
   categoriaRuc,
-  leyendas,
+  leyendas, problemaResolucion,
   obligacionesPrincipales,
   sugerirContabilidad,
   sugerirRegimen,
@@ -118,7 +119,7 @@ function AsistenteTributario() {
     paso === 1 ? cat.ok && razonSocial.trim().length > 2
     : paso === 2 ? Boolean(formaElegida)
     : paso === 3 ? Boolean(regimen)
-    : paso === 4 ? true
+    : paso === 4 ? CALIFICACIONES.every((c) => !calif[c.id] || !problemaResolucion(c.id, resoluciones[c.id]))
     : confirmado;
 
   async function guardar() {
@@ -250,7 +251,18 @@ function AsistenteTributario() {
                       {c.resolucion && (
                         <>
                           <label className="mb-1 block text-xs font-medium text-slate-600" htmlFor={`res-${c.id}`}>N.º de resolución</label>
-                          <Input id={`res-${c.id}`} maxLength={60} placeholder="Ej.: NAC-DNCRASC20-00000001" value={resoluciones[c.id] || ''} onChange={(e) => setResoluciones({ ...resoluciones, [c.id]: e.target.value })} />
+                          <Input id={`res-${c.id}`} maxLength={60} aria-describedby={`res-ayuda-${c.id}`} placeholder={c.id === 'especial' ? 'Ej.: 12345' : 'Ej.: NAC-DNCRASC20-00000001'} value={resoluciones[c.id] || ''} onChange={(e) => setResoluciones({ ...resoluciones, [c.id]: e.target.value })} />
+                          <p id={`res-ayuda-${c.id}`} className={`mt-1 text-xs ${resoluciones[c.id] && problemaResolucion(c.id, resoluciones[c.id]) ? 'text-red-700' : 'text-slate-600'}`}>
+                            {resoluciones[c.id] && problemaResolucion(c.id, resoluciones[c.id])
+                              ? problemaResolucion(c.id, resoluciones[c.id])
+                              : c.id === 'especial'
+                                ? 'Obligatorio: sin este número no se puede emitir (3 a 13 letras o números).'
+                                : c.id === 'agente'
+                                  ? resolucionAgente(resoluciones.agente)
+                                    ? `En tus comprobantes saldrá «Agente de Retención Resolución No. ${resolucionAgente(resoluciones.agente)}».`
+                                    : 'Déjalo vacío si el SRI no te designó por resolución: tus comprobantes saldrán sin esa leyenda.'
+                                  : 'Opcional: no sale en los comprobantes.'}
+                          </p>
                         </>
                       )}
                       <ul className="mt-1.5 list-disc pl-5 text-xs text-slate-700">{c.efectos.map((e) => <li key={e}>{e}</li>)}</ul>
