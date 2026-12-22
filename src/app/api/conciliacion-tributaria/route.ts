@@ -63,9 +63,10 @@ function chosenAccounts(raw: any, fallback: ProvisionAccounts): ProvisionAccount
 
 async function load(companyId: string, year: number) {
   const companyRef = adminDb.collection('companies').doc(companyId);
-  const [companySnap, firmaSnap, draftSnap, accountsSnap, entriesSnap, linesSnap] = await Promise.all([
+  const [companySnap, firmaSnap, obligacionesSnap, draftSnap, accountsSnap, entriesSnap, linesSnap] = await Promise.all([
     companyRef.get(),
     companyRef.collection('config').doc('perfil_firma').get(),
+    companyRef.collection('config').doc('obligaciones').get(),
     companyRef.collection('conciliaciones_tributarias').doc(String(year)).get(),
     companyRef.collection('chart_of_accounts').get(),
     companyRef.collection('journal_entries').get(),
@@ -73,6 +74,8 @@ async function load(companyId: string, year: number) {
   ]);
   const company = companySnap.data() ?? {};
   const firma = firmaSnap.exists ? firmaSnap.data() ?? {} : {};
+  // El régimen se guarda en config/obligaciones (H-18).
+  const regimen = obligacionesSnap.data() ?? {};
   const ruc = clean(company.ruc || firma.ruc);
   const profileTaxpayer: TaxpayerType = esSociedad(ruc) ? 'sociedad' : 'natural';
 
@@ -112,8 +115,8 @@ async function load(companyId: string, year: number) {
     profile: {
       ruc,
       taxpayer: profileTaxpayer,
-      rimpe: Boolean(firma.contribuyente_rimpe || firma.negocio_popular),
-      negocioPopular: Boolean(firma.negocio_popular),
+      rimpe: Boolean(regimen.contribuyente_rimpe || regimen.negocio_popular),
+      negocioPopular: Boolean(regimen.negocio_popular),
     },
     provisions,
     activeProvision: provisions.find((e) => e.status === 'POSTED') ?? null,

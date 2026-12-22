@@ -33,16 +33,22 @@ async function pool<T, R>(items: T[], size: number, fn: (item: T) => Promise<R>)
 
 async function signalsFor(companyId: string, rol: string, hoy: string): Promise<CompanySignals | null> {
   const ref = adminDb.collection('companies').doc(companyId);
-  const [companySnap, firmaSnap] = await Promise.all([ref.get(), ref.collection('config').doc('perfil_firma').get()]);
+  const [companySnap, firmaSnap, obligacionesSnap] = await Promise.all([
+    ref.get(),
+    ref.collection('config').doc('perfil_firma').get(),
+    ref.collection('config').doc('obligaciones').get(),
+  ]);
   if (!companySnap.exists) return null;
   const c = companySnap.data() ?? {};
   const firma = firmaSnap.data() ?? {};
+  // El régimen se guarda en config/obligaciones (H-18).
+  const regimen = obligacionesSnap.data() ?? {};
   const perfil = {
     ruc: clean(c.ruc || firma.ruc),
-    contribuyente_rimpe: Boolean(firma.contribuyente_rimpe),
-    negocio_popular: Boolean(firma.negocio_popular),
-    agente_retencion: Boolean(firma.agente_retencion),
-    obligado_contabilidad: Boolean(firma.obligado_contabilidad),
+    contribuyente_rimpe: Boolean(regimen.contribuyente_rimpe),
+    negocio_popular: Boolean(regimen.negocio_popular),
+    agente_retencion: Boolean(regimen.agente_retencion),
+    obligado_contabilidad: Boolean(regimen.obligado_contabilidad),
   };
   const nombre = clean(c.companyName || c.legalName || c.name) || perfil.ruc || companyId;
   const planDias = c.planExpiresAt ? getRemainingPlanDays(c.planExpiresAt) : null;

@@ -31,20 +31,23 @@ export async function GET(request: NextRequest) {
     await requireCompanyPlan(companyId, 'basic', 'Tributos SRI', 'consultar el calendario tributario');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const [companySnap, firmaSnap] = await Promise.all([
+    const [companySnap, firmaSnap, obligacionesSnap] = await Promise.all([
       companyRef.get(),
       companyRef.collection('config').doc('perfil_firma').get(),
+      companyRef.collection('config').doc('obligaciones').get(),
     ]);
     const company = companySnap.data() ?? {};
     const firma = firmaSnap.exists ? firmaSnap.data() ?? {} : {};
+    // El régimen se guarda en config/obligaciones (H-18).
+    const regimen = obligacionesSnap.data() ?? {};
 
     return NextResponse.json({
       perfil: {
         ruc: clean(company.ruc || firma.ruc),
-        contribuyente_rimpe: Boolean(firma.contribuyente_rimpe),
-        negocio_popular: Boolean(firma.negocio_popular),
-        agente_retencion: Boolean(firma.agente_retencion),
-        obligado_contabilidad: Boolean(firma.obligado_contabilidad),
+        contribuyente_rimpe: Boolean(regimen.contribuyente_rimpe),
+        negocio_popular: Boolean(regimen.negocio_popular),
+        agente_retencion: Boolean(regimen.agente_retencion),
+        obligado_contabilidad: Boolean(regimen.obligado_contabilidad),
       },
     });
   } catch (error: any) {
