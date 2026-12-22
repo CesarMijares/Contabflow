@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
@@ -549,18 +550,14 @@ export default function ProduccionPage() {
                 <div className="grid gap-4 md:grid-cols-[1fr_0.4fr_0.35fr]">
                   <div className="space-y-2">
                     <Label>Producto terminado</Label>
-                    <Select value={selectedProductId} onValueChange={setSelectedProductId}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Selecciona un producto del inventario" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {products.map((product) => (
-                          <SelectItem key={product.id} value={product.id}>
-                            {product.codigo_principal} - {product.nombre}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <SearchableSelect
+                      ariaLabel="Producto terminado"
+                      placeholder="Selecciona un producto del inventario"
+                      searchPlaceholder="Código o nombre…"
+                      value={selectedProductId}
+                      onValueChange={setSelectedProductId}
+                      items={products.map((product) => ({ value: product.id, label: `${product.codigo_principal} - ${product.nombre}` }))}
+                    />
                   </div>
                   <div className="space-y-2">
                     <Label>Unidad</Label>
@@ -655,23 +652,16 @@ export default function ProduccionPage() {
                             <Fragment key={ingredient.id}>
                               <TableRow key={`${ingredient.id}-controls`} className="align-top">
                                 <TableCell className="pb-2">
-                                  <Select
+                                  <SearchableSelect
+                                    ariaLabel="Material"
+                                    placeholder="Seleccionar material"
+                                    searchPlaceholder="Código o nombre…"
                                     value={ingredient.productId}
                                     onValueChange={(value) => updateIngredient(ingredient.id, 'productId', value)}
-                                  >
-                                    <SelectTrigger className="w-full">
-                                      <SelectValue placeholder="Seleccionar material" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      {products
-                                        .filter((product) => product.id !== selectedProductId)
-                                        .map((product) => (
-                                          <SelectItem key={product.id} value={product.id}>
-                                            {product.codigo_principal} - {product.nombre}
-                                          </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                  </Select>
+                                    items={products
+                                      .filter((product) => product.id !== selectedProductId)
+                                      .map((product) => ({ value: product.id, label: `${product.codigo_principal} - ${product.nombre}` }))}
+                                  />
                                 </TableCell>
                                 <TableCell className="pb-2 align-middle">
                                   <Input

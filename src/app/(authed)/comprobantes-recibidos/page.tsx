@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Inbox, RefreshCw, Upload } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
@@ -332,40 +333,28 @@ export default function ComprobantesRecibidosPage() {
                                   <option value="activo">Activo fijo</option>
                                 </select>
                                 {e.tipoCompra === 'gasto' ? (
-                                  <select
-                                    aria-label={`Cuenta de gasto de ${i.numero}`}
-                                    className="h-8 max-w-[220px] rounded-md border bg-background px-2 text-xs"
+                                  <SearchableSelect
+                                    ariaLabel={`Cuenta de gasto de ${i.numero}`}
+                                    triggerClassName="h-8 w-[220px] px-2 text-xs"
+                                    placeholder="Cuenta de gasto…"
+                                    searchPlaceholder="Código o nombre…"
                                     value={e.expenseAccountId}
-                                    onChange={(ev) => setEleccion(i.claveAcceso, { expenseAccountId: ev.target.value }, i)}
-                                  >
-                                    <option value="">Cuenta de gasto…</option>
-                                    {data?.cuentasGasto.map((c) => (
-                                      <option key={c.id} value={c.id}>
-                                        {c.code} {c.name}
-                                      </option>
-                                    ))}
-                                  </select>
+                                    onValueChange={(id) => setEleccion(i.claveAcceso, { expenseAccountId: id }, i)}
+                                    items={(data?.cuentasGasto ?? []).map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }))}
+                                  />
                                 ) : e.tipoCompra === 'activo' ? (
                                   <>
-                                    <select
-                                      aria-label={`Cuenta del activo de ${i.numero}`}
-                                      className="h-8 max-w-[220px] rounded-md border bg-background px-2 text-xs"
+                                    <SearchableSelect
+                                      ariaLabel={`Cuenta del activo de ${i.numero}`}
+                                      triggerClassName="h-8 w-[220px] px-2 text-xs"
+                                      placeholder="Cuenta del activo…"
+                                      searchPlaceholder="Código o nombre…"
                                       value={e.assetAccountId ?? ''}
-                                      onChange={(ev) =>
-                                        setEleccion(
-                                          i.claveAcceso,
-                                          { assetAccountId: ev.target.value, vidaAnios: String(data?.cuentasActivo.find((c) => c.id === ev.target.value)?.vidaAnios ?? '') },
-                                          i
-                                        )
+                                      onValueChange={(id) =>
+                                        setEleccion(i.claveAcceso, { assetAccountId: id, vidaAnios: String(data?.cuentasActivo.find((c) => c.id === id)?.vidaAnios ?? '') }, i)
                                       }
-                                    >
-                                      <option value="">Cuenta del activo…</option>
-                                      {data?.cuentasActivo.map((c) => (
-                                        <option key={c.id} value={c.id}>
-                                          {c.code} {c.name}
-                                        </option>
-                                      ))}
-                                    </select>
+                                      items={(data?.cuentasActivo ?? []).map((c) => ({ value: c.id, label: `${c.code} ${c.name}` }))}
+                                    />
                                     <label className="flex items-center gap-1 text-xs text-muted-foreground">
                                       Vida útil
                                       <input
@@ -453,24 +442,19 @@ export default function ComprobantesRecibidosPage() {
                         <td className="p-2 text-right tabular-nums">{l.tarifaIva} %</td>
                         {detalle.estado === 'nuevo' && eleccion(detalle).tipoCompra === 'mercaderia' ? (
                           <td className="p-2">
-                            <select
-                              aria-label={`Producto para ${l.descripcion}`}
-                              className="h-8 w-full rounded-md border bg-background px-2 text-xs"
+                            <SearchableSelect
+                              ariaLabel={`Producto para ${l.descripcion}`}
+                              triggerClassName="h-8 px-2 text-xs"
+                              searchPlaceholder="Código o nombre…"
                               value={valor}
-                              onChange={(ev) => {
+                              onValueChange={(id) => {
                                 const base = eleccion(detalle).productos ?? detalle.lines!.map(() => undefined);
                                 const next = [...base];
-                                next[idx] = ev.target.value || null;
+                                next[idx] = id || null;
                                 setEleccion(detalle.claveAcceso, { productos: next }, detalle);
                               }}
-                            >
-                              <option value="">Crear producto nuevo</option>
-                              {data.productos.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.codigo} · {p.nombre}
-                                </option>
-                              ))}
-                            </select>
+                              items={[{ value: '', label: 'Crear producto nuevo' }, ...data.productos.map((p) => ({ value: p.id, label: `${p.codigo} · ${p.nombre}` }))]}
+                            />
                             {elegido === undefined && sug.por ? (
                               <span className={`text-[11px] ${sug.por === 'codigo' ? 'text-green-700' : 'text-amber-700'}`}>
                                 {sug.por === 'codigo' ? 'mismo código' : 'por nombre · confirma'}

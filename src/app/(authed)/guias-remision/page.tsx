@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FileCode2, FileDown, Loader2, Mail, MoreVertical, Plus, Search, Send, Trash2, Truck } from 'lucide-react';
@@ -354,19 +355,17 @@ export default function GuiasRemisionPage() {
           <div className="grid gap-4 md:grid-cols-3">
             <div className="space-y-2 md:col-span-2">
               <Label>Respaldo del traslado *</Label>
-              <Select value={origen} onValueChange={elegirOrigen}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Seleccione una factura autorizada o «Sin factura»" />
-                </SelectTrigger>
-                <SelectContent>
-                  {facturas.map((f) => (
-                    <SelectItem key={f.id} value={f.id}>
-                      Factura {f.numero} · {f.clienteNombre} · {f.fechaEmision}
-                    </SelectItem>
-                  ))}
-                  <SelectItem value={SIN_FACTURA}>Sin factura (traslado entre establecimientos, consignación…)</SelectItem>
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                ariaLabel="Respaldo del traslado"
+                placeholder="Seleccione una factura autorizada o «Sin factura»"
+                searchPlaceholder="Número, cliente o fecha…"
+                value={origen}
+                onValueChange={elegirOrigen}
+                items={[
+                  ...facturas.map((f) => ({ value: f.id, label: `Factura ${f.numero} · ${f.clienteNombre} · ${f.fechaEmision}` })),
+                  { value: SIN_FACTURA, label: 'Sin factura (traslado entre establecimientos, consignación…)' },
+                ]}
+              />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div className="space-y-2">

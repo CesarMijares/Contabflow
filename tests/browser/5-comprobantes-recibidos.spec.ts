@@ -20,7 +20,8 @@ test('comprobantes recibidos: XML subido, importado como compra de gasto', async
   await expect(fila.getByText('Descargado')).toBeVisible();
   await fila.getByRole('checkbox').click();
   await fila.getByLabel(/Tipo de/).selectOption('gasto');
-  await fila.getByLabel(/Cuenta de gasto de/).selectOption({ index: 1 });
+  await fila.getByLabel(/Cuenta de gasto de/).click();
+  await page.getByRole('option').first().click();
   await page.getByRole('button', { name: /Importar 1 seleccionada como compras/ }).click();
   await expect(page.getByText('1 compra(s) importada(s)').first()).toBeVisible({ timeout: 60_000 });
   await expect(fila.getByText('Importado')).toBeVisible();

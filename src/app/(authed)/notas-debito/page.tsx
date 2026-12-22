@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { LoadMore, PeriodBar, fetchInvoicesForNotes, listParams, periodFor, type Period } from '@/components/period-list';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -350,18 +351,14 @@ export default function NotasDebitoPage() {
           <div className="grid gap-4 md:grid-cols-3">
             <div className="space-y-2 md:col-span-2">
               <Label>Factura que se modifica *</Label>
-              <Select value={facturaId} onValueChange={setFacturaId}>
-                <SelectTrigger>
-                  <SelectValue placeholder={facturas.length ? 'Seleccione la factura autorizada' : 'No hay facturas autorizadas'} />
-                </SelectTrigger>
-                <SelectContent>
-                  {facturas.map((f) => (
-                    <SelectItem key={f.id} value={f.id}>
-                      {f.numero} · {f.clienteNombre} · {f.fechaEmision} · {formatCurrency(f.total)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                ariaLabel="Factura que se modifica"
+                placeholder={facturas.length ? 'Seleccione la factura autorizada' : 'No hay facturas autorizadas'}
+                searchPlaceholder="Número, cliente o fecha…"
+                value={facturaId}
+                onValueChange={setFacturaId}
+                items={facturas.map((f) => ({ value: f.id, label: `${f.numero} · ${f.clienteNombre} · ${f.fechaEmision} · ${formatCurrency(f.total)}` }))}
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="nd-fecha">Fecha de emisión</Label>

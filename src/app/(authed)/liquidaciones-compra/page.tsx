@@ -1,5 +1,6 @@
 'use client';
 
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import Link from 'next/link';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -298,19 +299,17 @@ export default function LiquidacionesCompraPage() {
           <div className="grid gap-4 md:grid-cols-3">
             <div className="space-y-2 md:col-span-2">
               <Label>Compra *</Label>
-              <Select value={compraId} onValueChange={elegirCompra}>
-                <SelectTrigger>
-                  <SelectValue placeholder={compras.length ? 'Seleccione la compra' : 'No hay compras sin comprobante'} />
-                </SelectTrigger>
-                <SelectContent>
-                  {compras.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.fecha} · {c.proveedorNombre} · {formatCurrency(c.total)}
-                      {c.numeroDocumento ? ` · ${c.numeroDocumento}` : ''}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                ariaLabel="Compra"
+                placeholder={compras.length ? 'Seleccione la compra' : 'No hay compras sin comprobante'}
+                searchPlaceholder="Proveedor, fecha o monto…"
+                value={compraId}
+                onValueChange={elegirCompra}
+                items={compras.map((c) => ({
+                  value: c.id,
+                  label: `${c.fecha} · ${c.proveedorNombre} · ${formatCurrency(c.total)}${c.numeroDocumento ? ` · ${c.numeroDocumento}` : ''}`,
+                }))}
+              />
               {compra?.problema && <p className="text-xs text-red-600">{compra.problema}</p>}
               {compra?.liquidacionEnCursoId && <p className="text-xs text-amber-700">Esta compra ya tiene una liquidación en proceso en el SRI.</p>}
             </div>
