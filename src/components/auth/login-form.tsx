@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AlertCircle, Check, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { CAMPO } from '@/components/auth/auth-ui';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
@@ -116,8 +117,6 @@ export function LoginForm({ modo, onModo, onEntrar }: Props) {
     `-mb-px min-h-11 border-b-[3px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0B57B8] ${
       activa ? 'border-[#2F9E3F] text-[#0A1B33]' : 'border-transparent text-[#526077] hover:text-[#0A1B33]'
     }`;
-  const campo =
-    'h-[52px] rounded-lg border-[1.5px] border-[#D5DCE6] bg-white px-4 text-base text-[#0A1B33] placeholder:text-[#6B788C] transition-colors hover:border-[#A9B7CA] focus-visible:border-[#0B57B8] focus-visible:ring-4 focus-visible:ring-[#DBE9FB] focus-visible:ring-offset-0 aria-[invalid=true]:border-red-700 md:text-base';
 
   return (
     <form
@@ -161,7 +160,7 @@ export function LoginForm({ modo, onModo, onEntrar }: Props) {
           disabled={loading}
           aria-invalid={Boolean(campos.email)}
           aria-describedby={campos.email ? 'email-error' : undefined}
-          className={campo}
+          className={CAMPO}
         />
         {campos.email && <p id="email-error" className="text-sm text-red-700">{campos.email}</p>}
       </div>
@@ -189,7 +188,7 @@ export function LoginForm({ modo, onModo, onEntrar }: Props) {
             disabled={loading}
             aria-invalid={Boolean(campos.password)}
             aria-describedby={campos.password ? 'password-error' : undefined}
-            className={`${campo} pr-14`}
+            className={`${CAMPO} pr-14`}
           />
           <button
             type="button"

@@ -3,10 +3,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { sendEmailVerification } from 'firebase/auth';
-import { Loader2, LogOut, MailCheck } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Aviso, BOTON, BOTON_BORDE, ENLACE, Encabezado, Girando } from '@/components/auth/auth-ui';
 
 /** Pantalla de espera hasta que el usuario confirme su correo con el enlace de Firebase. */
 export default function VerificarCorreoPage() {
@@ -51,32 +49,20 @@ export default function VerificarCorreoPage() {
   };
 
   return (
-    <div className="flex h-full items-center justify-center p-6">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <MailCheck className="h-5 w-5 text-blue-600" />
-            Confirma tu correo
-          </CardTitle>
-          <CardDescription>
-            Enviamos un enlace a <strong>{user?.email ?? 'tu correo'}</strong>. Ábrelo para confirmar que el correo es tuyo
-            y después pulsa «Ya lo confirmé».
-          </CardDescription>
-        </CardHeader>
-        <CardContent>{message && <p className="text-sm text-slate-700">{message}</p>}</CardContent>
-        <CardFooter className="flex flex-col gap-2">
-          <Button className="w-full" onClick={check} disabled={busy !== null}>
-            {busy === 'check' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Ya lo confirmé
-          </Button>
-          <Button variant="outline" className="w-full" onClick={resend} disabled={busy !== null}>
-            {busy === 'resend' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Reenviar enlace
-          </Button>
-          <Button variant="ghost" className="w-full" onClick={() => logout()}>
-            <LogOut className="mr-2 h-4 w-4" />
-            Cerrar sesión
-          </Button>
-        </CardFooter>
-      </Card>
+    <div className="flex w-full flex-col gap-4">
+      <Encabezado titulo="Confirma tu correo">
+        Enviamos un enlace a <strong className="break-words text-[#0A1B33]">{user?.email ?? 'tu correo'}</strong>. Ábrelo y después pulsa «Ya lo confirmé».
+      </Encabezado>
+      {message && <Aviso tono="info">{message}</Aviso>}
+      <button type="button" className={BOTON} onClick={check} disabled={busy !== null}>
+        {busy === 'check' && <Girando />}Ya lo confirmé
+      </button>
+      <button type="button" className={BOTON_BORDE} onClick={resend} disabled={busy !== null}>
+        {busy === 'resend' && <Girando />}Reenviar enlace
+      </button>
+      <button type="button" className={`${ENLACE} min-h-11 w-fit`} onClick={() => logout()}>
+        Cerrar sesión
+      </button>
     </div>
   );
 }

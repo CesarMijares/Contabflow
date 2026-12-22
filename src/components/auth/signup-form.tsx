@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useAuth } from '@/contexts/auth-context';
 import { useState } from 'react';
@@ -7,9 +7,8 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { z } from 'zod';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AlertCircle, ArrowLeft, Eye, EyeOff, Loader2, Lock, Mail, User } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Eye, EyeOff } from 'lucide-react';
+import { Aviso, BOTON, CAMPO, ENLACE, ETIQUETA_CAMPO, Encabezado, Girando } from '@/components/auth/auth-ui';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { signupSchema } from '@/lib/schemas';
@@ -22,6 +21,7 @@ export default function SignupForm() {
   const noRegistrado = searchParams.get('motivo') === 'no-registrado';
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [yaExiste, setYaExiste] = useState(false);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
 
@@ -41,29 +41,19 @@ export default function SignupForm() {
   const onSubmit = async (data: SignupFormValues) => {
     try {
       setError('');
+      setYaExiste(false);
       setLoading(true);
-
-      if (!data.name || !data.email || !data.password) {
-        throw new Error('Por favor, completa todos los campos');
-      }
-
-      if (!data.email.includes('@')) {
-        throw new Error('Por favor, ingresa un correo válido');
-      }
-
-      if (data.password.length < 6) {
-        throw new Error('La contraseña debe tener al menos 6 caracteres');
-      }
 
       await signup(data.name, data.email, data.password);
       router.replace('/verificar-correo');
     } catch (error: any) {
       if (error.code === 'auth/email-already-in-use') {
-        setError('Este correo ya está registrado. ¿Olvidaste tu contraseña?');
+        setYaExiste(true);
+        setError('Este correo ya tiene una cuenta.');
       } else if (error.code === 'auth/invalid-email') {
         setError('El correo electrónico no es válido.');
       } else if (error.code === 'auth/weak-password') {
-        setError('La contraseña es demasiado débil. Debe tener al menos 6 caracteres.');
+        setError('La contraseña es demasiado débil. Debe tener al menos 8 caracteres.');
       } else if (error.code === 'auth/operation-not-allowed') {
         setError('El registro con email y contraseña no está habilitado.');
       } else if (error.code === 'auth/network-request-failed') {
@@ -79,157 +69,114 @@ export default function SignupForm() {
   };
 
   return (
-    <Card className="w-full max-w-xl overflow-hidden rounded-[18px] border-0 bg-white text-slate-950 shadow-[0_24px_60px_rgba(0,0,0,0.35)]">
-      <CardHeader className="space-y-6 border-b border-slate-100 px-6 pb-8 pt-7 sm:px-8">
-        <div className="flex items-start justify-between gap-4">
-          <div className="space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-              Alta de cuenta
-            </p>
-          </div>
+    <form onSubmit={handleSubmit(onSubmit)} noValidate className="flex w-full flex-col gap-4">
+      <Encabezado titulo="Crea tu cuenta">Empieza a facturar y llevar tu contabilidad en un solo lugar.</Encabezado>
 
-          <Link
-            href="/login"
-            className="hidden items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 sm:inline-flex"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Volver
-          </Link>
-        </div>
-
-        <div className="space-y-2">
-          <CardTitle className="text-3xl font-semibold tracking-tight text-slate-950">
-            Crear cuenta
-          </CardTitle>
-          <CardDescription className="max-w-md text-base leading-7 text-slate-600">
-            Configura tu acceso para empezar a trabajar con tu operación contable en un solo lugar.
-          </CardDescription>
-        </div>
-      </CardHeader>
-
-      <CardContent className="space-y-6 px-6 py-7 sm:px-8">
-        <div className="sm:hidden">
-          <Link
-            href="/login"
-            className="inline-flex items-center gap-2 text-sm font-medium text-blue-600 transition-colors hover:text-blue-700"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Volver al inicio de sesión
-          </Link>
-        </div>
-
-        {noRegistrado && !error && (
-          <div className="flex items-start gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-amber-800">
-            <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0" />
-            <span className="text-sm leading-6">
-              Ese correo de Google no está registrado en ContabFlow. Crea tu cuenta aquí con el mismo correo, o pide a
-              tu empresa que te invite.
-            </span>
-          </div>
-        )}
-
-        {error && (
-          <div className="flex items-start gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-red-700">
-            <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0" />
-            <span className="text-sm leading-6">{error}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-          <div className="space-y-2">
-            <Label htmlFor="name" className="text-sm font-medium text-slate-700">
-              Nombre
-            </Label>
-            <div className="relative">
-              <User className="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-slate-400" />
-              <Input
-                id="name"
-                type="text"
-                placeholder="Nombre y apellido"
-                className="h-12 rounded-md border-slate-200 bg-slate-50 pl-10 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white"
-                disabled={loading}
-                {...register('name')}
-              />
-            </div>
-            {errors.name && <p className="text-sm text-red-600">{errors.name.message}</p>}
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="email" className="text-sm font-medium text-slate-700">
-              Correo electrónico
-            </Label>
-            <div className="relative">
-              <Mail className="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-slate-400" />
-              <Input
-                id="email"
-                type="email"
-                placeholder="nombre@empresa.com"
-                className="h-12 rounded-md border-slate-200 bg-slate-50 pl-10 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white"
-                disabled={loading}
-                {...register('email')}
-              />
-            </div>
-            {errors.email && <p className="text-sm text-red-600">{errors.email.message}</p>}
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="password" className="text-sm font-medium text-slate-700">
-              Contraseña
-            </Label>
-            <div className="relative">
-              <Lock className="pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-slate-400" />
-              <Input
-                id="password"
-                type={showPassword ? 'text' : 'password'}
-                placeholder="Mínimo 6 caracteres"
-                className="h-12 rounded-md border-slate-200 bg-slate-50 pl-10 pr-11 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white"
-                disabled={loading}
-                {...register('password')}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-0 top-0 flex h-12 w-11 items-center justify-center text-slate-400 transition-colors hover:text-slate-600"
-                disabled={loading}
-                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-              >
-                {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
-              </button>
-            </div>
-            {errors.password && <p className="text-sm text-red-600">{errors.password.message}</p>}
-            <p className="text-xs text-slate-500">Usa una contraseña de al menos 6 caracteres.</p>
-          </div>
-
-          <Button
-            type="submit"
-            className="h-12 w-full rounded-md bg-blue-600 text-base font-semibold text-white shadow-[0_12px_30px_rgba(37,99,235,0.28)] transition hover:bg-blue-700"
-            disabled={loading}
-          >
-            {loading ? (
-              <span className="flex items-center justify-center">
-                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                Creando cuenta...
-              </span>
-            ) : (
-              'Crear cuenta'
-            )}
-          </Button>
-        </form>
-
-        <p className="text-center text-xs leading-5 text-slate-500">
-          Después de crear tu cuenta y confirmar tu correo también podrás entrar con Google usando el mismo correo.
-        </p>
-
-        <div className="border-t border-slate-100 pt-5 text-center">
-          <p className="text-sm text-slate-600">
-            ¿Ya tienes una cuenta?{' '}
-            <Link href="/login" className="font-semibold text-blue-600 transition-colors hover:text-blue-700">
-              Inicia sesión
+      {noRegistrado && !error && (
+        <Aviso tono="aviso">
+          Ese correo de Google no está registrado en ContabFlow. Crea tu cuenta aquí con el mismo correo, o pide a tu empresa que te
+          invite.
+        </Aviso>
+      )}
+      {error && (
+        <Aviso tono="error">
+          {error}{' '}
+          {yaExiste && (
+            <Link href="/forgot-password" className="font-semibold underline">
+              Recupera tu contraseña
             </Link>
-          </p>
+          )}
+        </Aviso>
+      )}
+
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="name" className={ETIQUETA_CAMPO}>
+          Nombre
+        </Label>
+        <Input
+          id="name"
+          type="text"
+          autoComplete="name"
+          placeholder="Nombre y apellido"
+          className={CAMPO}
+          disabled={loading}
+          aria-invalid={Boolean(errors.name)}
+          aria-describedby={errors.name ? 'name-error' : undefined}
+          {...register('name')}
+        />
+        {errors.name && <p id="name-error" className="text-sm text-red-700">{errors.name.message}</p>}
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="email" className={ETIQUETA_CAMPO}>
+          Correo
+        </Label>
+        <Input
+          id="email"
+          type="email"
+          autoComplete="email"
+          placeholder="tu@empresa.com"
+          className={CAMPO}
+          disabled={loading}
+          aria-invalid={Boolean(errors.email)}
+          aria-describedby={errors.email ? 'email-error' : undefined}
+          {...register('email')}
+        />
+        {errors.email && <p id="email-error" className="text-sm text-red-700">{errors.email.message}</p>}
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="password" className={ETIQUETA_CAMPO}>
+          Contraseña
+        </Label>
+        <div className="relative">
+          <Input
+            id="password"
+            type={showPassword ? 'text' : 'password'}
+            autoComplete="new-password"
+            className={`${CAMPO} pr-14`}
+            disabled={loading}
+            aria-invalid={Boolean(errors.password)}
+            aria-describedby={errors.password ? 'password-error' : 'password-ayuda'}
+            {...register('password')}
+          />
+          <button
+            type="button"
+            onClick={() => setShowPassword(!showPassword)}
+            className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center text-slate-500 hover:text-slate-700"
+            disabled={loading}
+            aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+          >
+            {showPassword ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
+          </button>
         </div>
-      </CardContent>
-    </Card>
+        {errors.password ? (
+          <p id="password-error" className="text-sm text-red-700">{errors.password.message}</p>
+        ) : (
+          <p id="password-ayuda" className="text-sm text-[#526077]">Mínimo 8 caracteres.</p>
+        )}
+      </div>
+
+      <button type="submit" className={BOTON} disabled={loading}>
+        {loading ? (
+          <>
+            <Girando />
+            Creando cuenta…
+          </>
+        ) : (
+          'Crear cuenta'
+        )}
+      </button>
+
+      <p className="text-sm text-[#526077]">
+        Te enviaremos un enlace para confirmar tu correo. Después también podrás entrar con Google usando ese mismo correo.
+      </p>
+      <p className="text-[15px] text-[#526077]">
+        ¿Ya tienes cuenta?{' '}
+        <Link href="/login" className={ENLACE}>
+          Entra aquí
+        </Link>
+      </p>
+    </form>
   );
 }
-

@@ -3,8 +3,8 @@ import { ForgotPasswordForm } from '@/components/auth/forgot-password';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Recuperar Contraseña | ContabFlow',
-  description: 'Recupera tu contraseña de ContabFlow para volver a automatizar tu contabilidad.',
+  title: 'Recupera tu contraseña | ContabFlow',
+  description: 'Recupera tu contraseña de ContabFlow.',
 };
 
 export default function ForgotPasswordPage() {

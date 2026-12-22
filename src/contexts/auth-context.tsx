@@ -484,29 +484,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   ): Promise<void> => {
     if (!auth) return;
 
-    try {
-      rotateClientSessionId();
-      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-      const newUser = userCredential.user;
+    // Si falla, el formulario muestra el motivo.
+    rotateClientSessionId();
+    const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+    const newUser = userCredential.user;
 
-      await updateProfile(newUser, { displayName: name });
-      // Enlace de verificación: sin correo confirmado no se puede usar la app.
-      await sendEmailVerification(newUser).catch(() => undefined);
+    await updateProfile(newUser, { displayName: name });
+    // Enlace de verificación: sin correo confirmado no se puede usar la app.
+    await sendEmailVerification(newUser).catch(() => undefined);
 
-      const profile = await postProfileAction(newUser, {
-        action: 'create',
-        name,
-        email: newUser.email || email,
-      });
-      setUserProfile(profile);
-    } catch (error: any) {
-      toast({
-        variant: 'destructive',
-        title: 'Error en el registro',
-        description: 'No se pudo crear la cuenta. Puede que el correo ya este en uso.',
-      });
-      throw error;
-    }
+    const profile = await postProfileAction(newUser, {
+      action: 'create',
+      name,
+      email: newUser.email || email,
+    });
+    setUserProfile(profile);
   };
 
   const logout = () => {
