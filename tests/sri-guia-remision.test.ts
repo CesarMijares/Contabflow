@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, it, before } from 'node:test';
 import { validateXML } from 'xmllint-wasm';
 import { makeP12 } from './p12-helper';
-import { buildDeliveryGuideXml, createAccessKey, signXml } from '../src/lib/sri';
+import { buildDeliveryGuideXml, createAccessKey, signXml, sriProviderRuc } from '../src/lib/sri';
 import { buildRidePdf, parseRide } from '../src/lib/ride';
 import { assertWithinInvoiceQuantities, normalizeAcompanante, normalizeGuideItems, normalizeTransportDates, normalizeTransportista } from '../src/lib/delivery-guide';
 
@@ -74,10 +74,11 @@ describe('guía de remisión electrónica (guiaRemision V1.1.0)', () => {
     assert.equal(v.valid, true, JSON.stringify(v.errors));
     const ride = parseRide(firmado);
     assert.equal(ride.guia?.acompanante, 'Luis <Pérez> & Co - 1809924036');
-    assert.deepEqual(ride.adicionales, []);
+    // No se repite abajo; el «RUC Proveedor» (Anexo 26) sigue saliendo cuando está configurado.
+    assert.deepEqual(ride.adicionales, sriProviderRuc() ? [{ nombre: 'RUC Proveedor', valor: sriProviderRuc() }] : []);
     const pdf = await buildRidePdf(ride);
     assert.ok(pdf.length > 1000);
-    assert.doesNotMatch(guia().xml, /infoAdicional/);
+    assert.doesNotMatch(guia().xml, /Acompañante/);
   });
 
   it('O-21: el acompañante es opcional, pero si se escribe se piden nombre e identificación', () => {
