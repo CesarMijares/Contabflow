@@ -67,6 +67,9 @@ test('baja el saldo, crea el asiento y las cuentas de crédito, y no se repite',
   assert.deepEqual(ls.map((l) => [l.debe, l.haber]).sort(), [[0, 201.5], [110.7, 0], [90.8, 0]].sort());
   assert.equal(ls.find((l) => l.haber > 0)!.accountId, cxc.id, 'usa la misma cuenta por cobrar que la factura');
   assert.equal((await registrar()).status, 409);
+  const otra = await registrar({ numero: '001-001-000000099' });
+  assert.equal(otra.status, 409, 'tampoco con otro número (O-22)');
+  assert.match(otra.json.error, /ya tiene registrada la retención 001-001-000000045/);
   // No es dinero cobrado.
   assert.equal(await cobradoMes(), cobradoAntes);
 });

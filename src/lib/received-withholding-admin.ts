@@ -107,8 +107,10 @@ export async function registerReceivedWithholding(input: ReceivedWithholdingInpu
     if (invoice.fechaEmision && fecha < String(invoice.fechaEmision).slice(0, 10)) {
       throw new HttpError('La retención no puede ser anterior a la factura.', 400);
     }
-    if (abonos.docs.some((d) => d.data().method === WITHHOLDING_METHOD && d.data().status !== 'reversed' && d.data().retencion?.numero === numero)) {
-      throw new HttpError(`La retención ${numero} ya está registrada en esta factura.`, 409);
+    // Una sola retención por factura (O-22). Para corregirla, primero se reversa.
+    const vigente = abonos.docs.map((d) => d.data()).find((p) => p.method === WITHHOLDING_METHOD && p.status !== 'reversed');
+    if (vigente) {
+      throw new HttpError(`Esta factura ya tiene registrada la retención ${vigente.retencion?.numero ?? ''}. Si está mal, revérsala desde la factura y regístrala de nuevo.`, 409);
     }
     const balance = invoice.saldoPendiente != null ? Math.max(toCents(invoice.saldoPendiente), 0) : invoiceBalanceCents(invoice);
     if (totalCents > balance) throw new HttpError(`La retención (${totals.total.toFixed(2)}) supera el saldo de la factura (${fromCents(balance).toFixed(2)}).`, 400);

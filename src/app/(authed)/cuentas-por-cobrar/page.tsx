@@ -411,7 +411,7 @@ export default function CuentasPorCobrarPage() {
                           <TableCell className="text-right">
                             {formatCurrency(numberValue(invoice.cobrosTotal) - numberValue(invoice.retencionesTotal))}
                             {numberValue(invoice.retencionesTotal) > 0 && (
-                              <p className="text-xs text-muted-foreground">Retenido {formatCurrency(invoice.retencionesTotal)}</p>
+                              <p className="text-xs text-muted-foreground" title="Para corregirla, reversa la retención desde la factura.">Retenido {formatCurrency(invoice.retencionesTotal)}</p>
                             )}
                           </TableCell>
                           <TableCell className="text-right font-semibold text-green-700">
@@ -432,11 +432,11 @@ export default function CuentasPorCobrarPage() {
                                 variant="outline"
                                 size="sm"
                                 className="rounded-[3px]"
-                                disabled={!access.allowed}
+                                disabled={!access.allowed || numberValue(invoice.retencionesTotal) > 0}
                                 onClick={() => setWithholdingInvoice(invoice)}
                               >
                                 <ReceiptText className="mr-2 h-4 w-4" />
-                                Retención
+                                {numberValue(invoice.retencionesTotal) > 0 ? 'Retenida' : 'Retención'}
                               </Button>
                               <Button
                                 type="button"
