@@ -946,7 +946,10 @@ describe('critical accounting API contracts', () => {
     const firebaseProvider = readFileSync('src/firebase/provider.tsx', 'utf8');
 
     assert.doesNotMatch(rootLayout, /next\/font\/google/);
-    assert.match(globalsCss, /--font-body: Arial/);
+    // Fuentes servidas por la app, sin Google Fonts, y con Arial de respaldo si no cargan.
+    assert.doesNotMatch(rootLayout + globalsCss, /fonts\.(googleapis|gstatic)\.com/);
+    assert.match(rootLayout, /@fontsource-variable\/inter/);
+    assert.match(globalsCss, /--font-body: 'Inter Variable', Arial/);
     assert.match(firebaseProvider, /console\.warn\('FirebaseProvider: onAuthStateChanged error:'/);
     assert.match(route, /collection\('sessions'\)/);
     assert.match(route, /parseDevice/);
