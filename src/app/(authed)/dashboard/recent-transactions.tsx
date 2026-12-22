@@ -29,10 +29,7 @@ type Transaction = {
 };
 
 const formatCurrency = (value: number) =>
-  `$${value.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+  new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 
 const formatStatus = (status: string) => {
   switch (status) {
@@ -66,10 +63,10 @@ export function RecentTransactions({
   return (
     <Card className="rounded-[5px]">
       <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle className="font-headline text-lg">Transacciones Recientes</CardTitle>
+        <CardTitle className="font-headline text-lg">Últimos asientos</CardTitle>
         {!isLoading && normalizedTransactions.length > 0 && (
           <Link href="/libro-diario" className="text-sm font-medium text-primary hover:underline">
-            Ver todas
+            Ver todos
           </Link>
         )}
       </CardHeader>
@@ -82,14 +79,14 @@ export function RecentTransactions({
           </div>
         ) : normalizedTransactions.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-4 p-8 text-center">
-            <h3 className="text-lg font-semibold text-foreground">Aún no tienes transacciones</h3>
+            <h3 className="text-lg font-semibold text-foreground">Aún no tienes asientos</h3>
             <p className="text-sm text-muted-foreground">
               Crea tu primer asiento contable para ver tus movimientos aquí.
             </p>
             <Button asChild className="rounded-[3px]">
               <Link href="/libro-diario/nuevo">
                 <Plus className="mr-2 h-4 w-4" />
-                Crear Asiento
+                Crear asiento
               </Link>
             </Button>
           </div>
@@ -100,7 +97,7 @@ export function RecentTransactions({
                 <TableRow className="hover:bg-transparent">
                   <TableHead>Concepto</TableHead>
                   <TableHead>Fecha</TableHead>
-                  <TableHead>Monto</TableHead>
+                  <TableHead className="text-right">Monto</TableHead>
                   <TableHead>Estado</TableHead>
                 </TableRow>
               </TableHeader>
@@ -115,7 +112,7 @@ export function RecentTransactions({
                     </TableCell>
                     <TableCell
                       className={cn(
-                        'font-semibold',
+                        'text-right font-semibold tabular-nums',
                         transaction.amount >= 0
                           ? 'text-blue-600 dark:text-blue-500'
                           : 'text-red-600 dark:text-red-500'

@@ -39,9 +39,9 @@ const metricLabels: Record<DashboardMetricKey, string> = {
   netExpected: 'Flujo neto esperado',
   monthCollections: 'Cobrado este mes',
   monthPayments: 'Pagado este mes',
-  income: 'Ingreso del mes',
-  expenses: 'Egreso del mes',
-  balance: 'Saldo del mes',
+  income: 'Ingresos del mes',
+  expenses: 'Gastos del mes',
+  balance: 'Resultado del mes',
 };
 
 const metricColors: Record<DashboardMetricKey, string> = {

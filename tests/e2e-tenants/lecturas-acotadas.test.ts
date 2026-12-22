@@ -83,3 +83,27 @@ test('Centros de costo: cuenta las líneas de cada centro sin leer todos los asi
   const borrar = await call('centros-costo', 'DELETE', { user: A.owner, body: { companyId: A.companyId, id } });
   assert.equal(borrar.status, 409, 'con movimientos no se borra');
 });
+
+test('H-24: el Resumen toma ingresos y gastos de sus cuentas, no del total de los asientos', async () => {
+  const hoy = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
+  const pedir = async () => (await call('dashboard/summary', 'GET', { user: A.owner, query: { companyId: A.companyId } })).json;
+  const cuentas = (await company().collection('chart_of_accounts').get()).docs;
+  const de = (tipo: string) => cuentas.find((d) => d.data().type === tipo)!.id;
+  const asiento = async (id: string, lineas: [string, number, number][]) => {
+    const total = lineas.reduce((s, l) => s + l[1], 0);
+    await company().collection('journal_entries').doc(id).set({ date: hoy, status: 'POSTED', description: id, totals: { debe: total, haber: total } });
+    for (const [accountId, debe, haber] of lineas) await company().collection('journal_lines').doc().set({ entryId: id, accountId, debe, haber });
+  };
+  const antes = await pedir();
+  await asiento('h24-compra', [[de('ASSET'), 1440, 0], [de('LIABILITY'), 0, 1440]]);
+  const conCompra = await pedir();
+  assert.equal(conCompra.currentMonthIncome, antes.currentMonthIncome, 'comprar no es un ingreso');
+  assert.equal(conCompra.currentMonthExpenses, antes.currentMonthExpenses);
+  await asiento('h24-venta', [[de('ASSET'), 100, 0], [de('INCOME'), 0, 100]]);
+  await asiento('h24-gasto', [[de('EXPENSE'), 30, 0], [de('ASSET'), 0, 30]]);
+  const r = await pedir();
+  assert.equal(cents(r.currentMonthIncome) - cents(antes.currentMonthIncome), 10000);
+  assert.equal(cents(r.currentMonthExpenses) - cents(antes.currentMonthExpenses), 3000);
+  assert.equal(cents(r.currentMonthBalance) - cents(antes.currentMonthBalance), 7000);
+  assert.equal(cents(r.monthlyChart.at(-1).income), cents(r.currentMonthIncome));
+});
