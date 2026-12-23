@@ -13,6 +13,7 @@ export type Producto = {
   unidad_medida?: string;
   presentaciones?: Presentacion[];
   codigo_principal: string;
+  codigo_barras?: string;
   nombre: string;
   precio_unitario: number;
   tarifa_iva?: string;

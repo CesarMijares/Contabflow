@@ -1,6 +1,10 @@
 'use client';
 
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { ScanStatus, type EstadoLectura } from '@/components/scan-status';
+import { useBarcodeScanner } from '@/hooks/use-barcode-scanner';
+import { interpretarLectura } from '@/lib/barcode';
+import { Input } from '@/components/ui/input';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Inbox, RefreshCw, Upload } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
@@ -66,6 +70,8 @@ export default function ComprobantesRecibidosPage() {
   const companyId = userProfile?.activeCompanyId ?? '';
   const { toast } = useToast();
   const [data, setData] = useState<Payload | null>(null);
+  const [clave, setClave] = useState('');
+  const [lectura, setLectura] = useState<EstadoLectura>(null);
   const [filtro, setFiltro] = useState('todas');
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
   const [elecciones, setElecciones] = useState<Record<string, Eleccion>>({});
@@ -124,6 +130,26 @@ export default function ComprobantesRecibidosPage() {
       await cargar();
     }
   };
+
+  // Desde Compras o el Punto de venta llega en la dirección; se consulta al pulsar «Consultar».
+  useEffect(() => {
+    const recibida = new URLSearchParams(window.location.search).get('clave') ?? '';
+    if (/^\d{49}$/.test(recibida)) setClave(recibida);
+  }, []);
+
+  // Clave leída con el lector o escrita a mano (O-28).
+  const leerClave = async (raw: string) => {
+    const lectura = interpretarLectura(raw);
+    if (lectura.tipo !== 'factura') {
+      setLectura({ tono: 'error', texto: lectura.tipo === 'error' ? lectura.mensaje : 'Ese código es de un producto. Pasa el lector por la clave de acceso de la factura.' });
+      return;
+    }
+    setClave('');
+    const { ruc, numero } = { ruc: lectura.clave.slice(10, 23), numero: `${lectura.clave.slice(24, 27)}-${lectura.clave.slice(27, 30)}-${lectura.clave.slice(30, 39)}` };
+    setLectura({ tono: 'ok', texto: `Leída la ${numero} del RUC ${ruc}. El resultado aparece en la lista.` });
+    await procesar([lectura.clave], []);
+  };
+  useBarcodeScanner((codigo) => void leerClave(codigo), Boolean(data) && !progreso);
 
   const leerArchivos = async (files: FileList | null) => {
     if (!files?.length) return;
@@ -233,6 +259,22 @@ export default function ComprobantesRecibidosPage() {
                 <Upload className="mr-2 h-4 w-4" /> Elegir archivo
               </Button>
             </div>
+            <form
+              className="flex flex-wrap items-end gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void leerClave(clave);
+              }}
+            >
+              <label className="min-w-0 flex-1 basis-80 text-sm font-medium">
+                Clave de acceso
+                <Input className="mt-1 font-mono" inputMode="numeric" autoComplete="off" value={clave} onChange={(e) => setClave(e.target.value)} placeholder="Pasa el lector o escribe los 49 números" />
+              </label>
+              <Button type="submit" variant="outline" disabled={!!progreso || !data || !clave.trim()}>
+                Consultar
+              </Button>
+            </form>
+            <ScanStatus estado={lectura} ayuda="El lector también funciona sin hacer clic en el campo." />
             {progreso ? <p className="text-sm font-medium text-blue-800">{progreso}</p> : null}
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

@@ -283,6 +283,20 @@ export const HELP_ARTICLES: HelpArticle[] = [
     palabras: 'cierre mes ejercicio bloquear periodo',
   },
   {
+    id: 'lector-codigo-barras',
+    categoria: 'Facturación',
+    titulo: 'Usa un lector de código de barras',
+    pasos: [
+      'Conecta el lector USB. Funciona como un teclado: no hay que instalar nada, solo debe terminar cada lectura con Enter.',
+      'En Inventario, edita el producto, haz clic en Código de barras y pasa el lector. La caja lleva su propio código en Presentaciones.',
+      'En Punto de venta o en Compras, pasa el lector: el producto se agrega solo.',
+      'En Comprobantes recibidos, pásalo por la clave de acceso de la factura del proveedor para traerla del SRI.',
+    ],
+    ruta: '/inventario',
+    rutaNombre: 'Inventario',
+    palabras: 'escaner scanner pistola barras ean upc gtin clave acceso lector usb',
+  },
+  {
     id: 'cuentas-bancarias',
     categoria: 'Contabilidad',
     titulo: 'Registra tus bancos, cajas y tarjetas',

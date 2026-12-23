@@ -103,7 +103,7 @@ export function CreateInvoiceDialog({
                                       value: producto.id,
                                       label: `${producto.codigo_principal} - ${producto.nombre}`,
                                       description: formatCurrency(producto.precio_unitario),
-                                      keywords: `${producto.codigo_principal} ${producto.nombre}`,
+                                      keywords: `${producto.codigo_principal} ${producto.nombre} ${producto.codigo_barras ?? ''}`,
                                     })),
                                   ]}
                                 />

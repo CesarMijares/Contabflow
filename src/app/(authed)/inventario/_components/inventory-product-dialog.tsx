@@ -18,6 +18,7 @@ import {
 type ProductForm = {
   codigo_principal: string
   codigo_auxiliar: string
+  codigo_barras: string
   nombre: string
   tipo: string
   categoria_id: string
@@ -128,6 +129,27 @@ export function InventoryProductDialog({
               />
             </div>
           </div>
+
+          {!esServicio && (
+            <div>
+              <label htmlFor="producto-barras" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
+                Código de barras
+              </label>
+              <input
+                id="producto-barras"
+                value={form.codigo_barras}
+                maxLength={60}
+                autoComplete="off"
+                onChange={event => f('codigo_barras', event.target.value)}
+                onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }}
+                placeholder="Haz clic aquí y pasa el lector"
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono outline-none placeholder:text-gray-400 focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+              />
+              <p className="mt-1 text-xs text-gray-500">
+                El de la unidad. La caja o el paquete llevan el suyo más abajo, en Presentaciones.
+              </p>
+            </div>
+          )}
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-600">
@@ -391,6 +413,18 @@ export function InventoryProductDialog({
                     <label className="text-xs text-gray-600">
                       Precio venta
                       <input type="number" min="0" step="0.01" value={pres.precio} placeholder="0.00" onChange={event => cambiar({ precio: event.target.value })} className={campo} />
+                    </label>
+                    <label className="order-last col-span-2 text-xs text-gray-600 sm:col-span-4">
+                      Código de barras
+                      <input
+                        value={pres.codigo_barras ?? ''}
+                        maxLength={60}
+                        autoComplete="off"
+                        placeholder="Opcional: pasa el lector"
+                        onChange={event => cambiar({ codigo_barras: event.target.value })}
+                        onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }}
+                        className={`${campo} font-mono`}
+                      />
                     </label>
                     <button
                       type="button"
