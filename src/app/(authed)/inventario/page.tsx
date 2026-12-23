@@ -128,7 +128,7 @@ export default function ProductosServiciosPage() {
   const lista = useMemo(() => (
     busqActiva
       ? productos.filter(p =>
-          (!busqCodigo || p.codigo_principal.toLowerCase().includes(busqCodigo.toLowerCase())) &&
+          (!busqCodigo || [p.codigo_principal, p.codigo_barras, ...(p.presentaciones ?? []).map(x => x.codigo_barras)].some(c => (c || '').toLowerCase().includes(busqCodigo.trim().toLowerCase()))) &&
           (!busqNombre || p.nombre.toLowerCase().includes(busqNombre.toLowerCase())) &&
           (busqCategoria === 'todas' || p.categoria_id === busqCategoria) &&
           (busqProveedor === 'todos' || (p.proveedor_ids || []).includes(busqProveedor))
@@ -163,6 +163,7 @@ export default function ProductosServiciosPage() {
     setForm({
       codigo_principal: p.codigo_principal,
       codigo_auxiliar: p.codigo_auxiliar || '',
+      codigo_barras: p.codigo_barras || '',
       nombre: p.nombre,
       tipo: p.tipo || 'producto',
       categoria_id: p.categoria_id || '',
@@ -249,6 +250,7 @@ export default function ProductosServiciosPage() {
       const data: Record<string, unknown> = {
         codigo_principal: form.codigo_principal.trim().toUpperCase().slice(0, 25),
         codigo_auxiliar: form.codigo_auxiliar.trim().slice(0, 25) || null,
+        codigo_barras: form.codigo_barras.trim(),
         nombre: form.nombre.trim(),
         tipo: form.tipo,
         categoria_id: form.categoria_id,
@@ -366,9 +368,9 @@ export default function ProductosServiciosPage() {
   }
 
   function descargarCSV() {
-    const header = 'Categoría,Código Principal,Código Auxiliar,Nombre,Proveedor,Unidad,Cantidad,Precio,Tarifa IVA,ICE'
+    const header = 'Categoría,Código Principal,Código Auxiliar,Código Barras,Nombre,Proveedor,Unidad,Cantidad,Precio,Tarifa IVA,ICE'
     const rows = productos.map(p =>
-      `${p.categoria_nombre || ''},${p.codigo_principal},${p.codigo_auxiliar || ''},${p.nombre},${(p.proveedor_nombres || []).join('|')},${p.unidad_medida || 'unidad'},${p.cantidad ?? 0},${p.precio_unitario},${p.tarifa_iva},${p.aplica_ice ? p.codigo_ice : 'No'}`
+      `${p.categoria_nombre || ''},${p.codigo_principal},${p.codigo_auxiliar || ''},${p.codigo_barras || ''},${p.nombre},${(p.proveedor_nombres || []).join('|')},${p.unidad_medida || 'unidad'},${p.cantidad ?? 0},${p.precio_unitario},${p.tarifa_iva},${p.aplica_ice ? p.codigo_ice : 'No'}`
     )
     const csv = [header, ...rows].join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
@@ -450,6 +452,7 @@ export default function ProductosServiciosPage() {
     return {
       codigo_principal: valorFila(row, ['codigo_principal', 'codigoprincipal', 'codigo', 'sku']).toUpperCase().slice(0, 25),
       codigo_auxiliar: valorFila(row, ['codigo_auxiliar', 'codigoauxiliar', 'auxiliar']).slice(0, 25),
+      codigo_barras: valorFila(row, ['codigo_barras', 'codigobarras', 'codigo_de_barras', 'ean', 'gtin', 'upc']),
       nombre: valorFila(row, ['nombre', 'producto', 'descripcion']),
       categoria_nombre: valorFila(row, ['categoria', 'categoria_nombre']) || 'Sin categoria',
       unidad_medida: valorFila(row, ['unidad_medida', 'unidad']) || 'unidad',
@@ -505,7 +508,7 @@ export default function ProductosServiciosPage() {
       if (items.length > 400) throw new Error('Importa maximo 400 productos por lote.')
 
       const result = await apiRequest('/api/inventario/import', { companyId, items })
-      flash(`Importacion completada: ${result.creados ?? 0} creados, ${result.actualizados ?? 0} actualizados.`)
+      flash(`Importacion completada: ${result.creados ?? 0} creados, ${result.actualizados ?? 0} actualizados.${result.aviso ? ` ${result.aviso}` : ''}`)
       setModalImportar(false)
       await cargar()
     } catch (error: any) {

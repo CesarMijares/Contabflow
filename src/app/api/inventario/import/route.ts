@@ -1,3 +1,4 @@
+import { claveCodigo, codigosDelProducto, validarCodigoBarras } from '@/lib/barcode';
 import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
@@ -9,6 +10,7 @@ import { loadKardexConfig } from '@/lib/kardex-admin';
 type ImportItem = {
   codigo_principal?: unknown;
   codigo_auxiliar?: unknown;
+  codigo_barras?: unknown;
   nombre?: unknown;
   categoria_nombre?: unknown;
   unidad_medida?: unknown;
@@ -90,6 +92,11 @@ export async function POST(request: NextRequest) {
       if (code) productsByCode.set(code, { id: docSnap.id, created_at: data.created_at, data });
     });
 
+    // Códigos de barras ya usados (O-28): uno mal escrito o repetido no se importa, y se avisa.
+    const barrasDe = new Map<string, string>();
+    productsSnap.docs.forEach((d) => (d.data().codigos_barras ?? []).forEach((c: string) => barrasDe.set(c, d.id)));
+    let barrasIgnoradas = 0;
+
     const batch = adminDb.batch();
     let creados = 0;
     let actualizados = 0;
@@ -161,9 +168,22 @@ export async function POST(request: NextRequest) {
       const previo = existing?.data ?? {};
       const sumar = (lista: unknown, valor?: string) => Array.from(new Set([...(Array.isArray(lista) ? lista : []), valor].filter(Boolean)));
 
+      let barras: Record<string, unknown> = {};
+      const pedido = clean(rawItem.codigo_barras);
+      if (pedido) {
+        const r = validarCodigoBarras(pedido);
+        const k = 'codigo' in r ? claveCodigo(r.codigo) : '';
+        if ('error' in r || (barrasDe.has(k) && barrasDe.get(k) !== productRef.id)) barrasIgnoradas += 1;
+        else {
+          barras = { codigo_barras: r.codigo, codigos_barras: codigosDelProducto({ codigo_barras: r.codigo, presentaciones: previo.presentaciones }) };
+          barrasDe.set(k, productRef.id);
+        }
+      }
+
       batch.set(productRef, {
         codigo_principal: codigoPrincipal,
         codigo_auxiliar: clean(rawItem.codigo_auxiliar).slice(0, 25) || null,
+        ...barras,
         nombre,
         categoria_id: category.id,
         categoria_nombre: category.nombre,
@@ -199,13 +219,17 @@ export async function POST(request: NextRequest) {
       description: `Importo inventario por lote: ${creados} creados, ${actualizados} actualizados.`,
     });
 
+    const avisos = [
+      existenciaIgnorada
+        ? `Con el Kardex activo no se importan existencias: se ignoró la cantidad de ${existenciaIgnorada} producto(s). Cárgala con una compra o un ajuste de inventario.`
+        : '',
+      barrasIgnoradas ? `${barrasIgnoradas} código(s) de barras no se importaron porque están mal escritos o ya son de otro producto.` : '',
+    ].filter(Boolean);
     return NextResponse.json({
       success: true,
       creados,
       actualizados,
-      ...(existenciaIgnorada
-        ? { aviso: `Con el Kardex activo no se importan existencias: se ignoró la cantidad de ${existenciaIgnorada} producto(s). Cárgala con una compra o un ajuste de inventario.` }
-        : {}),
+      ...(avisos.length ? { aviso: avisos.join(' ') } : {}),
     });
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);

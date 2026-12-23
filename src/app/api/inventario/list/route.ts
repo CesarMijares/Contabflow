@@ -74,6 +74,7 @@ export async function GET(request: NextRequest) {
           id: docSnap.id,
           codigo_principal: clean(data.codigo_principal),
           codigo_auxiliar: clean(data.codigo_auxiliar),
+          codigo_barras: clean(data.codigo_barras),
           nombre: clean(data.nombre),
           categoria_id: clean(data.categoria_id),
           categoria_nombre: clean(data.categoria_nombre),

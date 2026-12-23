@@ -89,12 +89,13 @@ export const CODIGOS_ICE = [
 ]
 
 /** Fila del formulario: id vacío = nueva. */
-export type PresentacionForm = { id: string; nombre: string; factor: number | string; precio: number | string }
+export type PresentacionForm = { id: string; nombre: string; factor: number | string; precio: number | string; codigo_barras?: string }
 
 export type Producto = {
   id: string
   codigo_principal: string
   codigo_auxiliar?: string
+  codigo_barras?: string
   nombre: string
   tipo?: 'producto' | 'servicio'
   categoria_id?: string
@@ -142,6 +143,7 @@ export type Proveedor = {
 export const DEFAULT_FORM = {
   codigo_principal: '',
   codigo_auxiliar: '',
+  codigo_barras: '',
   nombre: '',
   tipo: 'producto',
   categoria_id: '',

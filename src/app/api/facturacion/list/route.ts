@@ -123,6 +123,7 @@ export async function GET(request: NextRequest) {
       return {
         id: docSnap.id,
         codigo_principal: data.codigo_principal ?? '',
+        codigo_barras: data.codigo_barras ?? '',
         nombre: data.nombre ?? '',
         precio_unitario: toNumber(data.precio_unitario),
         tarifa_iva: data.tarifa_iva ?? '0',

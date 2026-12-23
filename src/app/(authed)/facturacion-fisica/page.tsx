@@ -1,5 +1,8 @@
 'use client';
 
+import { ScanStatus, type EstadoLectura } from '@/components/scan-status';
+import { useBarcodeScanner } from '@/hooks/use-barcode-scanner';
+import { buscarPorCodigo, interpretarLectura } from '@/lib/barcode';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { CostCenterSelect, useCostCenter } from '@/components/cost-center-select';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -60,6 +63,8 @@ type MedioPago = 'efectivo' | 'tarjeta_credito' | 'tarjeta_debito' | 'transferen
 type ProductoCatalogo = {
   id: string;
   codigo_principal: string;
+  codigo_auxiliar?: string;
+  codigo_barras?: string;
   nombre: string;
   categoria_nombre?: string;
   unidad_medida?: string;
@@ -147,6 +152,7 @@ export default function PuntoVentaPage() {
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [posConfig, setPosConfig] = useState(DEFAULT_POS_CONFIG);
   const [clienteSeleccionado, setClienteSeleccionado] = useState(CONSUMIDOR_FINAL_ID);
+  const [lectura, setLectura] = useState<EstadoLectura>(null);
   const [busqueda, setBusqueda] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
   const costCenter = useCostCenter('sales');
@@ -239,13 +245,14 @@ export default function PuntoVentaPage() {
         return (
           normalize(producto.nombre).includes(term) ||
           normalize(producto.codigo_principal).includes(term) ||
+          normalize(producto.codigo_barras ?? '').includes(term) ||
           normalize(producto.categoria_nombre ?? '').includes(term)
         );
       })
       .slice(0, 30);
   }, [busqueda, productosCatalogo]);
 
-  const addToCart = (producto: ProductoCatalogo) => {
+  const addToCart = (producto: ProductoCatalogo, forma: Presentacion | null = null) => {
     if (posConfig.descontar_inventario && !producto.es_servicio && producto.cantidad <= 0) {
       toast({
         variant: 'destructive',
@@ -256,13 +263,13 @@ export default function PuntoVentaPage() {
     }
 
     setCart((current) => {
-      const existing = current.find((item) => item.productId === producto.id && !item.presentacionId);
+      const existing = current.find((item) => item.productId === producto.id && item.presentacionId === (forma?.id ?? ''));
       if (existing) {
         return current.map((item) =>
           item.id === existing.id
             ? {
                 ...item,
-                cantidad: Math.min(item.cantidad + 1, posConfig.descontar_inventario ? item.stock : item.cantidad + 1),
+                cantidad: Math.min(item.cantidad + 1, posConfig.descontar_inventario ? item.stock / item.factor : item.cantidad + 1),
               }
             : item
         );
@@ -274,19 +281,40 @@ export default function PuntoVentaPage() {
           id: crypto.randomUUID(),
           productId: producto.id,
           codigo: producto.codigo_principal,
-          nombre: producto.nombre,
-          unidad: producto.unidad_medida || 'unidad',
-          presentacionId: '',
-          factor: 1,
+          nombre: presentationLabel(producto.nombre, forma?.nombre),
+          unidad: forma?.nombre ?? (producto.unidad_medida || 'unidad'),
+          presentacionId: forma?.id ?? '',
+          factor: forma?.factor ?? 1,
           stock: producto.es_servicio ? Number.MAX_SAFE_INTEGER : producto.cantidad,
           imagePathname: producto.image_pathname ?? null,
           cantidad: 1,
-          precioUnitario: producto.precio_unitario,
+          precioUnitario: forma ? forma.precio : producto.precio_unitario,
           ivaPorcentaje: getProductVatRate(producto, posConfig.iva_porcentaje),
         },
       ];
     });
   };
+
+  // Lector de código de barras (O-28).
+  const leerCodigo = (raw: string) => {
+    const lectura = interpretarLectura(raw);
+    if (lectura.tipo === 'error') return setLectura({ tono: 'error', texto: lectura.mensaje });
+    if (lectura.tipo === 'factura') {
+      return setLectura({ tono: 'aviso', texto: 'Es la clave de una factura, no un producto.', enlace: { href: `/comprobantes-recibidos?clave=${lectura.clave}`, texto: 'Abrirla en Comprobantes recibidos' } });
+    }
+    const hallado = buscarPorCodigo(productosCatalogo, lectura.codigo);
+    if (hallado === 'varios') return setLectura({ tono: 'error', texto: `Más de un producto usa el código ${lectura.codigo}. Elígelo en la lista.` });
+    if (!hallado) return setLectura({ tono: 'aviso', texto: `Ningún producto tiene el código ${lectura.codigo}.`, enlace: { href: '/inventario', texto: 'Agregarlo en Inventario' } });
+    const { producto, presentacion } = hallado;
+    const nombre = presentationLabel(producto.nombre, presentacion?.nombre);
+    const enCarrito = cart.filter((i) => i.productId === producto.id).reduce((s, i) => s + i.cantidad * i.factor, 0);
+    if (posConfig.descontar_inventario && !producto.es_servicio && enCarrito + (presentacion?.factor ?? 1) > producto.cantidad) {
+      return setLectura({ tono: 'error', texto: `No alcanza la existencia de ${nombre}: quedan ${producto.cantidad.toLocaleString('es-EC')} ${producto.unidad_medida || 'u'}.` });
+    }
+    addToCart(producto, presentacion);
+    setLectura({ tono: 'ok', texto: `Agregado: ${nombre}, ${formatCurrency(presentacion ? presentacion.precio : producto.precio_unitario)}.` });
+  };
+  useBarcodeScanner(leerCodigo, !isLoadingData);
 
   const updateQuantity = (id: string, value: number) => {
     setCart((current) =>
@@ -337,6 +365,7 @@ export default function PuntoVentaPage() {
     setPaymentMethod('efectivo');
     setClienteSeleccionado(CONSUMIDOR_FINAL_ID);
     setBusqueda('');
+    setLectura(null);
     setNuevo({ identificacion: '', nombre: '', email: '' });
     setAviso('');
     borrador.current = null;
@@ -512,9 +541,20 @@ export default function PuntoVentaPage() {
                   <Input
                     value={busqueda}
                     onChange={(event) => setBusqueda(event.target.value)}
+                    onKeyDown={(event) => {
+                      // Código escrito a mano: Enter lo agrega si es exacto.
+                      const lectura = interpretarLectura(busqueda);
+                      if (event.key !== 'Enter' || lectura.tipo !== 'producto' || !buscarPorCodigo(productosCatalogo, lectura.codigo)) return;
+                      event.preventDefault();
+                      setBusqueda('');
+                      leerCodigo(lectura.codigo);
+                    }}
                     placeholder="Buscar producto por código, nombre o categoría…"
                     className="pl-9"
                   />
+                </div>
+                <div className="mb-4">
+                  <ScanStatus estado={lectura} ayuda="Pasa el lector por el código de barras: el producto se agrega solo." />
                 </div>
 
                 {isLoadingData ? (
@@ -539,7 +579,10 @@ export default function PuntoVentaPage() {
                         <button
                           key={producto.id}
                           type="button"
-                          onClick={() => addToCart(producto)}
+                          onClick={() => {
+                            setLectura(null);
+                            addToCart(producto);
+                          }}
                           disabled={sinStock}
                           className={cnProductCard(sinStock)}
                         >

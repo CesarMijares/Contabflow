@@ -89,6 +89,8 @@ export async function GET(request: NextRequest) {
       return {
         id: docSnap.id,
         codigo_principal: clean(data.codigo_principal) || clean(data.codigo) || docSnap.id,
+        codigo_auxiliar: clean(data.codigo_auxiliar),
+        codigo_barras: clean(data.codigo_barras),
         nombre: clean(data.nombre),
         categoria_nombre: clean(data.categoria_nombre) || clean(data.categoria),
         unidad_medida: clean(data.unidad_medida) || 'unidad',
