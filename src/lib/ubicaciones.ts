@@ -21,7 +21,7 @@ const MAYORISTA_TEXTIL: Array<[string, number, string[]]> = [
   ['Juan Montalvo', 0, ['Capulíes', 'Las Uvas', 'Los Duraznos', 'Las Moras', 'Las Claudias', 'Las Frutillas', 'Las Manzanas', 'Las Peras']],
   ['Unidad Nacional', 0, ['Las Gardenias', 'Los Claveles', 'Las Margaritas', 'Los Girasoles', 'Las Rosas']],
   ['9 de Octubre', 0, ['Pasaje 1', 'Pasaje 2', 'Pasaje 3', 'Pasaje 4', 'Pasaje 5']],
-  ['La Merced', 0, ['Comidas', 'Ventas varias']],
+  ['La Merced', 0, ['Ventas varias', 'Comidas']],
   ['22 de Enero', 0, ['Pasaje 1', 'Pasaje 2', 'Pasaje 3']],
   ['Pueblos Unidos', 3, ['Ambato', 'Pelileo', 'Baños', 'Patate', 'Píllaro', 'Quero', 'Mocha', 'Quisapincha']],
   ['6 de Junio', 0, ['Pasaje Azul', 'Paraíso del Jeans', 'Los Nardos', 'Los Nogales', 'Las Palmas']],
