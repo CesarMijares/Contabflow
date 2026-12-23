@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/auth-context';
+import { UbicacionFields } from '@/components/clientes/ubicacion-fields';
+import type { Ubicacion } from '@/lib/ubicaciones';
 import { useToast } from '@/hooks/use-toast';
 
 type Cliente = {
@@ -29,6 +31,7 @@ type Cliente = {
   estado: 'Activo' | 'Inactivo';
   tipoId: 'ruc' | 'cedula' | 'pasaporte';
   direccion?: string;
+  ubicacion?: Ubicacion | null;
 };
 
 export default function EditarClientePage() {
@@ -47,6 +50,7 @@ export default function EditarClientePage() {
   const [telefono, setTelefono] = useState('');
   const [direccion, setDireccion] = useState('');
   const [estado, setEstado] = useState<'Activo' | 'Inactivo'>('Activo');
+  const [ubicacion, setUbicacion] = useState<Ubicacion | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const loadClient = useCallback(async () => {
@@ -93,15 +97,21 @@ export default function EditarClientePage() {
     setTelefono(client.telefono ?? '');
     setDireccion(client.direccion ?? '');
     setEstado(client.estado ?? 'Activo');
+    setUbicacion(client.ubicacion ?? null);
   }, [client]);
 
   const handleSave = async () => {
-    if (!userProfile?.activeCompanyId || !user || !clientId || !nombre.trim() || !ruc.trim() || !email.trim()) {
+    if (!userProfile?.activeCompanyId || !user || !clientId || !nombre.trim() || !ruc.trim()) {
       toast({
         variant: 'destructive',
         title: 'Campos incompletos',
         description: 'Completa los campos obligatorios del cliente.',
       });
+      return;
+    }
+
+    if (ubicacion && !ubicacion.pasilloId) {
+      toast({ variant: 'destructive', title: 'Falta el pasillo', description: 'Elige el pasillo del cliente.' });
       return;
     }
 
@@ -122,6 +132,7 @@ export default function EditarClientePage() {
           email: email.trim(),
           telefono: telefono.trim() || '',
           direccion: direccion.trim() || '',
+          ubicacion,
           estado,
         }),
       });
@@ -227,8 +238,9 @@ export default function EditarClientePage() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="email">Correo Electrónico *</Label>
+                <Label htmlFor="email">Correo Electrónico</Label>
                 <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+                <p className="text-xs text-muted-foreground">Sin correo, entrégale la factura impresa o por WhatsApp.</p>
               </div>
 
               <div className="space-y-2">
@@ -258,6 +270,8 @@ export default function EditarClientePage() {
                   className="min-h-[80px]"
                 />
               </div>
+
+              <UbicacionFields value={ubicacion} onChange={setUbicacion} />
             </form>
           </CardContent>
           <CardFooter className="border-t px-6 py-4">

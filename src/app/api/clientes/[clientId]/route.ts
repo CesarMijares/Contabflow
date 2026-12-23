@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
+import { accessDeniedResponse, HttpError, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { ubicacionDeCliente } from '@/lib/ubicaciones-admin';
 
 type Params = { params: Promise<{ clientId: string }> };
 
@@ -55,7 +56,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const direccion = clean(body.direccion);
     const estado = clean(body.estado) || 'Activo';
 
-    if (!companyId || !clientId || !nombre || !ruc || !email) {
+    if (!companyId || !clientId || !nombre || !ruc) {
       return NextResponse.json({ error: 'Campos obligatorios incompletos.' }, { status: 400 });
     }
 
@@ -64,7 +65,10 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const clientSnap = await clientRef.get();
     if (!clientSnap.exists) return NextResponse.json({ error: 'Cliente no encontrado.' }, { status: 404 });
 
+    // Sin el campo, la ubicación no cambia; con null, se quita.
+    const cambio = body.ubicacion === undefined ? {} : { ubicacion: await ubicacionDeCliente(companyId, body.ubicacion) };
     await clientRef.update({
+      ...cambio,
       nombre,
       tipoId,
       ruc,
@@ -88,6 +92,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
+    if (error instanceof HttpError && error.status < 500) return NextResponse.json({ error: error.message }, { status: error.status });
     return NextResponse.json({ error: safeErrorMessage(error, 'No se pudo actualizar el cliente.') }, { status: 500 });
   }
 }

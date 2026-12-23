@@ -297,6 +297,19 @@ export const HELP_ARTICLES: HelpArticle[] = [
     palabras: 'banco cooperativa caja chica tarjeta credito numero cuenta uso pago nomina proveedores',
   },
   {
+    id: 'ubicaciones',
+    categoria: 'Facturación',
+    titulo: 'Ordena a tus clientes por asociación y pasillo',
+    pasos: [
+      'En Clientes, pulsa Ubicaciones y crea tus asociaciones, o carga las del Mayorista Textil de Ambato.',
+      'Ordena los pasillos como los recorres e indica cuántos bloques tiene cada uno.',
+      'En la ficha del cliente elige asociación, pasillo y bloque. El local y la referencia se escriben a mano.',
+    ],
+    ruta: '/clientes/ubicaciones',
+    rutaNombre: 'Ubicaciones',
+    palabras: 'mercado mayorista textil pasaje pasillo bloque local recorrido ruta',
+  },
+  {
     id: 'conciliacion',
     categoria: 'Contabilidad',
     titulo: 'Concilia tu cuenta bancaria',
@@ -348,6 +361,7 @@ const ROUTE_ARTICLE: Array<[string, string]> = [
   ['/usuarios-roles', 'equipo'],
   ['/periodos', 'cierre'],
   ['/cuentas-bancarias', 'cuentas-bancarias'],
+  ['/clientes/ubicaciones', 'ubicaciones'],
   ['/conciliacion', 'conciliacion'],
   ['/settings', 'exportar'],
 ];

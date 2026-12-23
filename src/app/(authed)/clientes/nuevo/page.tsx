@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
+import { UbicacionFields } from '@/components/clientes/ubicacion-fields';
+import type { Ubicacion } from '@/lib/ubicaciones';
 
 export default function NuevoClientePage() {
   const router = useRouter();
@@ -30,15 +32,21 @@ export default function NuevoClientePage() {
   const [email, setEmail] = useState('');
   const [telefono, setTelefono] = useState('');
   const [direccion, setDireccion] = useState('');
+  const [ubicacion, setUbicacion] = useState<Ubicacion | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const handleSave = async () => {
-    if (!nombre.trim() || !ruc.trim() || !email.trim()) {
+    if (!nombre.trim() || !ruc.trim()) {
       toast({
         variant: 'destructive',
         title: 'Campos incompletos',
         description: 'Completa los campos obligatorios del cliente.',
       });
+      return;
+    }
+
+    if (ubicacion && !ubicacion.pasilloId) {
+      toast({ variant: 'destructive', title: 'Falta el pasillo', description: 'Elige el pasillo del cliente.' });
       return;
     }
 
@@ -68,6 +76,7 @@ export default function NuevoClientePage() {
           email: email.trim(),
           telefono: telefono.trim() || '',
           direccion: direccion.trim() || '',
+          ubicacion,
         }),
       });
       const result = await response.json();
@@ -147,7 +156,7 @@ export default function NuevoClientePage() {
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="email">Correo Electrónico *</Label>
+                <Label htmlFor="email">Correo Electrónico</Label>
                 <Input
                   id="email"
                   type="email"
@@ -155,6 +164,7 @@ export default function NuevoClientePage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />
+                <p className="text-xs text-muted-foreground">Sin correo, entrégale la factura impresa o por WhatsApp.</p>
               </div>
 
               <div className="space-y-2">
@@ -177,6 +187,8 @@ export default function NuevoClientePage() {
                   onChange={(e) => setDireccion(e.target.value)}
                 />
               </div>
+
+              <UbicacionFields value={ubicacion} onChange={setUbicacion} />
             </form>
           </CardContent>
           <CardFooter className="border-t px-6 py-4">
