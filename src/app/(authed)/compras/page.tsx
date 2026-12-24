@@ -1,5 +1,8 @@
 'use client';
 
+import { ScanStatus, type EstadoLectura } from '@/components/scan-status';
+import { useBarcodeScanner } from '@/hooks/use-barcode-scanner';
+import { buscarPorCodigo, interpretarLectura } from '@/lib/barcode';
 import { SIN_CUENTAS, type CuentasDinero } from '@/components/money/money-account-field';
 import { CATEGORIES, categoryOfAccount, isFixedAssetAccount } from '@/lib/fixed-assets';
 import { useCostCenter } from '@/components/cost-center-select';
@@ -52,7 +55,7 @@ import { PurchaseDetailDialog } from './_components/purchase-detail-dialog';
 import { PurchaseDocumentCard } from './_components/purchase-document-card';
 import { PurchaseHistorySection } from './_components/purchase-history-section';
 import { isServiceProduct } from '@/lib/sales-accounts-core';
-import { readPresentaciones, type Presentacion } from '@/lib/presentations';
+import { presentationLabel, readPresentaciones, type Presentacion } from '@/lib/presentations';
 import { lastPurchasePrices } from '@/lib/purchase-prices';
 
 type Proveedor = {
@@ -69,6 +72,8 @@ const MAX_PRODUCTOS_VISIBLES = 100;
 type Producto = {
   id: string;
   codigo_principal?: string;
+  codigo_auxiliar?: string | null;
+  codigo_barras?: string | null;
   codigo?: string;
   nombre: string;
   categoria_nombre?: string;
@@ -261,6 +266,7 @@ export default function ComprasPage() {
   const costCenter = useCostCenter('purchases');
   const [comprasHistoricas, setComprasHistoricas] = useState<CompraHistorica[]>([]);
   const [proveedorId, setProveedorId] = useState('');
+  const [lectura, setLectura] = useState<EstadoLectura>(null);
   const [busqueda, setBusqueda] = useState('');
   const [fechaCompra, setFechaCompra] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [numeroDocumento, setNumeroDocumento] = useState('');
@@ -566,6 +572,7 @@ export default function ComprasPage() {
           (!term ||
             normalize(producto.nombre ?? '').includes(term) ||
             normalize(producto.codigo_principal ?? producto.codigo ?? '').includes(term) ||
+            normalize(producto.codigo_barras ?? '').includes(term) ||
             normalize(producto.categoria_nombre ?? '').includes(term))
       )
       .sort(
@@ -654,7 +661,7 @@ export default function ComprasPage() {
     setLineas([]);
   };
 
-  const addLine = (producto: Producto) => {
+  const addLine = (producto: Producto, forma: Presentacion | null = null) => {
     if (tipoCompra !== 'mercaderia') {
       toast({ variant: 'warning', title: 'Esta compra no es de mercadería', description: 'En una compra de gasto o de activo fijo agrega conceptos, no productos del inventario.' });
       return;
@@ -669,7 +676,7 @@ export default function ComprasPage() {
     }
 
     setLineas((current) => {
-      const existing = current.find((linea) => linea.productId === producto.id && !linea.presentacionId);
+      const existing = current.find((linea) => linea.productId === producto.id && (linea.presentacionId || '') === (forma?.id ?? ''));
       if (existing) {
         return current.map((linea) =>
           linea.id === existing.id
@@ -692,14 +699,14 @@ export default function ComprasPage() {
           productId: producto.id,
           codigo: producto.codigo_principal ?? producto.codigo ?? producto.id,
           nombre: producto.nombre,
-          unidad: producto.unidad_medida ?? 'unidad',
+          unidad: forma?.nombre ?? producto.unidad_medida ?? 'unidad',
           unidadBase: producto.unidad_medida ?? 'unidad',
-          presentacionId: '',
+          presentacionId: forma?.id ?? '',
           presentaciones: readPresentaciones(producto),
           stockActual: numberValue(producto.cantidad),
           cantidad: 1,
-          precioCompra: lastPurchasePrice,
-          precioVenta: numberValue(producto.precio_unitario),
+          precioCompra: Math.round(lastPurchasePrice * (forma?.factor ?? 1) * 10000) / 10000,
+          precioVenta: forma ? forma.precio : numberValue(producto.precio_unitario),
           ivaPorcentaje: getVatRate(producto),
           ultimoPrecioCompra: lastPurchasePrice,
           ultimaCompra: stats?.fecha ?? producto.ultima_compra_at ?? null,
@@ -707,6 +714,23 @@ export default function ComprasPage() {
       ];
     });
   };
+
+  // Lector de código de barras (O-28).
+  const leerCodigo = (raw: string) => {
+    const lectura = interpretarLectura(raw);
+    if (lectura.tipo === 'error') return setLectura({ tono: 'error', texto: lectura.mensaje });
+    if (lectura.tipo === 'factura') {
+      return setLectura({ tono: 'aviso', texto: 'Es la clave de una factura electrónica: puedes traerla completa del SRI.', enlace: { href: `/comprobantes-recibidos?clave=${lectura.clave}`, texto: 'Abrirla en Comprobantes recibidos' } });
+    }
+    if (tipoCompra !== 'mercaderia') return setLectura({ tono: 'aviso', texto: 'Esta compra no es de mercadería: agrega conceptos, no productos.' });
+    if (!proveedorSeleccionado) return setLectura({ tono: 'aviso', texto: 'Primero elige el proveedor y vuelve a pasar el lector.' });
+    const hallado = buscarPorCodigo(productos.filter((p) => !isServiceProduct(p)), lectura.codigo);
+    if (hallado === 'varios') return setLectura({ tono: 'error', texto: `Más de un producto usa el código ${lectura.codigo}. Elígelo en la lista.` });
+    if (!hallado) return setLectura({ tono: 'aviso', texto: `Ningún producto tiene el código ${lectura.codigo}.`, enlace: { href: '/inventario', texto: 'Agregarlo en Inventario' } });
+    addLine(hallado.producto, hallado.presentacion);
+    setLectura({ tono: 'ok', texto: `Agregado: ${presentationLabel(hallado.producto.nombre, hallado.presentacion?.nombre)}. Revisa el costo.` });
+  };
+  useBarcodeScanner(leerCodigo, !loading);
 
   const updateLine = (id: string, field: keyof CompraLinea, value: number | string) => {
     if (field === 'presentacionId') {
@@ -1130,6 +1154,7 @@ export default function ComprasPage() {
                     className="pl-9"
                   />
                 </div>
+                <ScanStatus estado={lectura} ayuda="Pasa el lector por el código de barras del producto o de la factura del proveedor." />
 
                 {loading ? (
                   <div className="space-y-3">

@@ -4,7 +4,7 @@
  * registró, así que los documentos viejos no cambian aunque después se quite la presentación.
  * Sin Firestore: lo usan la API, las pantallas y las pruebas.
  */
-export type Presentacion = { id: string; nombre: string; factor: number; precio: number };
+export type Presentacion = { id: string; nombre: string; factor: number; precio: number; codigo_barras?: string };
 
 const MAX_PRESENTACIONES = 20;
 const clean = (value: unknown) => String(value ?? '').trim();
@@ -13,7 +13,7 @@ const round6 = (n: number) => Math.round((n + Number.EPSILON) * 1e6) / 1e6;
 
 export function readPresentaciones(product: Record<string, any> | null | undefined): Presentacion[] {
   return (Array.isArray(product?.presentaciones) ? product!.presentaciones : [])
-    .map((p: any) => ({ id: clean(p?.id), nombre: clean(p?.nombre), factor: Number(p?.factor), precio: Number(p?.precio) || 0 }))
+    .map((p: any) => ({ id: clean(p?.id), nombre: clean(p?.nombre), factor: Number(p?.factor), precio: Number(p?.precio) || 0, ...(clean(p?.codigo_barras) ? { codigo_barras: clean(p.codigo_barras) } : {}) }))
     .filter((p: Presentacion) => p.id && p.nombre && Number.isFinite(p.factor) && p.factor > 0);
 }
 
@@ -48,7 +48,9 @@ export function reviewPresentaciones(
     if (ids.has(id)) return { error: `La presentación «${nombre}» está repetida.` };
     ids.add(id);
     nombres.add(plain(nombre));
-    presentaciones.push({ id, nombre, factor, precio });
+    // El código de barras lo valida la API con las reglas de lib/barcode.
+    const codigo = clean(item?.codigo_barras);
+    presentaciones.push({ id, nombre, factor, precio, ...(codigo ? { codigo_barras: codigo } : {}) });
   }
   return { presentaciones };
 }

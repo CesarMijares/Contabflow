@@ -16,7 +16,7 @@ import { ADJUSTMENT_REASONS, kardexCsv, type KardexMovement, type ValuationRow }
 type Tab = 'kardex' | 'valuacion' | 'ajuste' | 'activar';
 type Cuenta = { id: string; code: string; name: string } | null;
 type Config = { activo: boolean; fechaCorte: string | null };
-type Producto = { id: string; codigo_principal?: string; nombre: string; cantidad?: number; costo_promedio?: number; unidad_medida?: string };
+type Producto = { id: string; codigo_principal?: string; codigo_barras?: string; nombre: string; cantidad?: number; costo_promedio?: number; unidad_medida?: string };
 type Movimientos = { config: Config; producto: ValuationRow; unidad: string; costoVentas: number; saldoAnterior: KardexMovement['saldo'] | null; movimientos: (KardexMovement & { id: string })[] };
 type Valuacion = {
   config: Config;
@@ -288,7 +288,7 @@ function KardexPage() {
                 searchPlaceholder="Código o nombre…"
                 value={productoId}
                 onValueChange={setProductoId}
-                items={productos.map((p) => ({ value: p.id, label: `${p.codigo_principal ? `${p.codigo_principal} · ` : ''}${p.nombre}` }))}
+                items={productos.map((p) => ({ value: p.id, label: `${p.codigo_principal ? `${p.codigo_principal} · ` : ''}${p.nombre}`, keywords: `${p.codigo_principal ?? ''} ${p.nombre} ${p.codigo_barras ?? ''}` }))}
               />
             </div>
             <input type="month" value={mes} onChange={(e) => setMes(e.target.value)} className="rounded-lg border px-3 py-2 text-sm" />
@@ -454,6 +454,7 @@ function KardexPage() {
                 items={productos.map((p) => ({
                   value: p.id,
                   label: `${p.codigo_principal ? `${p.codigo_principal} · ` : ''}${p.nombre}`,
+                  keywords: `${p.codigo_principal ?? ''} ${p.nombre} ${p.codigo_barras ?? ''}`,
                   description: `Existencia ${q(Number(p.cantidad) || 0)}`,
                 }))}
               />

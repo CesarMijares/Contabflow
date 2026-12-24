@@ -3,6 +3,7 @@ import { isServiceProduct } from '@/lib/sales-accounts-core';
 import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
+import { claveCodigo, codigosDelProducto, validarCodigoBarras } from '@/lib/barcode';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireActiveSession } from '@/lib/session-guard';
@@ -103,11 +104,37 @@ export async function POST(request: NextRequest) {
       : null;
     if (revision && 'error' in revision) return NextResponse.json({ error: revision.error }, { status: 400 });
 
+    // Código de barras (O-28), de la unidad y de cada presentación: válido y de un solo producto.
+    // Si no llega el campo, se conserva el que tenía.
+    const barras = validarCodigoBarras(product.codigo_barras === undefined ? actual?.codigo_barras : product.codigo_barras);
+    if ('error' in barras) return NextResponse.json({ error: barras.error }, { status: 400 });
+    const formas = tipo === 'servicio' ? [] : revision ? revision.presentaciones : readPresentaciones(actual);
+    for (const forma of formas) {
+      if (!forma.codigo_barras) continue;
+      const codigo = validarCodigoBarras(forma.codigo_barras);
+      if ('error' in codigo) return NextResponse.json({ error: `«${forma.nombre}»: ${codigo.error}` }, { status: 400 });
+      forma.codigo_barras = codigo.codigo;
+    }
+    const codigosBarras = codigosDelProducto({ codigo_barras: barras.codigo, presentaciones: formas });
+    if (new Set(codigosBarras).size !== codigosBarras.length) {
+      return NextResponse.json({ error: 'El mismo código de barras está en dos presentaciones. Cada una necesita el suyo.' }, { status: 400 });
+    }
+    if (codigosBarras.length) {
+      const usados = await companyRef.collection('productos').where('codigos_barras', 'array-contains-any', codigosBarras.slice(0, 30)).get();
+      const otro = usados.docs.find((d) => d.id !== productRef.id);
+      if (otro) {
+        const repetido = [barras.codigo, ...formas.map((x) => x.codigo_barras ?? '')].find((c) => c && (otro.data().codigos_barras ?? []).includes(claveCodigo(c)));
+        return NextResponse.json({ error: `El código de barras ${repetido} ya es de «${clean(otro.data().nombre)}».` }, { status: 409 });
+      }
+    }
+
     const now = new Date().toISOString();
     const category = categorySnap.data() || {};
     const payload = {
       codigo_principal: codigoPrincipal,
       codigo_auxiliar: clean(product.codigo_auxiliar).slice(0, 25) || null,
+      codigo_barras: barras.codigo || null,
+      codigos_barras: codigosBarras,
       nombre,
       categoria_id: categorySnap.id,
       categoria_nombre: clean(category.nombre),
