@@ -116,7 +116,9 @@ export async function releaseInvoiceStock(companyId: string, invoiceId: string) 
   await adminDb.runTransaction(async (tx) => {
     const snap = await tx.get(invoiceRef);
     const invoice = snap.data();
-    if (!invoice?.stockReservado || invoice.journalEntryId) return;
+    // Ruta Mayorista: la mercadería ya se entregó caminando; un rechazo del SRI
+    // no la devuelve al inventario (la política tributaria se define en Fase 4).
+    if (!invoice?.stockReservado || invoice.journalEntryId || invoice.canal === 'ruta') return;
     const groups = invoiceStockGroups(invoice.items);
     const kardex = await readKardexConfigInTx(tx, companyRef);
     const productos = await Promise.all(groups.map((g) => tx.get(companyRef.collection('productos').doc(g.productoId))));

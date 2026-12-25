@@ -42,6 +42,8 @@ export const invoiceBalanceCents = (
       cents(invoice.notasDebitoTotal) +
       (cambio.notasDebito ?? 0) -
       cents(invoice.cobrosTotal) -
+      // Cobros de ruta anteriores a la autorización del comprobante (Fase 1/4).
+      cents(invoice.cobrosRuta) -
       (cambio.cobros ?? 0) -
       cents(invoice.notasCreditoTotal) -
       (cambio.notasCredito ?? 0),

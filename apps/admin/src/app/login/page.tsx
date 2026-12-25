@@ -30,7 +30,12 @@ export default function LoginPage() {
       window.location.assign('/');
     } catch (err) {
       await signOut(auth).catch(() => undefined);
-      setError(err instanceof Error ? err.message : 'No se pudo iniciar sesión.');
+      const code = (err as { code?: string })?.code || '';
+      setError(
+        code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found'
+          ? 'Correo o contraseña incorrectos. Es la misma cuenta de ContabFlow; si no la recuerdas, restablécela con «¿La olvidaste?».'
+          : err instanceof Error ? err.message : 'No se pudo iniciar sesión.',
+      );
     } finally {
       setLoading(false);
     }
@@ -84,7 +89,10 @@ export default function LoginPage() {
             {error ? <div className="error" role="alert">{error}</div> : null}
             <button type="submit" disabled={loading}>{loading ? 'Verificando…' : 'Entrar'}</button>
           </form>
-          <p className="muted login-note">Si aún no activaste la verificación en dos pasos, hazlo primero en ContabFlow.</p>
+          <p className="muted login-note">
+            <a href="https://contabflow.vercel.app/forgot-password">¿La olvidaste?</a>
+            {' · '}Si aún no activaste la verificación en dos pasos, hazlo primero en ContabFlow.
+          </p>
         </div>
       </section>
     </main>
