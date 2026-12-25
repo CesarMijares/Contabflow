@@ -3,6 +3,9 @@ import { requireActor } from '../require-actor';
 import { money } from '@/lib/fase2';
 import { RUTA_ENDPOINTS, etiquetaTipo, filtrarOperaciones, kpisRuta } from '@/lib/ruta-api';
 import { listRutaCargas, listRutaCierres, listRutaOperaciones } from '@/lib/ruta-data';
+import { listCompanies } from '@/lib/data';
+import { esEmpresaPrueba } from '@/lib/ruta-probador';
+import { ProbadorForm } from './probador-form';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,11 +23,16 @@ export default async function RutaApiPage({ searchParams }: {
   let cargas: Awaited<ReturnType<typeof listRutaCargas>> = [];
   let cierres: Awaited<ReturnType<typeof listRutaCierres>> = [];
   let error = '';
+  let empresasPrueba: Array<{ id: string; name: string; plan: string }> = [];
   if (allowed) {
     try {
-      [ops, cargas, cierres] = await Promise.all([
-        listRutaOperaciones(), listRutaCargas(hoy), listRutaCierres(hoy),
+      const [o, c, ci, companies] = await Promise.all([
+        listRutaOperaciones(), listRutaCargas(hoy), listRutaCierres(hoy), listCompanies(300),
       ]);
+      ops = o; cargas = c; cierres = ci;
+      empresasPrueba = companies
+        .filter((e) => esEmpresaPrueba(e.name))
+        .map((e) => ({ id: e.id, name: e.name, plan: e.plan }));
     } catch { error = 'No se pudo cargar el panel de la API de ruta.'; }
   }
   const filtro = sp.filtro || 'todos';
@@ -43,6 +51,8 @@ export default async function RutaApiPage({ searchParams }: {
           <div className="stat"><div className="k">Por sincronizar</div><div className="v">{kpis.pendientes}</div><p className="muted">operaciones en proceso</p></div>
           <div className="stat"><div className="k">Errores</div><div className="v">{kpis.errores}</div><p className="muted">{kpis.duplicadosBloqueados} duplicado(s) bloqueado(s) por UUID</p></div>
         </div>
+
+        <ProbadorForm empresas={empresasPrueba} />
 
         <h2 className="section-title">Operaciones recientes</h2>
         <form className="filters" method="get">

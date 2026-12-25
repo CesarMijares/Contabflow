@@ -59,3 +59,15 @@ test('deudores se agrupan por cliente sin contar saldos en cero', () => {
 test('el saldo de la factura descuenta cobros de ruta previos a la autorización', () => {
   assert.equal(invoiceBalanceCents({ total: 10, cobrosTotal: 2, cobrosRuta: 3 }), 500);
 });
+
+test('cierre: el efectivo esperado solo cuenta efectivo, no transferencias', async () => {
+  const { efectivoEsperadoRuta } = await import('../src/lib/ruta');
+  assert.equal(efectivoEsperadoRuta([
+    { tipo: 'venta', detalle: { metodo: 'efectivo' }, resultado: { pagado: 1 } },
+    { tipo: 'abono', detalle: { metodo: 'efectivo' }, resultado: { monto: 1 } },
+    { tipo: 'abono', detalle: { metodo: 'transferencia' }, resultado: { monto: 1 } },
+    { tipo: 'venta', detalle: { metodo: 'deuna' }, resultado: { pagado: 2 } },
+    { tipo: 'gasto', detalle: { metodo: 'efectivo' }, monto: 0.5 },
+    { tipo: 'abono', estado: 'error', detalle: { metodo: 'efectivo' }, resultado: { monto: 9 } },
+  ]), 1.5);
+});

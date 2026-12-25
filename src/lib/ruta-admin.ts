@@ -13,7 +13,7 @@ import { isServiceProduct } from '@/lib/sales-accounts';
 import { compararRecorrido, textoUbicacion, type Ubicacion } from '@/lib/ubicaciones';
 import { loadUbicaciones, ubicacionDeCliente } from '@/lib/ubicaciones-admin';
 import {
-  agruparDeudores, cents, claveTransaccion, clean, decisionIdempotente, fechaValida,
+  agruparDeudores, cents, claveTransaccion, clean, decisionIdempotente, efectivoEsperadoRuta, fechaValida,
   metodoRuta, money, parseItems, roundMoney, uuidValido, ventaMontos, type RutaTipo,
 } from '@/lib/ruta';
 
@@ -507,7 +507,7 @@ export async function rutaCierre(actor: RutaActor, body: Record<string, any>) {
     .reduce((s, o) => s + (Number(o.resultado?.[campo] ?? o.detalle?.[campo] ?? o.monto) || 0), 0));
   const ventas = suma('venta', 'total'); const cobradoVentas = suma('venta', 'pagado');
   const abonos = suma('abono', 'monto'); const gastos = suma('gasto', 'monto');
-  const efectivoEsperado = roundMoney(cobradoVentas + abonos - gastos);
+  const efectivoEsperado = efectivoEsperadoRuta(ops);
   const efectivoContado = body.efectivo_contado === undefined ? null : roundMoney(body.efectivo_contado);
   const cierre = {
     fecha, uid: actor.uid, email: actor.email, ventas, cobradoVentas, abonos, gastos,

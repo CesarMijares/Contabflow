@@ -42,6 +42,19 @@ export function agruparDeudores(facturas:DeudorFactura[]){
   const g=map.get(k)??{clienteId:f.clienteId,clienteNombre:f.clienteNombre,saldo:0,facturas:[]};
   g.saldo=money(cents(g.saldo)+cents(f.saldo));g.facturas.push(f);map.set(k,g);}
  return [...map.values()];}
+/**
+ * Efectivo esperado en caja: solo entra/sale efectivo. Una transferencia o
+ * Deuna no está en la caja física, así que no suma al cierre de efectivo.
+ */
+export function efectivoEsperadoRuta(ops:Array<Record<string,any>>){
+ let total=0;
+ for(const o of ops){
+  if(o?.estado==='error'||clean(o?.detalle?.metodo,40).toLowerCase()!=='efectivo')continue;
+  if(o.tipo==='venta')total+=cents(o.resultado?.pagado);
+  else if(o.tipo==='abono')total+=cents(o.resultado?.monto??o.monto);
+  else if(o.tipo==='gasto')total-=cents(o.monto);
+ }
+ return money(total);}
 /** Decisión de idempotencia pura: si el UUID ya existe, se devuelve lo registrado. */
 export function decisionIdempotente(existente:Record<string,any>|null|undefined){
  return existente?{duplicada:true,resultado:existente.resultado??null}:{duplicada:false,resultado:null};}
