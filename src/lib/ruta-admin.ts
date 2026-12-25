@@ -1,4 +1,3 @@
-import 'server-only';
 import { FieldValue, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
