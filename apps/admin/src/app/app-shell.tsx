@@ -13,6 +13,7 @@ const NAV = [
   { href: '/alertas', label: '⚠ Alertas', perm: 'panel:view' },
   { href: '/uso', label: '◔ Uso', perm: 'uso:view' },
   { href: '/cuentas-canceladas', label: '✕ Cuentas canceladas', perm: 'cuentas:view' },
+  { href: '/ruta-api', label: '⇄ API Ruta Mayorista', perm: 'ruta:view' },
   { href: '/auditoria', label: '☰ Auditoría', perm: 'auditoria:view' },
 ] as const;
 

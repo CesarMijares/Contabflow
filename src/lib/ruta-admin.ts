@@ -1,0 +1,525 @@
+import { FieldValue, type DocumentReference, type Transaction } from 'firebase-admin/firestore';
+import { NextRequest, NextResponse } from 'next/server';
+import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { createAuditRecordAdmin } from '@/lib/audit-admin';
+import { INVOICE_DRAFT_COUNTER, formatInvoiceDraftNumber, reserveCounter } from '@/lib/document-counter';
+import { hoyEcuador } from '@/lib/fecha-ecuador';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { accessDeniedResponse, HttpError, safeErrorMessage } from '@/lib/http-error';
+import { invoiceHasReceivable } from '@/lib/invoice-status';
+import { applyMovesInTx, readKardexConfigInTx } from '@/lib/kardex-admin';
+import { registerInvoiceCollection } from '@/lib/receivable-collection';
+import { isServiceProduct } from '@/lib/sales-accounts';
+import { compararRecorrido, textoUbicacion, type Ubicacion } from '@/lib/ubicaciones';
+import { loadUbicaciones, ubicacionDeCliente } from '@/lib/ubicaciones-admin';
+import {
+  agruparDeudores, cents, claveTransaccion, clean, decisionIdempotente, fechaValida,
+  metodoRuta, money, parseItems, roundMoney, uuidValido, ventaMontos, type RutaTipo,
+} from '@/lib/ruta';
+
+/**
+ * API de Ruta Mayorista (Fase 1). ContabFlow es la fuente oficial:
+ * - La venta de ruta crea la factura (borrador, canal 'ruta') y descuenta el stock
+ *   físico entregado marcándolo reservado, para que al emitir/autorizar (Fase 4)
+ *   no se descuente dos veces. La deuda vive en esa factura (saldoRuta hasta que
+ *   exista cuenta por cobrar; luego saldoPendiente ya descuenta cobrosRuta).
+ * - Toda escritura lleva operacion_uuid: companies/{id}/ruta_operaciones/{uuid}
+ *   se crea en la misma transacción que el efecto; un reintento devuelve el
+ *   resultado guardado y suma un intento duplicado visible en el panel del admin.
+ */
+
+const ROLES = ['owner', 'admin', 'accountant', 'contador'] as const;
+export type RutaActor = { uid: string; email: string; companyId: string; role: string };
+
+const companyRef = (companyId: string) => adminDb.collection('companies').doc(companyId);
+const opRef = (companyId: string, uuid: string) => companyRef(companyId).collection('ruta_operaciones').doc(uuid);
+const cargaRef = (companyId: string, fecha: string, uid: string) =>
+  companyRef(companyId).collection('ruta_carga_dia').doc(`${fecha}_${uid}`);
+
+export async function authorizeRuta(request: NextRequest, companyIdRaw: unknown): Promise<RutaActor> {
+  const authHeader = request.headers.get('authorization');
+  if (!authHeader?.startsWith('Bearer ')) throw new HttpError('No autorizado.', 401);
+  const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
+  const companyId = clean(companyIdRaw, 80);
+  if (!companyId) throw new HttpError('companyId es obligatorio.', 400);
+  // El companyId puede venir del cliente, pero la membresía y el rol se validan
+  // siempre en servidor: sin membresía no hay acceso a otra empresa.
+  const { role } = await requireCompanyRole(companyId, decoded.uid, [...ROLES], 'Tu rol no permite operar la ruta.');
+  await requireCompanyPlan(companyId, 'basic', 'Ruta Mayorista', 'usar la API de ruta');
+  return { uid: decoded.uid, email: decoded.email || '', companyId, role };
+}
+
+export function rutaFailure(error: unknown, fallback: string) {
+  const denied = accessDeniedResponse(error);
+  if (denied) return denied;
+  if (error instanceof HttpError && error.status >= 400 && error.status < 500) {
+    return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+  }
+  console.error('[ruta]', error);
+  return NextResponse.json({ error: safeErrorMessage(error, fallback) }, { status: 500 });
+}
+
+function requireUuid(body: Record<string, any>): string {
+  const uuid = clean(body.operacion_uuid || body.operacionUuid, 60).toLowerCase();
+  if (!uuidValido(uuid)) throw new HttpError('operacion_uuid (UUID) es obligatorio para no duplicar operaciones sin señal.', 400, 'UUID_REQUERIDO');
+  return uuid;
+}
+function requireFecha(body: Record<string, any>): string {
+  const fecha = fechaValida(body.fecha || body.fecha_hora || hoyEcuador());
+  if (!fecha) throw new HttpError('Fecha inválida (AAAA-MM-DD).', 400);
+  if (fecha > hoyEcuador()) throw new HttpError('La fecha no puede ser futura.', 400);
+  return fecha;
+}
+
+/** Registra el intento duplicado y devuelve el resultado original, o null si es nuevo. */
+async function duplicadaEnTx(tx: Transaction, ref: DocumentReference) {
+  const snap = await tx.get(ref);
+  const decision = decisionIdempotente(snap.exists ? snap.data() : null);
+  if (!decision.duplicada) return null;
+  tx.update(ref, {
+    intentosDuplicados: FieldValue.increment(1),
+    ultimoIntentoDuplicadoAt: FieldValue.serverTimestamp(),
+  });
+  return { duplicada: true, ...(decision.resultado ?? {}) };
+}
+
+function guardarOperacion(tx: Transaction, actor: RutaActor, uuid: string, tipo: RutaTipo, fecha: string,
+  detalle: Record<string, unknown>, resultado: Record<string, unknown>) {
+  tx.set(opRef(actor.companyId, uuid), {
+    companyId: actor.companyId, tipo, estado: 'registrada', fecha,
+    uid: actor.uid, email: actor.email, detalle, resultado,
+    monto: Number(resultado.monto ?? detalle.monto ?? 0) || 0,
+    intentosDuplicados: 0,
+    createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+  });
+}
+
+type CargaItem = { nombre: string; cargado: number; vendido: number; consumo: number; merma: number; traspasoNeto: number };
+function ajustarCarga(tx: Transaction, snap: FirebaseFirestore.DocumentSnapshot, actor: RutaActor, fecha: string,
+  cambios: Array<{ productoId: string; nombre: string; campo: keyof Omit<CargaItem, 'nombre'>; delta: number }>, email = actor.email) {
+  const data = snap.exists ? snap.data() ?? {} : {};
+  const items: Record<string, CargaItem> = { ...(data.items ?? {}) };
+  for (const c of cambios) {
+    const item = items[c.productoId] ?? { nombre: c.nombre, cargado: 0, vendido: 0, consumo: 0, merma: 0, traspasoNeto: 0 };
+    item.nombre = c.nombre || item.nombre;
+    item[c.campo] = Math.round(((item[c.campo] || 0) + c.delta) * 1e6) / 1e6;
+    items[c.productoId] = item;
+  }
+  tx.set(snap.ref, {
+    companyId: actor.companyId, fecha, uid: snap.id.slice(fecha.length + 1), email,
+    items, updatedAt: FieldValue.serverTimestamp(),
+    ...(snap.exists ? {} : { createdAt: FieldValue.serverTimestamp() }),
+  }, { merge: true });
+  return items;
+}
+
+// ---------------------------------------------------------------- lectura
+
+async function saldosPorCliente(companyId: string) {
+  const ref = companyRef(companyId);
+  const [autorizadas, ruta] = await Promise.all([
+    ref.collection('facturas').where('saldoPendiente', '>', 0).get(),
+    ref.collection('facturas').where('saldoRuta', '>', 0).get(),
+  ]);
+  const porFactura = new Map<string, any>();
+  for (const doc of autorizadas.docs) {
+    const d = doc.data();
+    if (!invoiceHasReceivable(d)) continue;
+    porFactura.set(doc.id, {
+      facturaId: doc.id, clienteId: clean(d.clienteId), clienteNombre: clean(d.clienteNombre),
+      saldo: roundMoney(d.saldoPendiente), numero: d.numero ?? null,
+      fecha: clean(d.fechaEmision), origen: d.canal === 'ruta' ? 'ruta' : 'factura',
+    });
+  }
+  for (const doc of ruta.docs) {
+    if (porFactura.has(doc.id)) continue; // ya es cuenta por cobrar: no contar dos veces
+    const d = doc.data();
+    porFactura.set(doc.id, {
+      facturaId: doc.id, clienteId: clean(d.clienteId), clienteNombre: clean(d.clienteNombre),
+      saldo: roundMoney(d.saldoRuta), numero: d.numero ?? null,
+      fecha: clean(d.fechaEmision), origen: 'ruta',
+    });
+  }
+  return agruparDeudores([...porFactura.values()]);
+}
+
+export async function rutaBootstrap(actor: RutaActor) {
+  const ref = companyRef(actor.companyId);
+  const [clientesSnap, productosSnap, catalogo, deudores, carga] = await Promise.all([
+    ref.collection('clientes').orderBy('nombre').get(),
+    ref.collection('productos').orderBy('nombre').get(),
+    loadUbicaciones(actor.companyId),
+    saldosPorCliente(actor.companyId),
+    rutaCargaDia(actor, hoyEcuador()),
+  ]);
+  const saldoDe = new Map(deudores.map((d) => [d.clienteId, d.saldo]));
+  const clientes = clientesSnap.docs.map((doc) => {
+    const d = doc.data();
+    return {
+      id: doc.id, nombre: clean(d.nombre), identificacion: clean(d.ruc), email: clean(d.email),
+      telefono: clean(d.telefono), direccion: clean(d.direccion),
+      ubicacion: (d.ubicacion ?? null) as Ubicacion | null,
+      ubicacionTexto: textoUbicacion(d.ubicacion, catalogo.asociaciones),
+      saldo: saldoDe.get(doc.id) ?? 0,
+    };
+  }).sort((a, b) => compararRecorrido(a.ubicacion, b.ubicacion, catalogo.asociaciones) || a.nombre.localeCompare(b.nombre, 'es'));
+  return {
+    version: 1, companyId: actor.companyId, fecha: hoyEcuador(),
+    ubicaciones: catalogo, clientes,
+    productos: productosSnap.docs.map((doc) => {
+      const d = doc.data();
+      return {
+        id: doc.id, codigo: clean(d.codigo_principal), nombre: clean(d.nombre),
+        precio: roundMoney(d.precio_unitario), stock: Number(d.cantidad) || 0,
+        unidad: clean(d.unidad_medida) || 'unidad', tarifaIva: Number(d.tarifa_iva) || 0,
+        tipo: isServiceProduct(d) ? 'servicio' : 'producto',
+      };
+    }),
+    deudores, cargaDia: carga,
+  };
+}
+
+export async function rutaDeudores(actor: RutaActor) {
+  const [deudores, catalogo, clientesSnap] = await Promise.all([
+    saldosPorCliente(actor.companyId), loadUbicaciones(actor.companyId),
+    companyRef(actor.companyId).collection('clientes').get(),
+  ]);
+  const ubicacionDe = new Map(clientesSnap.docs.map((d) => [d.id, (d.data().ubicacion ?? null) as Ubicacion | null]));
+  return {
+    deudores: deudores
+      .map((d) => ({ ...d, ubicacion: ubicacionDe.get(d.clienteId) ?? null, ubicacionTexto: textoUbicacion(ubicacionDe.get(d.clienteId), catalogo.asociaciones) }))
+      .sort((a, b) => compararRecorrido(a.ubicacion, b.ubicacion, catalogo.asociaciones) || a.clienteNombre.localeCompare(b.clienteNombre, 'es')),
+  };
+}
+
+export async function rutaCargaDia(actor: RutaActor, fecha: string, uid = actor.uid) {
+  const snap = await cargaRef(actor.companyId, fecha, uid).get();
+  const d = snap.exists ? snap.data() ?? {} : {};
+  const items = Object.entries((d.items ?? {}) as Record<string, CargaItem>).map(([productoId, i]) => ({
+    productoId, nombre: i.nombre, cargado: i.cargado || 0, vendido: i.vendido || 0,
+    consumo: i.consumo || 0, merma: i.merma || 0, traspasoNeto: i.traspasoNeto || 0,
+    restante: Math.round(((i.cargado || 0) + (i.traspasoNeto || 0) - (i.vendido || 0) - (i.consumo || 0) - (i.merma || 0)) * 1e6) / 1e6,
+  }));
+  return { fecha, uid, email: clean(d.email) || actor.email, items };
+}
+
+// ---------------------------------------------------------------- escritura
+
+export async function rutaCrearCliente(actor: RutaActor, body: Record<string, any>) {
+  const uuid = requireUuid(body); const fecha = requireFecha(body);
+  const nombre = clean(body.nombre, 120);
+  if (!nombre) throw new HttpError('El nombre del cliente es obligatorio.', 400);
+  const ubicacion = await ubicacionDeCliente(actor.companyId, body.ubicacion);
+  const clienteRef = companyRef(actor.companyId).collection('clientes').doc();
+  const resultado = await adminDb.runTransaction(async (tx) => {
+    const dup = await duplicadaEnTx(tx, opRef(actor.companyId, uuid));
+    if (dup) return dup;
+    tx.set(clienteRef, {
+      nombre, tipoId: clean(body.tipoId, 20) || 'cedula', ruc: clean(body.identificacion || body.ruc, 20),
+      email: clean(body.email, 120), telefono: clean(body.telefono, 30), direccion: clean(body.direccion, 200),
+      ubicacion, estado: 'Activo', origen: 'ruta',
+      createdAt: FieldValue.serverTimestamp(), createdBy: actor.uid,
+      updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid,
+    });
+    const r = { clienteId: clienteRef.id, nombre, monto: 0 };
+    guardarOperacion(tx, actor, uuid, 'cliente', fecha, { nombre, ubicacion }, r);
+    return { duplicada: false, ...r };
+  });
+  return resultado;
+}
+
+export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
+  const uuid = requireUuid(body); const fecha = requireFecha(body);
+  const items = parseItems(body.items);
+  if ('error' in items) throw new HttpError(items.error, 400);
+  const tipo = clean(body.tipo, 20).toLowerCase();
+  const metodo = metodoRuta(body.metodo_pago || body.metodoPago || 'efectivo');
+  if (!metodo) throw new HttpError('Método de pago inválido.', 400);
+  const clienteId = clean(body.cliente_id || body.clienteId, 80);
+  const ref = companyRef(actor.companyId);
+  const facturaRef = ref.collection('facturas').doc();
+
+  const resultado = await adminDb.runTransaction(async (tx) => {
+    const dup = await duplicadaEnTx(tx, opRef(actor.companyId, uuid));
+    if (dup) return dup;
+    const [clienteSnap, kardex, cargaSnap, ...productoSnaps] = await Promise.all([
+      clienteId ? tx.get(ref.collection('clientes').doc(clienteId)) : Promise.resolve(null),
+      readKardexConfigInTx(tx, ref),
+      tx.get(cargaRef(actor.companyId, fecha, actor.uid)),
+      ...items.map((i) => tx.get(ref.collection('productos').doc(i.productoId))),
+    ]);
+    if (clienteId && !clienteSnap?.exists) throw new HttpError('El cliente no existe en esta empresa.', 404);
+    const cliente = clienteSnap?.data() ?? {};
+    const lineas = items.map((item, idx) => {
+      const snap = productoSnaps[idx];
+      if (!snap.exists) throw new HttpError(`El producto ${item.productoId} no existe en esta empresa.`, 400);
+      const p = snap.data() ?? {};
+      if (!isServiceProduct(p) && (Number(p.cantidad) || 0) + 1e-6 < item.cantidad) {
+        throw new HttpError(`No hay stock suficiente de ${clean(p.nombre) || item.productoId}.`, 400, 'STOCK_INSUFICIENTE');
+      }
+      const precio = roundMoney(item.precioUnitario ?? p.precio_unitario);
+      const tarifaIva = item.tarifaIva ?? (Number(p.tarifa_iva) || 0);
+      const base = roundMoney(item.cantidad * precio / (1 + tarifaIva / 100));
+      return {
+        snap, productoId: item.productoId, codigo: clean(p.codigo_principal),
+        descripcion: clean(p.nombre) || item.productoId, cantidad: item.cantidad,
+        precioUnitario: precio, descuento: 0, tarifaIva,
+        base, iva: roundMoney(item.cantidad * precio - base), total: roundMoney(item.cantidad * precio),
+        esServicio: isServiceProduct(p),
+      };
+    });
+    const total = roundMoney(lineas.reduce((s, l) => s + l.total, 0));
+    if (!(total > 0)) throw new HttpError('El total de la venta debe ser mayor que cero.', 400);
+    const montos = ventaMontos(total, tipo, body.pagado);
+    if ('error' in montos) throw new HttpError(montos.error, 400);
+    if (montos.saldo > 0 && !clienteId) throw new HttpError('Una venta fiada o parcial necesita cliente identificado.', 400);
+
+    const counter = await reserveCounter(tx, ref, INVOICE_DRAFT_COUNTER);
+    const numero = formatInvoiceDraftNumber(counter.value, fecha.replace(/-/g, ''));
+    counter.commit();
+    const costo: Record<string, { cantidad: number; total: number }> = {};
+    for (const linea of lineas) {
+      if (linea.esServicio) continue;
+      if (kardex.activo) {
+        const plan = applyMovesInTx(tx, linea.snap, [{
+          tipo: 'venta', cantidad: linea.cantidad, fecha, documento: `Ruta ${numero}`,
+          detalle: clean(cliente.nombre) || 'Cliente de paso', origen: { module: 'ruta', id: facturaRef.id },
+        }], actor.uid);
+        costo[linea.productoId] = { cantidad: plan.steps[0].cantidad, total: plan.steps[0].total };
+      } else {
+        tx.update(linea.snap.ref, {
+          cantidad: (Number(linea.snap.data()?.cantidad) || 0) - linea.cantidad,
+          updated_at: new Date().toISOString(),
+        });
+      }
+    }
+    tx.set(facturaRef, {
+      numero, canal: 'ruta', rutaOperacionUuid: uuid,
+      clienteId: clienteId || '', clienteNombre: clean(cliente.nombre) || 'Cliente de paso',
+      clienteIdentificacion: clean(cliente.ruc), clienteEmail: clean(cliente.email),
+      clienteDireccion: clean(cliente.direccion), fechaEmision: fecha,
+      formaPago: tipo === 'contado' ? 'Contado' : 'Crédito',
+      pago: { condicion: montos.saldo > 0 ? 'credito' : 'contado', medio: metodo === 'deuna' ? 'transferencia' : metodo, plazoDias: montos.saldo > 0 ? 30 : null },
+      fechaVencimiento: fecha, observaciones: clean(body.observaciones, 300),
+      subtotal: roundMoney(lineas.reduce((s, l) => s + l.base, 0)),
+      descuentoTotal: 0, ivaTotal: roundMoney(lineas.reduce((s, l) => s + l.iva, 0)), total,
+      cobrosTotal: 0, saldoPendiente: 0,
+      // Deuda de ruta sobre la misma factura hasta que exista cuenta por cobrar.
+      saldoRuta: montos.saldo, cobrosRuta: montos.pagado, rutaTipoVenta: tipo, rutaMetodoPago: metodo,
+      estado: 'Borrador', estadoPago: montos.saldo > 0 ? 'Pendiente' : 'Pagada', estadoSRI: 'No enviado',
+      accountingStatus: 'pendiente_autorizacion', journalEntryId: null,
+      stockReservado: true, rutaStockEntregado: true,
+      ...(Object.keys(costo).length ? { kardexCosto: costo } : {}),
+      items: lineas.map((l) => ({ productoId: l.productoId, codigo: l.codigo, descripcion: l.descripcion, cantidad: l.cantidad, precioUnitario: l.precioUnitario, descuento: l.descuento, tarifaIva: l.tarifaIva, base: l.base, iva: l.iva, total: l.total })),
+      companyId: actor.companyId, createdBy: actor.uid,
+      createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+    });
+    ajustarCarga(tx, cargaSnap, actor, fecha,
+      lineas.map((l) => ({ productoId: l.productoId, nombre: l.descripcion, campo: 'vendido' as const, delta: l.cantidad })));
+    const r = { facturaId: facturaRef.id, numero, total, pagado: montos.pagado, saldo: montos.saldo, monto: total };
+    guardarOperacion(tx, actor, uuid, 'venta', fecha,
+      { clienteId, clienteNombre: clean(cliente.nombre), tipo, metodo, items: lineas.map((l) => ({ productoId: l.productoId, nombre: l.descripcion, cantidad: l.cantidad, total: l.total })) }, r);
+    return { duplicada: false, ...r };
+  });
+  if (!resultado.duplicada) {
+    await createAuditRecordAdmin({ companyId: actor.companyId, uid: actor.uid, action: 'CREAR', module: 'Ruta Mayorista', description: `Venta de ruta ${resultado.numero ?? ''} por ${Number(resultado.total ?? 0).toFixed(2)}.` }).catch(() => undefined);
+  }
+  return resultado;
+}
+
+export async function rutaAbono(actor: RutaActor, body: Record<string, any>) {
+  const uuid = requireUuid(body); const fecha = requireFecha(body);
+  const facturaId = clean(body.factura_id || body.facturaId, 80);
+  const monto = roundMoney(body.monto ?? body.amount);
+  const metodo = metodoRuta(body.metodo || body.metodo_pago || body.metodoPago);
+  if (!facturaId || !(monto > 0) || !metodo) throw new HttpError('factura_id, monto mayor que cero y método válido son obligatorios.', 400);
+  const banco = clean(body.banco, 60); const numeroTx = clean(body.numero_transaccion || body.numeroTransaccion || body.referencia, 80);
+  if (metodo !== 'efectivo' && !numeroTx) throw new HttpError('El n.º de transacción es obligatorio para pagos no en efectivo.', 400);
+  const clave = numeroTx ? claveTransaccion(banco || metodo, numeroTx) : null;
+  const ref = companyRef(actor.companyId);
+  const facturaRef = ref.collection('facturas').doc(facturaId);
+  const previa = (await facturaRef.get()).data();
+  if (!previa) throw new HttpError('La factura no existe en esta empresa.', 404);
+
+  // Factura ya con cuenta por cobrar: cobro contable existente, con la misma
+  // idempotencia y bloqueo de transacción repetida alrededor.
+  if (invoiceHasReceivable(previa)) {
+    const reserva = await adminDb.runTransaction(async (tx) => {
+      const dup = await duplicadaEnTx(tx, opRef(actor.companyId, uuid));
+      if (dup) return dup;
+      if (clave) {
+        const txSnap = await tx.get(ref.collection('ruta_transacciones').doc(clave));
+        if (txSnap.exists) throw new HttpError('Ese n.º de transacción ya fue registrado; no se duplicó el cobro.', 409, 'TRANSACCION_REPETIDA');
+        tx.set(ref.collection('ruta_transacciones').doc(clave), { companyId: actor.companyId, operacionUuid: uuid, facturaId, banco, numeroTransaccion: numeroTx, createdAt: FieldValue.serverTimestamp() });
+      }
+      const r = { facturaId, monto, estado: 'procesando' };
+      guardarOperacion(tx, actor, uuid, 'abono', fecha, { facturaId, metodo, banco, numeroTransaccion: numeroTx, monto }, r);
+      return { duplicada: false, ...r };
+    });
+    if (reserva.duplicada) return reserva;
+    try {
+      const cobro = await registerInvoiceCollection({
+        companyId: actor.companyId, facturaId, amount: monto, date: fecha,
+        method: metodo === 'deuna' ? 'transferencia' : metodo,
+        reference: numeroTx || 'Abono de ruta', uid: actor.uid, userEmail: actor.email, origen: 'manual',
+      });
+      const r = { facturaId, monto, saldo: cobro.saldoPendiente, paymentId: cobro.paymentId };
+      await opRef(actor.companyId, uuid).update({ resultado: r, estado: 'registrada', updatedAt: FieldValue.serverTimestamp() });
+      return { duplicada: false, ...r };
+    } catch (error) {
+      await opRef(actor.companyId, uuid).update({ estado: 'error', error: safeErrorMessage(error, 'No se pudo registrar el abono.'), updatedAt: FieldValue.serverTimestamp() }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  // Factura de ruta aún sin comprobante autorizado: abona sobre saldoRuta.
+  return adminDb.runTransaction(async (tx) => {
+    const dup = await duplicadaEnTx(tx, opRef(actor.companyId, uuid));
+    if (dup) return dup;
+    const snap = await tx.get(facturaRef);
+    const factura = snap.data() ?? {};
+    const saldo = roundMoney(factura.saldoRuta);
+    if (!(saldo > 0)) throw new HttpError('Esa factura no tiene saldo de ruta pendiente.', 400);
+    if (cents(monto) > cents(saldo)) throw new HttpError('El abono no puede superar el saldo pendiente.', 400);
+    if (clave) {
+      const txSnap = await tx.get(ref.collection('ruta_transacciones').doc(clave));
+      if (txSnap.exists) throw new HttpError('Ese n.º de transacción ya fue registrado; no se duplicó el cobro.', 409, 'TRANSACCION_REPETIDA');
+      tx.set(ref.collection('ruta_transacciones').doc(clave), { companyId: actor.companyId, operacionUuid: uuid, facturaId, banco, numeroTransaccion: numeroTx, createdAt: FieldValue.serverTimestamp() });
+    }
+    const nuevoSaldo = money(cents(saldo) - cents(monto));
+    tx.update(facturaRef, {
+      saldoRuta: nuevoSaldo, cobrosRuta: money(cents(factura.cobrosRuta) + cents(monto)),
+      estadoPago: nuevoSaldo <= 0 ? 'Pagada' : 'Pendiente', updatedAt: FieldValue.serverTimestamp(),
+    });
+    const r = { facturaId, monto, saldo: nuevoSaldo };
+    guardarOperacion(tx, actor, uuid, 'abono', fecha,
+      { facturaId, clienteId: clean(factura.clienteId), clienteNombre: clean(factura.clienteNombre), metodo, banco, numeroTransaccion: numeroTx, monto }, r);
+    return { duplicada: false, ...r };
+  });
+}
+
+async function operacionSimple(actor: RutaActor, body: Record<string, any>, tipo: RutaTipo,
+  aplicar: (tx: Transaction, fecha: string) => Promise<Record<string, unknown>>) {
+  const uuid = requireUuid(body); const fecha = requireFecha(body);
+  return adminDb.runTransaction(async (tx) => {
+    const dup = await duplicadaEnTx(tx, opRef(actor.companyId, uuid));
+    if (dup) return dup;
+    const r = await aplicar(tx, fecha);
+    guardarOperacion(tx, actor, uuid, tipo, fecha, (r.detalle as Record<string, unknown>) ?? {}, r);
+    return { duplicada: false, ...r };
+  });
+}
+
+export async function rutaGasto(actor: RutaActor, body: Record<string, any>) {
+  const monto = roundMoney(body.monto); const concepto = clean(body.concepto, 160);
+  if (!(monto > 0) || !concepto) throw new HttpError('Concepto y monto mayor que cero son obligatorios.', 400);
+  return operacionSimple(actor, body, 'gasto', async () => ({ monto, detalle: { concepto, monto, metodo: metodoRuta(body.metodo) || 'efectivo' } }));
+}
+
+export async function rutaConsumoMerma(actor: RutaActor, body: Record<string, any>) {
+  const tipo = clean(body.tipo, 20).toLowerCase() === 'consumo' ? 'consumo' : 'merma';
+  const items = parseItems(body.items);
+  if ('error' in items) throw new HttpError(items.error, 400);
+  const ref = companyRef(actor.companyId);
+  return operacionSimple(actor, body, tipo, async (tx, fecha) => {
+    const [kardex, cargaSnap, ...snaps] = await Promise.all([
+      readKardexConfigInTx(tx, ref), tx.get(cargaRef(actor.companyId, fecha, actor.uid)),
+      ...items.map((i) => tx.get(ref.collection('productos').doc(i.productoId))),
+    ]);
+    const detalleItems = items.map((item, idx) => {
+      const snap = snaps[idx];
+      if (!snap.exists) throw new HttpError(`El producto ${item.productoId} no existe en esta empresa.`, 400);
+      const p = snap.data() ?? {};
+      if (!isServiceProduct(p) && (Number(p.cantidad) || 0) + 1e-6 < item.cantidad) {
+        throw new HttpError(`No hay stock suficiente de ${clean(p.nombre) || item.productoId}.`, 400, 'STOCK_INSUFICIENTE');
+      }
+      if (!isServiceProduct(p)) {
+        if (kardex.activo) {
+          applyMovesInTx(tx, snap, [{
+            tipo: 'ajuste_salida', cantidad: item.cantidad, fecha, documento: `Ruta ${tipo}`,
+            detalle: clean(body.motivo, 160) || tipo, origen: { module: 'ruta', id: clean(body.operacion_uuid, 60) },
+          }], actor.uid);
+        } else {
+          tx.update(snap.ref, { cantidad: (Number(p.cantidad) || 0) - item.cantidad, updated_at: new Date().toISOString() });
+        }
+      }
+      return { productoId: item.productoId, nombre: clean(p.nombre), cantidad: item.cantidad };
+    });
+    ajustarCarga(tx, cargaSnap, actor, fecha,
+      detalleItems.map((i) => ({ productoId: i.productoId, nombre: i.nombre, campo: tipo, delta: i.cantidad })));
+    return { monto: 0, detalle: { tipo, motivo: clean(body.motivo, 160), items: detalleItems } };
+  });
+}
+
+export async function rutaCarga(actor: RutaActor, body: Record<string, any>) {
+  const items = parseItems(body.items);
+  if ('error' in items) throw new HttpError(items.error, 400);
+  const ref = companyRef(actor.companyId);
+  return operacionSimple(actor, body, 'carga', async (tx, fecha) => {
+    const [cargaSnap, ...snaps] = await Promise.all([
+      tx.get(cargaRef(actor.companyId, fecha, actor.uid)),
+      ...items.map((i) => tx.get(ref.collection('productos').doc(i.productoId))),
+    ]);
+    const detalleItems = items.map((item, idx) => {
+      if (!snaps[idx].exists) throw new HttpError(`El producto ${item.productoId} no existe en esta empresa.`, 400);
+      return { productoId: item.productoId, nombre: clean(snaps[idx].data()?.nombre), cantidad: item.cantidad };
+    });
+    ajustarCarga(tx, cargaSnap, actor, fecha,
+      detalleItems.map((i) => ({ productoId: i.productoId, nombre: i.nombre, campo: 'cargado' as const, delta: i.cantidad })));
+    return { monto: 0, detalle: { items: detalleItems } };
+  });
+}
+
+export async function rutaTraspaso(actor: RutaActor, body: Record<string, any>) {
+  const destinoUid = clean(body.destino_uid || body.destinoUid, 80);
+  if (!destinoUid || destinoUid === actor.uid) throw new HttpError('Indica la persona destino del traspaso.', 400);
+  const items = parseItems(body.items);
+  if ('error' in items) throw new HttpError(items.error, 400);
+  const ref = companyRef(actor.companyId);
+  // El destino también debe ser miembro de la empresa.
+  await requireCompanyRole(actor.companyId, destinoUid, [...ROLES], 'La persona destino no pertenece a esta empresa.');
+  return operacionSimple(actor, body, 'traspaso', async (tx, fecha) => {
+    const [origenSnap, destinoSnap, ...snaps] = await Promise.all([
+      tx.get(cargaRef(actor.companyId, fecha, actor.uid)),
+      tx.get(cargaRef(actor.companyId, fecha, destinoUid)),
+      ...items.map((i) => tx.get(ref.collection('productos').doc(i.productoId))),
+    ]);
+    const detalleItems = items.map((item, idx) => {
+      if (!snaps[idx].exists) throw new HttpError(`El producto ${item.productoId} no existe en esta empresa.`, 400);
+      return { productoId: item.productoId, nombre: clean(snaps[idx].data()?.nombre), cantidad: item.cantidad };
+    });
+    ajustarCarga(tx, origenSnap, actor, fecha,
+      detalleItems.map((i) => ({ productoId: i.productoId, nombre: i.nombre, campo: 'traspasoNeto' as const, delta: -i.cantidad })));
+    ajustarCarga(tx, destinoSnap, actor, fecha,
+      detalleItems.map((i) => ({ productoId: i.productoId, nombre: i.nombre, campo: 'traspasoNeto' as const, delta: i.cantidad })), '');
+    return { monto: 0, detalle: { destinoUid, items: detalleItems } };
+  });
+}
+
+export async function rutaCierre(actor: RutaActor, body: Record<string, any>) {
+  const fecha = requireFecha(body);
+  const [carga, opsSnap] = await Promise.all([
+    rutaCargaDia(actor, fecha),
+    companyRef(actor.companyId).collection('ruta_operaciones').where('fecha', '==', fecha).where('uid', '==', actor.uid).get(),
+  ]);
+  const ops = opsSnap.docs.map((d) => d.data());
+  const suma = (tipo: string, campo: string) => roundMoney(ops.filter((o) => o.tipo === tipo)
+    .reduce((s, o) => s + (Number(o.resultado?.[campo] ?? o.detalle?.[campo] ?? o.monto) || 0), 0));
+  const ventas = suma('venta', 'total'); const cobradoVentas = suma('venta', 'pagado');
+  const abonos = suma('abono', 'monto'); const gastos = suma('gasto', 'monto');
+  const efectivoEsperado = roundMoney(cobradoVentas + abonos - gastos);
+  const efectivoContado = body.efectivo_contado === undefined ? null : roundMoney(body.efectivo_contado);
+  const cierre = {
+    fecha, uid: actor.uid, email: actor.email, ventas, cobradoVentas, abonos, gastos,
+    efectivoEsperado, efectivoContado,
+    diferencia: efectivoContado === null ? null : roundMoney(efectivoContado - efectivoEsperado),
+    botellas: carga.items.map((i) => ({ productoId: i.productoId, nombre: i.nombre, cargado: i.cargado, vendido: i.vendido, consumo: i.consumo, merma: i.merma, restante: i.restante })),
+    operaciones: ops.length,
+  };
+  return operacionSimple(actor, body, 'cierre', async (tx) => {
+    tx.set(companyRef(actor.companyId).collection('ruta_cierres').doc(`${fecha}_${actor.uid}`), {
+      companyId: actor.companyId, ...cierre, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    return { monto: efectivoEsperado, cierre, detalle: { ...cierre } };
+  });
+}

@@ -1,0 +1,60 @@
+# API Ruta Mayorista · Fase 1
+
+Base: `/api/ruta/*`. Autenticación `Authorization: Bearer <ID token Firebase>`.
+El `companyId` se valida en servidor contra la membresía y el rol del usuario
+(owner/admin/accountant/contador) y exige plan Básico o superior.
+
+## Lectura
+
+- `GET /api/ruta/bootstrap?companyId=…` — clientes con ubicación y saldo,
+  catálogo de ubicaciones, productos con precio/stock, deudores y carga del día.
+  Payload `version: 1` para caché offline de la app (Fase 2).
+- `GET /api/ruta/deudores?companyId=…` — saldo > 0 agrupado por cliente, en
+  orden de recorrido (asociación → pasillo → bloque → local).
+- `GET /api/ruta/carga-dia?companyId=…&fecha=AAAA-MM-DD` — carga de la persona
+  autenticada (o `uid` de un miembro, para supervisión).
+
+## Escritura idempotente
+
+Toda escritura exige `operacion_uuid` (UUID generado en el teléfono) y
+`companyId`. La operación se guarda en
+`companies/{companyId}/ruta_operaciones/{uuid}` en la misma transacción que su
+efecto: reenviar el mismo UUID devuelve el resultado original con
+`duplicada: true` y suma un intento visible en el panel del admin.
+
+- `POST /api/ruta/carga-dia` — `{ operacion_uuid, fecha, items[] }` suma carga.
+- `POST /api/ruta/ventas` — `{ operacion_uuid, fecha, cliente_id?, tipo:
+  contado|fiado|parcial, pagado?, metodo_pago, items[{productoId, cantidad,
+  precioUnitario?, tarifaIva?}] }`. Crea la factura borrador `canal: 'ruta'`,
+  descuenta el stock entregado (marcado reservado para no descontar dos veces
+  al emitir) y deja la deuda en `saldoRuta` de esa misma factura. Fiado/parcial
+  exige cliente identificado.
+- `POST /api/ruta/abonos` — `{ operacion_uuid, fecha, factura_id, monto,
+  metodo, banco?, numero_transaccion? }`. El n.º de transacción es obligatorio
+  salvo efectivo y no puede repetirse por banco. Si la factura ya tiene cuenta
+  por cobrar, registra el cobro contable existente; si aún es borrador de ruta,
+  abona sobre `saldoRuta` (al autorizarse el comprobante, el saldo ya descuenta
+  `cobrosRuta`).
+- `POST /api/ruta/clientes` — alta rápida con `ubicacion`
+  `{asociacionId, pasilloId, bloque, local, referencia}` validada contra el
+  catálogo de la empresa.
+- `POST /api/ruta/gastos` — `{ concepto, monto, metodo? }`.
+- `POST /api/ruta/consumo-merma` — `{ tipo: consumo|merma, motivo?, items[] }`;
+  descuenta inventario/kardex y la carga del día.
+- `POST /api/ruta/traspasos` — `{ destino_uid, items[] }`; el destino debe ser
+  miembro de la empresa. Ajusta la carga de ambas personas atómicamente.
+- `POST /api/ruta/cierre` — `{ fecha, efectivo_contado? }`; calcula ventas,
+  cobros, gastos, efectivo esperado/diferencia y botellas restantes desde las
+  operaciones y la carga del día, y guarda `ruta_cierres/{fecha}_{uid}`.
+
+## Panel del admin
+
+`admin.iatalenthub.com/ruta-api`, permiso `ruta:view` (solo superadmin):
+KPIs del día, operaciones con filtros y detalle, duplicados bloqueados,
+errores, carga del día, cierre y lista de endpoints. Sin datos de ejemplo.
+
+## Pendiente Fase 4 / decisiones
+
+Emisión del comprobante (factura electrónica o nota de venta), régimen/RUC de
+la carpa, política si el SRI rechaza una venta ya entregada (el stock de ruta
+no se devuelve automáticamente), precios DXN finales y rol limitado de Johanna.

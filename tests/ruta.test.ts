@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  agruparDeudores, claveTransaccion, decisionIdempotente, parseItems, uuidValido, ventaMontos,
+} from '../src/lib/ruta';
+import { invoiceBalanceCents } from '../src/lib/invoice-status';
+
+test('uuid de operación obligatorio y válido', () => {
+  assert.equal(uuidValido('9f2c1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b'), true);
+  assert.equal(uuidValido(''), false);
+  assert.equal(uuidValido('venta-123'), false);
+});
+
+test('idempotencia: el reintento devuelve el resultado original', () => {
+  assert.deepEqual(decisionIdempotente(null), { duplicada: false, resultado: null });
+  assert.deepEqual(
+    decisionIdempotente({ resultado: { facturaId: 'f1', total: 2 } }),
+    { duplicada: true, resultado: { facturaId: 'f1', total: 2 } },
+  );
+});
+
+test('venta contado, fiada y parcial calculan pagado y saldo', () => {
+  assert.deepEqual(ventaMontos(2, 'contado', 0), { pagado: 2, saldo: 0 });
+  assert.deepEqual(ventaMontos(2, 'fiado', 2), { pagado: 0, saldo: 2 });
+  assert.deepEqual(ventaMontos(2, 'parcial', 1), { pagado: 1, saldo: 1 });
+  assert.ok('error' in ventaMontos(2, 'parcial', 2));
+  assert.ok('error' in ventaMontos(2, 'parcial', 0));
+  assert.ok('error' in ventaMontos(2, 'otro', 1));
+});
+
+test('items se agrupan por producto y validan cantidad', () => {
+  const r = parseItems([
+    { productoId: 'agua', cantidad: 1 }, { productoId: 'agua', cantidad: 2 },
+    { productoId: 'dxn', cantidad: 1, precioUnitario: 0.75 },
+  ]);
+  assert.ok(Array.isArray(r));
+  assert.deepEqual(r.map((i) => [i.productoId, i.cantidad]), [['agua', 3], ['dxn', 1]]);
+  assert.ok('error' in parseItems([]));
+  assert.ok('error' in parseItems([{ productoId: 'agua', cantidad: 0 }]));
+});
+
+test('clave de transacción normaliza banco y número para bloquear repetidos', () => {
+  assert.equal(claveTransaccion('Banco Guayaquil', '884-120'), claveTransaccion('banco guayaquil', '884120'));
+  assert.notEqual(claveTransaccion('Deuna', '884120'), claveTransaccion('Banco Guayaquil', '884120'));
+  assert.equal(claveTransaccion('', ''), null);
+});
+
+test('deudores se agrupan por cliente sin contar saldos en cero', () => {
+  const r = agruparDeudores([
+    { facturaId: 'f1', clienteId: 'c1', clienteNombre: 'Ana', saldo: 1.5, origen: 'ruta' },
+    { facturaId: 'f2', clienteId: 'c1', clienteNombre: 'Ana', saldo: 2, origen: 'factura' },
+    { facturaId: 'f3', clienteId: 'c2', clienteNombre: 'Luis', saldo: 0, origen: 'ruta' },
+  ]);
+  assert.equal(r.length, 1);
+  assert.equal(r[0].saldo, 3.5);
+  assert.equal(r[0].facturas.length, 2);
+});
+
+test('el saldo de la factura descuenta cobros de ruta previos a la autorización', () => {
+  assert.equal(invoiceBalanceCents({ total: 10, cobrosTotal: 2, cobrosRuta: 3 }), 500);
+});

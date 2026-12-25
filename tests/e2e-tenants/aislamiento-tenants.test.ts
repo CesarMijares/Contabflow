@@ -309,6 +309,8 @@ test('toda ruta que recibe companyId verifica la membresía del usuario', () => 
     /authorizeTaxForms\(/,
     // Comprobantes recibidos: src/lib/received-docs-admin.ts llama a requireCompanyRole.
     /authorizeReceived\(/,
+    // Ruta Mayorista: src/lib/ruta-admin.ts llama a requireCompanyRole y requireCompanyPlan.
+    /authorizeRuta\(/,
     /\.collection\(['"]users['"]\)\s*\.doc\((decoded\.uid|uid|userId|decodedToken\.uid)\)\s*\.get\(\)/,
   ];
   const sinGuarda: string[] = [];
