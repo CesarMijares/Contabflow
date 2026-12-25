@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
+import { accessDeniedResponse, HttpError, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
+import { ubicacionDeCliente } from '@/lib/ubicaciones-admin';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -25,15 +26,17 @@ export async function POST(request: NextRequest) {
     const telefono = clean(body.telefono);
     const direccion = clean(body.direccion);
 
-    if (!companyId || !nombre || !ruc || !email) {
+    if (!companyId || !nombre || !ruc) {
       return NextResponse.json(
-        { error: 'Empresa, nombre, identificacion y email son obligatorios.' },
+        { error: 'Empresa, nombre e identificación son obligatorios.' },
         { status: 400 }
       );
     }
 
     await requireCompanyRole(companyId, decoded.uid, ['owner', 'admin', 'accountant', 'contador'], 'Tu rol no permite crear clientes.');
     await requireCompanyPlan(companyId, 'basic', 'Clientes', 'crear clientes');
+
+    const ubicacion = await ubicacionDeCliente(companyId, body.ubicacion);
 
     const clientRef = await adminDb.collection('companies').doc(companyId).collection('clientes').add({
       nombre,
@@ -42,6 +45,7 @@ export async function POST(request: NextRequest) {
       email,
       telefono,
       direccion,
+      ubicacion,
       estado: 'Activo',
       createdAt: FieldValue.serverTimestamp(),
       createdBy: decoded.uid,
@@ -61,6 +65,7 @@ export async function POST(request: NextRequest) {
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
     if (accessDenied) return accessDenied;
+    if (error instanceof HttpError && error.status < 500) return NextResponse.json({ error: error.message }, { status: error.status });
     return NextResponse.json(
       { error: safeErrorMessage(error, 'No se pudo crear el cliente.') },
       { status: 500 }

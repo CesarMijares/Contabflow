@@ -25,7 +25,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: '/notas-credito', label: 'Notas de crédito', busca: 'devolución descuento' },
       { href: '/notas-debito', label: 'Notas de débito', busca: 'intereses recargo' },
       { href: '/guias-remision', label: 'Guías de remisión', busca: 'transporte traslado' },
-      { href: '/clientes', label: 'Clientes' },
+      { href: '/clientes', label: 'Clientes', busca: 'ubicación asociación pasillo bloque local recorrido' },
       { href: '/cuentas-por-cobrar', label: 'Cuentas por cobrar', busca: 'cobro cartera' },
     ],
   },
