@@ -53,6 +53,16 @@ efecto: reenviar el mismo UUID devuelve el resultado original con
 KPIs del día, operaciones con filtros y detalle, duplicados bloqueados,
 errores, carga del día, cierre y lista de endpoints. Sin datos de ejemplo.
 
+El panel trae además el **probador de aceptación**: ejecuta en el servidor
+del admin, autenticándose como el propio superadmin que lo pulsa (custom
+token Firebase de su uid canjeado por ID token; nunca se muestra ni se
+registra), el guion completo contra esta API —bootstrap, cliente con
+ubicación, carga, venta parcial, duplicado bloqueado, abono, transacción
+repetida, aislamiento, concurrencia y cierre— solo sobre empresas cuyo
+nombre dice PRUEBA y confirmando el nombre exacto. Cada corrida queda en
+`internal_audit_logs` (acción `ruta_probador`). El efectivo esperado del
+cierre solo cuenta operaciones en efectivo.
+
 ## Pendiente Fase 4 / decisiones
 
 Emisión del comprobante (factura electrónica o nota de venta), régimen/RUC de
