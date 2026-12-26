@@ -4,6 +4,7 @@ import { ReactNode } from 'react';
 const legalLinks = [
   { href: '/privacidad', label: 'Privacidad' },
   { href: '/terminos', label: 'Terminos' },
+  { href: '/acuerdo-encargo', label: 'Encargo de datos' },
   { href: '/contacto', label: 'Contacto' },
   { href: '/politicas-envio-entrega', label: 'Envio y entrega' },
   { href: '/politicas-reembolso', label: 'Reembolsos' },
