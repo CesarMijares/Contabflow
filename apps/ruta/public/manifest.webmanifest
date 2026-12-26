@@ -1,0 +1,20 @@
+{
+  "name": "Ruta Mayorista",
+  "short_name": "Ruta",
+  "description": "Venta en ruta del Mercado Mayorista Textil de Ambato, conectada a ContabFlow.",
+  "lang": "es",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#101a33",
+  "theme_color": "#101a33",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
