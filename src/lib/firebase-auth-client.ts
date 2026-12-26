@@ -7,15 +7,10 @@ import {
   confirmPasswordReset,
   EmailAuthProvider,
   reauthenticateWithCredential,
-  sendPasswordResetEmail,
   updatePassword,
   verifyPasswordResetCode,
 } from 'firebase/auth';
 import { auth } from '@/firebase/init';
-
-export function sendResetPasswordEmail(email: string) {
-  return sendPasswordResetEmail(auth, email);
-}
 
 export function verifyFirebaseActionCode(code: string) {
   return checkActionCode(auth, code);

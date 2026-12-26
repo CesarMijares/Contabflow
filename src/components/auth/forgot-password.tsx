@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { sendResetPasswordEmail } from '@/lib/firebase-auth-client';
+import { requestPasswordResetEmail } from '@/lib/auth-email-client';
 import { Aviso, BOTON, BOTON_BORDE, CAMPO, ENLACE, ETIQUETA_CAMPO, Encabezado, Girando } from '@/components/auth/auth-ui';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -28,21 +28,13 @@ export function ForgotPasswordForm() {
         throw new Error('Ese correo está incompleto.');
       }
 
-      await sendResetPasswordEmail(email.trim());
+      await requestPasswordResetEmail(email.trim());
       setSuccess(true);
     } catch (error: any) {
-      if (error.code === 'auth/invalid-email') {
-        setError('El correo electrónico no es válido.');
-      } else if (error.code === 'auth/user-not-found') {
-        // H-13: la misma respuesta exista o no la cuenta (no revelar qué correos son clientes).
-        setSuccess(true);
-      } else if (error.code === 'auth/too-many-requests') {
-        setError('Demasiados intentos. Intenta más tarde.');
-      } else if (error.code === 'auth/network-request-failed') {
-        setError('Error de conexión. Verifica tu internet.');
-      } else {
-        setError(error.message || 'Error al enviar el correo de recuperación.');
-      }
+      // H-13: el servidor responde siempre lo mismo exista o no la cuenta
+      // (no revelar qué correos son clientes). Solo se muestra el límite de
+      // frecuencia o un error de conexión, que no filtran existencia.
+      setError(error.message || 'Error al enviar el correo de recuperación.');
     } finally {
       setLoading(false);
     }

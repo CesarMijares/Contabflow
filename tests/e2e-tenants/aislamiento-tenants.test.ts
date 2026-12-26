@@ -22,8 +22,13 @@ import { seedTenant, PERFIL_A, PERFIL_B, type Tenant } from './seed';
 const API_DIR = path.resolve(__dirname, '../../src/app/api');
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 
-/** Rutas que por diseño no dependen de un tenant (no reciben companyId). */
-const SIN_TENANT = new Set(['health', 'stripe/webhook']);
+/**
+ * Rutas que por diseño no dependen de un tenant (no reciben companyId).
+ * auth/correo-clave es pública a propósito («¿La olvidaste?»): responde siempre
+ * el mismo mensaje genérico exista o no la cuenta, sin datos de ningún tenant,
+ * con límite de frecuencia por correo e IP.
+ */
+const SIN_TENANT = new Set(['health', 'stripe/webhook', 'auth/correo-clave']);
 
 function listarRutas(dir = API_DIR, base = ''): string[] {
   const out: string[] = [];
