@@ -16,11 +16,15 @@ const clean = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').
 const clave = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const idValido = (v: unknown) => /^[\w-]{1,40}$/.test(String(v ?? ''));
 
-/** Mercado Mayorista Textil de Ambato. Solo están confirmados los bloques de Pueblos Unidos: 3, y 2 en Quisapincha. */
+/**
+ * Mercado Mayorista Textil de Ambato. Solo están confirmados los bloques de Pueblos Unidos: 3, y 2 en Quisapincha.
+ * Corrección de César (2026-12-24, manda sobre plano/prototipo): 22 de Enero tiene tres pasajes,
+ * 9 de Octubre tiene seis pasajes y Las Rosas pertenece a Unidad Nacional.
+ */
 const MAYORISTA_TEXTIL: Array<[string, number, string[]]> = [
   ['Juan Montalvo', 0, ['Capulíes', 'Las Uvas', 'Los Duraznos', 'Las Moras', 'Las Claudias', 'Las Frutillas', 'Las Manzanas', 'Las Peras']],
   ['Unidad Nacional', 0, ['Las Gardenias', 'Los Claveles', 'Las Margaritas', 'Los Girasoles', 'Las Rosas']],
-  ['9 de Octubre', 0, ['Pasaje 1', 'Pasaje 2', 'Pasaje 3', 'Pasaje 4', 'Pasaje 5']],
+  ['9 de Octubre', 0, ['Pasaje 1', 'Pasaje 2', 'Pasaje 3', 'Pasaje 4', 'Pasaje 5', 'Pasaje 6']],
   ['La Merced', 0, ['Ventas varias', 'Comidas']],
   ['22 de Enero', 0, ['Pasaje 1', 'Pasaje 2', 'Pasaje 3']],
   ['Pueblos Unidos', 3, ['Ambato', 'Pelileo', 'Baños', 'Patate', 'Píllaro', 'Quero', 'Mocha', 'Quisapincha']],
