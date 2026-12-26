@@ -9,7 +9,7 @@ import { FOTOS_DEMO } from '@/lib/ruta-demo-fotos';
 import {
   CATALOGO_DEMO, CLIENTES_DEMO, DEMO_CATEGORIA_ID, DEMO_CATEGORIA_NOMBRE, IDS_MESAS_VIEJAS,
   DEMO_NOMBRE, MENU_DEMO, UUIDS_SIEMBRA, confirmacionDemoValida, esEmpresaDemo,
-  sembrarVentasDemo, type PasoSiembra,
+  mesaViejaSinSaldo, sembrarVentasDemo, type PasoSiembra,
 } from '@/lib/ruta-demo';
 
 export const dynamic = 'force-dynamic';
@@ -160,9 +160,11 @@ async function asegurarDatosBase(companyId: string, actor: Actor, restaurarStock
   for (const mesaId of IDS_MESAS_VIEJAS) {
     const mesaRef = ref.collection('clientes').doc(mesaId);
     if (!(await mesaRef.get()).exists) continue;
-    const conSaldo = await ref.collection('facturas')
-      .where('clienteId', '==', mesaId).where('saldoRuta', '>', 0).limit(1).get();
-    if (conSaldo.empty) await mesaRef.delete();
+    // Un solo campo en la consulta y saldo en memoria: combinar
+    // clienteId == con saldoRuta > pediría un índice compuesto.
+    const facturas = await ref.collection('facturas')
+      .where('clienteId', '==', mesaId).get();
+    if (mesaViejaSinSaldo(facturas.docs.map((d) => d.data()))) await mesaRef.delete();
   }
 
   for (const c of CLIENTES_DEMO) {

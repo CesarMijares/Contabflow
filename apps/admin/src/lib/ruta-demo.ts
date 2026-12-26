@@ -106,6 +106,16 @@ export const CATALOGO_DEMO = [
 /** Mesas de la siembra anterior: el reinicio/siembra las limpia (solo DEMO). */
 export const IDS_MESAS_VIEJAS = ['demo-mesa-1', 'demo-mesa-2', 'demo-mesa-3', 'demo-mesa-4', 'demo-mesa-5', 'demo-mesa-6'];
 
+/**
+ * Una mesa vieja solo se borra si ninguna de sus facturas conserva saldo.
+ * La ruta consulta facturas por un solo campo (`clienteId`) y este filtro
+ * va en memoria: `clienteId ==` + `saldoRuta >` exigiría un índice
+ * compuesto de Firestore que no existe (FAILED_PRECONDITION en producción).
+ */
+export function mesaViejaSinSaldo(facturas: { saldoRuta?: unknown }[]): boolean {
+  return !facturas.some((f) => Number(f.saldoRuta ?? 0) > 0);
+}
+
 export type ClienteDemo = {
   id: string; nombre: string;
   ubicacion: { asociacionId: string; pasilloId: string; bloque: null; local: string; referencia: string };
