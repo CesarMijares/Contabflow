@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type { User } from 'firebase/auth';
 import {
   cargarBootstrap,
@@ -34,6 +34,42 @@ type Fase = 'cargando' | 'login' | 'mfa' | 'empresas' | 'app';
 
 const COLORES = ['#e2762a', '#1fa463', '#3b82f6', '#a855f7', '#ec4899', '#eab308', '#14b8a6', '#f43f5e'];
 
+
+/* Iconos de línea propios, grandes y legibles en la calle. */
+function Icono({ d, extra }: { d: string; extra?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={d} />
+      {extra && <path d={extra} />}
+    </svg>
+  );
+}
+const ICONOS: Record<Pestana, ReactElement> = {
+  ruta: <Icono d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z" extra="M9 4v14M15 6v14" />,
+  vender: <Icono d="M6 7h15l-1.5 9h-12z" extra="M6 7 5 3H2M9 20a1 1 0 1 0 0 .01M18 20a1 1 0 1 0 0 .01" />,
+  cobrar: <Icono d="M3 7a2 2 0 0 1 2-2h13a1 1 0 0 1 1 1v2" extra="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2H5a2 2 0 0 1-2-2ZM16.5 14h.01" />,
+  hoy: <Icono d="M12 21a9 9 0 1 1 9-9" extra="M12 7v5l3 2" />,
+};
+const IconoBuscar = (
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+    <circle cx="11" cy="11" r="7" /><path d="m20 20-3.8-3.8" />
+  </svg>
+);
+
+/* Hoja inferior: el formulario sube desde abajo, al alcance del pulgar. */
+function Hoja({ titulo, onCerrar, children }: { titulo: string; onCerrar: () => void; children: ReactNode }) {
+  return (
+    <div className="velo" role="dialog" aria-modal="true" aria-label={titulo} onClick={onCerrar}>
+      <div className="hoja" onClick={(e) => e.stopPropagation()}>
+        <div className="asa" />
+        <button className="cerrar" onClick={onCerrar} aria-label="Cerrar">×</button>
+        <h2>{titulo}</h2>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function hoyEcuador(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guayaquil' }).format(new Date());
 }
@@ -50,9 +86,18 @@ export default function PaginaRuta() {
   const [pestana, setPestana] = useState<Pestana>('ruta');
   const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'error' | 'info'; texto: string } | null>(null);
   const [clienteSel, setClienteSel] = useState<Cliente | null>(null);
+  const [clienteCobro, setClienteCobro] = useState<string>('');
   const sincronizando = useRef(false);
 
-  const avisar = (tipo: 'ok' | 'error' | 'info', texto: string) => setMensaje({ tipo, texto });
+  const avisar = useCallback((tipo: 'ok' | 'error' | 'info', texto: string) => {
+    setMensaje({ tipo, texto });
+  }, []);
+
+  useEffect(() => {
+    if (!mensaje) return;
+    const t = setTimeout(() => setMensaje(null), mensaje.tipo === 'error' ? 7000 : 4500);
+    return () => clearTimeout(t);
+  }, [mensaje]);
 
   const refrescarCola = useCallback(async () => {
     setCola(await almacenColaIdb.listar().catch(() => []));
@@ -245,25 +290,34 @@ export default function PaginaRuta() {
   return (
     <div className="app">
       <header className="topbar">
-        <h1>Ruta Mayorista</h1>
-        <div className="empresa">
-          {empresa?.nombre} · {user?.email}
-        </div>
-        <div className="estado-red">
-          <span className={`pill ${enLinea ? 'ok' : 'sin'}`}>{enLinea ? 'Con señal' : 'Sin señal'}</span>
-          {porEnviar > 0 && <span className="pill cola">{porEnviar} por enviar</span>}
-          {conError > 0 && <span className="pill error">{conError} con error</span>}
-          {datosDeCache && <span className="pill">Datos guardados</span>}
-          {porEnviar > 0 && enLinea && (
-            <button className="chip" onClick={() => void sincronizar()}>
-              Enviar ahora
-            </button>
-          )}
+        <div className="topbar-fila">
+          <div className="crece">
+            <h1>Ruta Mayorista</h1>
+            <div className="empresa">{empresa?.nombre}</div>
+          </div>
+          <div className="estado-red">
+            {datosDeCache && <span className="pill">Datos guardados</span>}
+            {conError > 0 && (
+              <button className="pill error" onClick={() => setPestana('hoy')}>
+                {conError} con error
+              </button>
+            )}
+            {porEnviar > 0 && (
+              <button
+                className="pill cola"
+                onClick={() => (enLinea ? void sincronizar() : setPestana('hoy'))}
+                aria-label={enLinea ? 'Enviar ahora lo pendiente' : 'Ver lo pendiente de enviar'}
+              >
+                {porEnviar} por enviar
+              </button>
+            )}
+            <span className={`pill ${enLinea ? 'ok' : 'sin'}`}>{enLinea ? '● Con señal' : '● Sin señal'}</span>
+          </div>
         </div>
       </header>
 
       {mensaje && (
-        <div className={`aviso-caja ${mensaje.tipo}`} role="status">
+        <div className={`aviso-caja aviso-flotante ${mensaje.tipo}`} role="status" onClick={() => setMensaje(null)}>
           {mensaje.texto}
         </div>
       )}
@@ -290,13 +344,13 @@ export default function PaginaRuta() {
             setClienteSel(c);
             setPestana('vender');
           }}
-          onCobrar={() => setPestana('cobrar')}
+          onCobrar={(c) => { setClienteCobro(c.id); setPestana('cobrar'); }}
           encolar={encolar}
         />
       ) : pestana === 'vender' ? (
         <TabVender datos={datos} clienteInicial={clienteSel} encolar={encolar} />
       ) : pestana === 'cobrar' ? (
-        <TabCobrar datos={datos} encolar={encolar} />
+        <TabCobrar datos={datos} encolar={encolar} clienteInicialId={clienteCobro} />
       ) : (
         <TabHoy
           datos={datos}
@@ -316,18 +370,20 @@ export default function PaginaRuta() {
         {(
           [
             ['ruta', 'Ruta'],
-            ['vender', 'Vender'],
             ['cobrar', 'Cobrar'],
+            ['vender', 'Vender'],
             ['hoy', 'Hoy'],
           ] as Array<[Pestana, string]>
         ).map(([id, etiqueta]) => (
           <button
             key={id}
-            className={pestana === id ? 'activo' : ''}
+            className={`${pestana === id ? 'activo' : ''} ${id === 'vender' ? 'central' : ''}`}
             onClick={() => setPestana(id)}
-            aria-current={pestana === id}
+            aria-current={pestana === id ? 'page' : undefined}
+            aria-label={etiqueta}
           >
-            {etiqueta}
+            {id === 'vender' ? <span className="circulo">{ICONOS[id]}</span> : ICONOS[id]}
+            <span>{etiqueta}</span>
             {id === 'hoy' && cola.length > 0 && <span className="badge">{cola.length}</span>}
           </button>
         ))}
@@ -364,6 +420,7 @@ function Login({
 
   return (
     <main className="login">
+      <div className="logo">{ICONOS.vender}</div>
       <h1>Ruta Mayorista</h1>
       <p className="muted">Mercado Mayorista Textil de Ambato · conectado a ContabFlow</p>
       {mensaje && <div className="aviso-caja error">{mensaje.texto}</div>}
@@ -375,7 +432,7 @@ function Login({
           autoComplete="username"
           value={correo}
           onChange={(e) => setCorreo(e.target.value)}
-          placeholder="tu@correo.com"
+          placeholder="tu@correo.com" inputMode="email" enterKeyHint="next"
         />
       </label>
       <label className="campo">
@@ -461,7 +518,7 @@ function TabRuta({
   clienteSel: Cliente | null;
   onCliente: (c: Cliente | null) => void;
   onVender: (c: Cliente) => void;
-  onCobrar: () => void;
+  onCobrar: (c: Cliente) => void;
   encolar: Encolar;
 }) {
   const asociaciones = datos.ubicaciones.asociaciones;
@@ -469,6 +526,7 @@ function TabRuta({
   const [asoId, setAsoId] = useState('');
   const [pasId, setPasId] = useState('');
   const [nuevo, setNuevo] = useState(false);
+  const [verPlano, setVerPlano] = useState(false);
 
   const clientes = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
@@ -487,29 +545,18 @@ function TabRuta({
   return (
     <>
       <section className="tarjeta">
-        <h2>Plano del mercado</h2>
-        <PlanoInteractivo />
-        <div className="leyenda">
-          {asociaciones.map((a, i) => (
-            <span key={a.id}>
-              <span className="punto" style={{ background: COLORES[i % COLORES.length] }} />
-              {a.nombre}
-            </span>
-          ))}
-        </div>
-        <p className="muted">
-          Carpa 1 está en el patio de carpas. Pellizca o arrastra el plano para acercar; tócalo dos veces
-          para verlo completo.
-        </p>
-      </section>
-
-      <section className="tarjeta">
-        <h2>Clientes en orden de recorrido</h2>
-        <label className="campo">
-          <span>Buscar por nombre, asociación, pasaje o local</span>
-          <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Ej.: 118 o Las Rosas" />
+        <label className="campo buscador" style={{ marginTop: 0 }}>
+          <span className="icono-buscar">{IconoBuscar}</span>
+          <input
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar cliente o local…"
+            aria-label="Buscar por nombre, asociación, pasaje o local"
+            inputMode="search"
+            enterKeyHint="search"
+          />
         </label>
-        <div className="chips">
+        <div className="chips" role="tablist" aria-label="Filtrar por asociación">
           <button
             className={`chip ${!asoId ? 'activo' : ''}`}
             onClick={() => {
@@ -525,7 +572,7 @@ function TabRuta({
               className={`chip ${asoId === a.id ? 'activo' : ''}`}
               style={asoId === a.id ? undefined : { borderColor: COLORES[i % COLORES.length] }}
               onClick={() => {
-                setAsoId(a.id);
+                setAsoId(asoId === a.id ? '' : a.id);
                 setPasId('');
               }}
             >
@@ -534,65 +581,111 @@ function TabRuta({
           ))}
         </div>
         {asoId && (
-          <div className="chips">
+          <div className="chips" aria-label="Filtrar por pasillo">
             <button className={`chip ${!pasId ? 'activo' : ''}`} onClick={() => setPasId('')}>
               Todos los pasillos
             </button>
-            {pasillosDe(asociaciones, asoId).map((p) => (
+            {pasillosDe(asociaciones, asoId).map((pas) => (
               <button
-                key={p.id}
-                className={`chip ${pasId === p.id ? 'activo' : ''}`}
-                onClick={() => setPasId(p.id)}
+                key={pas.id}
+                className={`chip ${pasId === pas.id ? 'activo' : ''}`}
+                onClick={() => setPasId(pasId === pas.id ? '' : pas.id)}
               >
-                {p.nombre}
+                {pas.nombre}
               </button>
             ))}
           </div>
         )}
 
+        <h2 style={{ marginTop: 8 }}>
+          Clientes en orden de recorrido{clientes.length > 0 ? ` (${clientes.length})` : ''}
+        </h2>
         {clientes.length === 0 ? (
-          <p className="muted">No hay clientes aquí todavía. Registra el primero con el botón de abajo.</p>
+          <p className="muted">
+            {busqueda || asoId
+              ? 'Ningún cliente coincide con ese filtro. Prueba con otro nombre o local.'
+              : 'No hay clientes aquí todavía. Registra el primero con el botón de abajo.'}
+          </p>
         ) : (
           clientes.map((c) => (
-            <div key={c.id} className="cliente-fila">
-              <button
-                className="crece"
-                style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: 0 }}
-                onClick={() => onCliente(clienteSel?.id === c.id ? null : c)}
-              >
-                <div className="nombre">{c.nombre}</div>
-                <div className="detalle">{c.ubicacionTexto || 'Sin ubicación'}</div>
-              </button>
-              {c.saldo > 0 && <span className="saldo">Debe {fmt(c.saldo)}</span>}
+            <div key={c.id} className="cliente-bloque">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <button
+                  className="crece"
+                  style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: 0, minHeight: 52 }}
+                  onClick={() => onCliente(clienteSel?.id === c.id ? null : c)}
+                  aria-label={`Ver ficha de ${c.nombre}`}
+                >
+                  <div className="nombre">{c.nombre}</div>
+                  <div className="detalle">{c.ubicacionTexto || 'Sin ubicación'}</div>
+                </button>
+                {c.saldo > 0 && <span className="saldo">Debe {fmt(c.saldo)}</span>}
+              </div>
+              <div className="acciones-cliente">
+                <button className="vender" onClick={() => onVender(c)}>
+                  Venderle
+                </button>
+                {c.saldo > 0 && (
+                  <button className="cobrar" onClick={() => onCobrar(c)}>
+                    Cobrarle
+                  </button>
+                )}
+              </div>
             </div>
           ))
         )}
 
-        {clienteSel && (
-          <div className="aviso-caja info">
-            <div className="nombre">{clienteSel.nombre}</div>
-            <div className="detalle">
-              {clienteSel.ubicacionTexto || 'Sin ubicación'}
-              {clienteSel.telefono ? ` · ${clienteSel.telefono}` : ''}
-              {clienteSel.saldo > 0 ? ` · Debe ${fmt(clienteSel.saldo)}` : ' · Sin deuda'}
-            </div>
-            <div className="fila" style={{ marginTop: 10 }}>
-              <button className="btn primario" onClick={() => onVender(clienteSel)}>
-                Venderle
-              </button>
-              {clienteSel.saldo > 0 && (
-                <button className="btn aviso" onClick={onCobrar}>
-                  Cobrarle
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        <button className="btn suave" onClick={() => setNuevo(!nuevo)}>
-          {nuevo ? 'Cerrar registro' : '+ Registrar cliente nuevo'}
+        <button className="btn suave" style={{ marginTop: 14 }} onClick={() => setNuevo(true)}>
+          + Registrar cliente nuevo
         </button>
-        {nuevo && (
+      </section>
+
+      <button className="btn-plano" onClick={() => setVerPlano(!verPlano)} aria-expanded={verPlano}>
+        {ICONOS.ruta} {verPlano ? 'Ocultar plano del mercado' : 'Ver plano del mercado'}
+      </button>
+      {verPlano && (
+        <section className="tarjeta">
+          <h2>Plano del mercado</h2>
+          <PlanoInteractivo />
+          <div className="leyenda">
+            {asociaciones.map((a, i) => (
+              <span key={a.id}>
+                <span className="punto" style={{ background: COLORES[i % COLORES.length] }} />
+                {a.nombre}
+              </span>
+            ))}
+          </div>
+          <p className="muted">
+            Carpa 1 está en el patio de carpas. Arrastra el plano para moverte y tócalo dos veces para
+            verlo completo.
+          </p>
+        </section>
+      )}
+
+      {clienteSel && (
+        <Hoja titulo={clienteSel.nombre} onCerrar={() => onCliente(null)}>
+          <p className="muted" style={{ fontSize: 17 }}>
+            {clienteSel.ubicacionTexto || 'Sin ubicación'}
+            {clienteSel.telefono ? ` · ${clienteSel.telefono}` : ''}
+          </p>
+          <p style={{ fontSize: 19, fontWeight: 800 }}>
+            {clienteSel.saldo > 0 ? `Debe ${fmt(clienteSel.saldo)}` : 'Sin deuda'}
+          </p>
+          <div className="fila">
+            <button className="btn primario" onClick={() => onVender(clienteSel)}>
+              Venderle
+            </button>
+            {clienteSel.saldo > 0 && (
+              <button className="btn aviso" onClick={() => onCobrar(clienteSel)}>
+                Cobrarle
+              </button>
+            )}
+          </div>
+        </Hoja>
+      )}
+
+      {nuevo && (
+        <Hoja titulo="Cliente nuevo" onCerrar={() => setNuevo(false)}>
           <FormularioCliente
             datos={datos}
             asociacionInicial={asoId}
@@ -602,8 +695,8 @@ function TabRuta({
               setNuevo(false);
             }}
           />
-        )}
-      </section>
+        </Hoja>
+      )}
     </>
   );
 }
@@ -685,14 +778,13 @@ function FormularioCliente({
 
   return (
     <div>
-      <h3>Cliente nuevo</h3>
       <label className="campo">
         <span>Nombre</span>
         <input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre del local o la persona" />
       </label>
       <label className="campo">
         <span>Teléfono (opcional)</span>
-        <input inputMode="tel" value={telefono} onChange={(e) => setTelefono(e.target.value)} />
+        <input type="tel" inputMode="tel" autoComplete="tel" value={telefono} onChange={(e) => setTelefono(e.target.value)} />
       </label>
       <label className="campo">
         <span>Asociación</span>
@@ -745,7 +837,7 @@ function FormularioCliente({
       )}
       <label className="campo">
         <span>{placa ? 'Número de placa del local (este pasaje aún no está numerado en el plano)' : 'Número de local'}</span>
-        <input value={local} onChange={(e) => setLocal(e.target.value)} placeholder="Ej.: 118" />
+        <input inputMode="numeric" enterKeyHint="done" value={local} onChange={(e) => setLocal(e.target.value)} placeholder="Ej.: 118" />
       </label>
       <label className="campo">
         <span>Referencia (opcional)</span>
@@ -788,6 +880,9 @@ function TabVender({
 }) {
   const [cantidades, setCantidades] = useState<Record<string, number>>({});
   const [clienteId, setClienteId] = useState<string>(clienteInicial?.id ?? '');
+  useEffect(() => {
+    if (clienteInicial) setClienteId(clienteInicial.id);
+  }, [clienteInicial]);
   const [busqueda, setBusqueda] = useState('');
   const [tipo, setTipo] = useState<TipoVenta>('contado');
   const [metodo, setMetodo] = useState<MetodoPago>('efectivo');
@@ -831,130 +926,179 @@ function TabVender({
   };
 
   return (
-    <section className="tarjeta">
-      <h2>Vender</h2>
-      {datos.productos.length === 0 ? (
-        <p className="muted">No hay productos cargados en ContabFlow para esta empresa.</p>
-      ) : (
-        datos.productos.map((p) => (
-          <div key={p.id} className="producto">
-            <div className="crece">
-              <div className="nombre">{p.nombre}</div>
-              <div className="detalle">
-                {fmt(p.precio)} · quedan {p.stock} en inventario
+    <>
+      <section className="tarjeta con-barra">
+        <div className="paso">
+          <span className="num">1</span> ¿Qué lleva?
+        </div>
+        {datos.productos.length === 0 ? (
+          <p className="muted">No hay productos cargados en ContabFlow para esta empresa.</p>
+        ) : (
+          datos.productos.map((prod) => (
+            <div key={prod.id} className="producto">
+              <div className="crece">
+                <div className="nombre">{prod.nombre}</div>
+                <div className="detalle">
+                  {fmt(prod.precio)} · quedan {prod.stock} en inventario
+                </div>
+              </div>
+              <div className="cantidad">
+                <button
+                  aria-label={`Quitar ${prod.nombre}`}
+                  disabled={(cantidades[prod.id] ?? 0) === 0}
+                  onClick={() => setCantidades((c) => ({ ...c, [prod.id]: Math.max(0, (c[prod.id] ?? 0) - 1) }))}
+                >
+                  −
+                </button>
+                <span className="n">{cantidades[prod.id] ?? 0}</span>
+                <button
+                  className="mas"
+                  aria-label={`Agregar ${prod.nombre}`}
+                  onClick={() => setCantidades((c) => ({ ...c, [prod.id]: (c[prod.id] ?? 0) + 1 }))}
+                >
+                  +
+                </button>
               </div>
             </div>
-            <div className="cantidad">
-              <button
-                aria-label={`Quitar ${p.nombre}`}
-                onClick={() => setCantidades((c) => ({ ...c, [p.id]: Math.max(0, (c[p.id] ?? 0) - 1) }))}
-              >
-                −
-              </button>
-              <span className="n">{cantidades[p.id] ?? 0}</span>
-              <button
-                aria-label={`Agregar ${p.nombre}`}
-                onClick={() => setCantidades((c) => ({ ...c, [p.id]: (c[p.id] ?? 0) + 1 }))}
-              >
-                +
-              </button>
-            </div>
-          </div>
-        ))
-      )}
+          ))
+        )}
 
-      <h3>Cliente</h3>
-      <div className="chips">
-        <button className={`chip ${!clienteId ? 'activo' : ''}`} onClick={() => setClienteId('')}>
-          Cliente de paso
-        </button>
-        {cliente && <span className="chip activo">{cliente.nombre}</span>}
-      </div>
-      <label className="campo">
-        <span>Buscar cliente del mercado</span>
-        <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Nombre o local" />
-      </label>
-      {busqueda.trim() &&
-        filtrados.slice(0, 8).map((c) => (
-          <div key={c.id} className="cliente-fila">
-            <button
-              className="crece"
-              style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: 0 }}
-              onClick={() => {
-                setClienteId(c.id);
-                setBusqueda('');
-              }}
-            >
-              <div className="nombre">{c.nombre}</div>
-              <div className="detalle">{c.ubicacionTexto}</div>
-            </button>
-            {c.saldo > 0 && <span className="saldo">Debe {fmt(c.saldo)}</span>}
-          </div>
-        ))}
-
-      <h3>Forma de pago</h3>
-      <div className="chips">
-        {(
-          [
-            ['contado', 'Contado'],
-            ['parcial', 'Paga una parte'],
-            ['fiado', 'Fiado'],
-          ] as Array<[TipoVenta, string]>
-        ).map(([id, etiqueta]) => (
-          <button key={id} className={`chip ${tipo === id ? 'activo' : ''}`} onClick={() => setTipo(id)}>
-            {etiqueta}
+        <div className="paso">
+          <span className="num">2</span> ¿Quién compra?
+        </div>
+        <div className="segmentos" role="group" aria-label="Tipo de cliente">
+          <button className={!clienteId ? 'activo' : ''} onClick={() => setClienteId('')}>
+            Cliente de paso
           </button>
-        ))}
-      </div>
-      {tipo !== 'fiado' && (
-        <div className="chips">
+          <button
+            className={clienteId ? 'activo' : ''}
+            onClick={() => document.getElementById('buscar-cliente-venta')?.focus()}
+          >
+            {cliente ? cliente.nombre : 'Cliente del mercado'}
+          </button>
+        </div>
+        <label className="campo buscador">
+          <span className="icono-buscar">{IconoBuscar}</span>
+          <input
+            id="buscar-cliente-venta"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar por nombre o local…"
+            aria-label="Buscar cliente del mercado"
+            inputMode="search"
+            enterKeyHint="search"
+          />
+        </label>
+        {busqueda.trim() &&
+          filtrados.slice(0, 8).map((c) => (
+            <div key={c.id} className="cliente-fila">
+              <button
+                className="crece"
+                style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: 0, minHeight: 52 }}
+                onClick={() => {
+                  setClienteId(c.id);
+                  setBusqueda('');
+                }}
+              >
+                <div className="nombre">{c.nombre}</div>
+                <div className="detalle">{c.ubicacionTexto}</div>
+              </button>
+              {c.saldo > 0 && <span className="saldo">Debe {fmt(c.saldo)}</span>}
+            </div>
+          ))}
+        {cliente && (
+          <p className="muted">
+            Venta a <strong>{cliente.nombre}</strong>
+            {cliente.ubicacionTexto ? ` · ${cliente.ubicacionTexto}` : ''}
+            {cliente.saldo > 0 ? ` · ya debe ${fmt(cliente.saldo)}` : ''}
+          </p>
+        )}
+
+        <div className="paso">
+          <span className="num">3</span> ¿Cómo paga?
+        </div>
+        <div className="segmentos" role="group" aria-label="Forma de pago">
           {(
             [
-              ['efectivo', 'Efectivo'],
-              ['transferencia', 'Transferencia'],
-              ['deuna', 'Deuna'],
-            ] as Array<[MetodoPago, string]>
+              ['contado', 'Contado'],
+              ['parcial', 'Una parte'],
+              ['fiado', 'Fiado'],
+            ] as Array<[TipoVenta, string]>
           ).map(([id, etiqueta]) => (
-            <button key={id} className={`chip ${metodo === id ? 'activo' : ''}`} onClick={() => setMetodo(id)}>
+            <button key={id} className={tipo === id ? 'activo' : ''} onClick={() => setTipo(id)}>
               {etiqueta}
             </button>
           ))}
         </div>
-      )}
-      {metodo === 'deuna' && tipo !== 'fiado' && (
-        <p className="muted">Muestra tu QR de Deuna y confirma el pago antes de entregar. Queda «por verificar» en ContabFlow.</p>
-      )}
-      {((tipo === 'contado' && metodo === 'efectivo') || tipo === 'parcial') && (
-        <label className="campo">
-          <span>{tipo === 'parcial' ? 'Cuánto paga ahora' : 'Con cuánto paga'}</span>
-          <input
-            inputMode="decimal"
-            value={entrega}
-            onChange={(e) => setEntrega(e.target.value)}
-            placeholder="0,00"
-          />
-        </label>
-      )}
+        {tipo !== 'fiado' && (
+          <div className="segmentos" role="group" aria-label="Método de pago">
+            {(
+              [
+                ['efectivo', 'Efectivo'],
+                ['transferencia', 'Transferencia'],
+                ['deuna', 'Deuna'],
+              ] as Array<[MetodoPago, string]>
+            ).map(([id, etiqueta]) => (
+              <button key={id} className={metodo === id ? 'activo' : ''} onClick={() => setMetodo(id)}>
+                {etiqueta}
+              </button>
+            ))}
+          </div>
+        )}
+        {metodo === 'deuna' && tipo !== 'fiado' && (
+          <p className="muted">Muestra tu QR de Deuna y confirma el pago antes de entregar. Queda «por verificar» en ContabFlow.</p>
+        )}
+        {((tipo === 'contado' && metodo === 'efectivo') || tipo === 'parcial') && (
+          <label className="campo">
+            <span>{tipo === 'parcial' ? 'Cuánto paga ahora ($)' : 'Con cuánto paga ($)'}</span>
+            <input
+              inputMode="decimal"
+              enterKeyHint="done"
+              value={entrega}
+              onChange={(e) => setEntrega(e.target.value)}
+              placeholder="0,00"
+              style={{ fontSize: 22, fontWeight: 800 }}
+            />
+          </label>
+        )}
+        {lineas.length > 0 && (
+          <div className="kpis">
+            <div className="kpi">
+              <div className="etiqueta">Total</div>
+              <div className="valor">{fmt(totalVenta(lineas))}</div>
+            </div>
+            <div className="kpi">
+              <div className="etiqueta">{resumen.vuelto > 0 ? 'Vuelto' : 'Queda debiendo'}</div>
+              <div className="valor">{fmt(resumen.vuelto > 0 ? resumen.vuelto : resumen.deuda)}</div>
+            </div>
+          </div>
+        )}
+        {resumen.error && lineas.length > 0 && <div className="aviso-caja error">{resumen.error}</div>}
+        {lineas.length === 0 && <p className="muted">Toca el + de un producto para empezar la venta.</p>}
+      </section>
 
-      <div className="kpis">
-        <div className="kpi">
+      <div className="barra-accion">
+        <div className="resumen">
           <div className="etiqueta">Total</div>
-          <div className="valor">{fmt(totalVenta(lineas))}</div>
+          <div className="valor">{fmt(resumen.total)}</div>
         </div>
-        <div className="kpi">
-          <div className="etiqueta">{resumen.vuelto > 0 ? 'Vuelto' : 'Queda debiendo'}</div>
-          <div className="valor">{fmt(resumen.vuelto > 0 ? resumen.vuelto : resumen.deuda)}</div>
-        </div>
+        <button className="btn primario" disabled={Boolean(resumen.error)} onClick={() => void registrar()}>
+          Registrar venta
+        </button>
       </div>
-      {resumen.error && lineas.length > 0 && <div className="aviso-caja error">{resumen.error}</div>}
-      <button className="btn primario" disabled={Boolean(resumen.error)} onClick={() => void registrar()}>
-        Registrar venta {fmt(resumen.total)}
-      </button>
-    </section>
+    </>
   );
 }
 
-function TabCobrar({ datos, encolar }: { datos: Bootstrap; encolar: Encolar }) {
+function TabCobrar({
+  datos,
+  encolar,
+  clienteInicialId,
+}: {
+  datos: Bootstrap;
+  encolar: Encolar;
+  clienteInicialId: string;
+}) {
   const [deudor, setDeudor] = useState<Deudor | null>(null);
   const [facturaId, setFacturaId] = useState('');
   const [monto, setMonto] = useState('');
@@ -962,49 +1106,80 @@ function TabCobrar({ datos, encolar }: { datos: Bootstrap; encolar: Encolar }) {
   const [banco, setBanco] = useState('');
   const [transaccion, setTransaccion] = useState('');
 
+  const abrir = useCallback((d: Deudor) => {
+    setDeudor(d);
+    setFacturaId(d.facturas[0]?.facturaId ?? '');
+    setMonto(String(d.facturas[0]?.saldo ?? ''));
+    setMetodo('efectivo');
+    setTransaccion('');
+  }, []);
+
+  /* Al llegar desde «Cobrarle» en la ruta, abrir directo a ese cliente. */
+  useEffect(() => {
+    if (!clienteInicialId) return;
+    const d = datos.deudores.find((x) => x.clienteId === clienteInicialId);
+    if (d) abrir(d);
+    // Solo al cambiar el cliente pedido, no en cada refresco de datos.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clienteInicialId]);
+
   const factura = deudor?.facturas.find((f) => f.facturaId === facturaId) ?? deudor?.facturas[0] ?? null;
+  const montoNum = Number(monto.replace(',', '.')) || 0;
   const error = factura
     ? validarAbono({
         saldo: factura.saldo,
-        monto: Number(monto.replace(',', '.')) || 0,
+        monto: montoNum,
         metodo,
         banco: metodo === 'deuna' ? 'Deuna' : banco,
         numeroTransaccion: transaccion,
       })
     : null;
+  const totalPorCobrar = datos.deudores.reduce((sum, d) => sum + d.saldo, 0);
 
   return (
     <section className="tarjeta">
-      <h2>Cobrar · en orden de recorrido</h2>
+      <h2>Cobrar</h2>
       {datos.deudores.length === 0 ? (
-        <p className="muted">Nadie debe nada. 🎉</p>
+        <p className="muted">Nadie debe nada. Todo cobrado.</p>
       ) : (
-        datos.deudores.map((d) => (
-          <div key={d.clienteId} className="deudor">
-            <button
-              className="crece"
-              style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: 0 }}
-              onClick={() => {
-                setDeudor(deudor?.clienteId === d.clienteId ? null : d);
-                setFacturaId(d.facturas[0]?.facturaId ?? '');
-                setMonto(String(d.facturas[0]?.saldo ?? ''));
-              }}
-            >
-              <div className="nombre">{d.clienteNombre}</div>
-              <div className="detalle">{d.ubicacionTexto || 'Sin ubicación'}</div>
-            </button>
-            <span className="saldo">{fmt(d.saldo)}</span>
-          </div>
-        ))
+        <>
+          <p className="muted">
+            {datos.deudores.length} cliente(s) deben en total <strong>{fmt(totalPorCobrar)}</strong>, en
+            orden de recorrido. Toca uno para registrar su abono.
+          </p>
+          {datos.deudores.map((d) => (
+            <div key={d.clienteId} className="deudor">
+              <button
+                className="crece"
+                style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: 0, minHeight: 56 }}
+                onClick={() => abrir(d)}
+                aria-label={`Cobrar a ${d.clienteNombre}, debe ${fmt(d.saldo)}`}
+              >
+                <div className="nombre">{d.clienteNombre}</div>
+                <div className="detalle">{d.ubicacionTexto || 'Sin ubicación'}</div>
+              </button>
+              <span className="saldo">{fmt(d.saldo)}</span>
+            </div>
+          ))}
+        </>
       )}
 
       {deudor && factura && (
-        <div>
-          <h3>Abono de {deudor.clienteNombre}</h3>
+        <Hoja titulo={`Cobrar a ${deudor.clienteNombre}`} onCerrar={() => setDeudor(null)}>
+          <p className="muted">
+            {deudor.ubicacionTexto || 'Sin ubicación'} · debe en total {fmt(deudor.saldo)}
+          </p>
           {deudor.facturas.length > 1 && (
             <label className="campo">
-              <span>Factura</span>
-              <select value={factura.facturaId} onChange={(e) => setFacturaId(e.target.value)}>
+              <span>¿De qué venta es el abono?</span>
+              <select
+                value={factura.facturaId}
+                onChange={(e) => {
+                  setFacturaId(e.target.value);
+                  const f = deudor.facturas.find((x) => x.facturaId === e.target.value);
+                  if (f) setMonto(String(f.saldo));
+                }}
+              >
                 {deudor.facturas.map((f) => (
                   <option key={f.facturaId} value={f.facturaId}>
                     {f.numero ? `N.º ${f.numero}` : 'Venta de ruta'} · saldo {fmt(f.saldo)}
@@ -1014,10 +1189,24 @@ function TabCobrar({ datos, encolar }: { datos: Bootstrap; encolar: Encolar }) {
             </label>
           )}
           <label className="campo">
-            <span>Monto del abono (saldo {fmt(factura.saldo)})</span>
-            <input inputMode="decimal" value={monto} onChange={(e) => setMonto(e.target.value)} />
+            <span>Monto del abono ($) · saldo {fmt(factura.saldo)}</span>
+            <input
+              inputMode="decimal"
+              enterKeyHint="done"
+              value={monto}
+              onChange={(e) => setMonto(e.target.value)}
+              style={{ fontSize: 26, fontWeight: 900, minHeight: 68 }}
+            />
           </label>
-          <div className="chips">
+          <div className="chips" style={{ margin: '0 0 6px', padding: 0 }}>
+            <button className={`chip ${montoNum === factura.saldo ? 'activo' : ''}`} onClick={() => setMonto(String(factura.saldo))}>
+              Todo: {fmt(factura.saldo)}
+            </button>
+            <button className="chip" onClick={() => setMonto(String(Math.round((factura.saldo / 2) * 100) / 100))}>
+              La mitad: {fmt(factura.saldo / 2)}
+            </button>
+          </div>
+          <div className="segmentos" role="group" aria-label="Método de pago">
             {(
               [
                 ['efectivo', 'Efectivo'],
@@ -1025,7 +1214,7 @@ function TabCobrar({ datos, encolar }: { datos: Bootstrap; encolar: Encolar }) {
                 ['deuna', 'Deuna'],
               ] as Array<[MetodoPago, string]>
             ).map(([id, etiqueta]) => (
-              <button key={id} className={`chip ${metodo === id ? 'activo' : ''}`} onClick={() => setMetodo(id)}>
+              <button key={id} className={metodo === id ? 'activo' : ''} onClick={() => setMetodo(id)}>
                 {etiqueta}
               </button>
             ))}
@@ -1040,12 +1229,12 @@ function TabCobrar({ datos, encolar }: { datos: Bootstrap; encolar: Encolar }) {
             <>
               <label className="campo">
                 <span>Número de transacción</span>
-                <input value={transaccion} onChange={(e) => setTransaccion(e.target.value)} />
+                <input inputMode="numeric" value={transaccion} onChange={(e) => setTransaccion(e.target.value)} />
               </label>
               <p className="muted">Queda «por verificar» hasta conciliar en ContabFlow. Un número repetido se bloquea.</p>
             </>
           )}
-          {error && <div className="aviso-caja error">{error}</div>}
+          {error && monto.trim() !== '' && <div className="aviso-caja error">{error}</div>}
           <button
             className="btn primario"
             disabled={Boolean(error)}
@@ -1055,20 +1244,20 @@ function TabCobrar({ datos, encolar }: { datos: Bootstrap; encolar: Encolar }) {
                 {
                   fecha: hoyEcuador(),
                   factura_id: factura.facturaId,
-                  monto: Number(monto.replace(',', '.')) || 0,
+                  monto: montoNum,
                   metodo,
                   banco: metodo === 'deuna' ? 'Deuna' : banco.trim() || undefined,
                   numero_transaccion: metodo === 'efectivo' ? undefined : transaccion.trim(),
                 },
-                `Abono ${fmt(Number(monto.replace(',', '.')) || 0)} · ${deudor.clienteNombre}`,
+                `Abono ${fmt(montoNum)} · ${deudor.clienteNombre}`,
               );
               setDeudor(null);
               setTransaccion('');
             }}
           >
-            Registrar abono
+            Registrar abono {montoNum > 0 ? fmt(montoNum) : ''}
           </button>
-        </div>
+        </Hoja>
       )}
     </section>
   );
@@ -1205,11 +1394,11 @@ function TabHoy({
         </button>
 
         <h3>Consumo propio / merma</h3>
-        <div className="chips">
-          <button className={`chip ${tipoMerma === 'consumo' ? 'activo' : ''}`} onClick={() => setTipoMerma('consumo')}>
+        <div className="segmentos" role="group" aria-label="Tipo de salida">
+          <button className={tipoMerma === 'consumo' ? 'activo' : ''} onClick={() => setTipoMerma('consumo')}>
             Me lo tomé
           </button>
-          <button className={`chip ${tipoMerma === 'merma' ? 'activo' : ''}`} onClick={() => setTipoMerma('merma')}>
+          <button className={tipoMerma === 'merma' ? 'activo' : ''} onClick={() => setTipoMerma('merma')}>
             Se dañó / se botó
           </button>
         </div>
