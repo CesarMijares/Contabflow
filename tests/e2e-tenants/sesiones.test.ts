@@ -43,6 +43,16 @@ test('una sesión inventada o vencida por inactividad no sirve', async () => {
   assert.equal(vieja.status, 401);
 });
 
+test('la API de ruta también exige sesión activa: Bearer válido sin sesión, 401', async () => {
+  // Caso del probador del admin (2026-12-25): ID token por custom token sin
+  // cabecera x-contabflow-session-id → 401 «Sesion activa obligatoria.».
+  const sin = await call('ruta/bootstrap', 'GET', {
+    user: { ...A.contador, sessionId: '' }, query: { companyId: A.companyId },
+  });
+  assert.equal(sin.status, 401);
+  assert.equal(sin.json.code, 'SESSION_REQUIRED');
+});
+
 test('las rutas de perfil y sesiones siguen sin exigirla (para poder registrar la sesión)', async () => {
   const r = await call('auth/profile', 'GET', { user: { ...A.contador, sessionId: '' } });
   assert.equal(r.status, 200, r.text);

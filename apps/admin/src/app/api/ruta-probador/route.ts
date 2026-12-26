@@ -7,6 +7,10 @@ import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import {
   confirmacionValida, ejecutarPruebaRuta, type FetchApi,
 } from '@/lib/ruta-probador';
+import {
+  cabecerasProbador, documentoRevocacionProbador, documentoSesionEfimera,
+  elegirSesionReutilizable,
+} from '@/lib/ruta-probador-sesion';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -45,6 +49,26 @@ async function idTokenDelActor(uid: string): Promise<string> {
     throw new Error(`No se pudo canjear el token de sesión (Identity Toolkit HTTP ${r.status}).`);
   }
   return String(data.idToken);
+}
+
+/**
+ * Sesión activa registrada que la API principal exige además del Bearer
+ * (x-contabflow-session-id → users/{uid}/sessions/{id} activa y con MFA
+ * verificado). Reutiliza la del login normal del propio superadmin si sirve;
+ * si no, crea una efímera marcada del probador —la sesión interna del admin
+ * ya exigió su segundo factor— que el llamador revoca al terminar.
+ */
+async function sesionParaProbador(uid: string): Promise<{ sessionId: string; efimera: boolean }> {
+  const sesionesRef = adminDb().collection('users').doc(uid).collection('sessions');
+  const snap = await sesionesRef.get();
+  const reutilizable = elegirSesionReutilizable(
+    snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) })),
+    Date.now(),
+  );
+  if (reutilizable) return { sessionId: reutilizable, efimera: false };
+  const sessionId = `ruta-probador-${randomUUID()}`;
+  await sesionesRef.doc(sessionId).set(documentoSesionEfimera(uid, new Date()));
+  return { sessionId, efimera: true };
 }
 
 /** Efectivo en caja hoy según las operaciones registradas del actor. */
@@ -108,16 +132,15 @@ export async function POST(request: Request) {
   }
 
   const fecha = hoyEcuador();
+  let sesion: { sessionId: string; efimera: boolean } | null = null;
   try {
     const idToken = await idTokenDelActor(actor.uid);
+    sesion = await sesionParaProbador(actor.uid);
     const base = String(process.env.APP_URL || 'https://contabflow.vercel.app').replace(/\/$/, '');
     const fetchApi: FetchApi = async (method, path, payload) => {
       const r = await fetch(`${base}${path}`, {
         method,
-        headers: {
-          Authorization: `Bearer ${idToken}`,
-          ...(payload ? { 'Content-Type': 'application/json' } : {}),
-        },
+        headers: cabecerasProbador(idToken, sesion!.sessionId, Boolean(payload)),
         body: payload ? JSON.stringify(payload) : undefined,
         signal: AbortSignal.timeout(60_000),
       });
@@ -131,7 +154,8 @@ export async function POST(request: Request) {
     await writeAudit({
       request, action: 'ruta_probador', result: ok ? 'success' : 'error',
       uid: actor.uid, email: actor.email, role: actor.role, target: companyId,
-      reason: `Prueba aceptación Fase 1 en «${companyName}» (${fecha}): `
+      reason: `Prueba aceptación Fase 1 en «${companyName}» (${fecha}), `
+        + `sesión ${sesion.efimera ? 'efímera del probador (revocada al terminar)' : 'reutilizada del login'}: `
         + pasos.map((p) => `${p.id}=${p.ok ? 'PASS' : 'FAIL'}`).join(' '),
     }).catch(() => undefined);
     return NextResponse.json({ ok, companyName, fecha, pasos });
@@ -144,5 +168,13 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: e?.message || 'No se pudo ejecutar la prueba de aceptación.' },
       { status: e?.status || 500 });
+  } finally {
+    // La sesión efímera no sobrevive a la prueba, salga bien o mal.
+    if (sesion?.efimera) {
+      await adminDb().collection('users').doc(actor.uid).collection('sessions')
+        .doc(sesion.sessionId)
+        .set(documentoRevocacionProbador(new Date()), { merge: true })
+        .catch(() => undefined);
+    }
   }
 }
