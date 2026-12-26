@@ -19,6 +19,7 @@ import { bloquesDe, fmt, pasillosDe, pidePlaca, resumenVenta, totalVenta, valida
 import { nuevaOperacion, reintentarOperacion, sincronizarCola } from '@/lib/cola';
 import { almacenColaIdb, guardarBootstrap, leerBootstrap } from '@/lib/idb';
 import { PLANO_DATA_URL } from '@/lib/plano';
+import { PUNTO_CARPA, puntoCliente, puntoDesdeGps, rutaCobro, type ParadaCobro, type PosicionUsuaria, type Punto } from '@/lib/mapa';
 import type {
   Bootstrap,
   Cliente,
@@ -87,6 +88,30 @@ export default function PaginaRuta() {
   const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'error' | 'info'; texto: string } | null>(null);
   const [clienteSel, setClienteSel] = useState<Cliente | null>(null);
   const [clienteCobro, setClienteCobro] = useState<string>('');
+  const [posicion, setPosicion] = useState<PosicionUsuaria>({ ...PUNTO_CARPA, fuente: 'manual' });
+  const [saltados, setSaltados] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    try {
+      const pos = JSON.parse(localStorage.getItem('ruta-posicion') ?? 'null') as PosicionUsuaria | null;
+      if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) setPosicion(pos);
+      const sal = JSON.parse(localStorage.getItem(`ruta-saltados-${hoyEcuador()}`) ?? '[]') as string[];
+      if (Array.isArray(sal)) setSaltados(new Set(sal));
+    } catch { /* sin almacenamiento: posición de la carpa */ }
+  }, []);
+  const guardarPosicion = useCallback((pos: PosicionUsuaria) => {
+    setPosicion(pos);
+    try { localStorage.setItem('ruta-posicion', JSON.stringify(pos)); } catch { /* sigue en memoria */ }
+  }, []);
+  const guardarSaltados = useCallback((next: ReadonlySet<string>) => {
+    setSaltados(next);
+    try { localStorage.setItem(`ruta-saltados-${hoyEcuador()}`, JSON.stringify([...next])); } catch { /* sigue en memoria */ }
+  }, []);
+  const saltar = useCallback((clienteId: string) => {
+    guardarSaltados(new Set([...saltados, clienteId]));
+  }, [saltados, guardarSaltados]);
+  const reactivar = useCallback((clienteId: string) => {
+    const next = new Set(saltados); next.delete(clienteId); guardarSaltados(next);
+  }, [saltados, guardarSaltados]);
   const sincronizando = useRef(false);
 
   const avisar = useCallback((tipo: 'ok' | 'error' | 'info', texto: string) => {
@@ -346,11 +371,25 @@ export default function PaginaRuta() {
           }}
           onCobrar={(c) => { setClienteCobro(c.id); setPestana('cobrar'); }}
           encolar={encolar}
+          posicion={posicion}
+          onPosicion={guardarPosicion}
+          saltados={saltados}
+          onSaltar={saltar}
+          avisar={avisar}
         />
       ) : pestana === 'vender' ? (
         <TabVender datos={datos} clienteInicial={clienteSel} encolar={encolar} />
       ) : pestana === 'cobrar' ? (
-        <TabCobrar datos={datos} encolar={encolar} clienteInicialId={clienteCobro} />
+        <TabCobrar
+          datos={datos}
+          encolar={encolar}
+          clienteInicialId={clienteCobro}
+          posicion={posicion}
+          saltados={saltados}
+          onSaltar={saltar}
+          onReactivar={reactivar}
+          onCobrado={(punto) => { if (punto) guardarPosicion({ ...punto, fuente: 'manual' }); }}
+        />
       ) : (
         <TabHoy
           datos={datos}
@@ -513,6 +552,11 @@ function TabRuta({
   onVender,
   onCobrar,
   encolar,
+  posicion,
+  onPosicion,
+  saltados,
+  onSaltar,
+  avisar,
 }: {
   datos: Bootstrap;
   clienteSel: Cliente | null;
@@ -520,13 +564,24 @@ function TabRuta({
   onVender: (c: Cliente) => void;
   onCobrar: (c: Cliente) => void;
   encolar: Encolar;
+  posicion: PosicionUsuaria;
+  onPosicion: (p: PosicionUsuaria) => void;
+  saltados: ReadonlySet<string>;
+  onSaltar: (clienteId: string) => void;
+  avisar: (tipo: 'ok' | 'error' | 'info', texto: string) => void;
 }) {
   const asociaciones = datos.ubicaciones.asociaciones;
   const [busqueda, setBusqueda] = useState('');
   const [asoId, setAsoId] = useState('');
   const [pasId, setPasId] = useState('');
   const [nuevo, setNuevo] = useState(false);
-  const [verPlano, setVerPlano] = useState(false);
+  const [verPlano, setVerPlano] = useState(true);
+  const paradas = useMemo(
+    () => rutaCobro({ deudores: datos.deudores, catalogo: asociaciones, posicion, saltados }),
+    [datos.deudores, asociaciones, posicion, saltados],
+  );
+  const siguiente = paradas[0] ?? null;
+  const clienteDe = (id: string) => datos.clientes.find((c) => c.id === id) ?? null;
 
   const clientes = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
@@ -644,20 +699,53 @@ function TabRuta({
         {ICONOS.ruta} {verPlano ? 'Ocultar plano del mercado' : 'Ver plano del mercado'}
       </button>
       {verPlano && (
-        <section className="tarjeta">
-          <h2>Plano del mercado</h2>
-          <PlanoInteractivo />
+        <section className="tarjeta mapa-tarjeta">
+          <h2>Mapa de cobro</h2>
+          {siguiente ? (
+            <div className="siguiente-cobro">
+              <div className="crece">
+                <div className="etiqueta-siguiente">Siguiente cobro · parada 1 de {paradas.length}</div>
+                <div className="nombre">{siguiente.deudor.clienteNombre} · {fmt(siguiente.deudor.saldo)}</div>
+                <div className="detalle">
+                  {siguiente.deudor.ubicacionTexto || 'Sin ubicación'} · {siguiente.textoDistancia}
+                </div>
+              </div>
+              <div className="acciones-siguiente">
+                <button
+                  className="btn primario"
+                  onClick={() => {
+                    const c = clienteDe(siguiente.deudor.clienteId);
+                    if (c) onCobrar(c);
+                  }}
+                >
+                  Cobrarle
+                </button>
+                <button className="btn suave" onClick={() => onSaltar(siguiente.deudor.clienteId)}>
+                  Saltar
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="muted">Nadie debe nada por cobrar en la ruta. Todo cobrado.</p>
+          )}
+          <PlanoInteractivo
+            datos={datos}
+            paradas={paradas}
+            posicion={posicion}
+            onPosicion={onPosicion}
+            onCliente={onCliente}
+            avisar={avisar}
+          />
           <div className="leyenda">
-            {asociaciones.map((a, i) => (
-              <span key={a.id}>
-                <span className="punto" style={{ background: COLORES[i % COLORES.length] }} />
-                {a.nombre}
-              </span>
-            ))}
+            <span><span className="punto marcador-leyenda siguiente" />Siguiente cobro</span>
+            <span><span className="punto marcador-leyenda deudor" />Debe (con monto)</span>
+            <span><span className="punto marcador-leyenda cliente" />Cliente sin deuda</span>
+            <span><span className="punto marcador-leyenda yo" />Estoy aquí</span>
           </div>
           <p className="muted">
-            Carpa 1 está en el patio de carpas. Arrastra el plano para moverte y tócalo dos veces para
-            verlo completo.
+            La línea une los cobros en el orden sugerido desde tu posición. Los marcadores van por
+            pasillo, no al local exacto: el plano es un croquis sin escala. Toca un marcador para ver
+            la ficha del cliente.
           </p>
         </section>
       )}
@@ -701,54 +789,212 @@ function TabRuta({
   );
 }
 
-function PlanoInteractivo() {
+function PlanoInteractivo({
+  datos,
+  paradas,
+  posicion,
+  onPosicion,
+  onCliente,
+  avisar,
+}: {
+  datos: Bootstrap;
+  paradas: ParadaCobro[];
+  posicion: PosicionUsuaria;
+  onPosicion: (p: PosicionUsuaria) => void;
+  onCliente: (c: Cliente | null) => void;
+  avisar: (tipo: 'ok' | 'error' | 'info', texto: string) => void;
+}) {
   const [escala, setEscala] = useState(1);
   const [pos, setPos] = useState({ x: 0, y: 0 });
-  const gesto = useRef<{ dist: number; escala: number; x: number; y: number; px: number; py: number } | null>(null);
+  const [marcando, setMarcando] = useState(false);
   const caja = useRef<HTMLDivElement>(null);
+  const punteros = useRef(new Map<number, { x: number; y: number }>());
+  const gesto = useRef<{ dist: number; escala: number; x: number; y: number; px: number; py: number; movido: boolean } | null>(null);
 
-  const limitar = (e: number, x: number, y: number) => {
+  const catalogo = datos.ubicaciones.asociaciones;
+  const ordenPorCliente = new Map(paradas.map((p) => [p.deudor.clienteId, p.orden]));
+  const marcadores = datos.clientes
+    .map((c) => ({ cliente: c, punto: puntoCliente(c, catalogo) }))
+    .filter((m): m is { cliente: Cliente; punto: Punto } => Boolean(m.punto));
+  const linea = [posicion, ...paradas.filter((p) => p.punto).map((p) => p.punto as Punto)]
+    .map((p) => `${p.x},${(p.y * 1600) / 823}`)
+    .join(' ');
+
+  const limitar = useCallback((e: number, x: number, y: number) => {
     const w = caja.current?.clientWidth ?? 320;
-    const h = caja.current?.clientHeight ?? 240;
+    const h = caja.current?.clientHeight ?? 420;
+    const altoPlano = (w * 1600) / 823;
+    const esc = Math.min(4, Math.max(0.55, e));
     return {
-      escala: Math.min(4, Math.max(1, e)),
-      x: Math.min(0, Math.max(w - w * e, x)),
-      y: Math.min(0, Math.max(h - h * e, y)),
+      escala: esc,
+      x: Math.min(0, Math.max(w - w * esc, x)),
+      y: Math.min(0, Math.max(h - altoPlano * esc, y)),
     };
+  }, []);
+
+  const aplicar = (e: number, x: number, y: number) => {
+    const r = limitar(e, x, y);
+    setEscala(r.escala);
+    setPos({ x: r.x, y: r.y });
   };
 
+  const centrarEn = (punto: Punto, esc: number) => {
+    const w = caja.current?.clientWidth ?? 320;
+    const h = caja.current?.clientHeight ?? 420;
+    const altoPlano = (w * 1600) / 823;
+    aplicar(esc, w / 2 - (punto.x / 100) * w * esc, h / 2 - (punto.y / 100) * altoPlano * esc);
+  };
+
+  const usarGps = () => {
+    if (!('geolocation' in navigator)) {
+      avisar('info', 'Este teléfono no dio GPS. Toca «Estoy aquí» y marca tu sitio en el plano.');
+      return;
+    }
+    avisar('info', 'Buscando tu posición… dentro del mercado el GPS puede fallar; si marca mal, corrígela con «Estoy aquí».');
+    navigator.geolocation.getCurrentPosition(
+      (g) => {
+        const punto = puntoDesdeGps(g.coords.latitude, g.coords.longitude);
+        onPosicion({ ...punto, fuente: 'gps', precisionM: Math.round(g.coords.accuracy) });
+        centrarEn(punto, Math.max(escala, 1.6));
+        avisar('ok', `Posición GPS marcada (precisión aprox. ${Math.round(g.coords.accuracy)} m). Si no coincide, toca «Estoy aquí» y ajústala.`);
+      },
+      () => avisar('info', 'Sin permiso o sin señal GPS. No pasa nada: toca «Estoy aquí» y marca tu sitio en el plano.'),
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 },
+    );
+  };
+
+  const tamMarcador = Math.max(26, 46 / escala);
+
   return (
-    <div
-      ref={caja}
-      className="plano-caja"
-      onDoubleClick={() => {
-        setEscala(1);
-        setPos({ x: 0, y: 0 });
-      }}
-      onPointerDown={(ev) => {
-        (ev.target as HTMLElement).setPointerCapture(ev.pointerId);
-        gesto.current = { dist: 0, escala, x: pos.x, y: pos.y, px: ev.clientX, py: ev.clientY };
-      }}
-      onPointerMove={(ev) => {
-        const g = gesto.current;
-        if (!g || ev.buttons === 0) return;
-        const r = limitar(g.escala, g.x + (ev.clientX - g.px), g.y + (ev.clientY - g.py));
-        setPos({ x: r.x, y: r.y });
-      }}
-      onPointerUp={() => (gesto.current = null)}
-      onWheel={(ev) => {
-        const r = limitar(escala * (ev.deltaY < 0 ? 1.15 : 0.87), pos.x, pos.y);
-        setEscala(r.escala);
-        setPos({ x: r.x, y: r.y });
-      }}
-    >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={PLANO_DATA_URL}
-        alt="Plano del Mercado Mayorista Textil de Ambato"
-        draggable={false}
-        style={{ transform: `translate(${pos.x}px, ${pos.y}px) scale(${escala})` }}
-      />
+    <div>
+      <div className="mapa-controles">
+        <button className={`chip ${marcando ? 'activo' : ''}`} onClick={() => setMarcando(!marcando)} aria-pressed={marcando}>
+          {marcando ? 'Toca el plano: ¿dónde estás?' : '📍 Estoy aquí'}
+        </button>
+        <button className="chip" onClick={usarGps}>Usar mi GPS</button>
+        <button className="chip" onClick={() => centrarEn(posicion, Math.max(escala, 1.8))}>Centrar en mí</button>
+        <button className="chip" onClick={() => aplicar(0.62, 0, 0)}>Ver ruta completa</button>
+      </div>
+      <div
+        ref={caja}
+        className={`plano-caja ${marcando ? 'marcando' : ''}`}
+        role="application"
+        aria-label="Plano interactivo del mercado con marcadores de cobro"
+        onPointerDown={(ev) => {
+          (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
+          punteros.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+          const pts = [...punteros.current.values()];
+          gesto.current = {
+            dist: pts.length === 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0,
+            escala,
+            x: pos.x,
+            y: pos.y,
+            px: ev.clientX,
+            py: ev.clientY,
+            movido: false,
+          };
+        }}
+        onPointerMove={(ev) => {
+          if (!punteros.current.has(ev.pointerId)) return;
+          punteros.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+          const g = gesto.current;
+          if (!g) return;
+          const pts = [...punteros.current.values()];
+          if (pts.length === 2 && g.dist > 0) {
+            const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            g.movido = true;
+            aplicar(g.escala * (dist / g.dist), g.x, g.y);
+          } else if (pts.length === 1) {
+            const dx = ev.clientX - g.px;
+            const dy = ev.clientY - g.py;
+            if (Math.hypot(dx, dy) > 6) g.movido = true;
+            if (g.movido) aplicar(g.escala, g.x + dx, g.y + dy);
+          }
+        }}
+        onPointerUp={(ev) => {
+          const g = gesto.current;
+          punteros.current.delete(ev.pointerId);
+          if (marcando && g && !g.movido && caja.current) {
+            const r = caja.current.getBoundingClientRect();
+            const w = r.width;
+            const altoPlano = (w * 1600) / 823;
+            const x = (((ev.clientX - r.left - pos.x) / escala) / w) * 100;
+            const y = (((ev.clientY - r.top - pos.y) / escala) / altoPlano) * 100;
+            if (x >= 0 && x <= 100 && y >= 0 && y <= 100) {
+              onPosicion({ x, y, fuente: 'manual' });
+              setMarcando(false);
+              avisar('ok', 'Posición marcada. La ruta de cobro se recalculó desde ahí.');
+            }
+          }
+          if (punteros.current.size === 0) gesto.current = null;
+        }}
+        onPointerCancel={(ev) => {
+          punteros.current.delete(ev.pointerId);
+          if (punteros.current.size === 0) gesto.current = null;
+        }}
+        onWheel={(ev) => aplicar(escala * (ev.deltaY < 0 ? 1.15 : 0.87), pos.x, pos.y)}
+        onDoubleClick={() => aplicar(0.62, 0, 0)}
+      >
+        <div
+          className="plano-lienzo"
+          style={{ transform: `translate(${pos.x}px, ${pos.y}px) scale(${escala})` }}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={PLANO_DATA_URL} alt="Plano del Mercado Mayorista Textil de Ambato" draggable={false} />
+          <svg className="ruta-linea" viewBox="0 0 100 194.4" preserveAspectRatio="none" aria-hidden="true">
+            <polyline points={linea} fill="none" stroke="#0b7a43" strokeWidth={0.9 / escala} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={`${1.6 / escala} ${1.1 / escala}`} />
+          </svg>
+          {marcadores.map(({ cliente, punto }) => {
+            const orden = ordenPorCliente.get(cliente.id);
+            const esSiguiente = orden === 1;
+            const debe = cliente.saldo > 0;
+            return (
+              <button
+                key={cliente.id}
+                className={`marcador ${esSiguiente ? 'siguiente' : debe ? 'deudor' : 'cliente'}`}
+                style={{
+                  left: `${punto.x}%`,
+                  top: `${punto.y}%`,
+                  width: esSiguiente ? tamMarcador * 1.35 : tamMarcador,
+                  height: esSiguiente ? tamMarcador * 1.35 : tamMarcador,
+                  fontSize: Math.max(11, (esSiguiente ? 19 : 13) / escala),
+                }}
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  if (!marcando) onCliente(cliente);
+                }}
+                aria-label={
+                  debe
+                    ? `${esSiguiente ? 'Siguiente cobro, ' : `Parada ${orden ?? ''}, `}${cliente.nombre}, debe ${fmt(cliente.saldo)}, ${cliente.ubicacionTexto}`
+                    : `${cliente.nombre}, sin deuda, ${cliente.ubicacionTexto}`
+                }
+              >
+                {debe ? (orden ?? '$') : '•'}
+                {debe && !esSiguiente && (
+                  <span className="marcador-monto" style={{ fontSize: Math.max(9, 11 / escala) }}>{fmt(cliente.saldo)}</span>
+                )}
+                {esSiguiente && (
+                  <span className="marcador-monto" style={{ fontSize: Math.max(10, 12 / escala) }}>{fmt(cliente.saldo)}</span>
+                )}
+              </button>
+            );
+          })}
+          <div
+            className="marcador yo"
+            style={{ left: `${posicion.x}%`, top: `${posicion.y}%`, width: tamMarcador, height: tamMarcador, fontSize: Math.max(12, 16 / escala) }}
+            aria-label="Tu posición en el plano"
+            role="img"
+          >
+            ◎
+          </div>
+        </div>
+      </div>
+      <p className="muted" style={{ marginTop: 8 }}>
+        {posicion.fuente === 'gps'
+          ? `Tu posición viene del GPS${posicion.precisionM ? ` (precisión aprox. ${posicion.precisionM} m)` : ''}; dentro del mercado puede desviarse, ajústala con «Estoy aquí».`
+          : 'Tu posición está marcada a mano en el plano. Muévela con «Estoy aquí» cuando avances.'}{' '}
+        Arrastra para moverte, pellizca para acercar.
+      </p>
     </div>
   );
 }
@@ -1094,10 +1340,20 @@ function TabCobrar({
   datos,
   encolar,
   clienteInicialId,
+  posicion,
+  saltados,
+  onSaltar,
+  onReactivar,
+  onCobrado,
 }: {
   datos: Bootstrap;
   encolar: Encolar;
   clienteInicialId: string;
+  posicion: PosicionUsuaria;
+  saltados: ReadonlySet<string>;
+  onSaltar: (clienteId: string) => void;
+  onReactivar: (clienteId: string) => void;
+  onCobrado: (punto: Punto | null) => void;
 }) {
   const [deudor, setDeudor] = useState<Deudor | null>(null);
   const [facturaId, setFacturaId] = useState('');
@@ -1135,6 +1391,12 @@ function TabCobrar({
       })
     : null;
   const totalPorCobrar = datos.deudores.reduce((sum, d) => sum + d.saldo, 0);
+  /* Mismo orden sugerido que el mapa: vecino más cercano desde tu posición. */
+  const paradas = useMemo(
+    () => rutaCobro({ deudores: datos.deudores, catalogo: datos.ubicaciones.asociaciones, posicion, saltados }),
+    [datos.deudores, datos.ubicaciones.asociaciones, posicion, saltados],
+  );
+  const saltadosHoy = datos.deudores.filter((d) => saltados.has(d.clienteId) && d.saldo > 0);
 
   return (
     <section className="tarjeta">
@@ -1144,23 +1406,48 @@ function TabCobrar({
       ) : (
         <>
           <p className="muted">
-            {datos.deudores.length} cliente(s) deben en total <strong>{fmt(totalPorCobrar)}</strong>, en
-            orden de recorrido. Toca uno para registrar su abono.
+            {datos.deudores.length} cliente(s) deben en total <strong>{fmt(totalPorCobrar)}</strong>, en el
+            orden sugerido del mapa desde tu posición. Toca uno para registrar su abono.
           </p>
-          {datos.deudores.map((d) => (
-            <div key={d.clienteId} className="deudor">
-              <button
-                className="crece"
-                style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: 0, minHeight: 56 }}
-                onClick={() => abrir(d)}
-                aria-label={`Cobrar a ${d.clienteNombre}, debe ${fmt(d.saldo)}`}
-              >
-                <div className="nombre">{d.clienteNombre}</div>
-                <div className="detalle">{d.ubicacionTexto || 'Sin ubicación'}</div>
-              </button>
-              <span className="saldo">{fmt(d.saldo)}</span>
-            </div>
-          ))}
+          {paradas.map((parada) => {
+            const d = parada.deudor;
+            return (
+              <div key={d.clienteId} className={`deudor ${parada.orden === 1 ? 'siguiente' : ''}`}>
+                <span className="orden-parada" aria-hidden="true">{parada.orden}</span>
+                <button
+                  className="crece"
+                  style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: 0, minHeight: 56 }}
+                  onClick={() => abrir(d)}
+                  aria-label={`Cobrar a ${d.clienteNombre}, debe ${fmt(d.saldo)}`}
+                >
+                  <div className="nombre">
+                    {parada.orden === 1 ? 'Siguiente cobro · ' : ''}{d.clienteNombre}
+                  </div>
+                  <div className="detalle">{d.ubicacionTexto || 'Sin ubicación'} · {parada.textoDistancia}</div>
+                </button>
+                <span className="saldo">{fmt(d.saldo)}</span>
+                <button className="btn-saltar" onClick={() => onSaltar(d.clienteId)} aria-label={`Saltar a ${d.clienteNombre} por hoy`}>
+                  Saltar
+                </button>
+              </div>
+            );
+          })}
+          {saltadosHoy.length > 0 && (
+            <>
+              <h3 style={{ margin: '16px 0 4px' }}>Saltados hoy</h3>
+              {saltadosHoy.map((d) => (
+                <div key={d.clienteId} className="deudor saltado">
+                  <div className="crece">
+                    <div className="nombre">{d.clienteNombre}</div>
+                    <div className="detalle">{d.ubicacionTexto || 'Sin ubicación'} · debe {fmt(d.saldo)}</div>
+                  </div>
+                  <button className="btn-saltar" onClick={() => onReactivar(d.clienteId)}>
+                    Volver a la ruta
+                  </button>
+                </div>
+              ))}
+            </>
+          )}
         </>
       )}
 
@@ -1251,6 +1538,8 @@ function TabCobrar({
                 },
                 `Abono ${fmt(montoNum)} · ${deudor.clienteNombre}`,
               );
+              /* Ya estás en ese local: la ruta se recalcula desde ahí. */
+              onCobrado(paradas.find((p) => p.deudor.clienteId === deudor.clienteId)?.punto ?? null);
               setDeudor(null);
               setTransaccion('');
             }}
