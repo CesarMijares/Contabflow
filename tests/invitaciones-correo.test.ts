@@ -6,6 +6,7 @@ import {
   inviteEmailStatus,
   sendInviteEmail,
 } from '../src/lib/company-invite-email';
+import { rewriteAuthActionLink } from '../src/lib/auth-action-link';
 
 const INPUT = {
   companyName: 'Ruta Mayorista — PRUEBA',
@@ -67,4 +68,31 @@ test('un error del proveedor se reporta como error, nunca como enviado', () => {
   assert.equal(estado.status, 'error');
   assert.match(estado.message, /El correo no salió/);
   assert.equal(inviteEmailStatus({ status: 'sent', id: 're_1' }).status, 'sent');
+});
+
+test('el enlace de Firebase se reescribe al handler propio sin la API key incrustada', () => {
+  const generado =
+    'https://contabflow-abc123.firebaseapp.com/__/auth/action?mode=verifyEmail&oobCode=CODIGO123&apiKey=CLAVE_VIEJA&continueUrl=https%3A%2F%2Fcontabflow.vercel.app%2Fauth%2Faction&lang=es';
+  const reescrito = rewriteAuthActionLink(generado, 'https://contabflow.vercel.app');
+  assert.equal(
+    reescrito,
+    'https://contabflow.vercel.app/auth/action?mode=verifyEmail&oobCode=CODIGO123'
+  );
+  assert.ok(!reescrito.includes('apiKey'));
+  assert.ok(!reescrito.includes('firebaseapp.com'));
+});
+
+test('el enlace de clave también se reescribe conservando mode y oobCode', () => {
+  const generado =
+    'https://contabflow-abc123.firebaseapp.com/__/auth/action?mode=resetPassword&oobCode=XYZ-789_abc&apiKey=CLAVE_VIEJA';
+  assert.equal(
+    rewriteAuthActionLink(generado, 'https://contabflow.vercel.app'),
+    'https://contabflow.vercel.app/auth/action?mode=resetPassword&oobCode=XYZ-789_abc'
+  );
+});
+
+test('un enlace ininterpretable o incompleto se devuelve tal cual', () => {
+  assert.equal(rewriteAuthActionLink('no-es-url', 'https://contabflow.vercel.app'), 'no-es-url');
+  const sinCodigo = 'https://contabflow-abc123.firebaseapp.com/__/auth/action?mode=verifyEmail';
+  assert.equal(rewriteAuthActionLink(sinCodigo, 'https://contabflow.vercel.app'), sinCodigo);
 });
