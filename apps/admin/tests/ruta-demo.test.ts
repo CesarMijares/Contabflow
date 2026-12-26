@@ -116,3 +116,15 @@ test('sembrar dos veces no duplica ni infla deudas (idempotente)', async () => {
   assert.equal(Math.round(total * 100), 2850);
   assert.equal(saldos.size, VENTAS_DEMO.length);
 });
+
+test('limpieza de mesas sin índice compuesto: saldo en memoria', async () => {
+  const { mesaViejaSinSaldo } = await import('../src/lib/ruta-demo');
+  assert.equal(mesaViejaSinSaldo([]), true);
+  assert.equal(mesaViejaSinSaldo([{ saldoRuta: 0 }, {}]), true);
+  assert.equal(mesaViejaSinSaldo([{ saldoRuta: 0 }, { saldoRuta: 6 }]), false);
+  const { readFileSync } = await import('node:fs');
+  const ruta = readFileSync(new URL('../src/app/api/ruta-demo/route.ts', import.meta.url), 'utf8');
+  // clienteId == + saldoRuta > pediría índice compuesto (FAILED_PRECONDITION).
+  assert.ok(!ruta.includes("where('saldoRuta'"), 'la ruta no debe filtrar saldoRuta en Firestore');
+  assert.ok(ruta.includes("where('clienteId', '==', mesaId)"));
+});
