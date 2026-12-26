@@ -6,15 +6,15 @@ export const metadata: Metadata = {
   title: 'Ruta Mayorista',
   description: 'Venta en ruta del Mercado Mayorista Textil de Ambato, conectada a ContabFlow.',
   manifest: '/manifest.webmanifest',
-  appleWebApp: { capable: true, title: 'Ruta', statusBarStyle: 'black-translucent' },
+  appleWebApp: { capable: true, title: 'Ruta', statusBarStyle: 'default' },
   icons: { icon: '/icon.svg', apple: '/icon.svg' },
 };
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
-  themeColor: '#101a33',
+  themeColor: '#ffffff',
+  viewportFit: 'cover',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
