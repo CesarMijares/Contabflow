@@ -63,6 +63,19 @@ nombre dice PRUEBA y confirmando el nombre exacto. Cada corrida queda en
 `internal_audit_logs` (acción `ruta_probador`). El efectivo esperado del
 cierre solo cuenta operaciones en efectivo.
 
+El panel trae también el **sembrador de la demo de restaurante** (reunión de
+enero 2027): crea si no existe la empresa exacta «Restaurante — DEMO» del
+superadmin (plan Básico en el documento de la empresa; no cambia el plan ni
+la empresa activa del dueño) o la reutiliza sin duplicados, con menú de
+comida, mesas/clientes de ejemplo ubicados en salón/terraza, carga del día
+y 4 deudas vivas por $28,50 sembradas por esta misma API con UUID fijos.
+Repetir no duplica ni infla deudas. **Reinicio antes de la reunión:**
+«Reiniciar y sembrar» borra solo las operaciones/facturas de siembra de la
+empresa DEMO, restaura el stock inicial y vuelve a sembrar; las ventas de
+ensayo hechas a mano quedan en el historial. Cada corrida queda en
+`internal_audit_logs` (acción `ruta_demo`). En la PWA, esa empresa muestra
+vocabulario «Mesas» (detección por nombre exacto, provisional).
+
 ## Pendiente Fase 4 / decisiones
 
 Emisión del comprobante (factura electrónica o nota de venta), régimen/RUC de

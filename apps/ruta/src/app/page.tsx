@@ -16,6 +16,7 @@ import {
   verificarDosPasos,
 } from '@/lib/api';
 import { bloquesDe, fmt, pasillosDe, pidePlaca, resumenVenta, totalVenta, validarAbono } from '@/lib/calculos';
+import { vocabulario, type Vocabulario } from '@/lib/vocabulario';
 import { nuevaOperacion, reintentarOperacion, sincronizarCola } from '@/lib/cola';
 import { almacenColaIdb, guardarBootstrap, leerBootstrap } from '@/lib/idb';
 import { PLANO_DATA_URL } from '@/lib/plano';
@@ -251,7 +252,7 @@ export default function PaginaRuta() {
   if (fase === 'cargando') {
     return (
       <main className="login">
-        <h1>Ruta Mayorista</h1>
+        <h1>{vocabulario(empresa?.nombre).titulo}</h1>
         <p className="muted">Cargando…</p>
       </main>
     );
@@ -317,7 +318,7 @@ export default function PaginaRuta() {
       <header className="topbar">
         <div className="topbar-fila">
           <div className="crece">
-            <h1>Ruta Mayorista</h1>
+            <h1>{vocabulario(empresa?.nombre).titulo}</h1>
             <div className="empresa">{empresa?.nombre}</div>
           </div>
           <div className="estado-red">
@@ -362,6 +363,7 @@ export default function PaginaRuta() {
         </div>
       ) : pestana === 'ruta' ? (
         <TabRuta
+          vocab={vocabulario(empresa?.nombre)}
           datos={datos}
           onCliente={(c) => setClienteSel(c)}
           clienteSel={clienteSel}
@@ -405,10 +407,10 @@ export default function PaginaRuta() {
         />
       )}
 
-      <nav className="nav" aria-label="Ruta Mayorista">
+      <nav className="nav" aria-label={vocabulario(empresa?.nombre).titulo}>
         {(
           [
-            ['ruta', 'Ruta'],
+            ['ruta', vocabulario(empresa?.nombre).pestanaRuta],
             ['cobrar', 'Cobrar'],
             ['vender', 'Vender'],
             ['hoy', 'Hoy'],
@@ -546,6 +548,7 @@ function DosPasos({
 type Encolar = (ruta: string, cuerpo: Record<string, unknown>, etiqueta: string) => Promise<void>;
 
 function TabRuta({
+  vocab,
   datos,
   clienteSel,
   onCliente,
@@ -558,6 +561,7 @@ function TabRuta({
   onSaltar,
   avisar,
 }: {
+  vocab: Vocabulario;
   datos: Bootstrap;
   clienteSel: Cliente | null;
   onCliente: (c: Cliente | null) => void;
@@ -605,7 +609,7 @@ function TabRuta({
           <input
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar cliente o local…"
+            placeholder={vocab.buscar}
             aria-label="Buscar por nombre, asociación, pasaje o local"
             inputMode="search"
             enterKeyHint="search"
@@ -653,7 +657,7 @@ function TabRuta({
         )}
 
         <h2 style={{ marginTop: 8 }}>
-          Clientes en orden de recorrido{clientes.length > 0 ? ` (${clientes.length})` : ''}
+          {vocab.lista}{clientes.length > 0 ? ` (${clientes.length})` : ''}
         </h2>
         {clientes.length === 0 ? (
           <p className="muted">
@@ -691,12 +695,12 @@ function TabRuta({
         )}
 
         <button className="btn suave" style={{ marginTop: 14 }} onClick={() => setNuevo(true)}>
-          + Registrar cliente nuevo
+          {vocab.registrar}
         </button>
       </section>
 
       <button className="btn-plano" onClick={() => setVerPlano(!verPlano)} aria-expanded={verPlano}>
-        {ICONOS.ruta} {verPlano ? 'Ocultar plano del mercado' : 'Ver plano del mercado'}
+        {ICONOS.ruta} {verPlano ? vocab.ocultarPlano : vocab.verPlano}
       </button>
       {verPlano && (
         <section className="tarjeta mapa-tarjeta">

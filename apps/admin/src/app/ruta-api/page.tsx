@@ -6,6 +6,8 @@ import { listRutaCargas, listRutaCierres, listRutaOperaciones } from '@/lib/ruta
 import { listCompanies } from '@/lib/data';
 import { esEmpresaPrueba } from '@/lib/ruta-probador';
 import { ProbadorForm } from './probador-form';
+import { DemoForm } from './demo-form';
+import { esEmpresaDemo } from '@/lib/ruta-demo';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +26,7 @@ export default async function RutaApiPage({ searchParams }: {
   let cierres: Awaited<ReturnType<typeof listRutaCierres>> = [];
   let error = '';
   let empresasPrueba: Array<{ id: string; name: string; plan: string }> = [];
+  let empresaDemo: { id: string; plan: string } | null = null;
   if (allowed) {
     try {
       const [o, c, ci, companies] = await Promise.all([
@@ -33,6 +36,8 @@ export default async function RutaApiPage({ searchParams }: {
       empresasPrueba = companies
         .filter((e) => esEmpresaPrueba(e.name))
         .map((e) => ({ id: e.id, name: e.name, plan: e.plan }));
+      const demo = companies.find((e) => esEmpresaDemo(e.name));
+      empresaDemo = demo ? { id: demo.id, plan: demo.plan } : null;
     } catch { error = 'No se pudo cargar el panel de la API de ruta.'; }
   }
   const filtro = sp.filtro || 'todos';
@@ -53,6 +58,7 @@ export default async function RutaApiPage({ searchParams }: {
         </div>
 
         <ProbadorForm empresas={empresasPrueba} />
+        <DemoForm empresaDemo={empresaDemo} />
 
         <h2 className="section-title">Operaciones recientes</h2>
         <form className="filters" method="get">
