@@ -14,6 +14,7 @@ const NAV = [
   { href: '/uso', label: '◔ Uso', perm: 'uso:view' },
   { href: '/cuentas-canceladas', label: '✕ Cuentas canceladas', perm: 'cuentas:view' },
   { href: '/ruta-api', label: '⇄ API Ruta Mayorista', perm: 'ruta:view' },
+  { href: '/mfa', label: '⚿ Verificación en dos pasos', perm: 'mfa:reset' },
   { href: '/auditoria', label: '☰ Auditoría', perm: 'auditoria:view' },
 ] as const;
 
