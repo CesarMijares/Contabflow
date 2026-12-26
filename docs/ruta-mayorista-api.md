@@ -76,6 +76,18 @@ ensayo hechas a mano quedan en el historial. Cada corrida queda en
 `internal_audit_logs` (acción `ruta_demo`). En la PWA, esa empresa muestra
 vocabulario «Mesas» (detección por nombre exacto, provisional).
 
+El panel trae además el **usuario demo limitado** para esa reunión:
+«Crear / restablecer usuario demo» crea o restablece
+`demo-restaurante@iatalenthub.com` con correo verificado y membresía única
+en «Restaurante — DEMO» como `accountant` (mínimo privilegio de esta API;
+sin rol interno y sin MFA, así que no entra al admin ni ve otra empresa).
+Exige sembrar primero la demo y confirmar el nombre exacto. La contraseña
+se genera en servidor y se muestra una sola vez al superadmin: nunca se
+guarda en claro ni en auditoría. Restablecer genera otra, invalida la
+anterior y revoca sesiones y refresh tokens. Si el correo ya tuviera
+accesos fuera de la demo, se detiene con 409 sin tocar nada. Cada corrida
+queda en `internal_audit_logs` (acción `ruta_demo_usuario`).
+
 ## Pendiente Fase 4 / decisiones
 
 Emisión del comprobante (factura electrónica o nota de venta), régimen/RUC de

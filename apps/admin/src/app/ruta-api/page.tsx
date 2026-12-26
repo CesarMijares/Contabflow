@@ -7,6 +7,7 @@ import { listCompanies } from '@/lib/data';
 import { esEmpresaPrueba } from '@/lib/ruta-probador';
 import { ProbadorForm } from './probador-form';
 import { DemoForm } from './demo-form';
+import { DemoUsuarioForm } from './demo-usuario-form';
 import { esEmpresaDemo } from '@/lib/ruta-demo';
 
 export const dynamic = 'force-dynamic';
@@ -59,6 +60,7 @@ export default async function RutaApiPage({ searchParams }: {
 
         <ProbadorForm empresas={empresasPrueba} />
         <DemoForm empresaDemo={empresaDemo} />
+        <DemoUsuarioForm empresaDemo={empresaDemo} />
 
         <h2 className="section-title">Operaciones recientes</h2>
         <form className="filters" method="get">
