@@ -9,8 +9,14 @@ const en = (pasillo: string, bloque: number | null, local: string): Ubicacion =>
 test('la plantilla del Mayorista Textil es válida y cada asociación tiene su cantidad de pasillos', () => {
   const r = sanitizarCatalogo(cat);
   assert.ok('asociaciones' in r);
-  assert.deepEqual(cat.map((a) => a.pasillos.length), [8, 5, 5, 2, 3, 8, 5, 1]);
+  assert.deepEqual(cat.map((a) => a.pasillos.length), [8, 5, 6, 2, 3, 8, 5, 1]);
   assert.deepEqual(pu.pasillos.map((p) => p.bloques), [3, 3, 3, 3, 3, 3, 3, 2]);
+  // Corrección de César (2026-12-24): 9 de Octubre seis pasajes, 22 de Enero tres, Las Rosas en Unidad Nacional.
+  const pasajes = (nombre: string) => cat.find((a) => a.nombre === nombre)!.pasillos.map((p) => p.nombre);
+  assert.deepEqual(pasajes('9 de Octubre'), ['Pasaje 1', 'Pasaje 2', 'Pasaje 3', 'Pasaje 4', 'Pasaje 5', 'Pasaje 6']);
+  assert.deepEqual(pasajes('22 de Enero'), ['Pasaje 1', 'Pasaje 2', 'Pasaje 3']);
+  assert.ok(pasajes('Unidad Nacional').includes('Las Rosas'));
+  assert.ok(!pasajes('22 de Enero').includes('Las Rosas'));
 });
 
 test('rechaza nombres vacíos o repetidos, ids repetidos y bloques fuera de rango', () => {
