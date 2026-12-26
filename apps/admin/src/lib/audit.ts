@@ -4,7 +4,7 @@ import { adminDb } from './firebase-admin';
 import type { InternalRole } from './access';
 import { AUDIT_GENESIS_HASH, auditHash, type AuditRecord } from './fase4';
 
-export type AuditAction = 'login' | 'logout' | 'access_denied' | 'soporte_view' | 'soporte_reply' | 'soporte_status' | 'empresas_view' | 'billing_view' | 'billing_action' | 'legal_view' | 'legal_action' | 'legal_accept' | 'sri_view' | 'sri_action' | 'impersonation_start' | 'impersonation_view' | 'impersonation_end' | 'auditoria_view' | 'alertas_view' | 'uso_view' | 'cuentas_view' | 'cuentas_delete' | 'ruta_probador';
+export type AuditAction = 'login' | 'logout' | 'access_denied' | 'soporte_view' | 'soporte_reply' | 'soporte_status' | 'empresas_view' | 'billing_view' | 'billing_action' | 'legal_view' | 'legal_action' | 'legal_accept' | 'sri_view' | 'sri_action' | 'impersonation_start' | 'impersonation_view' | 'impersonation_end' | 'auditoria_view' | 'alertas_view' | 'uso_view' | 'cuentas_view' | 'cuentas_delete' | 'ruta_probador' | 'mfa_reset';
 
 export function requestMeta(request: Request) {
   const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();

@@ -19,6 +19,7 @@ export const INTERNAL_PERMISSIONS = [
   'cuentas:view',
   'cuentas:manage',
   'ruta:view',
+  'mfa:reset',
 ] as const;
 export type InternalPermission = (typeof INTERNAL_PERMISSIONS)[number];
 
