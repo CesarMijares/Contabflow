@@ -5,6 +5,7 @@ import { randomBytes } from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
+import { inviteEmailStatus, sendInviteEmail } from '@/lib/company-invite-email';
 
 type CompanyRole = 'owner' | 'admin' | 'accountant';
 
@@ -255,11 +256,39 @@ export async function POST(request: NextRequest) {
       description: `Agregó a ${normalizedEmail} con rol ${normalizedRole}.`,
     });
 
+    // Firebase solo genera los enlaces; el correo lo enviamos nosotros con Resend.
+    // Un fallo de correo no deshace la invitación: se reporta el estado tal cual
+    // para que la UI avise y ofrezca copiar los enlaces.
+    let emailStatus: ReturnType<typeof inviteEmailStatus>;
+    if (authUser.emailVerified) {
+      emailStatus = {
+        status: 'skipped',
+        message: 'La persona ya tenía el correo verificado: no hacía falta enviar invitación.',
+      };
+    } else {
+      const companySnap = await adminDb.collection('companies').doc(companyId).get();
+      const result = await sendInviteEmail(normalizedEmail, {
+        companyName: clean(companySnap.data()?.name) || 'tu empresa',
+        role: normalizedRole,
+        verificationLink: links.verificationLink,
+        passwordResetLink: links.passwordResetLink,
+      });
+      emailStatus = inviteEmailStatus(result);
+      await companyUserRef.set(
+        {
+          inviteEmailStatus: emailStatus.status,
+          inviteEmailAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+
     return NextResponse.json({
       success: true,
       message: authUser.emailVerified
         ? 'Usuario agregado a la empresa.'
-        : 'Invitación creada. Comparte el enlace para que el usuario verifique correo y cree su clave.',
+        : `Invitación creada. ${emailStatus.message}`,
+      email: emailStatus,
       invitationLink: links.passwordResetLink,
       verificationLink: links.verificationLink,
       passwordResetLink: links.passwordResetLink,
