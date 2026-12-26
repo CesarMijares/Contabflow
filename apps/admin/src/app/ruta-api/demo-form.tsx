@@ -23,7 +23,7 @@ export function DemoForm({ empresaDemo }: { empresaDemo: { id: string; plan: str
       if (!r.ok) throw new Error(d.error || 'No se pudo sembrar la demo.');
       setPasos(d.pasos ?? []);
       setResumen(d.ok
-        ? `Demo lista en «${d.companyName}» (${d.fecha}). Abre ruta.iatalenthub.com, elige esa empresa y recorre Mesas → Vender → Cobrar → Hoy.`
+        ? `Demo lista en «${d.companyName}» (${d.fecha}). Abre ruta.iatalenthub.com, elige esa empresa y recorre Locales → Vender (platos del día) → Cobrar → Hoy.`
         : 'La siembra quedó incompleta; revisa el paso en rojo.');
     } catch (x: any) { setErr(x.message); } finally { setLoading(''); }
   }
@@ -33,7 +33,7 @@ export function DemoForm({ empresaDemo }: { empresaDemo: { id: string; plan: str
       <h2>Sembrar demo restaurante · reunión de enero</h2>
       <p className="muted small">
         Crea si no existe la empresa exacta «{DEMO_NOMBRE}» (o la reutiliza, sin duplicados)
-        con menú de comida, mesas y clientes de ejemplo ubicados en salón/terraza, carga del
+        con menú de comida con fotos, clientes de ejemplo en locales del mercado (Salón sin Terraza, sin mesas), carga del
         día y 4 deudas vivas por $28,50 para Cobrar y el mapa. No toca empresas reales ni
         «Ruta Mayorista — PRUEBA», ni tu plan. Repetir la siembra no duplica ni infla deudas;
         «Reiniciar y sembrar» borra solo lo sembrado y restaura el stock, para dejarla limpia

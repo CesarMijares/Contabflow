@@ -1,6 +1,6 @@
 
 /** Tipos y reglas puras de Ruta Mayorista (Fase 1). Sin Firebase: testeable. */
-export const RUTA_TIPOS = ['venta','abono','gasto','consumo','merma','cierre','traspaso','cliente','carga'] as const;
+export const RUTA_TIPOS = ['venta','abono','gasto','consumo','merma','cierre','traspaso','cliente','carga','producto','qr_deuna'] as const;
 export type RutaTipo = (typeof RUTA_TIPOS)[number];
 export const clean = (v: unknown, max = 200) => String(v ?? '').replace(/\s+/g,' ').trim().slice(0,max);
 export const cents = (v: unknown) => Math.round((Number(v)||0)*100);
@@ -58,3 +58,11 @@ export function efectivoEsperadoRuta(ops:Array<Record<string,any>>){
 /** Decisión de idempotencia pura: si el UUID ya existe, se devuelve lo registrado. */
 export function decisionIdempotente(existente:Record<string,any>|null|undefined){
  return existente?{duplicada:true,resultado:existente.resultado??null}:{duplicada:false,resultado:null};}
+
+/** Fiado/parcial: sin ubicación del local no hay a dónde ir a cobrar. */
+export function errorFiadoSinUbicacion(saldo:number,ubicacion:unknown):string|null{
+ if(cents(saldo)<=0)return null;
+ const u=(ubicacion??{}) as Record<string,unknown>;
+ if(clean(u.asociacionId,80)&&clean(u.pasilloId,80)&&clean(u.local,30))return null;
+ return 'El fiado necesita la ubicación del local (asociación, pasillo y número de local) para poder cobrarlo.';
+}

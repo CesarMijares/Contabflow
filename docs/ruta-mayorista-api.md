@@ -7,7 +7,8 @@ El `companyId` se valida en servidor contra la membresía y el rol del usuario
 ## Lectura
 
 - `GET /api/ruta/bootstrap?companyId=…` — clientes con ubicación y saldo,
-  catálogo de ubicaciones, productos con precio/stock, deudores y carga del día.
+  catálogo de ubicaciones, productos con precio/stock/foto, deudores, carga
+  del día y `qrDeuna` (QR de cobro de la empresa, solo para sus miembros).
   Payload `version: 1` para caché offline de la app (Fase 2).
 - `GET /api/ruta/deudores?companyId=…` — saldo > 0 agrupado por cliente, en
   orden de recorrido (asociación → pasillo → bloque → local).
@@ -28,7 +29,11 @@ efecto: reenviar el mismo UUID devuelve el resultado original con
   precioUnitario?, tarifaIva?}] }`. Crea la factura borrador `canal: 'ruta'`,
   descuenta el stock entregado (marcado reservado para no descontar dos veces
   al emitir) y deja la deuda en `saldoRuta` de esa misma factura. Fiado/parcial
-  exige cliente identificado.
+  exige cliente identificado **con ubicación del local** (asociación, pasillo
+  y número de local; sin ubicación se rechaza con `FIADO_SIN_UBICACION`), y
+  puede traer `cliente_nuevo {nombre, ubicacion}` para crear el cliente del
+  local en la misma transacción (también sin señal). Transferencia/Deuna con
+  pago exigen `numero_transaccion` (único por banco, como en abonos).
 - `POST /api/ruta/abonos` — `{ operacion_uuid, fecha, factura_id, monto,
   metodo, banco?, numero_transaccion? }`. El n.º de transacción es obligatorio
   salvo efectivo y no puede repetirse por banco. Si la factura ya tiene cuenta
@@ -38,6 +43,14 @@ efecto: reenviar el mismo UUID devuelve el resultado original con
 - `POST /api/ruta/clientes` — alta rápida con `ubicacion`
   `{asociacionId, pasilloId, bloque, local, referencia}` validada contra el
   catálogo de la empresa.
+- `POST /api/ruta/productos` — plato/producto desde la app
+  `{ producto_id?, nombre, precio, stock?, tarifaIva?, categoria?, foto? }`;
+  la foto viaja como data URL comprimido (JPG/PNG/WebP, máx. 350 KB, tipo
+  real por bytes) y queda en `foto_ruta` del producto de la empresa.
+- `POST /api/ruta/qr-deuna` — `{ imagen }` guarda/reemplaza el QR de cobro
+  Deuna en `companies/{companyId}/config/qr_deuna`, enlazado al id de la
+  empresa (es el QR al que pagan los clientes); solo lo lee el bootstrap de
+  quien tiene membresía. Misma validación de imagen.
 - `POST /api/ruta/gastos` — `{ concepto, monto, metodo? }`.
 - `POST /api/ruta/consumo-merma` — `{ tipo: consumo|merma, motivo?, items[] }`;
   descuenta inventario/kardex y la carga del día.
@@ -67,14 +80,21 @@ El panel trae también el **sembrador de la demo de restaurante** (reunión de
 enero 2027): crea si no existe la empresa exacta «Restaurante — DEMO» del
 superadmin (plan Básico en el documento de la empresa; no cambia el plan ni
 la empresa activa del dueño) o la reutiliza sin duplicados, con menú de
-comida, mesas/clientes de ejemplo ubicados en salón/terraza, carga del día
+comida con fotos (generadas con el modelo de imagen de Muse el
+2026-12-26, guardadas en ContabFlow como `foto_ruta` del producto), clientes ficticios
+en locales del mercado —catálogo Salón sin Terraza y las mismas asociaciones
+y pasillos de Johanna, sin número de mesa—, carga del día
 y 4 deudas vivas por $28,50 sembradas por esta misma API con UUID fijos.
 Repetir no duplica ni infla deudas. **Reinicio antes de la reunión:**
 «Reiniciar y sembrar» borra solo las operaciones/facturas de siembra de la
 empresa DEMO, restaura el stock inicial y vuelve a sembrar; las ventas de
 ensayo hechas a mano quedan en el historial. Cada corrida queda en
 `internal_audit_logs` (acción `ruta_demo`). En la PWA, esa empresa muestra
-vocabulario «Mesas» (detección por nombre exacto, provisional).
+vocabulario «Locales» y la ficha visual de **Platos del día** (foto, precio,
+botones 1/2/3/+; Cobrar lleva a Efectivo/Transferencia/Deuna/Fiado, con el
+fiado exigiendo la ubicación del local), detección por nombre exacto,
+provisional. Si la demo ya estaba sembrada con mesas, sembrar/reiniciar las
+quita solo en la empresa DEMO y solo si no les queda saldo por cobrar.
 
 El panel trae además el **usuario demo limitado** para esa reunión:
 «Crear / restablecer usuario demo» crea o restablece

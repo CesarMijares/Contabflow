@@ -27,8 +27,23 @@ test('menú creíble: precios $1,00–$4,50, stock e IVA 15 %', () => {
   assert.equal(new Set(MENU_DEMO.map((p) => p.id)).size, MENU_DEMO.length);
 });
 
-test('mesas y clientes ficticios ubicados en el catálogo demo', () => {
-  assert.equal(CLIENTES_DEMO.filter((c) => c.nombre.startsWith('Mesa ')).length, 6);
+test('sin mesas ni Terraza: Salón + asociaciones de Johanna y clientes de locales', async () => {
+  assert.equal(CLIENTES_DEMO.filter((c) => c.nombre.startsWith('Mesa ')).length, 0);
+  assert.ok(CATALOGO_DEMO.some((a) => a.nombre === 'Salón'));
+  assert.ok(!CATALOGO_DEMO.some((a) => a.nombre === 'Terraza'));
+  const nombres = CATALOGO_DEMO.map((a) => a.nombre);
+  for (const n of ['Juan Montalvo', 'Unidad Nacional', '9 de Octubre', 'La Merced', '22 de Enero', 'Pueblos Unidos', '6 de Junio', '15 de Agosto']) {
+    assert.ok(nombres.includes(n), n);
+  }
+  const oct = CATALOGO_DEMO.find((a) => a.nombre === '9 de Octubre')!;
+  assert.deepEqual(oct.pasillos.map((x) => x.nombre), ['Pasaje 1', 'Pasaje 2', 'Pasaje 3', 'Pasaje 4', 'Pasaje 5', 'Pasaje 6']);
+  const ene = CATALOGO_DEMO.find((a) => a.nombre === '22 de Enero')!;
+  assert.deepEqual(ene.pasillos.map((x) => x.nombre), ['Pasaje 1', 'Pasaje 2', 'Pasaje 3']);
+  const uni = CATALOGO_DEMO.find((a) => a.nombre === 'Unidad Nacional')!;
+  assert.ok(uni.pasillos.some((x) => x.nombre === 'Las Rosas'));
+  assert.ok(!ene.pasillos.some((x) => x.nombre === 'Las Rosas'));
+  const { FOTOS_DEMO } = await import('../src/lib/ruta-demo-fotos');
+  for (const p of MENU_DEMO) assert.match(FOTOS_DEMO[p.id], /^data:image\/jpeg;base64,/);
   for (const c of CLIENTES_DEMO) {
     const aso = CATALOGO_DEMO.find((a) => a.id === c.ubicacion.asociacionId);
     assert.ok(aso, c.nombre);

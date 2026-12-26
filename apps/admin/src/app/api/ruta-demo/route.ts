@@ -5,8 +5,9 @@ import { can } from '@/lib/access';
 import { writeAudit } from '@/lib/audit';
 import { adminDb } from '@/lib/firebase-admin';
 import { conApiRutaDelActor } from '@/lib/ruta-actor-api';
+import { FOTOS_DEMO } from '@/lib/ruta-demo-fotos';
 import {
-  CATALOGO_DEMO, CLIENTES_DEMO, DEMO_CATEGORIA_ID, DEMO_CATEGORIA_NOMBRE,
+  CATALOGO_DEMO, CLIENTES_DEMO, DEMO_CATEGORIA_ID, DEMO_CATEGORIA_NOMBRE, IDS_MESAS_VIEJAS,
   DEMO_NOMBRE, MENU_DEMO, UUIDS_SIEMBRA, confirmacionDemoValida, esEmpresaDemo,
   sembrarVentasDemo, type PasoSiembra,
 } from '@/lib/ruta-demo';
@@ -111,7 +112,7 @@ async function asegurarMembresia(companyId: string, actor: Actor) {
   );
 }
 
-/** Catálogo salón/terraza, categoría, menú y mesas/clientes con ID fijo. */
+/** Catálogo Salón + asociaciones de Johanna, categoría, menú con fotos y clientes de locales con ID fijo. */
 async function asegurarDatosBase(companyId: string, actor: Actor, restaurarStock: boolean) {
   const db = adminDb();
   const ref = db.collection('companies').doc(companyId);
@@ -136,6 +137,7 @@ async function asegurarDatosBase(companyId: string, actor: Actor, restaurarStock
       tipo: 'producto', proveedor_ids: [], proveedor_nombres: [], proveedor_rucs: [],
       proveedor_principal_id: null, proveedor_principal_nombre: null,
       image_url: null, image_pathname: null, image_name: null,
+      foto_ruta: FOTOS_DEMO[p.id] ?? null,
       unidad_medida: 'unidad', stock_minimo: null,
       precio_unitario: p.precio, info_adicional: 'DEMO restaurante · datos de ejemplo',
       tarifa_iva: String(p.tarifaIva), aplica_iva_turismo: false, aplica_ice: false, codigo_ice: null,
@@ -151,6 +153,16 @@ async function asegurarDatosBase(companyId: string, actor: Actor, restaurarStock
       // Re-sembrar no infla ni repone stock: solo refresca nombre/precio.
       await prodRef.update(base);
     }
+  }
+
+  // Siembra anterior con mesas: se quitan solo en la empresa DEMO y solo
+  // si no les queda saldo por cobrar (una deuda de ensayo no se orfana).
+  for (const mesaId of IDS_MESAS_VIEJAS) {
+    const mesaRef = ref.collection('clientes').doc(mesaId);
+    if (!(await mesaRef.get()).exists) continue;
+    const conSaldo = await ref.collection('facturas')
+      .where('clienteId', '==', mesaId).where('saldoRuta', '>', 0).limit(1).get();
+    if (conSaldo.empty) await mesaRef.delete();
   }
 
   for (const c of CLIENTES_DEMO) {
@@ -236,8 +248,8 @@ export async function POST(request: Request) {
     }
     await asegurarDatosBase(companyId, actor, accion === 'reiniciar');
     pasos.push({
-      id: 'datos', nombre: 'Menú, mesas y clientes demo', ok: true,
-      detalle: `${MENU_DEMO.length} productos del menú, ${CLIENTES_DEMO.length} mesas/clientes ubicados en salón/terraza.`,
+      id: 'datos', nombre: 'Menú con fotos y clientes de locales', ok: true,
+      detalle: `${MENU_DEMO.length} platos con foto, ${CLIENTES_DEMO.length} clientes ficticios en locales del mercado; Salón sin Terraza y sin mesas.`,
     });
 
     const ventas = await conApiRutaDelActor(actor.uid, (fetchApi) =>
