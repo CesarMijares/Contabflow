@@ -114,6 +114,11 @@ export default function UsuariosRolesPage() {
     verificationLink?: string;
     passwordResetLink?: string;
   } | null>(null);
+  const [lastInviteEmail, setLastInviteEmail] = useState<{
+    status: 'sent' | 'skipped' | 'error';
+    message: string;
+  } | null>(null);
+  const [resendingMemberId, setResendingMemberId] = useState<string | null>(null);
 
   const canManageMembers = useMemo(
     () => currentUserRole === 'owner' || currentUserRole === 'admin',
@@ -200,6 +205,7 @@ export default function UsuariosRolesPage() {
 
     setSavingInvite(true);
     setLastInviteLinks(null);
+    setLastInviteEmail(null);
     try {
       const token = await getToken();
       const response = await fetch('/api/company/users', {
@@ -223,7 +229,12 @@ export default function UsuariosRolesPage() {
         verificationLink: result.verificationLink,
         passwordResetLink: result.passwordResetLink,
       });
-      toast({ title: 'Invitación creada', description: result.message });
+      setLastInviteEmail(result.email ?? null);
+      toast({
+        title: 'Invitación creada',
+        description: result.message,
+        ...(result.email && result.email.status !== 'sent' ? { variant: 'warning' as const } : {}),
+      });
       setInviteEmail('');
       setInviteRole('accountant');
       await loadMembers();
@@ -235,6 +246,41 @@ export default function UsuariosRolesPage() {
       });
     } finally {
       setSavingInvite(false);
+    }
+  };
+
+  const handleResendInvite = async (member: TeamMember) => {
+    if (!companyId) return;
+
+    setResendingMemberId(member.id);
+    try {
+      const token = await getToken();
+      const response = await fetch(`/api/company/users/${member.id}/reenviar`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ companyId }),
+      });
+
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo reenviar la invitación.');
+
+      toast({
+        title: result.email?.status === 'sent' ? 'Invitación reenviada' : 'Invitación regenerada',
+        description: result.message,
+        ...(result.email && result.email.status !== 'sent' ? { variant: 'warning' as const } : {}),
+      });
+      await loadMembers();
+    } catch (error: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Error al reenviar invitación',
+        description: error.message || 'No se pudo reenviar la invitación.',
+      });
+    } finally {
+      setResendingMemberId(null);
     }
   };
 
@@ -319,7 +365,10 @@ export default function UsuariosRolesPage() {
 
         <Dialog open={inviteOpen} onOpenChange={(open) => {
           setInviteOpen(open);
-          if (!open) setLastInviteLinks(null);
+          if (!open) {
+            setLastInviteLinks(null);
+            setLastInviteEmail(null);
+          }
         }}>
           <DialogTrigger asChild>
             <Button className="rounded-[5px]" disabled={!canManageMembers || seats?.available === 0}>
@@ -359,7 +408,12 @@ export default function UsuariosRolesPage() {
               </div>
               {lastInviteLinks && (
                 <div className="space-y-3 rounded-md border bg-blue-50/60 p-4 text-sm">
-                  <p className="font-semibold text-blue-900">Enlaces generados por Firebase</p>
+                  {lastInviteEmail && (
+                    <p className={lastInviteEmail.status === 'sent' ? 'font-medium text-emerald-800' : 'font-medium text-amber-800'}>
+                      {lastInviteEmail.message}
+                    </p>
+                  )}
+                  <p className="font-semibold text-blue-900">Enlaces de invitación (respaldo para copiar)</p>
                   <Button type="button" variant="outline" className="w-full justify-start" onClick={() => copyText(lastInviteLinks.verificationLink, 'enlace de verificación')}>
                     <Copy className="mr-2 h-4 w-4" />
                     Copiar verificación de correo
@@ -522,12 +576,31 @@ export default function UsuariosRolesPage() {
                             <SelectItem value="accountant">Contador</SelectItem>
                           </SelectContent>
                         </Select>
-                        {status === 'pending' && (
-                          <div className="flex gap-2">
-                            <Button type="button" variant="ghost" size="icon" onClick={() => copyText(member.verificationLink, 'enlace de verificación')}>
+                        {status === 'pending' && canManageMembers && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={resendingMemberId === member.id}
+                              onClick={() => void handleResendInvite(member)}
+                            >
+                              {resendingMemberId === member.id ? (
+                                <>
+                                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                  Reenviando...
+                                </>
+                              ) : (
+                                <>
+                                  <Mail className="mr-2 h-4 w-4" />
+                                  Reenviar invitación
+                                </>
+                              )}
+                            </Button>
+                            <Button type="button" variant="ghost" size="icon" title="Copiar enlace de verificación" onClick={() => copyText(member.verificationLink, 'enlace de verificación')}>
                               <Mail className="h-4 w-4" />
                             </Button>
-                            <Button type="button" variant="ghost" size="icon" onClick={() => copyText(member.passwordResetLink, 'enlace de clave')}>
+                            <Button type="button" variant="ghost" size="icon" title="Copiar enlace de clave" onClick={() => copyText(member.passwordResetLink, 'enlace de clave')}>
                               <Copy className="h-4 w-4" />
                             </Button>
                           </div>

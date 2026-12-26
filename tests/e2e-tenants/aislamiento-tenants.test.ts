@@ -352,3 +352,40 @@ test('roles: un admin no puede ascender a nadie a dueño ni cambiar su propio ro
   const rol = (await adminDb.collection('companies').doc(A.companyId).collection('users').doc(A.contador.uid).get()).data()?.role;
   assert.equal(rol, 'contador');
 });
+
+test('reenviar invitación: solo dueño/admin de esa empresa; el correo sale y los enlaces se regeneran', async () => {
+  const { setEmailTransportForTests } = await import('@/lib/email');
+  const invitada = await createUser('invitada-a', 'pruebascontabflow+invitada@iatalenthub.com', { emailVerified: false });
+  await adminDb.collection('companies').doc(A.companyId).collection('users').doc(invitada.uid).set({
+    uid: invitada.uid, role: 'accountant', status: 'pending', email: invitada.email,
+    verificationLink: 'https://ejemplo.test/vencido', passwordResetLink: 'https://ejemplo.test/vencido',
+  });
+  const ruta = 'company/users/[userId]/reenviar';
+  const params = { userId: invitada.uid };
+
+  // El dueño de B no puede reenviar invitaciones de A.
+  const ajeno = await call(ruta, 'POST', { user: B.owner, params, body: { companyId: A.companyId } });
+  assert.equal(ajeno.status, 403, ajeno.text);
+  // Un contador de la propia empresa tampoco.
+  const contador = await call(ruta, 'POST', { user: A.contador, params, body: { companyId: A.companyId } });
+  assert.equal(contador.status, 403, contador.text);
+
+  const enviados: any[] = [];
+  process.env.EMAIL_FROM = 'ContabFlow <facturas@iatalenthub.com>';
+  process.env.VERCEL_ENV = 'preview';
+  setEmailTransportForTests(async (message) => { enviados.push(message); return { id: 're_invite_tenant' }; });
+  try {
+    const propio = await call(ruta, 'POST', { user: A.owner, params, body: { companyId: A.companyId } });
+    assert.equal(propio.status, 200, propio.text);
+    assert.equal(propio.json.email.status, 'sent', propio.text);
+    assert.equal(enviados.length, 1);
+    assert.equal(enviados[0].to, 'pruebascontabflow+invitada@iatalenthub.com');
+    assert.match(enviados[0].text, /Verifica tu correo|verifica/i);
+    const miembro = (await adminDb.collection('companies').doc(A.companyId).collection('users').doc(invitada.uid).get()).data();
+    assert.notEqual(miembro?.verificationLink, 'https://ejemplo.test/vencido');
+    assert.equal(miembro?.inviteEmailStatus, 'sent');
+  } finally {
+    setEmailTransportForTests(null);
+    delete process.env.VERCEL_ENV;
+  }
+});
