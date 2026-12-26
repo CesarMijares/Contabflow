@@ -28,6 +28,7 @@ import type {
   Empresa,
   MetodoPago,
   OperacionCola,
+  Producto,
   TipoVenta,
 } from '@/lib/tipos';
 
@@ -380,7 +381,14 @@ export default function PaginaRuta() {
           avisar={avisar}
         />
       ) : pestana === 'vender' ? (
-        <TabVender datos={datos} clienteInicial={clienteSel} encolar={encolar} />
+        <TabVender
+          datos={datos}
+          clienteInicial={clienteSel}
+          encolar={encolar}
+          esRestaurante={vocabulario(empresa?.nombre).esRestaurante}
+          onDatos={(fn) => setDatos((d) => (d ? fn(d) : d))}
+          avisar={avisar}
+        />
       ) : pestana === 'cobrar' ? (
         <TabCobrar
           datos={datos}
@@ -391,6 +399,8 @@ export default function PaginaRuta() {
           onSaltar={saltar}
           onReactivar={reactivar}
           onCobrado={(punto) => { if (punto) guardarPosicion({ ...punto, fuente: 'manual' }); }}
+          onDatos={(fn) => setDatos((d) => (d ? fn(d) : d))}
+          avisar={avisar}
         />
       ) : (
         <TabHoy
@@ -1119,14 +1129,100 @@ function FormularioCliente({
   );
 }
 
+type Avisar = (tipo: 'ok' | 'error' | 'info', texto: string) => void;
+
+/**
+ * Foto del teléfono lista para guardar en ContabFlow: se comprime en el
+ * propio teléfono (máx. 800 px, JPEG) para que pese poco, entre en la cola
+ * offline y se vea sin señal desde la caché. El QR se conserva en PNG para
+ * que siga escaneable. El servidor valida tipo real y tamaño otra vez.
+ */
+async function imagenArchivo(file: File, esQr: boolean): Promise<string> {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    throw new Error('La imagen debe ser JPG, PNG o WebP.');
+  }
+  const original = await new Promise<string>((resolve, reject) => {
+    const lector = new FileReader();
+    lector.onload = () => resolve(String(lector.result));
+    lector.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+    lector.readAsDataURL(file);
+  });
+  if (file.size <= 300 * 1024) return original;
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const i = new Image();
+    i.onload = () => resolve(i);
+    i.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+    i.src = original;
+  });
+  const max = esQr ? 1000 : 800;
+  const escala = Math.min(1, max / Math.max(img.width, img.height));
+  const lienzo = document.createElement('canvas');
+  lienzo.width = Math.max(1, Math.round(img.width * escala));
+  lienzo.height = Math.max(1, Math.round(img.height * escala));
+  const ctx = lienzo.getContext('2d');
+  if (!ctx) return original;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, lienzo.width, lienzo.height);
+  ctx.drawImage(img, 0, 0, lienzo.width, lienzo.height);
+  return esQr ? lienzo.toDataURL('image/png') : lienzo.toDataURL('image/jpeg', 0.82);
+}
+
+function QrDeuna({
+  datos,
+  encolar,
+  onDatos,
+  avisar,
+}: {
+  datos: Bootstrap;
+  encolar: Encolar;
+  onDatos: (fn: (d: Bootstrap) => Bootstrap) => void;
+  avisar: Avisar;
+}) {
+  const subir = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const imagen = await imagenArchivo(file, true);
+      await encolar('/api/ruta/qr-deuna', { fecha: hoyEcuador(), imagen }, 'QR de Deuna de la empresa');
+      onDatos((d) => ({ ...d, qrDeuna: imagen }));
+    } catch (e) {
+      avisar('error', e instanceof Error ? e.message : 'No se pudo subir el QR.');
+    }
+  };
+  return (
+    <div className="qr-caja">
+      {datos.qrDeuna ? (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={datos.qrDeuna} alt="Código QR de Deuna para cobrar" />
+          <p className="muted">Que el cliente escanee este QR y confirma el pago antes de entregar.</p>
+        </>
+      ) : (
+        <p className="muted">Todavía no hay QR de Deuna guardado para esta empresa. Súbelo una vez y queda en ContabFlow.</p>
+      )}
+      <label className="subir-foto">
+        {datos.qrDeuna ? 'Reemplazar QR de Deuna' : 'Subir código QR de Deuna'}
+        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => void subir(e.target.files?.[0])} />
+      </label>
+    </div>
+  );
+}
+
+type FormaPago = 'efectivo' | 'transferencia' | 'deuna' | 'fiado';
+
 function TabVender({
   datos,
   clienteInicial,
   encolar,
+  esRestaurante,
+  onDatos,
+  avisar,
 }: {
   datos: Bootstrap;
   clienteInicial: Cliente | null;
   encolar: Encolar;
+  esRestaurante: boolean;
+  onDatos: (fn: (d: Bootstrap) => Bootstrap) => void;
+  avisar: Avisar;
 }) {
   const [cantidades, setCantidades] = useState<Record<string, number>>({});
   const [clienteId, setClienteId] = useState<string>(clienteInicial?.id ?? '');
@@ -1134,34 +1230,93 @@ function TabVender({
     if (clienteInicial) setClienteId(clienteInicial.id);
   }, [clienteInicial]);
   const [busqueda, setBusqueda] = useState('');
-  const [tipo, setTipo] = useState<TipoVenta>('contado');
-  const [metodo, setMetodo] = useState<MetodoPago>('efectivo');
+  const [busquedaPlato, setBusquedaPlato] = useState('');
+  const [pagando, setPagando] = useState(false);
+  const [forma, setForma] = useState<FormaPago>('efectivo');
   const [entrega, setEntrega] = useState('');
+  const [pagaParte, setPagaParte] = useState(false);
+  const [banco, setBanco] = useState('');
+  const [transaccion, setTransaccion] = useState('');
+  const [nuevoCliente, setNuevoCliente] = useState(false);
+  const [ncNombre, setNcNombre] = useState('');
+  const [ncAso, setNcAso] = useState('');
+  const [ncPas, setNcPas] = useState('');
+  const [ncBloque, setNcBloque] = useState('');
+  const [ncLocal, setNcLocal] = useState('');
+  const [menuAbierto, setMenuAbierto] = useState(false);
 
   const lineas = datos.productos
     .map((p) => ({ productoId: p.id, nombre: p.nombre, precio: p.precio, cantidad: cantidades[p.id] ?? 0, tarifaIva: p.tarifaIva }))
     .filter((l) => l.cantidad > 0);
+  const total = totalVenta(lineas);
+  const tipo: TipoVenta = forma === 'fiado' ? 'fiado' : pagaParte ? 'parcial' : 'contado';
+  const metodo: MetodoPago = forma === 'fiado' ? 'efectivo' : forma;
   const resumen = resumenVenta({
     lineas,
     tipo,
     metodo,
-    clienteId: clienteId || null,
+    clienteId: clienteId || (nuevoCliente ? 'nuevo' : null),
     entrega: Number(entrega.replace(',', '.')) || 0,
   });
   const cliente = datos.clientes.find((c) => c.id === clienteId) ?? null;
   const filtrados = datos.clientes.filter((c) =>
     `${c.nombre} ${c.ubicacionTexto}`.toLowerCase().includes(busqueda.trim().toLowerCase()),
   );
+  const platos = datos.productos.filter((p) =>
+    p.nombre.toLowerCase().includes(busquedaPlato.trim().toLowerCase()),
+  );
+  const asociacionesFiado = datos.ubicaciones.asociaciones.filter((a) => a.id !== 'demo-salon');
+  const bloquesNc = bloquesDe(datos.ubicaciones.asociaciones, ncAso, ncPas);
+  const nuevoValido = Boolean(
+    ncNombre.trim() && ncAso && ncPas && ncLocal.trim() && (bloquesNc === 0 || ncBloque),
+  );
+  const necesitaCliente = resumen.deuda > 0;
+  const clienteConUbicacion = Boolean(
+    cliente?.ubicacion?.asociacionId && cliente?.ubicacion?.pasilloId && cliente?.ubicacion?.local,
+  );
+  const errorPago =
+    lineas.length === 0
+      ? 'Elige al menos un plato.'
+      : necesitaCliente && nuevoCliente && !nuevoValido
+        ? 'El fiado necesita nombre y ubicación del local (asociación, pasillo y número de local).'
+        : necesitaCliente && !nuevoCliente && !cliente
+          ? 'El fiado necesita un cliente del local: búscalo o créalo con su ubicación.'
+          : necesitaCliente && !nuevoCliente && cliente && !clienteConUbicacion
+            ? `${cliente.nombre} no tiene ubicación del local guardada. Elige otro cliente o créalo con su asociación, pasillo y local.`
+            : forma !== 'efectivo' && forma !== 'fiado' && resumen.pagado > 0 && !transaccion.trim()
+              ? 'Escribe el número de transacción.'
+              : forma === 'transferencia' && resumen.pagado > 0 && !banco.trim()
+                ? 'Escribe el banco.'
+                : resumen.error;
+
+  const fijarCantidad = (id: string, n: number) =>
+    setCantidades((c) => ({ ...c, [id]: Math.max(0, n) }));
 
   const registrar = async () => {
+    const idClienteNuevo = nuevoCliente ? crypto.randomUUID() : '';
+    const ubicacionNueva = nuevoCliente
+      ? {
+          asociacionId: ncAso,
+          pasilloId: ncPas,
+          bloque: bloquesNc > 0 ? Number(ncBloque) : null,
+          local: ncLocal.trim(),
+          referencia: '',
+        }
+      : null;
     await encolar(
       '/api/ruta/ventas',
       {
         fecha: hoyEcuador(),
-        cliente_id: clienteId || undefined,
+        cliente_id: nuevoCliente ? idClienteNuevo : clienteId || undefined,
+        ...(nuevoCliente
+          ? { cliente_nuevo: { nombre: ncNombre.trim(), ubicacion: ubicacionNueva } }
+          : {}),
         tipo,
         pagado: tipo === 'fiado' ? 0 : resumen.pagado,
         metodo_pago: metodo,
+        banco: forma === 'deuna' ? 'Deuna' : banco.trim() || undefined,
+        numero_transaccion:
+          forma === 'transferencia' || forma === 'deuna' ? transaccion.trim() : undefined,
         items: lineas.map((l) => ({
           productoId: l.productoId,
           cantidad: l.cantidad,
@@ -1169,174 +1324,518 @@ function TabVender({
           tarifaIva: l.tarifaIva,
         })),
       },
-      `Venta ${fmt(resumen.total)}${cliente ? ` · ${cliente.nombre}` : ' · cliente de paso'}`,
+      `Venta ${fmt(total)}${nuevoCliente ? ` · ${ncNombre.trim()}` : cliente ? ` · ${cliente.nombre}` : ' · cliente de paso'}`,
     );
+    if (nuevoCliente) {
+      const aso = datos.ubicaciones.asociaciones.find((a) => a.id === ncAso);
+      const pas = aso?.pasillos.find((p) => p.id === ncPas);
+      onDatos((d) => ({
+        ...d,
+        clientes: [
+          ...d.clientes,
+          {
+            id: idClienteNuevo,
+            nombre: ncNombre.trim(),
+            identificacion: '',
+            email: '',
+            telefono: '',
+            direccion: '',
+            ubicacion: ubicacionNueva,
+            ubicacionTexto: [aso?.nombre, pas?.nombre, `Local ${ncLocal.trim()}`].filter(Boolean).join(' · '),
+            saldo: resumen.deuda,
+          },
+        ],
+      }));
+    }
     setCantidades({});
     setEntrega('');
+    setTransaccion('');
+    setPagaParte(false);
+    setNuevoCliente(false);
+    setNcNombre('');
+    setNcLocal('');
+    setPagando(false);
   };
+
+  const seccionPago = (
+    <>
+      <div className="resumen-pago">
+        <span>Total</span>
+        <span className="valor">{fmt(total)}</span>
+      </div>
+      <div className="formas-pago" role="group" aria-label="Forma de pago">
+        {(
+          [
+            ['efectivo', 'Efectivo'],
+            ['transferencia', 'Transferencia'],
+            ['deuna', 'Deuna'],
+            ['fiado', 'Fiado'],
+          ] as Array<[FormaPago, string]>
+        ).map(([id, etiqueta]) => (
+          <button key={id} className={forma === id ? 'activo' : ''} onClick={() => setForma(id)}>
+            {etiqueta}
+          </button>
+        ))}
+      </div>
+
+      {forma === 'deuna' && (
+        <QrDeuna datos={datos} encolar={encolar} onDatos={onDatos} avisar={avisar} />
+      )}
+      {forma === 'transferencia' && (
+        <label className="campo">
+          <span>Banco</span>
+          <input value={banco} onChange={(e) => setBanco(e.target.value)} placeholder="Ej.: Banco Guayaquil" />
+        </label>
+      )}
+      {(forma === 'transferencia' || forma === 'deuna') && (
+        <>
+          <label className="campo">
+            <span>Número de transacción</span>
+            <input inputMode="numeric" value={transaccion} onChange={(e) => setTransaccion(e.target.value)} />
+          </label>
+          <p className="muted">Queda «por verificar» hasta conciliar en ContabFlow. Un número repetido se bloquea.</p>
+        </>
+      )}
+      {forma === 'efectivo' && !pagaParte && (
+        <label className="campo">
+          <span>Con cuánto paga ($)</span>
+          <input
+            inputMode="decimal"
+            enterKeyHint="done"
+            value={entrega}
+            onChange={(e) => setEntrega(e.target.value)}
+            placeholder="0,00"
+            style={{ fontSize: 22, fontWeight: 800 }}
+          />
+        </label>
+      )}
+      {forma !== 'fiado' && (
+        <label className="campo" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <input
+            type="checkbox"
+            checked={pagaParte}
+            onChange={(e) => setPagaParte(e.target.checked)}
+            style={{ width: 28, height: 28, flexShrink: 0 }}
+          />
+          <span style={{ margin: 0 }}>Paga una parte ahora y el resto queda fiado al local</span>
+        </label>
+      )}
+      {pagaParte && forma !== 'fiado' && (
+        <label className="campo">
+          <span>Cuánto paga ahora ($)</span>
+          <input
+            inputMode="decimal"
+            enterKeyHint="done"
+            value={entrega}
+            onChange={(e) => setEntrega(e.target.value)}
+            placeholder="0,00"
+            style={{ fontSize: 22, fontWeight: 800 }}
+          />
+        </label>
+      )}
+      {resumen.vuelto > 0 && (
+        <div className="resumen-pago">
+          <span>Vuelto</span>
+          <span className="valor">{fmt(resumen.vuelto)}</span>
+        </div>
+      )}
+      {resumen.deuda > 0 && lineas.length > 0 && (
+        <div className="resumen-pago">
+          <span>Queda debiendo</span>
+          <span className="valor">{fmt(resumen.deuda)}</span>
+        </div>
+      )}
+
+      {necesitaCliente && (
+        <>
+          <h3>¿A qué local se le fía?</h3>
+          <p className="muted">
+            Se deja fiado en el local, igual que en la ruta: sin asociación, pasillo y número de
+            local no se registra.
+          </p>
+          {!nuevoCliente && (
+            <>
+              <label className="campo buscador">
+                <span className="icono-buscar">{IconoBuscar}</span>
+                <input
+                  value={busqueda}
+                  onChange={(e) => setBusqueda(e.target.value)}
+                  placeholder="Buscar por nombre o local…"
+                  aria-label="Buscar cliente del local"
+                  inputMode="search"
+                  enterKeyHint="search"
+                />
+              </label>
+              {busqueda.trim() &&
+                filtrados.slice(0, 8).map((c) => (
+                  <div key={c.id} className="cliente-fila">
+                    <button
+                      className="crece"
+                      style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: 0, minHeight: 52 }}
+                      onClick={() => {
+                        setClienteId(c.id);
+                        setBusqueda('');
+                      }}
+                    >
+                      <div className="nombre">{c.nombre}</div>
+                      <div className="detalle">{c.ubicacionTexto || 'Sin ubicación del local'}</div>
+                    </button>
+                    {c.saldo > 0 && <span className="saldo">Debe {fmt(c.saldo)}</span>}
+                  </div>
+                ))}
+              {cliente && (
+                <p className="muted">
+                  Fiado a <strong>{cliente.nombre}</strong>
+                  {cliente.ubicacionTexto ? ` · ${cliente.ubicacionTexto}` : ' · sin ubicación del local'}
+                  {cliente.saldo > 0 ? ` · ya debe ${fmt(cliente.saldo)}` : ''}
+                </p>
+              )}
+              <button className="btn suave" onClick={() => setNuevoCliente(true)}>
+                + Cliente nuevo del local
+              </button>
+            </>
+          )}
+          {nuevoCliente && (
+            <>
+              <label className="campo">
+                <span>Nombre</span>
+                <input value={ncNombre} onChange={(e) => setNcNombre(e.target.value)} placeholder="Nombre del local o la persona" />
+              </label>
+              <label className="campo">
+                <span>Asociación</span>
+                <select
+                  value={ncAso}
+                  onChange={(e) => {
+                    setNcAso(e.target.value);
+                    setNcPas('');
+                    setNcBloque('');
+                  }}
+                >
+                  <option value="">Elige la asociación…</option>
+                  {asociacionesFiado.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="campo">
+                <span>Pasillo / pasaje</span>
+                <select
+                  value={ncPas}
+                  disabled={!ncAso}
+                  onChange={(e) => {
+                    setNcPas(e.target.value);
+                    setNcBloque('');
+                  }}
+                >
+                  <option value="">Elige el pasillo…</option>
+                  {pasillosDe(datos.ubicaciones.asociaciones, ncAso).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nombre}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {bloquesNc > 0 && (
+                <label className="campo">
+                  <span>Bloque</span>
+                  <select value={ncBloque} onChange={(e) => setNcBloque(e.target.value)}>
+                    <option value="">Elige el bloque…</option>
+                    {Array.from({ length: bloquesNc }, (_, i) => (
+                      <option key={i + 1} value={i + 1}>
+                        Bloque {i + 1}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className="campo">
+                <span>
+                  {pidePlaca(datos.ubicaciones.asociaciones, ncAso, ncPas)
+                    ? 'Número de placa del local (este pasaje aún no está numerado en el plano)'
+                    : 'Número de local'}
+                </span>
+                <input inputMode="numeric" enterKeyHint="done" value={ncLocal} onChange={(e) => setNcLocal(e.target.value)} placeholder="Ej.: 118" />
+              </label>
+              <button className="btn suave" onClick={() => setNuevoCliente(false)}>
+                Mejor buscar un cliente que ya existe
+              </button>
+            </>
+          )}
+        </>
+      )}
+
+      {errorPago && lineas.length > 0 && <div className="aviso-caja error">{errorPago}</div>}
+      <button className="btn primario" disabled={Boolean(errorPago)} onClick={() => void registrar()}>
+        {forma === 'fiado' ? `Dejar fiado ${fmt(total)}` : `Registrar venta ${fmt(total)}`}
+      </button>
+    </>
+  );
+
+  if (!esRestaurante) {
+    return (
+      <>
+        <section className="tarjeta con-barra">
+          <div className="paso">
+            <span className="num">1</span> ¿Qué lleva?
+          </div>
+          {datos.productos.length === 0 ? (
+            <p className="muted">No hay productos cargados en ContabFlow para esta empresa.</p>
+          ) : (
+            datos.productos.map((prod) => (
+              <div key={prod.id} className="producto">
+                <div className="crece">
+                  <div className="nombre">{prod.nombre}</div>
+                  <div className="detalle">
+                    {fmt(prod.precio)} · quedan {prod.stock} en inventario
+                  </div>
+                </div>
+                <div className="cantidad">
+                  <button
+                    aria-label={`Quitar ${prod.nombre}`}
+                    disabled={(cantidades[prod.id] ?? 0) === 0}
+                    onClick={() => fijarCantidad(prod.id, (cantidades[prod.id] ?? 0) - 1)}
+                  >
+                    −
+                  </button>
+                  <span className="n">{cantidades[prod.id] ?? 0}</span>
+                  <button
+                    className="mas"
+                    aria-label={`Agregar ${prod.nombre}`}
+                    onClick={() => fijarCantidad(prod.id, (cantidades[prod.id] ?? 0) + 1)}
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+          {lineas.length === 0 && <p className="muted">Toca el + de un producto para empezar la venta.</p>}
+        </section>
+        <div className="barra-accion">
+          <div className="resumen">
+            <div className="etiqueta">Total</div>
+            <div className="valor">{fmt(total)}</div>
+          </div>
+          <button className="btn primario" disabled={lineas.length === 0} onClick={() => setPagando(true)}>
+            Cobrar
+          </button>
+        </div>
+        {pagando && (
+          <Hoja titulo="Cobrar" onCerrar={() => setPagando(false)}>
+            {seccionPago}
+          </Hoja>
+        )}
+      </>
+    );
+  }
 
   return (
     <>
       <section className="tarjeta con-barra">
-        <div className="paso">
-          <span className="num">1</span> ¿Qué lleva?
-        </div>
-        {datos.productos.length === 0 ? (
-          <p className="muted">No hay productos cargados en ContabFlow para esta empresa.</p>
-        ) : (
-          datos.productos.map((prod) => (
-            <div key={prod.id} className="producto">
-              <div className="crece">
-                <div className="nombre">{prod.nombre}</div>
-                <div className="detalle">
-                  {fmt(prod.precio)} · quedan {prod.stock} en inventario
-                </div>
-              </div>
-              <div className="cantidad">
-                <button
-                  aria-label={`Quitar ${prod.nombre}`}
-                  disabled={(cantidades[prod.id] ?? 0) === 0}
-                  onClick={() => setCantidades((c) => ({ ...c, [prod.id]: Math.max(0, (c[prod.id] ?? 0) - 1) }))}
-                >
-                  −
-                </button>
-                <span className="n">{cantidades[prod.id] ?? 0}</span>
-                <button
-                  className="mas"
-                  aria-label={`Agregar ${prod.nombre}`}
-                  onClick={() => setCantidades((c) => ({ ...c, [prod.id]: (c[prod.id] ?? 0) + 1 }))}
-                >
-                  +
-                </button>
-              </div>
-            </div>
-          ))
-        )}
-
-        <div className="paso">
-          <span className="num">2</span> ¿Quién compra?
-        </div>
-        <div className="segmentos" role="group" aria-label="Tipo de cliente">
-          <button className={!clienteId ? 'activo' : ''} onClick={() => setClienteId('')}>
-            Cliente de paso
-          </button>
-          <button
-            className={clienteId ? 'activo' : ''}
-            onClick={() => document.getElementById('buscar-cliente-venta')?.focus()}
-          >
-            {cliente ? cliente.nombre : 'Cliente del mercado'}
+        <div className="platos-cabecera">
+          <h2>Platos del día · Salón</h2>
+          <button className="btn-plato-nuevo" onClick={() => setMenuAbierto(true)}>
+            + Plato nuevo
           </button>
         </div>
         <label className="campo buscador">
           <span className="icono-buscar">{IconoBuscar}</span>
           <input
-            id="buscar-cliente-venta"
-            value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar por nombre o local…"
-            aria-label="Buscar cliente del mercado"
+            value={busquedaPlato}
+            onChange={(e) => setBusquedaPlato(e.target.value)}
+            placeholder="Buscar plato…"
+            aria-label="Buscar plato"
             inputMode="search"
             enterKeyHint="search"
           />
         </label>
-        {busqueda.trim() &&
-          filtrados.slice(0, 8).map((c) => (
-            <div key={c.id} className="cliente-fila">
-              <button
-                className="crece"
-                style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: 0, minHeight: 52 }}
-                onClick={() => {
-                  setClienteId(c.id);
-                  setBusqueda('');
-                }}
-              >
-                <div className="nombre">{c.nombre}</div>
-                <div className="detalle">{c.ubicacionTexto}</div>
-              </button>
-              {c.saldo > 0 && <span className="saldo">Debe {fmt(c.saldo)}</span>}
-            </div>
-          ))}
-        {cliente && (
+        {platos.length === 0 ? (
           <p className="muted">
-            Venta a <strong>{cliente.nombre}</strong>
-            {cliente.ubicacionTexto ? ` · ${cliente.ubicacionTexto}` : ''}
-            {cliente.saldo > 0 ? ` · ya debe ${fmt(cliente.saldo)}` : ''}
+            {datos.productos.length === 0
+              ? 'Todavía no hay platos. Toca «+ Plato nuevo» para cargar el primero con su foto y precio.'
+              : 'Ningún plato coincide con la búsqueda.'}
           </p>
-        )}
-
-        <div className="paso">
-          <span className="num">3</span> ¿Cómo paga?
-        </div>
-        <div className="segmentos" role="group" aria-label="Forma de pago">
-          {(
-            [
-              ['contado', 'Contado'],
-              ['parcial', 'Una parte'],
-              ['fiado', 'Fiado'],
-            ] as Array<[TipoVenta, string]>
-          ).map(([id, etiqueta]) => (
-            <button key={id} className={tipo === id ? 'activo' : ''} onClick={() => setTipo(id)}>
-              {etiqueta}
-            </button>
-          ))}
-        </div>
-        {tipo !== 'fiado' && (
-          <div className="segmentos" role="group" aria-label="Método de pago">
-            {(
-              [
-                ['efectivo', 'Efectivo'],
-                ['transferencia', 'Transferencia'],
-                ['deuna', 'Deuna'],
-              ] as Array<[MetodoPago, string]>
-            ).map(([id, etiqueta]) => (
-              <button key={id} className={metodo === id ? 'activo' : ''} onClick={() => setMetodo(id)}>
-                {etiqueta}
-              </button>
-            ))}
+        ) : (
+          <div className="platos">
+            {platos.map((prod) => {
+              const n = cantidades[prod.id] ?? 0;
+              return (
+                <article key={prod.id} className={`plato ${n > 0 ? 'elegido' : ''}`}>
+                  <div className="foto">
+                    {prod.foto ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={prod.foto} alt={prod.nombre} loading="lazy" />
+                    ) : (
+                      <div className="sin-foto" aria-hidden="true">
+                        {prod.nombre.trim().charAt(0).toUpperCase() || 'P'}
+                      </div>
+                    )}
+                    {n > 0 && <span className="elegido-pill">✓ {n} elegido{n > 1 ? 's' : ''}</span>}
+                  </div>
+                  <div className="cuerpo">
+                    <div className="nombre">{prod.nombre}</div>
+                    <div className="precio">{fmt(prod.precio)}</div>
+                    <div className="detalle">quedan {prod.stock}</div>
+                    <div className="cantidades" role="group" aria-label={`Cantidad de ${prod.nombre}`}>
+                      {[1, 2, 3].map((k) => (
+                        <button
+                          key={k}
+                          className={n === k ? 'activo' : ''}
+                          aria-label={`${k} × ${prod.nombre}`}
+                          aria-pressed={n === k}
+                          onClick={() => fijarCantidad(prod.id, n === k ? 0 : k)}
+                        >
+                          {k}
+                        </button>
+                      ))}
+                      <button
+                        aria-label={`Uno más de ${prod.nombre}`}
+                        onClick={() => fijarCantidad(prod.id, n + 1)}
+                      >
+                        +
+                      </button>
+                      {n > 0 && (
+                        <button
+                          className="menos"
+                          aria-label={`Quitar uno de ${prod.nombre}`}
+                          onClick={() => fijarCantidad(prod.id, n - 1)}
+                        >
+                          −
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
-        {metodo === 'deuna' && tipo !== 'fiado' && (
-          <p className="muted">Muestra tu QR de Deuna y confirma el pago antes de entregar. Queda «por verificar» en ContabFlow.</p>
-        )}
-        {((tipo === 'contado' && metodo === 'efectivo') || tipo === 'parcial') && (
-          <label className="campo">
-            <span>{tipo === 'parcial' ? 'Cuánto paga ahora ($)' : 'Con cuánto paga ($)'}</span>
-            <input
-              inputMode="decimal"
-              enterKeyHint="done"
-              value={entrega}
-              onChange={(e) => setEntrega(e.target.value)}
-              placeholder="0,00"
-              style={{ fontSize: 22, fontWeight: 800 }}
-            />
-          </label>
-        )}
-        {lineas.length > 0 && (
-          <div className="kpis">
-            <div className="kpi">
-              <div className="etiqueta">Total</div>
-              <div className="valor">{fmt(totalVenta(lineas))}</div>
-            </div>
-            <div className="kpi">
-              <div className="etiqueta">{resumen.vuelto > 0 ? 'Vuelto' : 'Queda debiendo'}</div>
-              <div className="valor">{fmt(resumen.vuelto > 0 ? resumen.vuelto : resumen.deuda)}</div>
-            </div>
-          </div>
-        )}
-        {resumen.error && lineas.length > 0 && <div className="aviso-caja error">{resumen.error}</div>}
-        {lineas.length === 0 && <p className="muted">Toca el + de un producto para empezar la venta.</p>}
       </section>
 
       <div className="barra-accion">
         <div className="resumen">
-          <div className="etiqueta">Total</div>
-          <div className="valor">{fmt(resumen.total)}</div>
+          <div className="etiqueta">
+            Total{lineas.length > 0 ? ` · ${lineas.reduce((s, l) => s + l.cantidad, 0)} plato(s)` : ''}
+          </div>
+          <div className="valor">{fmt(total)}</div>
         </div>
-        <button className="btn primario" disabled={Boolean(resumen.error)} onClick={() => void registrar()}>
-          Registrar venta
+        <button className="btn primario" disabled={lineas.length === 0} onClick={() => setPagando(true)}>
+          Cobrar
         </button>
       </div>
+
+      {pagando && (
+        <Hoja titulo="Cobrar" onCerrar={() => setPagando(false)}>
+          {seccionPago}
+        </Hoja>
+      )}
+      {menuAbierto && (
+        <FormularioMenu
+          encolar={encolar}
+          onDatos={onDatos}
+          avisar={avisar}
+          onCerrar={() => setMenuAbierto(false)}
+        />
+      )}
     </>
+  );
+}
+
+function FormularioMenu({
+  encolar,
+  onDatos,
+  avisar,
+  onCerrar,
+}: {
+  encolar: Encolar;
+  onDatos: (fn: (d: Bootstrap) => Bootstrap) => void;
+  avisar: Avisar;
+  onCerrar: () => void;
+}) {
+  const [nombre, setNombre] = useState('');
+  const [precio, setPrecio] = useState('');
+  const [stock, setStock] = useState('50');
+  const [foto, setFoto] = useState('');
+  const precioNum = Number(precio.replace(',', '.')) || 0;
+  const valido = Boolean(nombre.trim() && precioNum > 0);
+
+  const elegirFoto = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      setFoto(await imagenArchivo(file, false));
+    } catch (e) {
+      avisar('error', e instanceof Error ? e.message : 'No se pudo leer la foto.');
+    }
+  };
+
+  const guardar = async () => {
+    const productoId = crypto.randomUUID();
+    const stockNum = Math.max(0, Math.round(Number(stock) || 0));
+    await encolar(
+      '/api/ruta/productos',
+      {
+        fecha: hoyEcuador(),
+        producto_id: productoId,
+        nombre: nombre.trim(),
+        precio: precioNum,
+        stock: stockNum,
+        tarifaIva: 15,
+        categoria: 'Menú',
+        foto: foto || undefined,
+      },
+      `Plato nuevo ${nombre.trim()} ${fmt(precioNum)}`,
+    );
+    const nuevo: Producto = {
+      id: productoId,
+      codigo: '',
+      nombre: nombre.trim(),
+      precio: precioNum,
+      stock: stockNum,
+      unidad: 'unidad',
+      tarifaIva: 15,
+      tipo: 'producto',
+      foto: foto || null,
+    };
+    onDatos((d) => ({ ...d, productos: [...d.productos, nuevo].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')) }));
+    onCerrar();
+  };
+
+  return (
+    <Hoja titulo="Plato nuevo del menú" onCerrar={onCerrar}>
+      <label className="campo">
+        <span>Nombre del plato</span>
+        <input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Ej.: Seco de chivo" />
+      </label>
+      {foto ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className="foto-previa" src={foto} alt="Foto del plato" />
+      ) : null}
+      <label className="subir-foto">
+        {foto ? 'Cambiar foto del plato' : 'Subir foto del plato'}
+        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => void elegirFoto(e.target.files?.[0])} />
+      </label>
+      <label className="campo">
+        <span>Precio ($)</span>
+        <input
+          inputMode="decimal"
+          enterKeyHint="done"
+          value={precio}
+          onChange={(e) => setPrecio(e.target.value)}
+          placeholder="0,00"
+          style={{ fontSize: 22, fontWeight: 800 }}
+        />
+      </label>
+      <label className="campo">
+        <span>Cuántos hay hoy (stock)</span>
+        <input inputMode="numeric" value={stock} onChange={(e) => setStock(e.target.value)} />
+      </label>
+      <button className="btn primario" disabled={!valido} onClick={() => void guardar()}>
+        Guardar plato
+      </button>
+      <p className="muted">Queda guardado en ContabFlow y aparece de inmediato en Platos del día.</p>
+    </Hoja>
   );
 }
 
@@ -1349,6 +1848,8 @@ function TabCobrar({
   onSaltar,
   onReactivar,
   onCobrado,
+  onDatos,
+  avisar,
 }: {
   datos: Bootstrap;
   encolar: Encolar;
@@ -1358,6 +1859,8 @@ function TabCobrar({
   onSaltar: (clienteId: string) => void;
   onReactivar: (clienteId: string) => void;
   onCobrado: (punto: Punto | null) => void;
+  onDatos: (fn: (d: Bootstrap) => Bootstrap) => void;
+  avisar: Avisar;
 }) {
   const [deudor, setDeudor] = useState<Deudor | null>(null);
   const [facturaId, setFacturaId] = useState('');
@@ -1510,6 +2013,9 @@ function TabCobrar({
               </button>
             ))}
           </div>
+          {metodo === 'deuna' && (
+            <QrDeuna datos={datos} encolar={encolar} onDatos={onDatos} avisar={avisar} />
+          )}
           {metodo === 'transferencia' && (
             <label className="campo">
               <span>Banco</span>

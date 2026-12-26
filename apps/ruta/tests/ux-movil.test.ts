@@ -18,10 +18,9 @@ test('navegación inferior: Ruta, Cobrar, Vender central destacado y Hoy, con ic
   assert.match(css, /\.nav button \{[^}]*min-height: 64px/);
 });
 
-test('vender y cobrar: pasos guiados, total siempre visible y acción al pulgar', () => {
+test('vender y cobrar: total siempre visible y acción al pulgar', () => {
   assert.match(pagina, /¿Qué lleva\?/);
-  assert.match(pagina, /¿Quién compra\?/);
-  assert.match(pagina, /¿Cómo paga\?/);
+  assert.match(pagina, /Cobrar/);
   assert.match(pagina, /barra-accion/);
   assert.match(css, /\.barra-accion \{[^}]*position: fixed/);
   assert.match(pagina, /Registrar venta/);
@@ -50,4 +49,28 @@ test('modo claro de alto contraste para exterior', () => {
   assert.match(css, /--fondo: #f2f5f9/);
   assert.match(css, /--texto: #12233c/);
   assert.doesNotMatch(css, /background: #0b1122/);
+});
+
+test('platos del día: ficha visual 1/2/3/+, Cobrar lleva a forma de pago y fiado con ubicación', () => {
+  assert.match(pagina, /Platos del día · Salón/);
+  assert.match(pagina, /\+ Plato nuevo/);
+  assert.match(pagina, /className="platos"/);
+  assert.match(css, /\.platos \{[^}]*grid-template-columns: 1fr 1fr/);
+  assert.match(pagina, /\[1, 2, 3\]\.map/);
+  assert.match(pagina, /'efectivo', 'Efectivo'/);
+  assert.match(pagina, /'transferencia', 'Transferencia'/);
+  assert.match(pagina, /'deuna', 'Deuna'/);
+  assert.match(pagina, /'fiado', 'Fiado'/);
+  assert.match(pagina, /¿A qué local se le fía\?/);
+  assert.match(pagina, /cliente_nuevo/);
+  assert.doesNotMatch(pagina, /Mesa 1|número de mesa/i);
+});
+
+test('QR Deuna y formulario de menú: subir, guardar en ContabFlow y ver al cobrar', () => {
+  assert.match(pagina, /Subir código QR de Deuna/);
+  assert.match(pagina, /\/api\/ruta\/qr-deuna/);
+  assert.match(pagina, /Plato nuevo del menú/);
+  assert.match(pagina, /Nombre del plato/);
+  assert.match(pagina, /Subir foto del plato/);
+  assert.match(pagina, /\/api\/ruta\/productos/);
 });

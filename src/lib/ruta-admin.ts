@@ -11,10 +11,11 @@ import { applyMovesInTx, readKardexConfigInTx } from '@/lib/kardex-admin';
 import { registerInvoiceCollection } from '@/lib/receivable-collection';
 import { isServiceProduct } from '@/lib/sales-accounts';
 import { compararRecorrido, textoUbicacion, type Ubicacion } from '@/lib/ubicaciones';
+import { fotoMostrable, validarImagenRuta } from '@/lib/ruta-imagen';
 import { loadUbicaciones, ubicacionDeCliente } from '@/lib/ubicaciones-admin';
 import {
   agruparDeudores, cents, claveTransaccion, clean, decisionIdempotente, efectivoEsperadoRuta, fechaValida,
-  metodoRuta, money, parseItems, roundMoney, uuidValido, ventaMontos, type RutaTipo,
+  errorFiadoSinUbicacion, metodoRuta, money, parseItems, roundMoney, uuidValido, ventaMontos, type RutaTipo,
 } from '@/lib/ruta';
 
 /**
@@ -145,12 +146,13 @@ async function saldosPorCliente(companyId: string) {
 
 export async function rutaBootstrap(actor: RutaActor) {
   const ref = companyRef(actor.companyId);
-  const [clientesSnap, productosSnap, catalogo, deudores, carga] = await Promise.all([
+  const [clientesSnap, productosSnap, catalogo, deudores, carga, qrSnap] = await Promise.all([
     ref.collection('clientes').orderBy('nombre').get(),
     ref.collection('productos').orderBy('nombre').get(),
     loadUbicaciones(actor.companyId),
     saldosPorCliente(actor.companyId),
     rutaCargaDia(actor, hoyEcuador()),
+    ref.collection('config').doc('qr_deuna').get(),
   ]);
   const saldoDe = new Map(deudores.map((d) => [d.clienteId, d.saldo]));
   const clientes = clientesSnap.docs.map((doc) => {
@@ -165,6 +167,9 @@ export async function rutaBootstrap(actor: RutaActor) {
   }).sort((a, b) => compararRecorrido(a.ubicacion, b.ubicacion, catalogo.asociaciones) || a.nombre.localeCompare(b.nombre, 'es'));
   return {
     version: 1, companyId: actor.companyId, fecha: hoyEcuador(),
+    // QR de cobro Deuna de ESTA empresa (config/qr_deuna, enlazado a su id):
+    // solo lo recibe quien tiene membresía, nunca se expone fuera.
+    qrDeuna: fotoMostrable(qrSnap.data()?.imagen),
     ubicaciones: catalogo, clientes,
     productos: productosSnap.docs.map((doc) => {
       const d = doc.data();
@@ -173,6 +178,7 @@ export async function rutaBootstrap(actor: RutaActor) {
         precio: roundMoney(d.precio_unitario), stock: Number(d.cantidad) || 0,
         unidad: clean(d.unidad_medida) || 'unidad', tarifaIva: Number(d.tarifa_iva) || 0,
         tipo: isServiceProduct(d) ? 'servicio' : 'producto',
+        foto: fotoMostrable(d.foto_ruta) ?? fotoMostrable(d.image_url),
       };
     }),
     deudores, cargaDia: carga,
@@ -210,7 +216,10 @@ export async function rutaCrearCliente(actor: RutaActor, body: Record<string, an
   const nombre = clean(body.nombre, 120);
   if (!nombre) throw new HttpError('El nombre del cliente es obligatorio.', 400);
   const ubicacion = await ubicacionDeCliente(actor.companyId, body.ubicacion);
-  const clienteRef = companyRef(actor.companyId).collection('clientes').doc();
+  const idPedido = clean(body.cliente_id || body.clienteId, 80);
+  const clientesCol = companyRef(actor.companyId).collection('clientes');
+  const clienteRef = /^[A-Za-z0-9_-]{8,80}$/.test(idPedido)
+    ? clientesCol.doc(idPedido) : clientesCol.doc();
   const resultado = await adminDb.runTransaction(async (tx) => {
     const dup = await duplicadaEnTx(tx, opRef(actor.companyId, uuid));
     if (dup) return dup;
@@ -236,6 +245,17 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
   const metodo = metodoRuta(body.metodo_pago || body.metodoPago || 'efectivo');
   if (!metodo) throw new HttpError('Método de pago inválido.', 400);
   const clienteId = clean(body.cliente_id || body.clienteId, 80);
+  const banco = clean(body.banco, 60);
+  const numeroTx = clean(body.numero_transaccion || body.numeroTransaccion || body.referencia, 80);
+  // Cliente del local creado en la misma pantalla de pago (también sin
+  // señal): viaja con la venta y se crea en la misma transacción, con su
+  // ubicación validada contra el catálogo de la empresa.
+  const nuevoRaw = (body.cliente_nuevo ?? null) as Record<string, any> | null;
+  const nuevoNombre = nuevoRaw ? clean(nuevoRaw.nombre, 120) : '';
+  const nuevaUbicacion = nuevoRaw ? await ubicacionDeCliente(actor.companyId, nuevoRaw.ubicacion) : null;
+  if (nuevoRaw && (!clienteId || !nuevoNombre)) {
+    throw new HttpError('El cliente nuevo del fiado necesita nombre y ubicación del local.', 400);
+  }
   const ref = companyRef(actor.companyId);
   const facturaRef = ref.collection('facturas').doc();
 
@@ -248,8 +268,9 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
       tx.get(cargaRef(actor.companyId, fecha, actor.uid)),
       ...items.map((i) => tx.get(ref.collection('productos').doc(i.productoId))),
     ]);
-    if (clienteId && !clienteSnap?.exists) throw new HttpError('El cliente no existe en esta empresa.', 404);
-    const cliente = clienteSnap?.data() ?? {};
+    if (clienteId && !clienteSnap?.exists && !nuevoRaw) throw new HttpError('El cliente no existe en esta empresa.', 404);
+    const cliente = clienteSnap?.exists ? clienteSnap.data() ?? {}
+      : nuevoRaw ? { nombre: nuevoNombre, ubicacion: nuevaUbicacion, ruc: '', email: '', direccion: '' } : {};
     const lineas = items.map((item, idx) => {
       const snap = productoSnaps[idx];
       if (!snap.exists) throw new HttpError(`El producto ${item.productoId} no existe en esta empresa.`, 400);
@@ -273,6 +294,32 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
     const montos = ventaMontos(total, tipo, body.pagado);
     if ('error' in montos) throw new HttpError(montos.error, 400);
     if (montos.saldo > 0 && !clienteId) throw new HttpError('Una venta fiada o parcial necesita cliente identificado.', 400);
+    const errorUbicacion = errorFiadoSinUbicacion(montos.saldo, cliente.ubicacion);
+    if (errorUbicacion) throw new HttpError(errorUbicacion, 400, 'FIADO_SIN_UBICACION');
+    if (metodo !== 'efectivo' && montos.pagado > 0 && !numeroTx) {
+      throw new HttpError('El n.º de transacción es obligatorio para transferencia y Deuna.', 400);
+    }
+    const claveTx = numeroTx && montos.pagado > 0 ? claveTransaccion(banco || metodo, numeroTx) : null;
+    if (claveTx) {
+      const txSnap = await tx.get(ref.collection('ruta_transacciones').doc(claveTx));
+      if (txSnap.exists) throw new HttpError('Ese n.º de transacción ya fue registrado; no se duplicó la venta.', 409, 'TRANSACCION_REPETIDA');
+    }
+    if (nuevoRaw && !clienteSnap?.exists) {
+      tx.set(ref.collection('clientes').doc(clienteId), {
+        nombre: nuevoNombre, tipoId: 'cedula', ruc: '', email: '',
+        telefono: clean(nuevoRaw.telefono, 30), direccion: '',
+        ubicacion: nuevaUbicacion, estado: 'Activo', origen: 'ruta',
+        createdAt: FieldValue.serverTimestamp(), createdBy: actor.uid,
+        updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid,
+      });
+    }
+    if (claveTx) {
+      tx.set(ref.collection('ruta_transacciones').doc(claveTx), {
+        companyId: actor.companyId, operacionUuid: uuid, facturaId: facturaRef.id,
+        banco: banco || metodo, numeroTransaccion: numeroTx,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    }
 
     const counter = await reserveCounter(tx, ref, INVOICE_DRAFT_COUNTER);
     const numero = formatInvoiceDraftNumber(counter.value, fecha.replace(/-/g, ''));
@@ -318,7 +365,7 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
       lineas.map((l) => ({ productoId: l.productoId, nombre: l.descripcion, campo: 'vendido' as const, delta: l.cantidad })));
     const r = { facturaId: facturaRef.id, numero, total, pagado: montos.pagado, saldo: montos.saldo, monto: total };
     guardarOperacion(tx, actor, uuid, 'venta', fecha,
-      { clienteId, clienteNombre: clean(cliente.nombre), tipo, metodo, items: lineas.map((l) => ({ productoId: l.productoId, nombre: l.descripcion, cantidad: l.cantidad, total: l.total })) }, r);
+      { clienteId, clienteNombre: clean(cliente.nombre), tipo, metodo, banco: banco || metodo, numeroTransaccion: numeroTx, items: lineas.map((l) => ({ productoId: l.productoId, nombre: l.descripcion, cantidad: l.cantidad, total: l.total })) }, r);
     return { duplicada: false, ...r };
   });
   if (!resultado.duplicada) {
@@ -521,5 +568,83 @@ export async function rutaCierre(actor: RutaActor, body: Record<string, any>) {
       companyId: actor.companyId, ...cierre, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
     return { monto: efectivoEsperado, cierre, detalle: { ...cierre } };
+  });
+}
+
+/**
+ * Plato/producto creado desde la app (formulario de menú: nombre, foto y
+ * precio). Queda como producto de la empresa en ContabFlow y aparece de
+ * inmediato en el bootstrap. Idempotente por operacion_uuid; el id puede
+ * venir del teléfono para crearlo sin señal y venderlo en la misma cola.
+ */
+export async function rutaCrearProducto(actor: RutaActor, body: Record<string, any>) {
+  const uuid = requireUuid(body); const fecha = requireFecha(body);
+  const nombre = clean(body.nombre, 120);
+  const precio = roundMoney(body.precio);
+  if (!nombre) throw new HttpError('El nombre del plato es obligatorio.', 400);
+  if (!(precio > 0)) throw new HttpError('El precio debe ser mayor que cero.', 400);
+  const fotoRaw = body.foto ? String(body.foto) : '';
+  if (fotoRaw) {
+    const checked = validarImagenRuta(fotoRaw);
+    if ('error' in checked) throw new HttpError(checked.error, 400);
+  }
+  const stock = Math.max(0, Math.min(100000, Math.round(Number(body.stock ?? 50) || 0)));
+  const tarifaIva = Math.max(0, Math.min(100, Number(body.tarifaIva ?? body.tarifa_iva ?? 15) || 0));
+  const categoria = clean(body.categoria, 60) || 'Menú';
+  const idPedido = clean(body.producto_id || body.productoId, 80);
+  const ref = companyRef(actor.companyId);
+  const productosCol = ref.collection('productos');
+  const productoRef = /^[A-Za-z0-9_-]{8,80}$/.test(idPedido)
+    ? productosCol.doc(idPedido) : productosCol.doc();
+  return adminDb.runTransaction(async (tx) => {
+    const dup = await duplicadaEnTx(tx, opRef(actor.companyId, uuid));
+    if (dup) return dup;
+    const existente = await tx.get(productoRef);
+    if (existente.exists) throw new HttpError('Ese producto ya existe en esta empresa.', 409);
+    const ahoraIso = new Date().toISOString();
+    tx.set(productoRef, {
+      codigo_principal: clean(body.codigo, 40) || `RUTA-${productoRef.id.slice(0, 8).toUpperCase()}`,
+      codigo_auxiliar: null, codigo_barras: null, codigos_barras: [],
+      nombre, categoria_id: null, categoria_nombre: categoria,
+      tipo: 'producto', proveedor_ids: [], proveedor_nombres: [], proveedor_rucs: [],
+      proveedor_principal_id: null, proveedor_principal_nombre: null,
+      image_url: null, image_pathname: null, image_name: null,
+      foto_ruta: fotoRaw || null,
+      unidad_medida: 'unidad', cantidad: stock, stock_minimo: null,
+      precio_unitario: precio, info_adicional: 'Creado desde la app de ruta',
+      tarifa_iva: String(tarifaIva), aplica_iva_turismo: false, aplica_ice: false, codigo_ice: null,
+      origen: 'ruta', createdAt: FieldValue.serverTimestamp(), createdBy: actor.uid,
+      updated_at: ahoraIso, updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid,
+    });
+    const r = { productoId: productoRef.id, nombre, precio, stock, monto: 0 };
+    guardarOperacion(tx, actor, uuid, 'producto', fecha,
+      { productoId: productoRef.id, nombre, precio, stock, conFoto: Boolean(fotoRaw) }, r);
+    return { duplicada: false, ...r };
+  });
+}
+
+/**
+ * QR de cobro Deuna de la empresa: se guarda en
+ * companies/{companyId}/config/qr_deuna, enlazado al id de la empresa (es
+ * el QR al que pagan los clientes, no el de cada cliente). Solo lo lee el
+ * bootstrap de quien tiene membresía. Reemplazar = subir otro.
+ */
+export async function rutaGuardarQrDeuna(actor: RutaActor, body: Record<string, any>) {
+  const uuid = requireUuid(body); const fecha = requireFecha(body);
+  const imagen = String(body.imagen ?? '');
+  const checked = validarImagenRuta(imagen);
+  if ('error' in checked) throw new HttpError(checked.error, 400);
+  const ref = companyRef(actor.companyId);
+  return adminDb.runTransaction(async (tx) => {
+    const dup = await duplicadaEnTx(tx, opRef(actor.companyId, uuid));
+    if (dup) return dup;
+    tx.set(ref.collection('config').doc('qr_deuna'), {
+      companyId: actor.companyId, imagen, mime: checked.mime, bytes: checked.bytes,
+      updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid,
+    });
+    const r = { qrDeuna: true, monto: 0 };
+    guardarOperacion(tx, actor, uuid, 'qr_deuna', fecha,
+      { companyId: actor.companyId, mime: checked.mime, bytes: checked.bytes }, r);
+    return { duplicada: false, ...r };
   });
 }

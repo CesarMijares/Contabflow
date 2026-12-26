@@ -31,6 +31,7 @@ export type Producto = {
   unidad: string;
   tarifaIva: number;
   tipo: 'producto' | 'servicio';
+  foto?: string | null;
 };
 
 export type FacturaDeudor = {
@@ -72,6 +73,7 @@ export type Bootstrap = {
   productos: Producto[];
   deudores: Deudor[];
   cargaDia: { fecha: string; uid: string; email: string; items: CargaItem[] };
+  qrDeuna?: string | null;
 };
 
 export type Empresa = { id: string; nombre: string; plan?: string; rol?: string };

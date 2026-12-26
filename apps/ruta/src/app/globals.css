@@ -330,3 +330,61 @@ button.pill { border: 0; min-height: 36px; }
   flex: 0 0 auto; min-height: 48px; border: 1px solid var(--borde); border-radius: 12px;
   background: #fff; color: var(--texto); font-weight: 800; font-size: 15px; padding: 0 12px;
 }
+
+/* Platos del día (demo restaurante): ficha visual en mínimos pasos */
+.platos-cabecera { display: flex; align-items: center; gap: 10px; }
+.platos-cabecera h2 { margin: 0; flex: 1; }
+.btn-plato-nuevo {
+  min-height: 50px; border: 2px dashed var(--verde); border-radius: 14px;
+  background: var(--verde-fondo); color: var(--verde-oscuro);
+  font-size: 16px; font-weight: 900; padding: 0 16px; flex-shrink: 0;
+}
+.platos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.plato {
+  border: 2px solid var(--borde); border-radius: 18px; overflow: hidden;
+  background: #fff; display: flex; flex-direction: column;
+}
+.plato.elegido { border-color: var(--verde); box-shadow: 0 0 0 2px var(--verde-fondo); }
+.plato .foto { aspect-ratio: 4 / 3; background: var(--verde-fondo); position: relative; }
+.plato .foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.plato .foto .sin-foto {
+  height: 100%; display: flex; align-items: center; justify-content: center;
+  font-size: 44px; font-weight: 900; color: var(--verde-oscuro);
+}
+.plato .elegido-pill {
+  position: absolute; top: 8px; left: 8px; background: var(--verde); color: #fff;
+  border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 900;
+}
+.plato .cuerpo { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.plato .nombre { font-size: 16px; }
+.plato .precio { color: var(--verde-oscuro); font-size: 20px; font-weight: 900; }
+.plato .cantidades { display: flex; gap: 5px; margin-top: 8px; }
+.plato .cantidades button {
+  flex: 1; min-height: 48px; border: 0; border-radius: 11px;
+  background: #e3eaf3; color: var(--texto); font-size: 17px; font-weight: 900; padding: 0;
+}
+.plato .cantidades button.activo { background: var(--verde); color: #fff; }
+.plato .cantidades button.menos { background: var(--rojo-fondo); color: var(--rojo); }
+
+/* Sección de pago: forma de pago grande, QR Deuna y fiado con ubicación */
+.formas-pago { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+.formas-pago button {
+  min-height: 64px; border: 2px solid var(--borde); border-radius: 16px;
+  background: #fff; color: var(--texto); font-size: 18px; font-weight: 900;
+}
+.formas-pago button.activo { border-color: var(--verde); background: var(--verde-fondo); color: var(--verde-oscuro); }
+.qr-caja { text-align: center; margin: 12px 0; }
+.qr-caja img {
+  width: min(280px, 80vw); aspect-ratio: 1; object-fit: contain;
+  border: 2px solid var(--borde); border-radius: 18px; background: #fff; padding: 10px;
+}
+.subir-foto {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 60px; border: 2px dashed var(--borde); border-radius: 16px;
+  font-size: 17px; font-weight: 800; color: var(--texto); cursor: pointer; padding: 10px;
+  text-align: center; margin: 10px 0; background: #fff;
+}
+.subir-foto input { display: none; }
+.foto-previa { width: 100%; max-height: 220px; object-fit: cover; border-radius: 16px; display: block; }
+.resumen-pago { display: flex; justify-content: space-between; align-items: center; font-size: 17px; font-weight: 800; margin: 8px 0; }
+.resumen-pago .valor { font-size: 26px; font-weight: 900; }

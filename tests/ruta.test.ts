@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  agruparDeudores, claveTransaccion, decisionIdempotente, parseItems, uuidValido, ventaMontos,
+  agruparDeudores, claveTransaccion, decisionIdempotente, errorFiadoSinUbicacion, parseItems, uuidValido, ventaMontos,
 } from '../src/lib/ruta';
 import { invoiceBalanceCents } from '../src/lib/invoice-status';
 
@@ -85,4 +85,27 @@ test('CORS de la PWA: solo orígenes conocidos y solo rutas de ruta/entrada', as
   assert.equal(esRutaCorsPwa('/api/ruta/ventas'), true);
   assert.equal(esRutaCorsPwa('/api/security/sessions'), true);
   assert.equal(esRutaCorsPwa('/api/facturacion/emitir'), false);
+});
+
+test('fiado sin ubicación del local se rechaza; contado no la exige', () => {
+  assert.match(errorFiadoSinUbicacion(5, null) ?? '', /ubicación del local/);
+  assert.match(errorFiadoSinUbicacion(5, { asociacionId: 'mta-3', pasilloId: 'mta-3-3', local: '' }) ?? '', /ubicación/);
+  assert.equal(errorFiadoSinUbicacion(5, { asociacionId: 'mta-3', pasilloId: 'mta-3-3', local: '118' }), null);
+  assert.equal(errorFiadoSinUbicacion(0, null), null);
+});
+
+test('imagen de plato/QR: tipo real por bytes, tope de tamaño y foto mostrable', async () => {
+  const { validarImagenRuta, fotoMostrable, MAX_IMAGEN_RUTA_BYTES } = await import('../src/lib/ruta-imagen');
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
+  const dataUrl = `data:image/png;base64,${png.toString('base64')}`;
+  assert.deepEqual(validarImagenRuta(dataUrl), { mime: 'image/png', bytes: png.length });
+  assert.ok('error' in validarImagenRuta(dataUrl.replace('image/png', 'image/jpeg')));
+  assert.ok('error' in validarImagenRuta('data:image/png;base64,AAAA'));
+  const grande = Buffer.concat([png, Buffer.alloc(MAX_IMAGEN_RUTA_BYTES)]);
+  assert.ok('error' in validarImagenRuta(`data:image/png;base64,${grande.toString('base64')}`));
+  assert.equal(fotoMostrable(dataUrl), dataUrl);
+  assert.equal(fotoMostrable('https://ruta.iatalenthub.com/platos/seco-pollo.jpg'),
+    'https://ruta.iatalenthub.com/platos/seco-pollo.jpg');
+  assert.equal(fotoMostrable('company-assets/otra-empresa/productos/x.jpg'), null);
+  assert.equal(fotoMostrable(''), null);
 });

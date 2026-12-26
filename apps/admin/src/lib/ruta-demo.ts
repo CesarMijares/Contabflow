@@ -3,7 +3,7 @@ import type { FetchApi } from './ruta-probador';
 /**
  * Sembrador de la empresa demo de restaurante para la reunión de enero 2027.
  *
- * Lógica pura y testeable: qué se siembra (menú, mesas/clientes, deudas) y
+ * Lógica pura y testeable: qué se siembra (menú con fotos, clientes de locales, deudas) y
  * cómo se ejecuta contra la API real de ruta a través de `fetchApi` (el
  * servidor del admin inyecta la llamada autenticada como el propio
  * superadmin, igual que el probador). La creación de la empresa y de los
@@ -41,26 +41,48 @@ export type ProductoDemo = {
 };
 
 /**
+ * Fotos de los platos sembrados: generadas con el modelo de imagen de Muse
+ * el 2026-12-26; viven como data URL en ruta-demo-fotos.ts (solo servidor)
+ * y el sembrador las guarda en ContabFlow, sin enlaces que expiren.
+ */
+
+/**
  * Menú de ejemplo para Ecuador, precios con IVA incluido (así los trata la
  * venta de ruta: la base se deriva del precio). Comida preparada y bebidas
  * al 15 % general; no se inventa un tratamiento tributario nuevo.
  */
 export const MENU_DEMO: ProductoDemo[] = [
-  { id: 'demo-almuerzo-ejecutivo', codigo: 'DEMO-ALMUERZO', nombre: 'Almuerzo ejecutivo (demo)', precio: 3.5, stock: 40, tarifaIva: 15 },
-  { id: 'demo-seco-pollo', codigo: 'DEMO-SECO-POLLO', nombre: 'Seco de pollo (demo)', precio: 4.5, stock: 25, tarifaIva: 15 },
-  { id: 'demo-encebollado', codigo: 'DEMO-ENCEBOLLADO', nombre: 'Encebollado (demo)', precio: 4.0, stock: 20, tarifaIva: 15 },
-  { id: 'demo-caldo-gallina', codigo: 'DEMO-CALDO', nombre: 'Caldo de gallina (demo)', precio: 3.75, stock: 20, tarifaIva: 15 },
-  { id: 'demo-chaulafan', codigo: 'DEMO-CHAULAFAN', nombre: 'Chaulafán (demo)', precio: 4.25, stock: 20, tarifaIva: 15 },
-  { id: 'demo-jugo-natural', codigo: 'DEMO-JUGO', nombre: 'Jugo natural (demo)', precio: 1.5, stock: 40, tarifaIva: 15 },
-  { id: 'demo-gaseosa', codigo: 'DEMO-GASEOSA', nombre: 'Gaseosa (demo)', precio: 1.0, stock: 48, tarifaIva: 15 },
-  { id: 'demo-cafe', codigo: 'DEMO-CAFE', nombre: 'Café (demo)', precio: 1.25, stock: 30, tarifaIva: 15 },
+  { id: 'demo-almuerzo-ejecutivo', codigo: 'DEMO-ALMUERZO', nombre: 'Almuerzo ejecutivo', precio: 3.5, stock: 40, tarifaIva: 15 },
+  { id: 'demo-seco-pollo', codigo: 'DEMO-SECO-POLLO', nombre: 'Seco de pollo', precio: 4.5, stock: 25, tarifaIva: 15 },
+  { id: 'demo-encebollado', codigo: 'DEMO-ENCEBOLLADO', nombre: 'Encebollado', precio: 4.0, stock: 20, tarifaIva: 15 },
+  { id: 'demo-caldo-gallina', codigo: 'DEMO-CALDO', nombre: 'Caldo de gallina', precio: 3.75, stock: 20, tarifaIva: 15 },
+  { id: 'demo-chaulafan', codigo: 'DEMO-CHAULAFAN', nombre: 'Chaulafán', precio: 4.25, stock: 20, tarifaIva: 15 },
+  { id: 'demo-jugo-natural', codigo: 'DEMO-JUGO', nombre: 'Jugo natural', precio: 1.5, stock: 40, tarifaIva: 15 },
+  { id: 'demo-gaseosa', codigo: 'DEMO-GASEOSA', nombre: 'Gaseosa', precio: 1.0, stock: 48, tarifaIva: 15 },
+  { id: 'demo-cafe', codigo: 'DEMO-CAFE', nombre: 'Café', precio: 1.25, stock: 30, tarifaIva: 15 },
 ];
 
 /**
- * Catálogo de ubicaciones de la demo: el salón como «asociación» y las filas
- * como «pasillos», para que mesas y clientes queden ubicados en el mapa de
- * cobro (marcadores por fila, sin fingir el sitio exacto).
+ * Catálogo de ubicaciones de la demo (decisión de César, 2026-12-26): queda
+ * el **Salón** del restaurante y se quita la Terraza; las asociaciones y
+ * pasillos son los mismos de Johanna (Mercado Mayorista Textil corregido:
+ * 22 de Enero Pasaje 1–3 sin Las Rosas, 9 de Octubre Pasaje 1–6, Las Rosas
+ * en Unidad Nacional), porque el fiado se deja en los locales igual que en
+ * la ruta. Sin número de mesa: se atiende en el salón y se fía al local.
+ * Copia de plantillaMayoristaTextil (src/lib/ubicaciones.ts) con los mismos
+ * ids mta-*; el admin no importa código del monolito.
  */
+const MAYORISTA_TEXTIL: Array<[string, number, string[]]> = [
+  ['Juan Montalvo', 0, ['Capulíes', 'Las Uvas', 'Los Duraznos', 'Las Moras', 'Las Claudias', 'Las Frutillas', 'Las Manzanas', 'Las Peras']],
+  ['Unidad Nacional', 0, ['Las Gardenias', 'Los Claveles', 'Las Margaritas', 'Los Girasoles', 'Las Rosas']],
+  ['9 de Octubre', 0, ['Pasaje 1', 'Pasaje 2', 'Pasaje 3', 'Pasaje 4', 'Pasaje 5', 'Pasaje 6']],
+  ['La Merced', 0, ['Ventas varias', 'Comidas']],
+  ['22 de Enero', 0, ['Pasaje 1', 'Pasaje 2', 'Pasaje 3']],
+  ['Pueblos Unidos', 3, ['Ambato', 'Pelileo', 'Baños', 'Patate', 'Píllaro', 'Quero', 'Mocha', 'Quisapincha']],
+  ['6 de Junio', 0, ['Pasaje Azul', 'Paraíso del Jeans', 'Los Nardos', 'Los Nogales', 'Las Palmas']],
+  ['15 de Agosto', 0, ['Los Pinos']],
+];
+
 export const CATALOGO_DEMO = [
   {
     id: 'demo-salon', nombre: 'Salón',
@@ -70,11 +92,19 @@ export const CATALOGO_DEMO = [
       { id: 'demo-salon-fondo', nombre: 'Fila fondo', bloques: 0 },
     ],
   },
-  {
-    id: 'demo-terraza', nombre: 'Terraza',
-    pasillos: [{ id: 'demo-terraza-fila', nombre: 'Fila terraza', bloques: 0 }],
-  },
+  ...MAYORISTA_TEXTIL.map(([nombre, bloques, pasillos], i) => ({
+    id: `mta-${i + 1}`,
+    nombre,
+    pasillos: pasillos.map((nombrePasillo, j) => ({
+      id: `mta-${i + 1}-${j + 1}`,
+      nombre: nombrePasillo,
+      bloques: nombrePasillo === 'Quisapincha' ? 2 : bloques,
+    })),
+  })),
 ];
+
+/** Mesas de la siembra anterior: el reinicio/siembra las limpia (solo DEMO). */
+export const IDS_MESAS_VIEJAS = ['demo-mesa-1', 'demo-mesa-2', 'demo-mesa-3', 'demo-mesa-4', 'demo-mesa-5', 'demo-mesa-6'];
 
 export type ClienteDemo = {
   id: string; nombre: string;
@@ -86,15 +116,12 @@ const ubi = (asociacionId: string, pasilloId: string, local: string): ClienteDem
 });
 
 export const CLIENTES_DEMO: ClienteDemo[] = [
-  { id: 'demo-mesa-1', nombre: 'Mesa 1', ubicacion: ubi('demo-salon', 'demo-salon-ventana', '1') },
-  { id: 'demo-mesa-2', nombre: 'Mesa 2', ubicacion: ubi('demo-salon', 'demo-salon-ventana', '2') },
-  { id: 'demo-mesa-3', nombre: 'Mesa 3', ubicacion: ubi('demo-salon', 'demo-salon-centro', '3') },
-  { id: 'demo-mesa-4', nombre: 'Mesa 4', ubicacion: ubi('demo-salon', 'demo-salon-centro', '4') },
-  { id: 'demo-mesa-5', nombre: 'Mesa 5', ubicacion: ubi('demo-salon', 'demo-salon-fondo', '5') },
-  { id: 'demo-mesa-6', nombre: 'Mesa 6', ubicacion: ubi('demo-terraza', 'demo-terraza-fila', '6') },
-  { id: 'demo-cliente-pedro', nombre: 'Don Pedro (cliente demo)', ubicacion: ubi('demo-salon', 'demo-salon-centro', '7') },
-  { id: 'demo-cliente-maria', nombre: 'Doña María (cliente demo)', ubicacion: ubi('demo-terraza', 'demo-terraza-fila', '8') },
-  { id: 'demo-cliente-luis', nombre: 'Don Luis (cliente demo)', ubicacion: ubi('demo-salon', 'demo-salon-fondo', '9') },
+  // Clientes ficticios de locales del mercado: el fiado se cobra ahí, en
+  // orden de recorrido (asociación → pasillo → local), igual que Johanna.
+  { id: 'demo-cliente-pedro', nombre: 'Don Pedro (cliente demo)', ubicacion: ubi('mta-3', 'mta-3-3', '118') },
+  { id: 'demo-cliente-maria', nombre: 'Doña María (cliente demo)', ubicacion: ubi('mta-2', 'mta-2-5', '42') },
+  { id: 'demo-cliente-luis', nombre: 'Don Luis (cliente demo)', ubicacion: ubi('mta-5', 'mta-5-2', '17') },
+  { id: 'demo-cliente-carmen', nombre: 'Doña Carmen (cliente demo)', ubicacion: ubi('mta-1', 'mta-1-1', '9') },
 ];
 
 export type VentaDemo = {
@@ -107,7 +134,7 @@ export type VentaDemo = {
 /** Ventas fiado/parciales de siembra: deudores vivos en Cobrar y en el mapa. */
 export const VENTAS_DEMO: VentaDemo[] = [
   {
-    uuid: 'de000001-0000-4000-8000-000000000001', clienteId: 'demo-mesa-3', tipo: 'parcial', pagado: 5,
+    uuid: 'de000001-0000-4000-8000-000000000001', clienteId: 'demo-cliente-carmen', tipo: 'parcial', pagado: 5,
     items: [{ productoId: 'demo-seco-pollo', cantidad: 2 }, { productoId: 'demo-gaseosa', cantidad: 2 }],
     saldoEsperado: 6, // 2×4,50 + 2×1,00 = 11,00 − 5,00
   },
@@ -117,7 +144,7 @@ export const VENTAS_DEMO: VentaDemo[] = [
     saldoEsperado: 5.5, // 4,00 + 1,50
   },
   {
-    uuid: 'de000003-0000-4000-8000-000000000003', clienteId: 'demo-mesa-5', tipo: 'fiado',
+    uuid: 'de000003-0000-4000-8000-000000000003', clienteId: 'demo-cliente-luis', tipo: 'fiado',
     items: [{ productoId: 'demo-almuerzo-ejecutivo', cantidad: 3 }, { productoId: 'demo-cafe', cantidad: 3 }],
     saldoEsperado: 14.25, // 3×3,50 + 3×1,25
   },
