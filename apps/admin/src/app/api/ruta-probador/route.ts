@@ -3,14 +3,9 @@ import { NextResponse } from 'next/server';
 import { getCurrentActor, assertSameOrigin } from '@/lib/session';
 import { can } from '@/lib/access';
 import { writeAudit } from '@/lib/audit';
-import { adminAuth, adminDb } from '@/lib/firebase-admin';
-import {
-  confirmacionValida, ejecutarPruebaRuta, type FetchApi,
-} from '@/lib/ruta-probador';
-import {
-  cabecerasProbador, documentoRevocacionProbador, documentoSesionEfimera,
-  elegirSesionReutilizable,
-} from '@/lib/ruta-probador-sesion';
+import { adminDb } from '@/lib/firebase-admin';
+import { confirmacionValida, ejecutarPruebaRuta } from '@/lib/ruta-probador';
+import { conApiRutaDelActor } from '@/lib/ruta-actor-api';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -24,53 +19,9 @@ const ROLES_RUTA = ['owner', 'admin', 'accountant', 'contador'];
 /**
  * Probador de aceptación de la API de ruta. Solo superadmin (ruta:view) y
  * solo sobre empresas cuyo nombre dice PRUEBA, confirmando el nombre exacto.
- *
- * Se autentica como el propio usuario interno que pulsa el botón: custom
- * token Firebase para su uid (Admin SDK) canjeado por ID token en Identity
- * Toolkit con la API key pública ya configurada. El token nunca se devuelve
- * ni se registra. No es impersonación de terceros: es el superadmin
- * ejecutando la prueba que él mismo ordenó, y queda en internal_audit_logs.
+ * Se autentica como el propio superadmin (ver ruta-actor-api) y queda en
+ * internal_audit_logs.
  */
-async function idTokenDelActor(uid: string): Promise<string> {
-  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
-  if (!apiKey) throw new Error('Falta NEXT_PUBLIC_FIREBASE_API_KEY en el servidor del admin.');
-  const customToken = await adminAuth().createCustomToken(uid);
-  const r = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: customToken, returnSecureToken: true }),
-      signal: AbortSignal.timeout(30_000),
-    },
-  );
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok || !data.idToken) {
-    throw new Error(`No se pudo canjear el token de sesión (Identity Toolkit HTTP ${r.status}).`);
-  }
-  return String(data.idToken);
-}
-
-/**
- * Sesión activa registrada que la API principal exige además del Bearer
- * (x-contabflow-session-id → users/{uid}/sessions/{id} activa y con MFA
- * verificado). Reutiliza la del login normal del propio superadmin si sirve;
- * si no, crea una efímera marcada del probador —la sesión interna del admin
- * ya exigió su segundo factor— que el llamador revoca al terminar.
- */
-async function sesionParaProbador(uid: string): Promise<{ sessionId: string; efimera: boolean }> {
-  const sesionesRef = adminDb().collection('users').doc(uid).collection('sessions');
-  const snap = await sesionesRef.get();
-  const reutilizable = elegirSesionReutilizable(
-    snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) })),
-    Date.now(),
-  );
-  if (reutilizable) return { sessionId: reutilizable, efimera: false };
-  const sessionId = `ruta-probador-${randomUUID()}`;
-  await sesionesRef.doc(sessionId).set(documentoSesionEfimera(uid, new Date()));
-  return { sessionId, efimera: true };
-}
-
 /** Efectivo en caja hoy según las operaciones registradas del actor. */
 async function efectivoContadoHoy(companyId: string, uid: string, fecha: string): Promise<number> {
   const snap = await adminDb().collection('companies').doc(companyId)
@@ -132,24 +83,14 @@ export async function POST(request: Request) {
   }
 
   const fecha = hoyEcuador();
-  let sesion: { sessionId: string; efimera: boolean } | null = null;
   try {
-    const idToken = await idTokenDelActor(actor.uid);
-    sesion = await sesionParaProbador(actor.uid);
-    const base = String(process.env.APP_URL || 'https://contabflow.vercel.app').replace(/\/$/, '');
-    const fetchApi: FetchApi = async (method, path, payload) => {
-      const r = await fetch(`${base}${path}`, {
-        method,
-        headers: cabecerasProbador(idToken, sesion!.sessionId, Boolean(payload)),
-        body: payload ? JSON.stringify(payload) : undefined,
-        signal: AbortSignal.timeout(60_000),
-      });
-      return { status: r.status, body: await r.json().catch(() => ({})) };
-    };
-    const pasos = await ejecutarPruebaRuta({
-      companyId, fecha, fetchApi, uuid: randomUUID,
-      efectivoContado: () => efectivoContadoHoy(companyId, actor.uid, fecha),
-    });
+    const { pasos, sesion } = await conApiRutaDelActor(actor.uid, async (fetchApi, sesion) => ({
+      sesion,
+      pasos: await ejecutarPruebaRuta({
+        companyId, fecha, fetchApi, uuid: randomUUID,
+        efectivoContado: () => efectivoContadoHoy(companyId, actor.uid, fecha),
+      }),
+    }));
     const ok = pasos.every((p) => p.ok);
     await writeAudit({
       request, action: 'ruta_probador', result: ok ? 'success' : 'error',
@@ -168,13 +109,5 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: e?.message || 'No se pudo ejecutar la prueba de aceptación.' },
       { status: e?.status || 500 });
-  } finally {
-    // La sesión efímera no sobrevive a la prueba, salga bien o mal.
-    if (sesion?.efimera) {
-      await adminDb().collection('users').doc(actor.uid).collection('sessions')
-        .doc(sesion.sessionId)
-        .set(documentoRevocacionProbador(new Date()), { merge: true })
-        .catch(() => undefined);
-    }
   }
 }

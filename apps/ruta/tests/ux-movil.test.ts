@@ -30,7 +30,7 @@ test('vender y cobrar: pasos guiados, total siempre visible y acción al pulgar'
 
 test('ruta: buscador primero, plano plegable y acciones directas por cliente', () => {
   const ruta = pagina.slice(pagina.indexOf('function TabRuta'), pagina.indexOf('function PlanoInteractivo'));
-  assert.ok(ruta.indexOf('buscador') < ruta.indexOf('Ver plano del mercado'));
+  assert.ok(ruta.indexOf('buscador') < ruta.indexOf('vocab.verPlano'));
   assert.match(ruta, /verPlano/);
   assert.match(ruta, /acciones-cliente/);
   assert.match(ruta, /Venderle/);
