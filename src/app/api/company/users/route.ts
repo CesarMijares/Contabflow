@@ -6,6 +6,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { inviteEmailStatus, sendInviteEmail } from '@/lib/company-invite-email';
+import { rewriteAuthActionLink } from '@/lib/auth-action-link';
 
 type CompanyRole = 'owner' | 'admin' | 'accountant';
 
@@ -69,7 +70,13 @@ async function buildInviteLinks(email: string, origin: string) {
     adminAuth.generatePasswordResetLink(email, actionCodeSettings),
   ]);
 
-  return { verificationLink, passwordResetLink };
+  // El Admin SDK apunta al handler por defecto de Firebase con una API key
+  // incrustada que puede estar expirada; el handler propio /auth/action usa
+  // la clave vigente de la app. Ver src/lib/auth-action-link.ts.
+  return {
+    verificationLink: rewriteAuthActionLink(verificationLink, origin),
+    passwordResetLink: rewriteAuthActionLink(passwordResetLink, origin),
+  };
 }
 
 export async function GET(request: NextRequest) {
