@@ -71,3 +71,18 @@ test('cierre: el efectivo esperado solo cuenta efectivo, no transferencias', asy
     { tipo: 'abono', estado: 'error', detalle: { metodo: 'efectivo' }, resultado: { monto: 9 } },
   ]), 1.5);
 });
+
+test('CORS de la PWA: solo orígenes conocidos y solo rutas de ruta/entrada', async () => {
+  const { esRutaCorsPwa, rutaCorsOriginPermitido } = await import('../src/lib/ruta-cors');
+  assert.equal(rutaCorsOriginPermitido('https://ruta.iatalenthub.com', {}), 'https://ruta.iatalenthub.com');
+  assert.equal(rutaCorsOriginPermitido('http://localhost:3001', {}), 'http://localhost:3001');
+  assert.equal(rutaCorsOriginPermitido('https://ejemplo-malicioso.com', {}), null);
+  assert.equal(rutaCorsOriginPermitido(null, {}), null);
+  assert.equal(
+    rutaCorsOriginPermitido('https://ruta-preview.vercel.app', { RUTA_CORS_ORIGINS: 'https://ruta-preview.vercel.app' }),
+    'https://ruta-preview.vercel.app',
+  );
+  assert.equal(esRutaCorsPwa('/api/ruta/ventas'), true);
+  assert.equal(esRutaCorsPwa('/api/security/sessions'), true);
+  assert.equal(esRutaCorsPwa('/api/facturacion/emitir'), false);
+});
