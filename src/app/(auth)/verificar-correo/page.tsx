@@ -2,11 +2,11 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { sendEmailVerification } from 'firebase/auth';
 import { useAuth } from '@/contexts/auth-context';
+import { requestVerificationEmail } from '@/lib/auth-email-client';
 import { Aviso, BOTON, BOTON_BORDE, ENLACE, Encabezado, Girando } from '@/components/auth/auth-ui';
 
-/** Pantalla de espera hasta que el usuario confirme su correo con el enlace de Firebase. */
+/** Pantalla de espera hasta que el usuario confirme su correo con el enlace enviado por Resend. */
 export default function VerificarCorreoPage() {
   const { user, logout } = useAuth();
   const router = useRouter();
@@ -35,14 +35,14 @@ export default function VerificarCorreoPage() {
     setBusy('resend');
     setMessage(null);
     try {
-      await sendEmailVerification(user);
-      setMessage(`Enviamos un nuevo enlace a ${user.email}. Revisa también spam o promociones.`);
-    } catch (error: any) {
+      const result = await requestVerificationEmail(user);
       setMessage(
-        error?.code === 'auth/too-many-requests'
-          ? 'Ya enviamos varios enlaces. Espera unos minutos antes de pedir otro.'
-          : 'No se pudo enviar el enlace. Intenta de nuevo.'
+        result.ok && result.status === 'sent'
+          ? `Enviamos un nuevo enlace a ${user.email}. Revisa también spam o promociones.`
+          : result.message
       );
+    } catch {
+      setMessage('No se pudo enviar el enlace. Intenta de nuevo.');
     } finally {
       setBusy(null);
     }

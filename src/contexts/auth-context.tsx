@@ -14,7 +14,6 @@ import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithEmailAndPassword,
-  sendEmailVerification,
   signInWithPopup,
   signOut,
   updateProfile,
@@ -22,6 +21,7 @@ import {
 import { useFirebase, useUser } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { loginUrlWithNext, markIntentionalLogout, safeNextPath } from '@/lib/safe-next';
+import { requestVerificationEmail } from '@/lib/auth-email-client';
 
 const USER_PROFILE_UPDATED_EVENT = 'contabflow:user-profile-updated';
 const SESSION_ID_KEY = 'contabflow:session-id';
@@ -443,8 +443,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return access;
     } catch (error: any) {
       if (error?.code === 'EMAIL_NOT_VERIFIED') {
-        // Se reenvía el enlace de verificación (Firebase limita los reenvíos por su cuenta).
-        await sendEmailVerification(result.user).catch(() => undefined);
+        // Se reenvía el enlace de verificación por Resend (el servidor limita la frecuencia).
+        await requestVerificationEmail(result.user).catch(() => undefined);
       }
       await signOut(auth).catch(() => undefined);
       throw error;
@@ -491,7 +491,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     await updateProfile(newUser, { displayName: name });
     // Enlace de verificación: sin correo confirmado no se puede usar la app.
-    await sendEmailVerification(newUser).catch(() => undefined);
+    await requestVerificationEmail(newUser).catch(() => undefined);
 
     const profile = await postProfileAction(newUser, {
       action: 'create',

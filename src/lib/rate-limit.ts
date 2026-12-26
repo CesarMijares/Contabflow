@@ -29,6 +29,9 @@ export const RATE_RULES = {
   support: { limit: 10, windowSeconds: 3600 },
   supportReply: { limit: 60, windowSeconds: 3600 },
   invoiceEmail: { limit: 30, windowSeconds: 3600 },
+  // Correos de autenticación por Resend (clave/verificación): por correo y por IP.
+  authEmail: { limit: 5, windowSeconds: 3600 },
+  authEmailIp: { limit: 20, windowSeconds: 3600 },
   mfaVerify: { limit: 6, windowSeconds: 600 },
   mfaSetup: { limit: 10, windowSeconds: 3600 },
   // Comprobantes recibidos: cada petición consulta hasta 25 claves al SRI.

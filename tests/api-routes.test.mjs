@@ -915,6 +915,7 @@ describe('critical accounting API contracts', () => {
     const authContext = readFileSync('src/contexts/auth-context.tsx', 'utf8');
     const securityPage = readFileSync('src/app/(authed)/seguridad/page.tsx', 'utf8');
     const firebaseAuthClient = readFileSync('src/lib/firebase-auth-client.ts', 'utf8');
+    const authEmailClient = readFileSync('src/lib/auth-email-client.ts', 'utf8');
     const blobUpload = readFileSync('src/app/api/blob/upload/route.ts', 'utf8') + readFileSync('src/lib/blob-files.ts', 'utf8');
     const purchasesPage = readFileSync('src/app/(authed)/compras/page.tsx', 'utf8');
     const purchaseDocumentCard = readFileSync('src/app/(authed)/compras/_components/purchase-document-card.tsx', 'utf8');
@@ -990,7 +991,11 @@ describe('critical accounting API contracts', () => {
     assert.doesNotMatch(securityPage, /from 'firebase\/auth'/);
     assert.match(firebaseAuthClient, /reauthenticateWithCredential/);
     assert.match(firebaseAuthClient, /updatePassword/);
-    assert.match(firebaseAuthClient, /sendPasswordResetEmail/);
+    // Correos de clave/verificación por Resend: nunca el correo nativo de Firebase.
+    assert.doesNotMatch(firebaseAuthClient, /sendPasswordResetEmail/);
+    assert.match(authEmailClient, /\/api\/auth\/correo-clave/);
+    assert.match(authEmailClient, /\/api\/auth\/correo-verificacion/);
+    assert.doesNotMatch(authContext, /sendEmailVerification/);
     assert.match(securityPage, /Politica preparatoria/);
     assert.match(securityPage, /Cerrar sesión en todos los demás dispositivos/);
     assert.doesNotMatch(securityPage, /initialSessions/);
