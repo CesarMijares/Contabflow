@@ -163,8 +163,44 @@ export function Form104Section({
                 <FieldNumber label="Compras gravadas" value={ivaForm.compras15} disabled onChange={(value) => setIvaForm((current) => ({ ...current, compras15: value }))} />
                 <FieldNumber label="Compras tarifa 0%" value={ivaForm.compras0} disabled onChange={(value) => setIvaForm((current) => ({ ...current, compras0: value }))} />
                 <FieldNumber label="Notas de crédito recibidas" value={ivaForm.notasCreditoRecibidas} onChange={(value) => setIvaForm((current) => ({ ...current, notasCreditoRecibidas: value }))} />
-                <FieldNumber label="Crédito mes anterior" value={ivaForm.creditoAnterior} onChange={(value) => setIvaForm((current) => ({ ...current, creditoAnterior: value }))} />
-                <FieldNumber label="Ret. IVA recibidas" value={ivaForm.retIvaRecibidas} onChange={(value) => setIvaForm((current) => ({ ...current, retIvaRecibidas: value }))} />
+                <FieldNumber label="605 Crédito mes anterior (adquisiciones)" value={ivaForm.creditoAnterior} onChange={(value) => setIvaForm((current) => ({ ...current, creditoAnterior: value }))} />
+                <FieldNumber label="606 Crédito mes anterior (retenciones)" value={ivaForm.saldoRetencionesAnterior} onChange={(value) => setIvaForm((current) => ({ ...current, saldoRetencionesAnterior: value }))} />
+                <FieldNumber label="609 Ret. IVA recibidas" value={ivaForm.retIvaRecibidas} onChange={(value) => setIvaForm((current) => ({ ...current, retIvaRecibidas: value }))} />
+              </CardContent>
+            </Card>
+
+            <Card className="border-blue-100 md:col-span-2">
+              <CardHeader className="border-b border-blue-100 bg-blue-50/70 pb-3">
+                <CardTitle className="text-base">Liquidación y retenciones IVA efectuadas</CardTitle>
+                <CardDescription>
+                  483 arrastra el 485 del mes anterior. Las retenciones efectuadas salen de los
+                  comprobantes autorizados; puedes corregirlas a mano.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <FieldNumber label="483 Impuesto a liquidar mes anterior" value={ivaForm.impuestoLiquidarMesAnterior} onChange={(value) => setIvaForm((current) => ({ ...current, impuestoLiquidarMesAnterior: value }))} />
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={ivaForm.liquidarCredito}
+                      onChange={(event) =>
+                        setIvaForm((current) => ({ ...current, liquidarCredito: event.target.checked }))
+                      }
+                    />
+                    Liquidar también el IVA de ventas a crédito este mes
+                  </label>
+                </div>
+                <div className="grid gap-4 md:grid-cols-4">
+                  <FieldNumber label="721 Retención 10%" value={ivaForm.retEfectuada10} onChange={(value) => setIvaForm((current) => ({ ...current, retEfectuada10: value }))} />
+                  <FieldNumber label="723 Retención 20%" value={ivaForm.retEfectuada20} onChange={(value) => setIvaForm((current) => ({ ...current, retEfectuada20: value }))} />
+                  <FieldNumber label="725 Retención 30%" value={ivaForm.retEfectuada30} onChange={(value) => setIvaForm((current) => ({ ...current, retEfectuada30: value }))} />
+                  <FieldNumber label="727 Retención 50%" value={ivaForm.retEfectuada50} onChange={(value) => setIvaForm((current) => ({ ...current, retEfectuada50: value }))} />
+                  <FieldNumber label="729 Retención 70%" value={ivaForm.retEfectuada70} onChange={(value) => setIvaForm((current) => ({ ...current, retEfectuada70: value }))} />
+                  <FieldNumber label="731 Retención 100%" value={ivaForm.retEfectuada100} onChange={(value) => setIvaForm((current) => ({ ...current, retEfectuada100: value }))} />
+                  <FieldNumber label="800 Devolución provisional" value={ivaForm.cas800} onChange={(value) => setIvaForm((current) => ({ ...current, cas800: value }))} />
+                  <FieldNumber label="802 Ret. no pagadas sector público" value={ivaForm.cas802} onChange={(value) => setIvaForm((current) => ({ ...current, cas802: value }))} />
+                </div>
               </CardContent>
             </Card>
           </div>
@@ -240,17 +276,30 @@ export function Form104Section({
               <CardTitle className="text-base">Casilleros principales</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
+              <RowValue label="111 Comprobantes emitidos" value={String(form104Result.ventas.cas111)} />
+              <RowValue label="113 Comprobantes anulados" value={String(form104Result.ventas.cas113)} />
               <RowValue label="401 Ventas 15% bruto" value={formatMoney(form104Result.ventas.cas401)} />
               <RowValue label="411 Ventas 15% neto" value={formatMoney(form104Result.ventas.cas411)} />
-              <RowValue label="429 IVA ventas 15%" value={formatMoney(form104Result.ventas.cas429)} />
-              <RowValue label="499 IVA a liquidar" value={formatMoney(form104Result.ventas.cas499)} />
+              <RowValue label="419 Total ventas neto" value={formatMoney(form104Result.ventas.cas419)} />
+              <RowValue label="429 Total impuesto generado" value={formatMoney(form104Result.ventas.cas429)} />
+              <RowValue label="480 Ventas gravadas a contado (neto)" value={formatMoney(form104Result.ventas.cas480)} />
+              <RowValue label="481 Ventas gravadas a credito (neto)" value={formatMoney(form104Result.ventas.cas481)} />
+              <RowValue label="483 Impuesto a liquidar mes anterior" value={formatMoney(form104Result.ventas.cas483)} />
+              <RowValue label="484 Impuesto a liquidar este mes" value={formatMoney(form104Result.ventas.cas484)} />
+              <RowValue label="485 Impuesto a liquidar proximo mes" value={formatMoney(form104Result.ventas.cas485)} />
+              <RowValue label="499 Total impuesto a liquidar este mes" value={formatMoney(form104Result.ventas.cas499)} />
               <RowValue label="500 Compras 15% bruto" value={formatMoney(form104Result.compras.cas500)} />
               <RowValue label="507 Compras 0% bruto" value={formatMoney(form104Result.compras.cas507)} />
               <RowValue label="517 Compras 0% neto" value={formatMoney(form104Result.compras.cas517)} />
               <RowValue label="529 IVA compras" value={formatMoney(form104Result.compras.cas529)} />
               <RowValue label="564 Credito tributario" value={formatMoney(form104Result.compras.cas564)} />
               <RowValue label="601 Impuesto causado" value={formatMoney(form104Result.resumen.cas601)} />
-              <RowValue label="615 Credito proximo mes" value={formatMoney(form104Result.resumen.cas615)} />
+              <RowValue label="615 Credito proximo mes (adquisiciones)" value={formatMoney(form104Result.resumen.cas615)} />
+              <RowValue label="617 Credito proximo mes (retenciones)" value={formatMoney(form104Result.resumen.cas617)} />
+              <RowValue label="699 Total a pagar por percepcion" value={formatMoney(form104Result.resumen.cas699)} />
+              <RowValue label="799 Total retenido IVA" value={formatMoney(form104Result.resumen.cas799)} />
+              <RowValue label="801 Total a pagar por retencion" value={formatMoney(form104Result.resumen.cas801)} />
+              <RowValue label="859 Total consolidado IVA" value={formatMoney(form104Result.resumen.cas859)} />
               <RowValue label="902 Total a pagar" value={formatMoney(form104Result.resumen.cas902)} />
             </CardContent>
           </Card>
