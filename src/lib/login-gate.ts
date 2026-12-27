@@ -116,7 +116,7 @@ export async function evaluateLoginAccess(decoded: LoginDecoded): Promise<LoginA
     const [memberSnap, companySnap] = await Promise.all([companyRef.collection('users').doc(decoded.uid).get(), companyRef.get()]);
     if (!memberSnap.exists || !companySnap.exists) continue;
     const memberStatus = clean(memberSnap.data()?.status).toLowerCase();
-    if (['inactive', 'disabled', 'removed', 'suspended', 'revoked'].includes(memberStatus)) continue;
+    if (['inactive', 'disabled', 'removed', 'suspended', 'revoked', 'invitado'].includes(memberStatus)) continue;
 
     const company = companySnap.data() || {};
     const role = clean(memberSnap.data()?.role).toLowerCase() || null;

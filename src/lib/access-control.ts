@@ -62,6 +62,7 @@ const ROUTE_RULES: RouteRule[] = [
   { prefix: '/dashboard', minPlan: 'trial', roles: VENTA, label: 'Resumen' },
   { prefix: '/notificaciones', minPlan: 'trial', roles: VENTA, label: 'Notificaciones' },
   { prefix: '/estudio', minPlan: 'trial', roles: OPERACION, label: 'Mi estudio' },
+  { prefix: '/invitaciones', minPlan: 'trial', roles: VENTA, label: 'Invitaciones' },
   { prefix: '/ayuda', minPlan: 'trial', roles: VENTA, label: 'Ayuda' },
   { prefix: '/soporte', minPlan: 'trial', roles: VENTA, label: 'Soporte' },
   { prefix: '/accounts', minPlan: 'trial', roles: OPERACION, label: 'Plan de Cuentas' },

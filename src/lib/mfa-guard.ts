@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { Timestamp } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { isAdminPanelUser } from '@/lib/admin-access';
@@ -234,11 +235,17 @@ export async function disableMfa(uid: string) {
 }
 
 /** M-10: ¿esta sesión aún debe pasar el dos pasos antes de entrar? Para la compuerta del login. */
-export async function isMfaPendingForSession(decoded: DecodedLike, sessionId: string | null) {
+export async function isMfaPendingForSession(decoded: DecodedLike, sessionId: string | null, deviceId?: string | null) {
   if (process.env.MFA_ENFORCE === 'false') return false;
   const { required, enabled } = await getRequirement(decoded);
   if (!required && !enabled) return false;
   if (!enabled) return true;
+  if (deviceId && (await isTrustedDevice(decoded.uid, deviceId).catch(() => false))) {
+    // Dispositivo confiable: la sesión nueva nace verificada.
+    const sid0 = String(sessionId || '').trim();
+    if (sid0) await markSessionVerified(decoded.uid, sid0).catch(() => undefined);
+    return false;
+  }
   const sid = String(sessionId || '').trim();
   if (!sid) return true;
   const snap = await sessionRef(decoded.uid, sid).get();
@@ -246,4 +253,33 @@ export async function isMfaPendingForSession(decoded: DecodedLike, sessionId: st
   const verifiedAt = toMillis(session.mfaVerifiedAt);
   const validUntil = verifiedAt + MFA_SESSION_HOURS * 3600_000;
   return !snap.exists || String(session.status || 'active') !== 'active' || !verifiedAt || validUntil < Date.now();
+}
+
+/** M-14: dispositivo confiable por 30 días (solo tras verificar el código). */
+export const TRUSTED_DEVICE_DAYS = 30;
+
+function trustedDeviceRef(uid: string, deviceId: string) {
+  const hash = createHash('sha256').update(deviceId).digest('hex');
+  return adminDb.collection('users').doc(uid).collection('trustedDevices').doc(hash);
+}
+
+export async function trustDevice(uid: string, deviceId: string | null) {
+  const id = String(deviceId || '').trim();
+  if (id.length < 16) return false;
+  await trustedDeviceRef(uid, id).set(
+    {
+      trustedAt: new Date(),
+      expiresAt: new Date(Date.now() + TRUSTED_DEVICE_DAYS * 24 * 60 * 60 * 1000),
+    },
+    { merge: true }
+  );
+  return true;
+}
+
+export async function isTrustedDevice(uid: string, deviceId: string | null) {
+  const id = String(deviceId || '').trim();
+  if (id.length < 16) return false;
+  const snap = await trustedDeviceRef(uid, id).get();
+  if (!snap.exists) return false;
+  return toMillis(snap.data()?.expiresAt) > Date.now();
 }

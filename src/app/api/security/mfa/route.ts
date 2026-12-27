@@ -16,6 +16,7 @@ import {
   regenerateRecoveryCodes,
   startEnrollment,
   verifySecondFactor,
+  trustDevice,
 } from '@/lib/mfa-guard';
 
 /**
@@ -93,7 +94,11 @@ export async function POST(request: NextRequest) {
       await enforceRateLimit('mfaVerify', decoded.uid);
       const result = await verifySecondFactor(decoded.uid, code);
       await markSessionVerified(decoded.uid, sessionId);
-      return NextResponse.json({ success: true, ...result });
+      // M-14: confiar en este dispositivo por 30 días si la persona lo pide.
+      const trusted = body?.trustDevice
+        ? await trustDevice(decoded.uid, request.headers.get('x-contabflow-device-id'))
+        : false;
+      return NextResponse.json({ success: true, ...result, trusted });
     }
 
     if (action === 'regenerate-codes' || action === 'disable') {

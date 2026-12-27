@@ -16,7 +16,7 @@ export const PLAN_USER_LIMITS: Record<ApiPlan, number> = {
 };
 
 /** Estados de membresía que NO ocupan un cupo. */
-const INACTIVE_MEMBER_STATUSES = new Set(['inactive', 'disabled', 'removed', 'suspended', 'revoked']);
+const INACTIVE_MEMBER_STATUSES = new Set(['inactive', 'disabled', 'removed', 'suspended', 'revoked', 'invitado']);
 
 export function memberOccupiesSeat(status: unknown) {
   return !INACTIVE_MEMBER_STATUSES.has(String(status || 'active').trim().toLowerCase());

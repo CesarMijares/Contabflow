@@ -98,6 +98,15 @@ export async function PATCH(
     if (memberSnap.data()?.role === 'owner') {
       return NextResponse.json({ error: 'No se puede cambiar el rol del propietario.' }, { status: 409 });
     }
+    if (
+      (memberSnap.data()?.role === 'admin' || normalizedRole === 'admin') &&
+      requesterMembership.role !== 'owner'
+    ) {
+      return NextResponse.json(
+        { error: 'Solo el dueño gestiona administradores.' },
+        { status: 403 }
+      );
+    }
 
     const roleAnterior = String(memberSnap.data()?.role || '');
     await memberRef.update({
@@ -168,6 +177,9 @@ export async function DELETE(
 
     if (memberSnap.data()?.role === 'owner') {
       return NextResponse.json({ error: 'No se puede eliminar al propietario.' }, { status: 409 });
+    }
+    if (memberSnap.data()?.role === 'admin' && requesterMembership.role !== 'owner') {
+      return NextResponse.json({ error: 'Solo el dueño gestiona administradores.' }, { status: 403 });
     }
 
     const userRef = adminDb.collection('users').doc(userId);

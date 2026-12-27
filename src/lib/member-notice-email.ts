@@ -41,10 +41,10 @@ export function buildMemberAddedEmail({ empresa, role }: { empresa: string; role
     `Te agregaron a ${empresa} en ContabFlow`,
     [
       'Hola:',
-      `Te agregaron a la empresa ${empresa} en ContabFlow con el rol ${roleLabel(role)}. Ya puedes entrar con tu cuenta de siempre y trabajar en esa empresa.`,
-      'Si no reconoces esta empresa o no esperabas este acceso, avisa a soporte de ContabFlow para retirarte.',
+      `Te invitaron a la empresa ${empresa} en ContabFlow con el rol ${roleLabel(role)}. La invitación vence en 7 días y no ocupa cupo hasta que la aceptes.`,
+      'Si no reconoces esta empresa, rechaza la invitación al entrar; no tendrás acceso ni ocupará cupo.',
     ],
-    { label: 'Entrar a ContabFlow', href: `${siteUrl()}/login` }
+    { label: 'Revisar la invitación', href: `${siteUrl()}/invitaciones` }
   );
 }
 
@@ -65,7 +65,7 @@ export function buildRoleChangedEmail({
       `Tu rol en la empresa ${empresa} en ContabFlow cambió de ${roleLabel(roleAnterior)} a ${roleLabel(roleNuevo)}. Desde tu próximo ingreso verás los módulos de tu nuevo rol.`,
       'Si no esperabas este cambio, habla con el dueño o administrador de la empresa.',
     ],
-    { label: 'Entrar a ContabFlow', href: `${siteUrl()}/login` }
+    { label: 'Revisar la invitación', href: `${siteUrl()}/invitaciones` }
   );
 }
 

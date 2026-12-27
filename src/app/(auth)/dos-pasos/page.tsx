@@ -44,6 +44,7 @@ function DosPasos() {
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [saved, setSaved] = useState(false);
   const [useRecovery, setUseRecovery] = useState(false);
+  const [trustDevice, setTrustDevice] = useState(false);
 
   const api = useCallback(
     async (method: 'GET' | 'POST', body?: Record<string, unknown>) => {
@@ -104,7 +105,7 @@ function DosPasos() {
     });
   const verify = () =>
     run(async () => {
-      const data = await api('POST', { action: 'verify', code });
+      const data = await api('POST', { action: 'verify', code, trustDevice });
       if (data.method === 'recovery') {
         toast({
           title: 'Código de recuperación usado',
@@ -205,6 +206,14 @@ function DosPasos() {
             className={CAMPO_CODIGO}
           />
         </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={trustDevice}
+            onChange={(e) => setTrustDevice(e.target.checked)}
+          />
+          Confiar en este dispositivo por 30 días
+        </label>
         <button type="submit" className={BOTON} disabled={busy || !code}>
           {busy && <Girando />}Verificar
         </button>

@@ -14,7 +14,7 @@ test('M-07: aviso a quien fue agregado a una empresa', () => {
   const { subject, text } = buildMemberAddedEmail({ empresa: 'Comercial Andina', role: 'accountant' });
   assert.match(subject, /Te agregaron a Comercial Andina/);
   assert.match(text, /rol Contador/);
-  assert.match(text, /avisa a soporte/);
+  assert.match(text, /rechaza la invitación/);
 });
 
 test('M-16: avisos de cambio de rol y de eliminación', () => {

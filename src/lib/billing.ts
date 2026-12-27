@@ -222,3 +222,27 @@ export function formatPlanDate(value: unknown, locale = 'es-EC') {
   }).format(parsed);
 }
 
+
+/**
+ * M-19: regla al bajar de plan. Si el equipo o las empresas superan el cupo
+ * del plan destino, la bajada se bloquea hasta ajustar el excedente; nadie
+ * pierde acceso de golpe ni quedan miembros fuera sin aviso.
+ */
+export function downgradeExcess(input: {
+  planDestino: BillingPlan;
+  usuariosActuales: number;
+  limiteUsuariosDestino: number;
+  empresasActuales: number;
+  limiteEmpresasDestino: number | null;
+}) {
+  const usuariosExcedentes = Math.max(0, input.usuariosActuales - input.limiteUsuariosDestino);
+  const empresasExcedentes =
+    input.limiteEmpresasDestino === null
+      ? 0
+      : Math.max(0, input.empresasActuales - input.limiteEmpresasDestino);
+  return {
+    bloqueado: usuariosExcedentes > 0 || empresasExcedentes > 0,
+    usuariosExcedentes,
+    empresasExcedentes,
+  };
+}

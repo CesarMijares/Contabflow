@@ -116,6 +116,7 @@ export async function POST(
       {
         status: 'pending',
         email,
+        inviteExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         // M-02: los enlaces regenerados no se guardan en la membresía.
         inviteResentAt: FieldValue.serverTimestamp(),
         inviteResentBy: uid,
