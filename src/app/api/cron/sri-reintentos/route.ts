@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { processSriRetryQueue } from '@/lib/sri-retry-queue';
 import { runDailyCertificateCheck } from '@/lib/certificate-expiry';
 import { runDailyPlanExpiryReminders } from '@/lib/plan-expiry-reminders';
+import { runDailyTaxDeadlineReminders } from '@/lib/tax-deadline-reminders';
 import { safeErrorMessage } from '@/lib/http-error';
 import { purgeOldUsage } from '@/lib/usage-admin';
 import { remindDueSoonTickets } from '@/lib/support-admin';
@@ -49,6 +50,11 @@ async function handle(request: NextRequest) {
       planes = 'error';
       console.error('No se pudieron enviar los avisos de vencimiento del plan', error);
     }
+    const tributos = await runDailyTaxDeadlineReminders().catch((error) => {
+      console.error('No se pudieron enviar los avisos tributarios', error);
+      return 'error' as const;
+    });
+    if (tributos && tributos !== 'error') console.info('Avisos tributarios', JSON.stringify(tributos));
     const usoBorrado = await purgeOldUsage().catch((error) => {
       console.error('No se pudo borrar la analítica de uso antigua', error);
       return 'error' as const;
@@ -60,6 +66,7 @@ async function handle(request: NextRequest) {
     return NextResponse.json({
       ok: true,
       usoBorrado,
+      tributos: tributos === 'error' ? 'error' : tributos ?? 'ya revisados hoy',
       soportePorVencer,
       procesadas: report.procesadas,
       resultados: report.resultados,

@@ -11,6 +11,7 @@ import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { requireActiveSession } from '@/lib/session-guard';
 import { findKardexAccounts, kardexConfigRef, writeMovementsInTx } from '@/lib/kardex-admin';
 import { planMoves, r2 } from '@/lib/kardex';
+import { buscarCompraDuplicada } from '@/lib/compra-duplicada';
 import { findPayableAccount, isServiceProduct } from '@/lib/sales-accounts';
 import { baseQuantity, lineFactor, linePresentation, readPresentaciones, type LinePresentation } from '@/lib/presentations';
 
@@ -242,6 +243,35 @@ export async function POST(request: NextRequest) {
         { error: sinInventario ? 'Agrega al menos un concepto con cantidad y valor.' : 'Agrega al menos un producto con cantidad y precio de compra.' },
         { status: 400 }
       );
+    }
+
+    // M-22: misma factura por dos vías (SRI/XML/foto/manual) no se registra dos veces.
+    if (body.confirmarDuplicado !== true && (numeroDocumento || clean(body.claveAcceso))) {
+      const [porNumero, porClave] = await Promise.all([
+        numeroDocumento
+          ? companyRef.collection('compras').where('numeroDocumento', '==', numeroDocumento).limit(20).get()
+          : Promise.resolve(null),
+        clean(body.claveAcceso)
+          ? companyRef.collection('compras').where('claveAcceso', '==', clean(body.claveAcceso)).limit(5).get()
+          : Promise.resolve(null),
+      ]);
+      const existentes = [...(porNumero?.docs ?? []), ...(porClave?.docs ?? [])].map((d) => ({ id: d.id, ...d.data() }));
+      const duplicada = buscarCompraDuplicada(existentes, {
+        proveedorId: String(proveedor.id),
+        numeroDocumento,
+        claveAcceso: clean(body.claveAcceso),
+        total,
+      });
+      if (duplicada) {
+        return NextResponse.json(
+          {
+            error: `Esta compra ya está registrada (${numeroDocumento || 'mismo comprobante'} por ${total.toFixed(2)}). Si de verdad es otra, confirma que quieres registrarla igual.`,
+            duplicado: true,
+            compraId: duplicada.id,
+          },
+          { status: 409 }
+        );
+      }
     }
 
     // La misma cuenta de inventario que el Kardex (H-09): elegida en su configuración o la que tiene saldo.
