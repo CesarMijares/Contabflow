@@ -161,7 +161,8 @@ export async function POST(request: NextRequest) {
       // esperar a que la primera API protegida lo rechace.
       const mfaPending = await isMfaPendingForSession(
         decoded,
-        request.headers.get('x-contabflow-session-id')
+        request.headers.get('x-contabflow-session-id'),
+        request.headers.get('x-contabflow-device-id')
       ).catch(() => false);
       return NextResponse.json({
         success: true,

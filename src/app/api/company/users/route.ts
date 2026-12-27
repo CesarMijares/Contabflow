@@ -195,6 +195,12 @@ export async function POST(request: NextRequest) {
     }
 
     const normalizedRole = normalizeRole(String(role));
+    if (normalizedRole === 'admin' && membership.role !== 'owner') {
+      return NextResponse.json(
+        { error: 'Solo el dueño puede invitar administradores.' },
+        { status: 403 }
+      );
+    }
     if (!normalizedRole || normalizedRole === 'owner') {
       return NextResponse.json({ error: 'Rol inválido para invitación.' }, { status: 400 });
     }
@@ -232,7 +238,10 @@ export async function POST(request: NextRequest) {
     await adminDb.runTransaction(async (transaction) => {
       transaction.set(companyUserRef, {
         role: normalizedRole,
-        status: authUser.emailVerified ? 'verified' : 'pending',
+        // M-06: quien ya tenía cuenta queda invitado hasta aceptar (7 días,
+        // sin ocupar cupo ni dar acceso); quien no, pendiente de verificar.
+        status: authUser.emailVerified ? 'invitado' : 'pending',
+        inviteExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         email: normalizedEmail,
         // M-02: sin enlaces guardados en la membresía; quien los tenga
         // podría fijar la clave del invitado.

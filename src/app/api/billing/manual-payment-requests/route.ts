@@ -13,7 +13,10 @@ import {
   isBillingPlan,
   isUpgradePath,
   normalizeBillingPlan,
+  downgradeExcess,
 } from '@/lib/billing';
+import { getCompanySeats, PLAN_USER_LIMITS } from '@/lib/plan-limits';
+import { PLAN_CATALOG } from '@/lib/plan-matrix';
 
 async function requireUser(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
@@ -164,6 +167,28 @@ export async function POST(request: NextRequest) {
         { error: 'Banco, cuenta destino, fecha, referencia y depositante son obligatorios.' },
         { status: 400 }
       );
+    }
+
+    // M-19: bajar de plan con excedente se bloquea con el detalle, nadie
+    // pierde acceso de golpe.
+    const ordenPlan = ['trial', 'basic', 'pro', 'enterprise'];
+    if (ordenPlan.indexOf(requestedPlan) < ordenPlan.indexOf(currentPlan)) {
+      const seats = await getCompanySeats(companyId);
+      const exceso = downgradeExcess({
+        planDestino: requestedPlan,
+        usuariosActuales: seats.used,
+        limiteUsuariosDestino: PLAN_USER_LIMITS[requestedPlan],
+        empresasActuales: Array.isArray(profile.companyIds) ? profile.companyIds.length : 1,
+        limiteEmpresasDestino: PLAN_CATALOG[requestedPlan].companyLimit,
+      });
+      if (exceso.bloqueado) {
+        return NextResponse.json(
+          {
+            error: `Para bajar a ${BILLING_PLANS[requestedPlan].name} primero ajusta el excedente: ${exceso.usuariosExcedentes} usuario(s) y ${exceso.empresasExcedentes} empresa(s) sobre el cupo. Nadie pierde acceso mientras tanto.`,
+          },
+          { status: 409 }
+        );
+      }
     }
 
     if (!isUpgradePath(currentPlan, requestedPlan)) {

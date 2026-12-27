@@ -233,6 +233,16 @@ function installSessionFetchPatch() {
     if (sessionId && !headers.has('x-contabflow-session-id')) {
       headers.set('x-contabflow-session-id', sessionId);
     }
+    // M-14: id estable de este dispositivo para la confianza de 30 días.
+    let deviceId = window.localStorage.getItem('contabflow-device-id');
+    if (!deviceId) {
+      deviceId =
+        typeof window.crypto?.randomUUID === 'function'
+          ? window.crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+      window.localStorage.setItem('contabflow-device-id', deviceId);
+    }
+    if (!headers.has('x-contabflow-device-id')) headers.set('x-contabflow-device-id', deviceId);
 
     const response = await scopedWindow.__contabflowOriginalFetch!(input, {
       ...init,
