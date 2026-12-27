@@ -27,7 +27,14 @@ import {
   validarAbono,
 } from '@/lib/calculos';
 import { vocabulario, type Vocabulario } from '@/lib/vocabulario';
-import { nuevaOperacion, reintentarOperacion, sincronizarCola } from '@/lib/cola';
+import {
+  esperaReintentoMs,
+  mostrarReintentar,
+  nuevaOperacion,
+  reintentarOperacion,
+  sincronizarCola,
+  textoEstadoCola,
+} from '@/lib/cola';
 import { almacenColaIdb, guardarBootstrap, leerBootstrap } from '@/lib/idb';
 import { PLANO_DATA_URL } from '@/lib/plano';
 import { PUNTO_CARPA, puntoCliente, puntoDesdeGps, rutaCobro, type ParadaCobro, type PosicionUsuaria, type Punto } from '@/lib/mapa';
@@ -169,6 +176,7 @@ export default function PaginaRuta() {
     const next = new Set(saltados); next.delete(clienteId); guardarSaltados(next);
   }, [saltados, guardarSaltados]);
   const sincronizando = useRef(false);
+  const [sincronizandoUi, setSincronizandoUi] = useState(false);
 
   const avisar = useCallback((tipo: 'ok' | 'error' | 'info', texto: string) => {
     setMensaje({ tipo, texto });
@@ -187,6 +195,7 @@ export default function PaginaRuta() {
   const sincronizar = useCallback(async () => {
     if (!user || sincronizando.current || !navigator.onLine) return;
     sincronizando.current = true;
+    setSincronizandoUi(true);
     try {
       const r = await sincronizarCola(almacenColaIdb, enviadorCola(user));
       await refrescarCola();
@@ -201,12 +210,25 @@ export default function PaginaRuta() {
           }
         }
       } else if (r.fallidas > 0 && r.quedan > 0) {
-        avisar('info', 'Hay operaciones por enviar; se reintentará al volver la señal.');
+        if (r.motivo === 'mfa') {
+          avisar('error', 'Falta verificar el código de dos pasos; tu venta queda guardada y se manda sola al verificar.');
+          setFase('mfa');
+        } else if (r.motivo === 'sesion') {
+          avisar('error', 'Tu sesión venció. Entra otra vez: lo pendiente queda guardado y se manda solo.');
+          setFase('login');
+        } else {
+          avisar('info', 'Hay operaciones por enviar; se reintentan solas en unos segundos.');
+        }
       }
     } finally {
       sincronizando.current = false;
+      setSincronizandoUi(false);
+      void refrescarCola();
     }
   }, [user, empresa, refrescarCola]);
+
+  const sincronizarRef = useRef(sincronizar);
+  sincronizarRef.current = sincronizar;
 
   const encolar = useCallback(
     async (ruta: string, cuerpo: Record<string, unknown>, etiqueta: string) => {
@@ -280,10 +302,19 @@ export default function PaginaRuta() {
     setEnLinea(navigator.onLine);
     const alCambiarRed = () => {
       setEnLinea(navigator.onLine);
-      if (navigator.onLine) void sincronizar();
+      if (navigator.onLine) void sincronizarRef.current();
+    };
+    const alVolverPrimerPlano = () => {
+      if (document.visibilityState === 'visible') {
+        setEnLinea(navigator.onLine);
+        void refrescarCola();
+        if (navigator.onLine) void sincronizarRef.current();
+      }
     };
     window.addEventListener('online', alCambiarRed);
     window.addEventListener('offline', alCambiarRed);
+    document.addEventListener('visibilitychange', alVolverPrimerPlano);
+    window.addEventListener('focus', alVolverPrimerPlano);
     void refrescarCola();
     const dejar = observarSesion((u) => {
       if (u) void trasEntrar(u);
@@ -296,6 +327,8 @@ export default function PaginaRuta() {
       dejar();
       window.removeEventListener('online', alCambiarRed);
       window.removeEventListener('offline', alCambiarRed);
+      document.removeEventListener('visibilitychange', alVolverPrimerPlano);
+      window.removeEventListener('focus', alVolverPrimerPlano);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -303,6 +336,15 @@ export default function PaginaRuta() {
   useEffect(() => {
     if (fase === 'app' && enLinea) void sincronizar();
   }, [fase, enLinea, sincronizar]);
+
+  const pendientesSync = cola.filter((o) => o.estado !== 'error');
+  useEffect(() => {
+    if (fase !== 'app' || !enLinea || pendientesSync.length === 0 || sincronizandoUi) return;
+    const intentos = Math.min(...pendientesSync.map((o) => o.intentos));
+    const t = setTimeout(() => void sincronizarRef.current(), esperaReintentoMs(intentos));
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fase, enLinea, cola, sincronizandoUi]);
 
   if (fase === 'cargando') {
     return (
@@ -389,7 +431,7 @@ export default function PaginaRuta() {
                 onClick={() => (enLinea ? void sincronizar() : setPestana('hoy'))}
                 aria-label={enLinea ? 'Enviar ahora lo pendiente' : 'Ver lo pendiente de enviar'}
               >
-                {porEnviar} por enviar
+                {sincronizandoUi ? 'Sincronizando…' : `${porEnviar} por enviar`}
               </button>
             )}
             <span className={`pill ${enLinea ? 'ok' : 'sin'}`}>{enLinea ? '● Con señal' : '● Sin señal'}</span>
@@ -460,6 +502,8 @@ export default function PaginaRuta() {
         <TabHoy
           datos={datos}
           cola={cola}
+          enLinea={enLinea}
+          sincronizando={sincronizandoUi}
           encolar={encolar}
           onReintentar={async (uuid) => {
             await reintentarOperacion(almacenColaIdb, uuid);
@@ -2147,6 +2191,8 @@ function TabCobrar({
 function TabHoy({
   datos,
   cola,
+  enLinea,
+  sincronizando,
   encolar,
   onReintentar,
   onCambiarEmpresa,
@@ -2154,6 +2200,8 @@ function TabHoy({
 }: {
   datos: Bootstrap;
   cola: OperacionCola[];
+  enLinea: boolean;
+  sincronizando: boolean;
   encolar: Encolar;
   onReintentar: (uuid: string) => Promise<void>;
   onCambiarEmpresa: () => void;
@@ -2340,15 +2388,9 @@ function TabHoy({
             <div key={op.uuid} className="cola-op">
               <div className="crece">
                 <div className="nombre">{op.etiqueta}</div>
-                <div className="detalle">
-                  {op.estado === 'error'
-                    ? `Error: ${op.ultimoError ?? 'no se pudo enviar'}`
-                    : op.estado === 'enviando'
-                      ? 'Enviando…'
-                      : 'Por enviar — se manda solo al volver la señal'}
-                </div>
+                <div className="detalle">{textoEstadoCola(op, enLinea, sincronizando)}</div>
               </div>
-              {op.estado === 'error' && (
+              {mostrarReintentar(op, sincronizando) && (
                 <button className="chip" onClick={() => void onReintentar(op.uuid)}>
                   Reintentar
                 </button>

@@ -180,20 +180,44 @@ export async function cargarBootstrap(user: User, companyId: string): Promise<Bo
   return res.data as unknown as Bootstrap;
 }
 
-/** Enviador de la cola: 4xx de validación = error definitivo visible; red/5xx = reintentable. */
+/**
+ * Enviador de la cola: 4xx de validación = error definitivo visible;
+ * red/5xx/sesión/MFA = reintentable con motivo, para que la app reintente
+ * sola o lleve a entrar/verificar conservando la cola (mismo UUID).
+ */
 export function enviadorCola(user: User): (op: OperacionCola) => Promise<ResultadoEnvio> {
   return async (op) => {
     let res: RespuestaApi;
     try {
       res = await llamar(user, op.ruta, { method: 'POST', body: op.cuerpo });
+      if ((res.status === 401 || res.status === 403) && !esMfaRequerido(res)) {
+        // Sesión registrada vencida/revocada: se registra de nuevo y se
+        // reintenta la misma operación una vez, sin duplicar (UUID igual).
+        await registrarSesion(user).catch(() => undefined);
+        res = await llamar(user, op.ruta, { method: 'POST', body: op.cuerpo });
+      }
     } catch {
-      return { ok: false, error: 'Sin conexión.', reintentable: true };
+      return { ok: false, error: 'Sin conexión.', reintentable: true, tipo: 'red' };
     }
     if (res.ok) return { ok: true, duplicada: res.data?.duplicada === true };
-    const error = String(res.data?.error || `Error ${res.status}`);
-    if (res.status === 401 || res.status === 403 || res.status >= 500) {
-      return { ok: false, error, reintentable: true };
+    if (esMfaRequerido(res)) {
+      return {
+        ok: false,
+        error: 'Falta verificar el código de dos pasos.',
+        reintentable: true,
+        tipo: 'mfa',
+      };
     }
-    return { ok: false, error, reintentable: false };
+    if (res.status === 401 || res.status === 403) {
+      return {
+        ok: false,
+        error: 'Tu sesión venció. Entra otra vez y se manda solo.',
+        reintentable: true,
+        tipo: 'sesion',
+      };
+    }
+    const error = String(res.data?.error || `Error ${res.status}`);
+    if (res.status >= 500) return { ok: false, error, reintentable: true, tipo: 'servidor' };
+    return { ok: false, error, reintentable: false, tipo: 'validacion' };
   };
 }
