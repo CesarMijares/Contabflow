@@ -4,6 +4,7 @@ import { enforceRateLimit } from '@/lib/rate-limit';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb, rawAdminAuth } from '@/lib/firebase-admin';
+import { sendSessionsRevokedEmail } from '@/lib/member-notice-email';
 
 const DEFAULT_SECURITY_ALERTS = {
   notifyNewLogin: true,
@@ -16,6 +17,19 @@ const DEFAULT_SESSION_POLICY = {
   maxActiveSessions: 5,
   blockSimultaneousSessions: false,
 };
+
+/**
+ * M-12: sin política propia de la empresa, dueño y administrador parten de
+ * una política más estricta (24 h de inactividad, 3 sesiones) que el resto
+ * del equipo (72 h, 5 sesiones). La empresa puede ajustarla en Seguridad.
+ */
+function defaultPolicyForRole(role: string) {
+  const normalized = String(role || '').trim().toLowerCase();
+  if (normalized === 'owner' || normalized === 'admin') {
+    return { inactivityHours: 24, maxActiveSessions: 3, blockSimultaneousSessions: false };
+  }
+  return DEFAULT_SESSION_POLICY;
+}
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -215,13 +229,13 @@ async function getSecurityContext(uid: string) {
   let policy = DEFAULT_SESSION_POLICY;
 
   if (activeCompanyId) {
-    const policySnap = await adminDb
-      .collection('companies')
-      .doc(activeCompanyId)
-      .collection('config')
-      .doc('security')
-      .get();
-    policy = normalizePolicy(policySnap.data());
+    const [policySnap, membershipSnap] = await Promise.all([
+      adminDb.collection('companies').doc(activeCompanyId).collection('config').doc('security').get(),
+      adminDb.collection('companies').doc(activeCompanyId).collection('users').doc(uid).get(),
+    ]);
+    policy = policySnap.exists
+      ? normalizePolicy(policySnap.data())
+      : defaultPolicyForRole(String(membershipSnap.data()?.role || ''));
   }
 
   return {
@@ -523,6 +537,11 @@ export async function POST(request: NextRequest) {
           title: 'Sesion revocada',
           description: 'Se revoco una sesion desde configuracion de seguridad.',
         });
+        // M-11: también por correo, no solo la campana dentro de la app.
+        const correo = clean((await adminDb.collection('users').doc(decoded.uid).get()).data()?.email);
+        if (correo) {
+          await sendSessionsRevokedEmail(correo, { cantidad: 1 }).catch(() => undefined);
+        }
       }
       return NextResponse.json({ success: true });
     }
@@ -565,6 +584,10 @@ export async function POST(request: NextRequest) {
           title: 'Sesiones revocadas',
           description: `Se revocaron ${revokedCount} sesiones en otros dispositivos.`,
         });
+        const correo = clean((await adminDb.collection('users').doc(decoded.uid).get()).data()?.email);
+        if (correo) {
+          await sendSessionsRevokedEmail(correo, { cantidad: revokedCount }).catch(() => undefined);
+        }
       }
       return NextResponse.json({ success: true });
     }

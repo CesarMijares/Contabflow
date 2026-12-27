@@ -232,3 +232,18 @@ export async function disableMfa(uid: string) {
   await mfaRef(uid).delete();
   clearMfaCache(uid);
 }
+
+/** M-10: ¿esta sesión aún debe pasar el dos pasos antes de entrar? Para la compuerta del login. */
+export async function isMfaPendingForSession(decoded: DecodedLike, sessionId: string | null) {
+  if (process.env.MFA_ENFORCE === 'false') return false;
+  const { required, enabled } = await getRequirement(decoded);
+  if (!required && !enabled) return false;
+  if (!enabled) return true;
+  const sid = String(sessionId || '').trim();
+  if (!sid) return true;
+  const snap = await sessionRef(decoded.uid, sid).get();
+  const session = (snap.data() || {}) as Record<string, any>;
+  const verifiedAt = toMillis(session.mfaVerifiedAt);
+  const validUntil = verifiedAt + MFA_SESSION_HOURS * 3600_000;
+  return !snap.exists || String(session.status || 'active') !== 'active' || !verifiedAt || validUntil < Date.now();
+}

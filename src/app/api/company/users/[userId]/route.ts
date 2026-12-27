@@ -3,6 +3,13 @@ import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
+import { sendMemberRemovedEmail, sendRoleChangedEmail } from '@/lib/member-notice-email';
+import { revokeSessions } from '@/lib/session-revocation';
+
+async function companyName(companyId: string) {
+  const snap = await adminDb.collection('companies').doc(companyId).get();
+  return String(snap.data()?.name || 'tu empresa');
+}
 
 type CompanyRole = 'owner' | 'admin' | 'accountant' | 'auxiliar_contable' | 'vendedor';
 
@@ -92,6 +99,7 @@ export async function PATCH(
       return NextResponse.json({ error: 'No se puede cambiar el rol del propietario.' }, { status: 409 });
     }
 
+    const roleAnterior = String(memberSnap.data()?.role || '');
     await memberRef.update({
       role: normalizedRole,
       updatedAt: FieldValue.serverTimestamp(),
@@ -99,6 +107,15 @@ export async function PATCH(
 
     const userSnap = await adminDb.collection('users').doc(userId).get();
     const targetEmail = userSnap.data()?.email || userId;
+
+    // M-16: avisar al afectado de su nuevo rol.
+    if (userSnap.data()?.email && roleAnterior !== normalizedRole) {
+      await sendRoleChangedEmail(String(userSnap.data()?.email), {
+        empresa: await companyName(companyId),
+        roleAnterior,
+        roleNuevo: normalizedRole,
+      }).catch((error) => console.error('No se pudo avisar el cambio de rol:', error));
+    }
 
     await createAuditRecordAdmin({
       companyId,
@@ -175,6 +192,20 @@ export async function DELETE(
       module: 'Usuarios y Roles',
       description: `Eliminó de la empresa a ${userData.email || userId}.`,
     });
+
+    // M-16: cerrar sus sesiones y avisarle por correo.
+    await revokeSessions({
+      db: adminDb,
+      auth: adminAuth,
+      scope: { tipo: 'usuario', uid: userId },
+      aplicar: true,
+      motivo: 'miembro_eliminado_de_empresa',
+    }).catch((error) => console.error('No se pudieron revocar sesiones del miembro eliminado:', error));
+    if (userData.email) {
+      await sendMemberRemovedEmail(String(userData.email), {
+        empresa: await companyName(companyId),
+      }).catch((error) => console.error('No se pudo avisar la eliminación del miembro:', error));
+    }
 
     return NextResponse.json({ success: true, message: 'Miembro eliminado de la empresa.' });
   } catch (error: any) {

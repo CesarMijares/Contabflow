@@ -603,12 +603,6 @@ export default function UsuariosRolesPage() {
                                 </>
                               )}
                             </Button>
-                            <Button type="button" variant="ghost" size="icon" title="Copiar enlace de verificación" onClick={() => copyText(member.verificationLink, 'enlace de verificación')}>
-                              <Mail className="h-4 w-4" />
-                            </Button>
-                            <Button type="button" variant="ghost" size="icon" title="Copiar enlace de clave" onClick={() => copyText(member.passwordResetLink, 'enlace de clave')}>
-                              <Copy className="h-4 w-4" />
-                            </Button>
                           </div>
                         )}
                         {member.emailVerified && <Check className="h-5 w-5 text-emerald-600" />}

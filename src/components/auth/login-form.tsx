@@ -47,7 +47,7 @@ export function LoginForm({ modo, onModo, onEntrar }: Props) {
   const abrir = (access: LoginAccess | null) => {
     setListo(true);
     if (entraDirecto(access)) onEntrar();
-    router.replace(routeAfterLogin(access, next));
+    router.replace(routeAfterLogin(access, next, modo));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
