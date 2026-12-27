@@ -7,9 +7,9 @@ import { HttpError } from '@/lib/http-error';
 import { generateRecoveryCodes, hashRecoveryCode, verifyTotp } from '@/lib/totp';
 
 /**
- * Verificación en dos pasos (TOTP) para dueños de empresa y administradores de la plataforma.
+ * Verificación en dos pasos (TOTP) para dueños y administradores de empresa y de la plataforma.
  *
- * - Obligatoria si el usuario es dueño (owner) de alguna empresa o administrador del panel.
+ * - Obligatoria si el usuario es dueño (owner) o administrador (admin) de alguna empresa, o administrador del panel (M-03).
  * - Opcional para el resto; si alguien la activa, se le exige igual.
  * - Se valida por SESIÓN (users/{uid}/sessions/{id}.mfaVerifiedAt) y vence a las MFA_SESSION_HOURS.
  * - El secreto se guarda cifrado (secret-box) en users/{uid}/private/mfa, fuera del perfil.
@@ -51,7 +51,7 @@ export async function getMfaDoc(uid: string): Promise<MfaDoc> {
   return (snap.exists ? snap.data() : {}) as MfaDoc;
 }
 
-/** ¿Debe este usuario usar verificación en dos pasos? (dueño de alguna empresa o admin de plataforma) */
+/** ¿Debe este usuario usar verificación en dos pasos? (dueño/admin de alguna empresa o admin de plataforma) */
 export async function isMfaRequired(decoded: DecodedLike) {
   if (isAdminPanelUser({ email: decoded.email, emailVerified: decoded.email_verified })) return true;
   const userSnap = await adminDb.collection('users').doc(decoded.uid).get();
@@ -64,7 +64,11 @@ export async function isMfaRequired(decoded: DecodedLike) {
   const memberships = await Promise.all(
     companyIds.slice(0, 20).map((id) => adminDb.collection('companies').doc(id).collection('users').doc(decoded.uid).get())
   );
-  return memberships.some((m) => m.exists && String(m.data()?.role || '').toLowerCase() === 'owner');
+  return memberships.some((m) => {
+    if (!m.exists) return false;
+    const role = String(m.data()?.role || '').trim().toLowerCase();
+    return role === 'owner' || role === 'admin';
+  });
 }
 
 async function getRequirement(decoded: DecodedLike) {

@@ -23,6 +23,7 @@ export default function SignupForm() {
   const [error, setError] = useState('');
   const [yaExiste, setYaExiste] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [aceptaLegal, setAceptaLegal] = useState(false);
   const router = useRouter();
 
   const {
@@ -39,6 +40,10 @@ export default function SignupForm() {
   });
 
   const onSubmit = async (data: SignupFormValues) => {
+    if (!aceptaLegal) {
+      setError('Para crear tu cuenta debes aceptar los Términos y la Política de privacidad.');
+      return;
+    }
     try {
       setError('');
       setYaExiste(false);
@@ -157,7 +162,29 @@ export default function SignupForm() {
         )}
       </div>
 
-      <button type="submit" className={BOTON} disabled={loading}>
+      <label htmlFor="acepta-legal" className="flex cursor-pointer items-start gap-3 text-sm text-[#334155]">
+        <input
+          id="acepta-legal"
+          type="checkbox"
+          checked={aceptaLegal}
+          onChange={(event) => setAceptaLegal(event.target.checked)}
+          disabled={loading}
+          className="mt-0.5 h-5 w-5 shrink-0 accent-[#2563EB]"
+        />
+        <span>
+          Acepto los{' '}
+          <Link href="/terminos" target="_blank" className={ENLACE}>
+            Términos de uso
+          </Link>{' '}
+          y la{' '}
+          <Link href="/privacidad" target="_blank" className={ENLACE}>
+            Política de privacidad
+          </Link>{' '}
+          de ContabFlow.
+        </span>
+      </label>
+
+      <button type="submit" className={BOTON} disabled={loading || !aceptaLegal}>
         {loading ? (
           <>
             <Girando />

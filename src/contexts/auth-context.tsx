@@ -1,5 +1,6 @@
 'use client';
 
+import { LEGAL_DOCUMENTS } from '@/lib/legal';
 import React, {
   createContext,
   useCallback,
@@ -497,6 +498,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       action: 'create',
       name,
       email: newUser.email || email,
+      // M-04: la aceptación se marcó en el formulario de registro; el
+      // servidor la guarda con fecha y versión vigente.
+      termsVersion: LEGAL_DOCUMENTS.termsVersion,
+      privacyVersion: LEGAL_DOCUMENTS.privacyVersion,
     });
     setUserProfile(profile);
   };
