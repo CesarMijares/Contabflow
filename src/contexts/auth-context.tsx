@@ -68,16 +68,28 @@ export type LoginAccess = {
   companyId: string | null;
   companyName: string | null;
   role: string | null;
+  /** M-10: la sesión aún debe pasar el dos pasos. */
+  mfaPending?: boolean;
 };
 
 /**
  * Ruta a la que va el usuario después de iniciar sesión: renovar si el plan venció; si no,
  * la página de la que venía (`next`, solo rutas internas) o el dashboard.
  */
-export function routeAfterLogin(access: LoginAccess | null, next?: string | null) {
+export function routeAfterLogin(
+  access: LoginAccess | null,
+  next?: string | null,
+  modo?: 'empresa' | 'contador'
+) {
   if (access?.mode === 'renew') return '/pricing?motivo=renovar';
-  if (access?.mode === 'onboarding') return '/dashboard';
-  return safeNextPath(next) ?? '/dashboard';
+  // M-09: «Soy contador» entra a su estudio multi-empresa, no al dashboard.
+  const destino =
+    access?.mode === 'onboarding'
+      ? '/dashboard'
+      : (safeNextPath(next) ?? (modo === 'contador' ? '/estudio' : '/dashboard'));
+  // M-10: compuerta de dos pasos en el propio login.
+  if (access?.mfaPending) return `/dos-pasos?next=${encodeURIComponent(destino)}`;
+  return destino;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);

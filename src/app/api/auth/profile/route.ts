@@ -5,6 +5,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb, rawAdminAuth } from '@/lib/firebase-admin';
 import { LEGAL_DOCUMENTS } from '@/lib/legal';
 import { ensureUserProfile, evaluateLoginAccess } from '@/lib/login-gate';
+import { isMfaPendingForSession } from '@/lib/mfa-guard';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -156,7 +157,17 @@ export async function POST(request: NextRequest) {
       );
 
       const refreshedProfile = await buildProfile(decoded.uid);
-      return NextResponse.json({ success: true, profile: refreshedProfile, access });
+      // M-10: el login sabe de una vez si debe pasar el dos pasos, sin
+      // esperar a que la primera API protegida lo rechace.
+      const mfaPending = await isMfaPendingForSession(
+        decoded,
+        request.headers.get('x-contabflow-session-id')
+      ).catch(() => false);
+      return NextResponse.json({
+        success: true,
+        profile: refreshedProfile,
+        access: { ...access, mfaPending },
+      });
     }
 
     if (action === 'accept-legal') {

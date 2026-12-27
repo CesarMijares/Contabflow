@@ -7,6 +7,7 @@ import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { inviteEmailStatus, sendInviteEmail } from '@/lib/company-invite-email';
 import { rewriteAuthActionLink } from '@/lib/auth-action-link';
+import { sendMemberAddedEmail } from '@/lib/member-notice-email';
 
 type CompanyRole = 'owner' | 'admin' | 'accountant' | 'auxiliar_contable' | 'vendedor';
 
@@ -111,7 +112,6 @@ export async function GET(request: NextRequest) {
       companyRef.collection('users').get(),
     ]);
 
-    const canManage = ['owner', 'admin'].includes(String(membership.role || '').toLowerCase());
     const seats = await getCompanySeats(companyId);
     const members = await Promise.all(
       membershipsSnap.docs.map(async (memberDoc) => {
@@ -146,10 +146,11 @@ export async function GET(request: NextRequest) {
           emailVerified,
           invitedAt: memberData.invitedAt?.toDate?.()?.toISOString?.() || null,
           verifiedAt: memberData.verifiedAt?.toDate?.()?.toISOString?.() || null,
-          // Los enlaces de invitación permiten fijar la clave del invitado: solo dueño/admin.
-          invitationLink: canManage ? memberData.invitationLink || null : null,
-          verificationLink: canManage ? memberData.verificationLink || null : null,
-          passwordResetLink: canManage ? memberData.passwordResetLink || null : null,
+          // M-02: los enlaces de invitación ya no se guardan ni se devuelven
+          // al listar; solo viajan en la respuesta de invitar/reenviar.
+          invitationLink: null,
+          verificationLink: null,
+          passwordResetLink: null,
           joinedAt: memberData.joinedAt?.toDate?.()?.toISOString?.() || null,
         };
       })
@@ -233,9 +234,8 @@ export async function POST(request: NextRequest) {
         role: normalizedRole,
         status: authUser.emailVerified ? 'verified' : 'pending',
         email: normalizedEmail,
-        invitationLink: links.passwordResetLink,
-        verificationLink: links.verificationLink,
-        passwordResetLink: links.passwordResetLink,
+        // M-02: sin enlaces guardados en la membresía; quien los tenga
+        // podría fijar la clave del invitado.
         invitedAt: FieldValue.serverTimestamp(),
         invitedBy: uid,
         joinedAt: FieldValue.serverTimestamp(),
@@ -276,9 +276,18 @@ export async function POST(request: NextRequest) {
     // para que la UI avise y ofrezca copiar los enlaces.
     let emailStatus: ReturnType<typeof inviteEmailStatus>;
     if (authUser.emailVerified) {
+      // M-07: ya tenía cuenta verificada; se le avisa que fue agregada.
+      const companySnap = await adminDb.collection('companies').doc(companyId).get();
+      const aviso = await sendMemberAddedEmail(normalizedEmail, {
+        empresa: clean(companySnap.data()?.name) || 'tu empresa',
+        role: normalizedRole,
+      }).catch(() => null);
       emailStatus = {
-        status: 'skipped',
-        message: 'La persona ya tenía el correo verificado: no hacía falta enviar invitación.',
+        status: aviso?.status === 'sent' ? 'sent' : 'skipped',
+        message:
+          aviso?.status === 'sent'
+            ? 'La persona ya tenía cuenta verificada y le avisamos por correo que fue agregada.'
+            : 'La persona ya tenía el correo verificado: quedó agregada.',
       };
     } else {
       const companySnap = await adminDb.collection('companies').doc(companyId).get();

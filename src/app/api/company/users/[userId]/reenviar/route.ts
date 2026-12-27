@@ -105,7 +105,9 @@ export async function POST(
       );
     }
 
-    const role = (['owner', 'admin', 'accountant'].includes(String(memberData.role))
+    const role = (['owner', 'admin', 'accountant', 'auxiliar_contable', 'vendedor'].includes(
+      String(memberData.role)
+    )
       ? memberData.role
       : 'accountant') as InviteRole;
     const links = await buildInviteLinks(email, request.nextUrl.origin);
@@ -114,9 +116,7 @@ export async function POST(
       {
         status: 'pending',
         email,
-        invitationLink: links.passwordResetLink,
-        verificationLink: links.verificationLink,
-        passwordResetLink: links.passwordResetLink,
+        // M-02: los enlaces regenerados no se guardan en la membresía.
         inviteResentAt: FieldValue.serverTimestamp(),
         inviteResentBy: uid,
         updatedAt: FieldValue.serverTimestamp(),
