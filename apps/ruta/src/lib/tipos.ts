@@ -92,4 +92,6 @@ export type OperacionCola = {
   estado: 'por-enviar' | 'enviando' | 'error';
   intentos: number;
   ultimoError?: string;
+  /** Motivo del último fallo, persistido para mostrarlo tras recargar. */
+  ultimoErrorTipo?: 'red' | 'sesion' | 'mfa' | 'servidor' | 'validacion';
 };
