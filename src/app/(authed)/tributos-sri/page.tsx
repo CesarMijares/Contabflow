@@ -189,6 +189,46 @@ export default function TributosSriPage() {
 
   // Último valor del casillero 609 que puso el sistema: si el usuario escribió otro, se respeta.
   const retIvaAuto = useRef(0);
+  // Igual para retenciones efectuadas 721-731 y el arrastre 483/605/606.
+  const retEfectuadasAuto = useRef<Record<string, number>>({});
+  const saldosAuto = useRef<Record<string, number>>({});
+
+  const body104 = (extra: Record<string, unknown> = {}) => {
+      // Si el valor sigue siendo el que puso el sistema, no se manda: el
+      // servidor usa lo registrado (721-731) o el arrastre del mes anterior.
+      const efectuadas = {
+        cas721: ivaForm.retEfectuada10,
+        cas723: ivaForm.retEfectuada20,
+        cas725: ivaForm.retEfectuada30,
+        cas727: ivaForm.retEfectuada50,
+        cas729: ivaForm.retEfectuada70,
+        cas731: ivaForm.retEfectuada100,
+      };
+      const efectuadasEditadas = Object.entries(efectuadas).some(
+        ([casillero, valor]) => valor !== (retEfectuadasAuto.current[casillero] ?? 0)
+      );
+      const saldo = (campo: string, valor: number) =>
+        valor === (saldosAuto.current[campo] ?? 0) ? undefined : valor;
+      return {
+        companyId,
+        year: ivaForm.anio,
+        month: monthOptions.indexOf(ivaForm.mes) + 1,
+        tarifaIva: ivaForm.tarifaIva,
+        creditoAnterior: saldo('creditoAnterior', ivaForm.creditoAnterior),
+        saldoRetencionesAnterior: saldo('saldoRetencionesAnterior', ivaForm.saldoRetencionesAnterior),
+        impuestoLiquidarMesAnterior: saldo(
+          'impuestoLiquidarMesAnterior',
+          ivaForm.impuestoLiquidarMesAnterior
+        ),
+        liquidarCredito: ivaForm.liquidarCredito,
+        exportaciones: ivaForm.exportaciones,
+        retIvaRecibidas: ivaForm.retIvaRecibidas,
+        retIvaEfectuadas: efectuadasEditadas ? efectuadas : undefined,
+        cas800: ivaForm.cas800,
+        cas802: ivaForm.cas802,
+        ...extra,
+      };
+  };
 
   const loadMonthlyIvaData = useCallback(async () => {
     if (!companyId || !user) return;
@@ -205,14 +245,7 @@ export default function TributosSriPage() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          companyId,
-          year: ivaForm.anio,
-          month: monthNumber,
-          tarifaIva: ivaForm.tarifaIva,
-          creditoAnterior: ivaForm.creditoAnterior,
-          retIvaRecibidas: ivaForm.retIvaRecibidas,
-        }),
+        body: JSON.stringify(body104()),
       });
 
       const result = await response.json();
@@ -229,9 +262,48 @@ export default function TributosSriPage() {
       const anterior = retIvaAuto.current;
       const registradas = ivaSafe(result.retIvaRegistradas);
       retIvaAuto.current = registradas;
+      const efectuadasAutoAnterior = { ...retEfectuadasAuto.current };
+      const efectuadasRegistradas = result.retEfectuadasRegistradas ?? {};
+      retEfectuadasAuto.current = {
+        cas721: ivaSafe(efectuadasRegistradas.cas721),
+        cas723: ivaSafe(efectuadasRegistradas.cas723),
+        cas725: ivaSafe(efectuadasRegistradas.cas725),
+        cas727: ivaSafe(efectuadasRegistradas.cas727),
+        cas729: ivaSafe(efectuadasRegistradas.cas729),
+        cas731: ivaSafe(efectuadasRegistradas.cas731),
+      };
+      const saldosAutoAnterior = { ...saldosAuto.current };
+      const saldos = result.saldosAnteriores ?? {};
+      saldosAuto.current = {
+        creditoAnterior: ivaSafe(saldos.cas605),
+        saldoRetencionesAnterior: ivaSafe(saldos.cas606),
+        impuestoLiquidarMesAnterior: ivaSafe(saldos.cas483),
+      };
+      const auto = (
+        current: number,
+        anteriorAuto: number | undefined,
+        nuevoAuto: number
+      ) => (current === (anteriorAuto ?? 0) ? nuevoAuto : current);
       setIvaForm((current) => ({
         ...current,
         retIvaRecibidas: current.retIvaRecibidas === anterior ? registradas : current.retIvaRecibidas,
+        retEfectuada10: auto(current.retEfectuada10, efectuadasAutoAnterior.cas721, retEfectuadasAuto.current.cas721),
+        retEfectuada20: auto(current.retEfectuada20, efectuadasAutoAnterior.cas723, retEfectuadasAuto.current.cas723),
+        retEfectuada30: auto(current.retEfectuada30, efectuadasAutoAnterior.cas725, retEfectuadasAuto.current.cas725),
+        retEfectuada50: auto(current.retEfectuada50, efectuadasAutoAnterior.cas727, retEfectuadasAuto.current.cas727),
+        retEfectuada70: auto(current.retEfectuada70, efectuadasAutoAnterior.cas729, retEfectuadasAuto.current.cas729),
+        retEfectuada100: auto(current.retEfectuada100, efectuadasAutoAnterior.cas731, retEfectuadasAuto.current.cas731),
+        creditoAnterior: auto(current.creditoAnterior, saldosAutoAnterior.creditoAnterior, saldosAuto.current.creditoAnterior),
+        saldoRetencionesAnterior: auto(
+          current.saldoRetencionesAnterior,
+          saldosAutoAnterior.saldoRetencionesAnterior,
+          saldosAuto.current.saldoRetencionesAnterior
+        ),
+        impuestoLiquidarMesAnterior: auto(
+          current.impuestoLiquidarMesAnterior,
+          saldosAutoAnterior.impuestoLiquidarMesAnterior,
+          saldosAuto.current.impuestoLiquidarMesAnterior
+        ),
         ventas15: ivaSafe(summary.ventas15),
         ventas0: ivaSafe(summary.ventas0),
         compras15: ivaSafe(summary.compras15),
@@ -249,7 +321,30 @@ export default function TributosSriPage() {
     } finally {
       setLoading104Data(false);
     }
-  }, [companyId, ivaForm.anio, ivaForm.creditoAnterior, ivaForm.mes, ivaForm.retIvaRecibidas, ivaForm.tarifaIva, toast, user]);
+    // body104 lee ivaForm completo; incluirlo recargaría en bucle al autorrellenar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    companyId,
+    ivaForm.anio,
+    ivaForm.cas800,
+    ivaForm.cas802,
+    ivaForm.creditoAnterior,
+    ivaForm.exportaciones,
+    ivaForm.impuestoLiquidarMesAnterior,
+    ivaForm.liquidarCredito,
+    ivaForm.mes,
+    ivaForm.retEfectuada10,
+    ivaForm.retEfectuada100,
+    ivaForm.retEfectuada20,
+    ivaForm.retEfectuada30,
+    ivaForm.retEfectuada50,
+    ivaForm.retEfectuada70,
+    ivaForm.retIvaRecibidas,
+    ivaForm.saldoRetencionesAnterior,
+    ivaForm.tarifaIva,
+    toast,
+    user,
+  ]);
 
   useEffect(() => {
     void loadMonthlyIvaData();
@@ -554,11 +649,15 @@ export default function TributosSriPage() {
             { base: ivaForm.compras0, tarifa: '0' as const, tipo: 'local' as const },
           ].filter((item) => item.base > 0);
 
-    if (ivaForm.notasCreditoEmitidas > 0) {
+    if (ivaForm.exportaciones > 0) {
+      ventas.push({ base: ivaForm.exportaciones, tarifa: '0', tipo: 'exportacionBienes' });
+    }
+
+    if (ivaForm.notasCreditoEmitidas > 0 && monthly104Source.ventas.length === 0) {
       ventas.push({ base: 0, tarifa: '15', notaCredito: ivaForm.notasCreditoEmitidas });
     }
 
-    if (ivaForm.notasCreditoRecibidas > 0) {
+    if (ivaForm.notasCreditoRecibidas > 0 && monthly104Source.compras.length === 0) {
       compras.push({
         base: 0,
         tarifa: '15',
@@ -572,7 +671,19 @@ export default function TributosSriPage() {
       facturasVentas: ventas,
       facturasCompras: compras,
       saldoMesAnterior: ivaForm.creditoAnterior,
+      saldoRetencionesAnterior: ivaForm.saldoRetencionesAnterior,
+      impuestoLiquidarMesAnterior: ivaForm.impuestoLiquidarMesAnterior,
+      liquidarCredito: ivaForm.liquidarCredito,
       retencionesRecibidas: ivaForm.retIvaRecibidas,
+      retencionesEfectuadas: {
+        cas721: ivaForm.retEfectuada10,
+        cas723: ivaForm.retEfectuada20,
+        cas725: ivaForm.retEfectuada30,
+        cas727: ivaForm.retEfectuada50,
+        cas729: ivaForm.retEfectuada70,
+        cas731: ivaForm.retEfectuada100,
+      },
+      resumenParams: { cas800: ivaForm.cas800, cas802: ivaForm.cas802 },
       periodo: `${ivaForm.anio}-${monthNumber}`,
     });
   }, [ivaForm, monthly104Source]);
@@ -584,11 +695,14 @@ export default function TributosSriPage() {
       ivaVentas: form104Result.ventas.cas499,
       ivaCompras: form104Result.compras.cas564,
       creditoDisponible:
-        form104Result.compras.cas564 + ivaForm.creditoAnterior + ivaForm.retIvaRecibidas,
+        form104Result.compras.cas564 +
+        ivaForm.creditoAnterior +
+        ivaForm.saldoRetencionesAnterior +
+        ivaForm.retIvaRecibidas,
       ivaPagar: form104Result.resumen.cas902,
-      creditoAcumulado: form104Result.resumen.cas615,
+      creditoAcumulado: form104Result.resumen.creditoProximoMes,
     };
-  }, [form104Result, ivaForm.creditoAnterior, ivaForm.retIvaRecibidas]);
+  }, [form104Result, ivaForm.creditoAnterior, ivaForm.retIvaRecibidas, ivaForm.saldoRetencionesAnterior]);
 
   const anticipoResult = useMemo(() => {
     const componenteActivos = ivaSafe(anticipoForm.activos * 0.002);
@@ -643,8 +757,6 @@ export default function TributosSriPage() {
   const handleSaveIvaDeclaration = async () => {
     if (!companyId || !user) return;
 
-    const monthNumber = String(monthOptions.indexOf(ivaForm.mes) + 1).padStart(2, '0');
-
     setSaving104Declaration(true);
     try {
       const token = await user.getIdToken();
@@ -654,15 +766,7 @@ export default function TributosSriPage() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          companyId,
-          year: ivaForm.anio,
-          month: Number(monthNumber),
-          tarifaIva: ivaForm.tarifaIva,
-          creditoAnterior: ivaForm.creditoAnterior,
-          retIvaRecibidas: ivaForm.retIvaRecibidas,
-          save: true,
-        }),
+        body: JSON.stringify(body104({ save: true })),
       });
 
       const result = await response.json();
@@ -692,8 +796,6 @@ export default function TributosSriPage() {
   const handleSaveIvaDrafts = async () => {
     if (!companyId || !user) return;
 
-    const monthNumber = String(monthOptions.indexOf(ivaForm.mes) + 1).padStart(2, '0');
-
     setSaving104(true);
     try {
       const token = await user.getIdToken();
@@ -703,15 +805,7 @@ export default function TributosSriPage() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          companyId,
-          year: ivaForm.anio,
-          month: Number(monthNumber),
-          tarifaIva: ivaForm.tarifaIva,
-          creditoAnterior: ivaForm.creditoAnterior,
-          retIvaRecibidas: ivaForm.retIvaRecibidas,
-          createDrafts: true,
-        }),
+        body: JSON.stringify(body104({ createDrafts: true })),
       });
 
       const result = await response.json();

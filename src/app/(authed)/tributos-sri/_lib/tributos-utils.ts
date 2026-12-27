@@ -47,6 +47,21 @@ export type IVAFormState = {
   notasCreditoRecibidas: number;
   creditoAnterior: number;
   retIvaRecibidas: number;
+  /** 606: saldo crédito mes anterior por retenciones. */
+  saldoRetencionesAnterior: number;
+  /** 483: impuesto a liquidar del mes anterior (485 anterior). */
+  impuestoLiquidarMesAnterior: number;
+  /** Liquidar también el IVA de ventas a crédito este mes (484 = 482). */
+  liquidarCredito: boolean;
+  /** Retenciones de IVA efectuadas 721-731 y ajustes 800/802. */
+  retEfectuada10: number;
+  retEfectuada20: number;
+  retEfectuada30: number;
+  retEfectuada50: number;
+  retEfectuada70: number;
+  retEfectuada100: number;
+  cas800: number;
+  cas802: number;
 };
 
 export type MonthlyIvaSummary = {
@@ -60,6 +75,7 @@ export type MonthlyIvaSummary = {
   notasDebitoRecibidas: number;
   facturasCount: number;
   facturasNoAutorizadas?: number;
+  comprobantesAnulados?: number;
   ventasNoAutorizadas?: number;
   comprasCount: number;
   notasCreditoCount: number;
@@ -196,6 +212,17 @@ export const defaultIvaState = (ivaRate: number): IVAFormState => ({
   notasCreditoRecibidas: 0,
   creditoAnterior: 0,
   retIvaRecibidas: 0,
+  saldoRetencionesAnterior: 0,
+  impuestoLiquidarMesAnterior: 0,
+  liquidarCredito: false,
+  retEfectuada10: 0,
+  retEfectuada20: 0,
+  retEfectuada30: 0,
+  retEfectuada50: 0,
+  retEfectuada70: 0,
+  retEfectuada100: 0,
+  cas800: 0,
+  cas802: 0,
 });
 
 export const defaultAnticipoState = (tasaIr: number): AnticipoIRState => ({
