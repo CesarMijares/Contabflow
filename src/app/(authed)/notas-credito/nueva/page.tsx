@@ -2,8 +2,8 @@
 
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { fetchInvoicesForNotes } from '@/components/period-list';
-import { useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useEffect, useCallback, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/auth-context';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -50,8 +50,9 @@ interface ItemNC {
   total: number;
 }
 
-export default function NuevaNotaCreditoPage() {
+function NuevaNotaCreditoForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { userProfile, user } = useAuth();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
@@ -143,6 +144,17 @@ export default function NuevaNotaCreditoPage() {
       loadFacturas();
     }
   }, [loadClientes, loadFacturas, userProfile?.activeCompanyId]);
+
+  // M-21: atajo «Anular con nota de crédito» desde la factura autorizada.
+  useEffect(() => {
+    const facturaParam = searchParams.get('facturaId') || '';
+    if (!facturaParam || facturaId || !facturas.length) return;
+    const f = facturas.find((x) => x.id === facturaParam);
+    if (!f) return;
+    if (f.clienteId) setClienteSeleccionado(f.clienteId);
+    setFacturaId(f.id);
+    setMotivo((prev) => prev || 'anulacion');
+  }, [searchParams, facturas, facturaId]);
 
   const cliente = clientes.find((c) => c.id === clienteSeleccionado);
   // Facturas autorizadas del cliente elegido (por id o, en facturas antiguas, por identificación).
@@ -622,5 +634,14 @@ export default function NuevaNotaCreditoPage() {
         </Card>
       </div>
     </div>
+  );
+}
+
+
+export default function NuevaNotaCreditoPage() {
+  return (
+    <Suspense fallback={null}>
+      <NuevaNotaCreditoForm />
+    </Suspense>
   );
 }

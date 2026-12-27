@@ -649,6 +649,13 @@ export default function FacturacionPage() {
                                     Ver
                                   </Link>
                                 </Button>
+                                {String(factura.estadoSRI || '').toUpperCase() === 'AUTORIZADO' && (
+                                  <Button asChild variant="outline" size="sm" title="Anular con nota de crédito">
+                                    <Link href={`/notas-credito/nueva?facturaId=${factura.id}`}>
+                                      Anular con NC
+                                    </Link>
+                                  </Button>
+                                )}
                                 {factura.estado === 'Borrador' ? (
                                   <Button
                                     variant="outline"
