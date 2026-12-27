@@ -109,10 +109,11 @@ test('cupos por plan: en trial (2 usuarios) no se puede invitar a un tercero', a
   assert.equal(ok.status, 200, ok.text);
 });
 
-test('los enlaces de invitación solo los ve el dueño o el admin', async () => {
+test('M-02: los enlaces de invitación no se devuelven al listar miembros', async () => {
   const dueno = await call('company/users', 'GET', { user: B.owner, query: { companyId: B.companyId } });
   const invitado = dueno.json.members.find((m: any) => m.email === 'cuarto@x.test');
-  assert.ok(invitado.passwordResetLink, 'el dueño ve el enlace');
+  assert.equal(invitado.passwordResetLink, null);
+  assert.equal(invitado.invitationLink, null);
   const contador = await call('company/users', 'GET', { user: B.contador, query: { companyId: B.companyId } });
   const visto = contador.json.members.find((m: any) => m.email === 'cuarto@x.test');
   assert.equal(visto.passwordResetLink, null);

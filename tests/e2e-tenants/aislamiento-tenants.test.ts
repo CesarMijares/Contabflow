@@ -386,8 +386,9 @@ test('reenviar invitación: solo dueño/admin de esa empresa; el correo sale y l
     assert.equal(enviados.length, 1);
     assert.equal(enviados[0].to, 'pruebascontabflow+invitada@iatalenthub.com');
     assert.match(enviados[0].text, /Verifica tu correo|verifica/i);
+    // M-02: los enlaces regenerados viajan en la respuesta, no se guardan.
+    assert.ok(propio.json.passwordResetLink, propio.text);
     const miembro = (await adminDb.collection('companies').doc(A.companyId).collection('users').doc(invitada.uid).get()).data();
-    assert.notEqual(miembro?.verificationLink, 'https://ejemplo.test/vencido');
     assert.equal(miembro?.inviteEmailStatus, 'sent');
   } finally {
     setEmailTransportForTests(null);
