@@ -2,11 +2,18 @@
  * Formulario 103 (mensual) y anexo RDEP / Formulario 107 (anual). Ítem 44, prototipo p44.
  * Cálculo puro, sin Firestore.
  *
- * 103: comprobantes de retención AUTORIZADOS del mes agrupados por código de renta, la retención en
- * relación de dependencia (302) del rol de nómina aprobado y las compras del mes sin retención (332).
- * Casilleros: para códigos numéricos de tres dígitos, base = código y retenido = código + 50
- * (confirmado en declaraciones publicadas: 302/352, 303/353, 312/362, 322/372). 303A = 3030/3530.
- * Para los demás códigos con letra no se inventa el casillero: se ubican por concepto.
+ * 103: comprobantes de retención AUTORIZADOS agrupados por código de renta, la retención en
+ * relación de dependencia (302) del rol de nómina aprobado y las compras sin retención con causal
+ * verificada de no sujeción (332). El período es el del pago o crédito en cuenta (art. 50 LRTI),
+ * no el de emisión del comprobante: se usa `fechaPagoCredito` (la fecha de la compra vinculada:
+ * pago al contado o crédito en cuentas por pagar al registrarla) y solo si no consta se cae a
+ * `fechaEmision`, avisándolo. Limitación: el modelo no guarda una fecha de pago/crédito propia
+ * de la retención, así que la fecha de la compra es el campo existente más cercano.
+ * Casilleros según la guía oficial SRI del Formulario 103: para códigos numéricos de tres dígitos,
+ * base = código y retenido = código + 50 (302/352, 303/353, 312/362, 322/372), y los especiales
+ * 303A = 3030/3530, 312A = 3120/3620, 312C = 3121/3621, 343A = 343/393, 343B = 3430/3450 y el
+ * residual 3 % (código 3440 en el catálogo) = 3440/3940. Para cualquier otro código no se inventa
+ * el casillero: se ubica por concepto.
  */
 import { NATURAL_PERSON_TABLES, naturalPersonTax } from '@/lib/tax-reconciliation';
 import { RETENCIONES_RENTA } from '@/lib/withholding';
@@ -19,11 +26,60 @@ const num = (v: unknown) => {
 };
 const clean = (v: unknown) => String(v ?? '').trim();
 
+/** Casilleros especiales de la guía oficial del Formulario 103 (rompen la regla código + 50). */
+const CASILLEROS_ESPECIALES: Record<string, { base: string; retenido: string | null }> = {
+  '303A': { base: '3030', retenido: '3530' },
+  '312A': { base: '3120', retenido: '3620' },
+  '312C': { base: '3121', retenido: '3621' },
+  '343A': { base: '343', retenido: '393' },
+  '343B': { base: '3430', retenido: '3450' },
+  // Residual 3 %: la guía lo ubica en 3440/3940; si su código oficial es 340 o 3440 sigue
+  // pendiente de confirmar, así que el catálogo conserva 3440 y aquí solo se mapea el casillero.
+  '3440': { base: '3440', retenido: '3940' },
+  '332': { base: '332', retenido: null },
+};
+
 export function casilleros(codigo: string): { base: string | null; retenido: string | null } {
-  if (codigo === '332') return { base: '332', retenido: null };
-  if (codigo === '303A') return { base: '3030', retenido: '3530' };
+  const especial = CASILLEROS_ESPECIALES[codigo];
+  if (especial) return especial;
   if (/^3\d\d$/.test(codigo)) return { base: codigo, retenido: String(Number(codigo) + 50) };
   return { base: null, retenido: null };
+}
+
+export type PagoCompra = {
+  method?: string;
+  amount?: number;
+  status?: string;
+  paymentBreakdown?: Array<{ method?: string; amount?: number }>;
+};
+
+/**
+ * Causal verificable de no sujeción (332) con los datos que el modelo ya guarda. Hoy solo la
+ * tarjeta de crédito/débito: forma de pago de la compra o pagos a proveedor íntegramente con
+ * tarjeta que cubren el total. El proveedor no guarda régimen (RIMPE Negocios Populares) y no
+ * consta un umbral de monto mínimo en el código ni en la guía leída, así que esas causales no
+ * se pueden verificar y no se asumen. Devuelve la causal o null.
+ */
+export function causalNoSujeta332(compra: { formaPago?: string | null; total?: number; pagos?: PagoCompra[] }): string | null {
+  if (clean(compra.formaPago).toLowerCase().includes('tarjeta')) return 'pago con tarjeta de crédito/débito';
+  const lineas = (compra.pagos ?? [])
+    .filter((p) => clean(p.status).toLowerCase() !== 'reversed')
+    .flatMap((p) =>
+      Array.isArray(p.paymentBreakdown) && p.paymentBreakdown.length
+        ? p.paymentBreakdown.map((b) => ({ method: clean(b.method), amount: num(b.amount) }))
+        : [{ method: clean(p.method), amount: num(p.amount) }]
+    )
+    .filter((l) => l.amount > 0);
+  const total = num(compra.total);
+  if (
+    lineas.length &&
+    total > 0 &&
+    lineas.every((l) => l.method === 'tarjeta_credito' || l.method === 'tarjeta_debito') &&
+    lineas.reduce((s, l) => s + l.amount, 0) >= total - 0.01
+  ) {
+    return 'pago con tarjeta de crédito/débito';
+  }
+  return null;
 }
 
 const CONCEPTOS: Record<string, string> = Object.fromEntries(RETENCIONES_RENTA.map((r) => [r.codigo, r.concepto]));
@@ -42,8 +98,26 @@ export type F103Row = {
 };
 
 export type F103Input = {
-  retenciones: Array<{ id: string; numero?: string; fechaEmision: string; estadoSRI?: string; lineas?: any[] }>;
-  compras: Array<{ id: string; fecha: string; estado?: string; subtotal?: number; retencionId?: string | null; numeroDocumento?: string }>;
+  retenciones: Array<{
+    id: string;
+    numero?: string;
+    fechaEmision: string;
+    /** Pago o crédito en cuenta (art. 50 LRTI): fecha de la compra vinculada, si consta. */
+    fechaPagoCredito?: string | null;
+    estadoSRI?: string;
+    lineas?: any[];
+  }>;
+  compras: Array<{
+    id: string;
+    fecha: string;
+    estado?: string;
+    subtotal?: number;
+    total?: number;
+    formaPago?: string | null;
+    pagos?: PagoCompra[];
+    retencionId?: string | null;
+    numeroDocumento?: string;
+  }>;
   rol: { aprobado: boolean; lines?: PayrollLine[] } | null;
   periodo: string; // YYYY-MM
 };
@@ -63,7 +137,9 @@ export function buildF103({ retenciones, compras, rol, periodo }: F103Input) {
   };
 
   const avisos: string[] = [];
-  const pendientes = retenciones.filter((r) => enMes(r.fechaEmision) && clean(r.estadoSRI).toUpperCase() !== 'AUTORIZADO');
+  // Período por pago/crédito en cuenta (art. 50 LRTI); sin ese dato se cae a la emisión.
+  const fechaPeriodo = (r: F103Input['retenciones'][number]) => clean(r.fechaPagoCredito) || clean(r.fechaEmision);
+  const pendientes = retenciones.filter((r) => enMes(fechaPeriodo(r)) && clean(r.estadoSRI).toUpperCase() !== 'AUTORIZADO');
   if (pendientes.length) {
     avisos.push(
       `${pendientes.length} comprobante(s) de retención del mes sin autorizar no se incluyen (${pendientes
@@ -72,15 +148,25 @@ export function buildF103({ retenciones, compras, rol, periodo }: F103Input) {
         .join(', ')}${pendientes.length > 5 ? '…' : ''}). Autorízalos o anúlalos.`
     );
   }
+  const sinFechaPago = retenciones.filter(
+    (r) => enMes(fechaPeriodo(r)) && clean(r.estadoSRI).toUpperCase() === 'AUTORIZADO' && !clean(r.fechaPagoCredito)
+  );
+  if (sinFechaPago.length) {
+    avisos.push(
+      `${sinFechaPago.length} comprobante(s) sin compra vinculada se agruparon por fecha de emisión: no consta su fecha de pago o crédito en cuenta (art. 50 LRTI).`
+    );
+  }
   let retencionesCompras = 0;
   for (const r of retenciones) {
-    if (!enMes(r.fechaEmision) || clean(r.estadoSRI).toUpperCase() !== 'AUTORIZADO') continue;
+    if (!enMes(fechaPeriodo(r)) || clean(r.estadoSRI).toUpperCase() !== 'AUTORIZADO') continue;
     const porCodigo = new Map<string, { base: number; ret: number }>();
     for (const l of Array.isArray(r.lineas) ? r.lineas : []) {
       if (clean(l.impuesto) !== '1') continue;
       const c = clean(l.codigo);
       const cur = porCodigo.get(c) ?? { base: 0, ret: 0 };
-      cur.base += num(l.baseImponible);
+      // 322: la base del casillero es el 10 % de la prima. Las líneas nuevas guardan la prima
+      // en primaSeguro (y la base ya reducida); en las anteriores baseImponible era la prima.
+      cur.base += c === '322' ? round2(num(l.primaSeguro ?? l.baseImponible) * 0.1) : num(l.baseImponible);
       cur.ret += num(l.valorRetenido);
       porCodigo.set(c, cur);
     }
@@ -90,10 +176,21 @@ export function buildF103({ retenciones, compras, rol, periodo }: F103Input) {
     }
   }
 
+  // 332 solo con causal verificable; el resto no entra y queda en aviso para revisión.
   const sinRetencion = compras.filter((c) => enMes(c.fecha) && !clean(c.estado).toLowerCase().includes('anulad') && !clean(c.retencionId));
-  for (const c of sinRetencion) add('332', round2(num(c.subtotal)), 0, 'Compras sin comprobante de retención');
-  if (sinRetencion.length) {
-    avisos.push(`${sinRetencion.length} compra(s) del mes sin retención se declaran como no sujetas (332). Revisa que de verdad no correspondía retener.`);
+  const conCausal = sinRetencion.filter((c) => causalNoSujeta332(c));
+  const sinCausal = sinRetencion.filter((c) => !causalNoSujeta332(c));
+  for (const c of conCausal) add('332', round2(num(c.subtotal)), 0, `Compras no sujetas a retención (${causalNoSujeta332(c)})`);
+  if (conCausal.length) {
+    avisos.push(`${conCausal.length} compra(s) sin retención se declaran como no sujetas (332) con causal verificada: pago con tarjeta de crédito/débito.`);
+  }
+  if (sinCausal.length) {
+    avisos.push(
+      `${sinCausal.length} compra(s) del mes sin retención y sin causal verificada, no incluido en 332 (${sinCausal
+        .slice(0, 5)
+        .map((c) => c.numeroDocumento || c.id)
+        .join(', ')}${sinCausal.length > 5 ? '…' : ''}). Revisa si correspondía retener o si aplica una causal de no sujeción que ContabFlow aún no registra.`
+    );
   }
 
   let dependencia = 0;

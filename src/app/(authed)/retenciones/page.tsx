@@ -62,8 +62,15 @@ type LineaForm = { id: string; impuesto: '1' | '2'; codigo: string; base: string
 const formatCurrency = (value: unknown) =>
   new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 }).format(Number(value ?? 0));
 
-/** Valor retenido en centavos, redondeado como en el servidor. */
-const retenidoCents = (base: string, porcentaje: number) => Math.round((Math.round((Number(base) || 0) * 100) * porcentaje) / 100);
+/**
+ * Valor retenido en centavos, redondeado como en el servidor.
+ * En seguros (322) lo ingresado es la prima y la base es el 10 % de la prima (guía Formulario 103).
+ */
+const retenidoCents = (base: string, porcentaje: number, codigo?: string) => {
+  const ingresada = Math.round((Number(base) || 0) * 100);
+  const efectiva = codigo === '322' ? Math.round(ingresada * 0.1) : ingresada;
+  return Math.round((efectiva * porcentaje) / 100);
+};
 
 const nuevaLinea = (impuesto: '1' | '2', codigo: string, base = ''): LineaForm => ({ id: crypto.randomUUID(), impuesto, codigo, base });
 
@@ -102,7 +109,7 @@ export default function RetencionesPage() {
     let renta = 0;
     let iva = 0;
     for (const l of lineas) {
-      const valor = retenidoCents(l.base, porcentaje(l));
+      const valor = retenidoCents(l.base, porcentaje(l), l.impuesto === '1' ? l.codigo : undefined);
       if (l.impuesto === '1') renta += valor;
       else iva += valor;
     }
@@ -477,7 +484,7 @@ export default function RetencionesPage() {
             {!lineas.length && <p className="text-sm text-muted-foreground">Elige una compra para sugerir las retenciones.</p>}
             {lineas.map((l) => {
               const opciones = (l.impuesto === '1' ? catalogo?.renta : catalogo?.iva) ?? [];
-              const valor = retenidoCents(l.base, porcentaje(l)) / 100;
+              const valor = retenidoCents(l.base, porcentaje(l), l.impuesto === '1' ? l.codigo : undefined) / 100;
               return (
                 <div key={l.id} className="grid gap-2 md:grid-cols-[70px_1fr_130px_110px_40px] md:items-center">
                   <Badge variant="outline" className="justify-center">{l.impuesto === '1' ? 'Renta' : 'IVA'}</Badge>
@@ -492,8 +499,8 @@ export default function RetencionesPage() {
                     type="number"
                     min="0"
                     step="0.01"
-                    aria-label="Base imponible"
-                    placeholder="Base"
+                    aria-label={l.impuesto === '1' && l.codigo === '322' ? 'Prima del seguro' : 'Base imponible'}
+                    placeholder={l.impuesto === '1' && l.codigo === '322' ? 'Prima' : 'Base'}
                     value={l.base}
                     onChange={(e) => actualizarLinea(l.id, { base: e.target.value })}
                   />
@@ -504,6 +511,11 @@ export default function RetencionesPage() {
                 </div>
               );
             })}
+            {lineas.some((l) => l.impuesto === '1' && l.codigo === '322') ? (
+              <p className="text-xs text-muted-foreground">
+                Seguros (322): ingresa la prima; la base imponible del casillero 322 es el 10 % de la prima y sobre esa base se calcula la retención.
+              </p>
+            ) : null}
           </div>
 
           <div className="grid gap-4 md:grid-cols-[1fr_auto] md:items-end">

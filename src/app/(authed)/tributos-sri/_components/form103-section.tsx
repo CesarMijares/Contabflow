@@ -292,8 +292,9 @@ export function Form103Section() {
             {!data.rows.length ? <p className="py-6 text-center text-sm text-muted-foreground">Sin retenciones ni compras en el período.</p> : null}
           </div>
           <p className="text-xs text-muted-foreground">
-            Salen de los comprobantes de retención autorizados del mes, del rol de nómina aprobado y de las compras sin retención. En los códigos numéricos, el casillero
-            del retenido es el código + 50; los códigos con letra se ubican por concepto en el formulario del SRI.
+            Salen de los comprobantes de retención autorizados agrupados por el mes del pago o crédito en cuenta de la compra (art. 50 LRTI), del rol de nómina aprobado
+            y de las compras sin retención con causal verificada de no sujeción (332); las demás quedan en aviso para revisión. Casilleros según la guía oficial del
+            Formulario 103.
           </p>
         </>
       ) : null}

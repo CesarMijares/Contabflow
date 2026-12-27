@@ -131,6 +131,16 @@ describe('comprobante de retención electrónico (V2.0.0)', () => {
     assert.equal(l.porcentaje, 10);
   });
 
+  it('seguros 322: se ingresa la prima y la base es el 10 % de la prima', () => {
+    const [l] = normalizeWithholdingLines([{ impuesto: '1', codigo: '322', baseImponible: 120 }], compra);
+    assert.equal(l.primaSeguro, 120);
+    assert.equal(l.baseImponible, 12);
+    assert.equal(l.porcentaje, 2);
+    assert.equal(l.valorRetenido, 0.24);
+    // La prima no puede superar el subtotal de la compra.
+    assert.throws(() => normalizeWithholdingLines([{ impuesto: '1', codigo: '322', baseImponible: 121 }], compra), /supera el subtotal/);
+  });
+
   it('el saldo por pagar descuenta pagos y retención', () => {
     assert.equal(purchaseBalanceCents({ total: 135, pagosTotal: 50, retencionesTotal: 6.9 }), 7810);
     assert.equal(purchaseBalanceCents({ total: 135, pagosTotal: 135, retencionesTotal: 6.9 }), 0);
