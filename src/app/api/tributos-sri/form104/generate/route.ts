@@ -11,6 +11,7 @@ import {
   calcularFormulario104,
   type Form104Purchase,
   type Form104Sale,
+  type RetencionesIvaEfectuadas104,
 } from '@/lib/form104';
 import {
   calculateDraftMetadata,
@@ -42,6 +43,8 @@ type MonthlyIvaSummary = {
   /** Facturas del período que NO se declaran: borradores, pendientes o rechazadas por el SRI. */
   facturasNoAutorizadas: number;
   ventasNoAutorizadas: number;
+  /** Casillero 113: comprobantes de venta anulados del período. */
+  comprobantesAnulados: number;
   comprasCount: number;
   notasCreditoCount: number;
   notasDebitoCount: number;
@@ -141,6 +144,16 @@ const isCancelledDocument = (data: any) => {
   return status.includes('anulad') || status.includes('cancel');
 };
 
+/** Anulada de verdad (casillero 113): no cuenta apertura ni excluidos del 104. */
+const isAnnulledDocument = (data: any) => {
+  if (isOpeningDocument(data)) return false;
+  if (data.excludeFrom104 === true || data.usedForTax === false) return false;
+  const status = normalize(
+    [data.estado, data.estadoSRI, data.status, data.accountingStatus].filter(Boolean).join(' ')
+  );
+  return status.includes('anulad') || status.includes('cancel');
+};
+
 const itemTaxRate = (item: any, fallbackRate: number) => {
   const rate =
     item.ivaPorcentaje ??
@@ -221,6 +234,7 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
     facturasCount: 0,
     facturasNoAutorizadas: 0,
     ventasNoAutorizadas: 0,
+    comprobantesAnulados: 0,
     comprasCount: 0,
     notasCreditoCount: 0,
     notasDebitoCount: 0,
@@ -232,6 +246,8 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
   const sourceDetails: SourceDetail[] = [];
   const purchaseDocumentKeys = new Set<string>();
   const salesDocumentKeys = new Set<string>();
+  // Para asignar la N/C emitida a contado/crédito según su factura (480/481).
+  const facturaEsCredito = new Map<string, boolean>();
 
   comprasSnap.docs.forEach((item) => {
     const data = item.data();
@@ -264,9 +280,15 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
     if (Array.isArray(data.items) && data.items.length > 0) {
       data.items.forEach((line: any) => {
         const rate = itemTaxRate(line, tarifaIva);
-        const purchaseType = ['local', 'activoFijo', 'importacion', 'sinDerecho', 'rise'].includes(
-          String(line.tipoAdquisicion || line.tipo)
-        )
+        const purchaseType = [
+          'local',
+          'activoFijo',
+          'importacion',
+          'importacionServicios',
+          'importacionActivoFijo',
+          'sinDerecho',
+          'rise',
+        ].includes(String(line.tipoAdquisicion || line.tipo))
           ? line.tipoAdquisicion || line.tipo
           : data.tipoCompra === 'activo'
             ? 'activoFijo'
@@ -276,17 +298,34 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
           tarifa: normalizeIvaTariff104(rate),
           tipo: purchaseType,
           sinDerecho: Boolean(line.sinDerecho),
+          documentoId: item.id,
         });
       });
     } else {
-      if (bases.taxable > 0) source.compras.push({ base: bases.taxable, tarifa: '15', tipo: 'local' });
-      if (bases.zero > 0) source.compras.push({ base: bases.zero, tarifa: '0', tipo: 'local' });
+      if (bases.taxable > 0)
+        source.compras.push({ base: bases.taxable, tarifa: '15', tipo: 'local', documentoId: item.id });
+      if (bases.zero > 0)
+        source.compras.push({ base: bases.zero, tarifa: '0', tipo: 'local', documentoId: item.id });
     }
   });
 
   facturasSnap.docs.forEach((item) => {
     const data = item.data();
-    if (isCancelledDocument(data)) return;
+    facturaEsCredito.set(
+      item.id,
+      normalize(String(data.estadoPago ?? data.formaPago ?? '')).includes('pendiente')
+    );
+    if (isCancelledDocument(data)) {
+      // Casillero 113: anuladas del período, sin sumar a ventas.
+      if (
+        isAnnulledDocument(data) &&
+        isDateInPeriod(data.fechaEmision ?? data.fecha ?? data.createdAt, year, monthNumber)
+      ) {
+        summary.comprobantesAnulados += 1;
+        source.ventas.push({ base: 0, tarifa: '15', anulada: true, documentoId: item.id });
+      }
+      return;
+    }
 
     [data.numeroFactura, data.numeroDocumento, data.secuencial, item.id]
       .filter(Boolean)
@@ -322,6 +361,14 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
     });
 
     const isCredit = normalize(String(data.estadoPago ?? data.formaPago ?? '')).includes('pendiente');
+    // Señal explícita si el dato la trae; hoy la captura no la pide (405/415
+    // quedan diferidos como captura nueva) y sin ella la venta 0% va a 403.
+    const saleType = (line: any) =>
+      ['local', 'activoFijo', 'exportacionBienes', 'exportacionServicios'].includes(
+        String(line?.tipoVenta || data.tipoVenta)
+      )
+        ? line?.tipoVenta || data.tipoVenta
+        : 'local';
     if (Array.isArray(data.items) && data.items.length > 0) {
       data.items.forEach((line: any) => {
         const rate = itemTaxRate(line, tarifaIva);
@@ -329,11 +376,29 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
           base: itemBaseAmount(line, tarifaIva),
           tarifa: normalizeIvaTariff104(rate),
           esCredito: isCredit,
+          daCredito: line.daCredito === true || data.daCredito === true,
+          tipo: saleType(line),
+          documentoId: item.id,
         });
       });
     } else {
-      if (bases.taxable > 0) source.ventas.push({ base: bases.taxable, tarifa: '15', esCredito: isCredit });
-      if (bases.zero > 0) source.ventas.push({ base: bases.zero, tarifa: '0', esCredito: isCredit });
+      if (bases.taxable > 0)
+        source.ventas.push({
+          base: bases.taxable,
+          tarifa: '15',
+          esCredito: isCredit,
+          tipo: saleType(null),
+          documentoId: item.id,
+        });
+      if (bases.zero > 0)
+        source.ventas.push({
+          base: bases.zero,
+          tarifa: '0',
+          esCredito: isCredit,
+          daCredito: data.daCredito === true,
+          tipo: saleType(null),
+          documentoId: item.id,
+        });
     }
   });
 
@@ -373,13 +438,28 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
           notaCredito: bases.taxable,
         });
       }
+      if (bases.zero > 0) {
+        source.compras.push({ base: 0, tarifa: '0', tipo: 'local', notaCredito: bases.zero });
+      }
     } else {
       summary.notasCreditoEmitidas += bases.taxable;
+      // Contado/crédito de la factura modificada, si la N/C la referencia.
+      const esCreditoNc = data.facturaId ? facturaEsCredito.get(String(data.facturaId)) : undefined;
       if (bases.taxable > 0) {
         source.ventas.push({
           base: 0,
           tarifa: normalizeIvaTariff104(tarifaIva),
           notaCredito: bases.taxable,
+          esCredito: esCreditoNc,
+        });
+      }
+      if (bases.zero > 0) {
+        source.ventas.push({
+          base: 0,
+          tarifa: '0',
+          notaCredito: bases.zero,
+          esCredito: esCreditoNc,
+          daCredito: data.daCredito === true,
         });
       }
     }
@@ -439,14 +519,14 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
       summary.compras15 += bases.taxable;
       summary.compras0 += bases.zero;
       summary.notasDebitoRecibidas += bases.taxable;
-      if (bases.taxable > 0) source.compras.push({ base: bases.taxable, tarifa: normalizeIvaTariff104(tarifaIva), tipo: 'local' });
-      if (bases.zero > 0) source.compras.push({ base: bases.zero, tarifa: '0', tipo: 'local' });
+      if (bases.taxable > 0) source.compras.push({ base: bases.taxable, tarifa: normalizeIvaTariff104(tarifaIva), tipo: 'local', documentoId: item.id });
+      if (bases.zero > 0) source.compras.push({ base: bases.zero, tarifa: '0', tipo: 'local', documentoId: item.id });
     } else {
       summary.ventas15 += bases.taxable;
       summary.ventas0 += bases.zero;
       summary.notasDebitoEmitidas += bases.taxable;
-      if (bases.taxable > 0) source.ventas.push({ base: bases.taxable, tarifa: normalizeIvaTariff104(tarifaIva) });
-      if (bases.zero > 0) source.ventas.push({ base: bases.zero, tarifa: '0' });
+      if (bases.taxable > 0) source.ventas.push({ base: bases.taxable, tarifa: normalizeIvaTariff104(tarifaIva), documentoId: item.id });
+      if (bases.zero > 0) source.ventas.push({ base: bases.zero, tarifa: '0', documentoId: item.id });
     }
 
     sourceDetails.push({
@@ -478,6 +558,77 @@ async function buildMonthly104(companyId: string, year: number, monthNumber: num
     },
     source,
     sourceDetails,
+  };
+}
+
+const CASILLERO_POR_PORCENTAJE_IVA: Record<number, keyof RetencionesIvaEfectuadas104> = {
+  10: 'cas721',
+  20: 'cas723',
+  30: 'cas725',
+  50: 'cas727',
+  70: 'cas729',
+  100: 'cas731',
+};
+
+/**
+ * Retenciones de IVA efectuadas (721-731) desde los comprobantes de retención
+ * AUTORIZADOS del período, mismo criterio que el formulario 103. Las líneas
+ * IVA son impuesto '2' (RETENCIONES_IVA en withholding.ts: 10/20/30/70/100;
+ * el 50% no está en el catálogo actual y solo entra por override manual).
+ */
+async function retencionesIvaEfectuadasRegistradas(
+  companyId: string,
+  year: number,
+  monthNumber: number
+): Promise<Required<RetencionesIvaEfectuadas104>> {
+  const totales: Required<RetencionesIvaEfectuadas104> = {
+    cas721: 0,
+    cas723: 0,
+    cas725: 0,
+    cas727: 0,
+    cas729: 0,
+    cas731: 0,
+  };
+  const snap = await adminDb
+    .collection('companies')
+    .doc(companyId)
+    .collection('retenciones')
+    .get();
+  snap.docs.forEach((item) => {
+    const data = item.data();
+    if (String(data.estadoSRI || '').toUpperCase() !== 'AUTORIZADO') return;
+    if (!isDateInPeriod(data.fechaEmision, year, monthNumber)) return;
+    (Array.isArray(data.lineas) ? data.lineas : []).forEach((linea: any) => {
+      if (String(linea.impuesto) !== '2') return;
+      const casillero = CASILLERO_POR_PORCENTAJE_IVA[numberValue(linea.porcentaje)];
+      if (casillero) totales[casillero] = money(totales[casillero] + numberValue(linea.valorRetenido));
+    });
+  });
+  return totales;
+}
+
+/**
+ * Arrastre desde el formulario 104 guardado del mes anterior: 485 -> 483,
+ * 615 -> 605, 617 -> 606, 618 -> 607, 619 -> 608. Sin formulario anterior
+ * devuelve null y el arrastre queda en manos del usuario (override manual).
+ */
+async function saldosFormularioAnterior(companyId: string, year: number, monthNumber: number) {
+  const prevMonth = monthNumber === 1 ? 12 : monthNumber - 1;
+  const prevYear = monthNumber === 1 ? year - 1 : year;
+  const snap = await adminDb
+    .collection('companies')
+    .doc(companyId)
+    .collection('sri_forms')
+    .doc(`104-${prevYear}-${String(prevMonth).padStart(2, '0')}`)
+    .get();
+  if (!snap.exists) return null;
+  const casilleros = (snap.data() as any)?.casilleros ?? {};
+  return {
+    cas483: money(casilleros.ventas?.cas485),
+    cas605: money(casilleros.resumen?.cas615),
+    cas606: money(casilleros.resumen?.cas617),
+    cas607: money(casilleros.resumen?.cas618),
+    cas608: money(casilleros.resumen?.cas619),
   };
 }
 
@@ -564,6 +715,12 @@ async function createForm104Drafts(params: {
   const creditoIvaAccount =
     findAccount(accounts, { include: ['credito', 'tributario', 'iva'], types: ['ASSET'] }) ??
     ivaComprasAccount;
+  const retencionesIvaAccount =
+    accounts.find((account) => (account as any).systemKey === 'retencion_iva') ??
+    findAccount(accounts, { include: ['retenciones', 'iva', 'enterar'], types: ['LIABILITY'] });
+  const retencionesRecibidasAccount =
+    accounts.find((account) => (account as any).systemKey === 'retencion_recibida_iva') ??
+    creditoIvaAccount;
   // O-26: la cuenta asignada a «Impuestos del SRI».
   const bancosAccount = await taxPaymentAccount(params.companyId);
 
@@ -577,24 +734,25 @@ async function createForm104Drafts(params: {
 
   const monthCode = String(params.monthNumber).padStart(2, '0');
   const liquidationDate = `${params.year}-${monthCode}-28`;
+  const resumen = params.result.resumen;
   const ivaVentas = money(params.result.ventas.cas499);
   const ivaCompras = money(params.result.compras.cas564);
-  const ivaPagar = money(params.result.resumen.cas902);
-  const creditoAcumulado = money(params.result.resumen.cas615);
+  const ivaPagar = money(resumen.cas902);
+  // 699 es lo que queda por pagar por percepción; 801 ya está en la cuenta de
+  // retenciones de IVA por enterar desde que se autorizó cada retención.
+  const percepcionPagar = money(resumen.cas699);
+  const creditoAcumulado = money(resumen.creditoProximoMes);
+  const saldosAnteriores = money(resumen.cas605 + resumen.cas607 + resumen.cas608);
 
   const entries: string[] = [];
-  const liquidationLines =
-    ivaPagar > 0
-      ? [
-          makeLine(ivaVentasAccount, ivaVentas, 0),
-          makeLine(ivaComprasAccount, 0, ivaCompras),
-          makeLine(ivaPagarAccount, 0, ivaPagar),
-        ]
-      : [
-          makeLine(ivaVentasAccount, ivaVentas, 0),
-          makeLine(creditoIvaAccount, creditoAcumulado, 0),
-          makeLine(ivaComprasAccount, 0, ivaCompras),
-        ];
+  const liquidationLines = [
+    makeLine(ivaVentasAccount, ivaVentas, 0),
+    makeLine(creditoIvaAccount, creditoAcumulado, 0),
+    makeLine(ivaComprasAccount, 0, ivaCompras),
+    makeLine(creditoIvaAccount, 0, saldosAnteriores),
+    makeLine(retencionesRecibidasAccount, 0, money(resumen.cas606 + resumen.cas609)),
+    makeLine(ivaPagarAccount, 0, percepcionPagar),
+  ];
 
   entries.push(
     await createDraft({
@@ -608,9 +766,18 @@ async function createForm104Drafts(params: {
   );
 
   if (ivaPagar > 0) {
-    if (!ivaPagarAccount || !bancosAccount) {
+    // El pago previo 898 ya debitó IVA por pagar; el resto sale de bancos
+    // contra IVA por pagar (699) y retenciones de IVA por enterar (801).
+    const pagoPercepcion = money(Math.max(percepcionPagar - money(resumen.cas898), 0));
+    const pagoRetenciones = money(ivaPagar - pagoPercepcion);
+    if (
+      !bancosAccount ||
+      (pagoPercepcion > 0 && !ivaPagarAccount) ||
+      (pagoRetenciones > 0 && !retencionesIvaAccount)
+    ) {
       const missing = [
-        !ivaPagarAccount && 'IVA por Pagar al SRI',
+        pagoPercepcion > 0 && !ivaPagarAccount && 'IVA por Pagar al SRI',
+        pagoRetenciones > 0 && !retencionesIvaAccount && 'Retenciones de IVA por enterar',
         !bancosAccount && 'Bancos o Caja',
       ].filter(Boolean);
       throw new Error(`Faltan cuentas para el asiento de pago: ${missing.join(', ')}.`);
@@ -624,7 +791,8 @@ async function createForm104Drafts(params: {
         description: `Pago IVA SRI ${params.monthLabel} ${params.year}`,
         operationId: `IVA-${params.year}-${monthCode}-PAGO`,
         lines: [
-          makeLine(ivaPagarAccount, ivaPagar, 0),
+          makeLine(ivaPagarAccount, pagoPercepcion, 0),
+          makeLine(retencionesIvaAccount, pagoRetenciones, 0),
           makeLine(bancosAccount, 0, ivaPagar),
         ],
       })
@@ -649,7 +817,6 @@ export async function POST(request: NextRequest) {
     const year = Number(body.year);
     const monthNumber = Number(body.month);
     const tarifaIva = numberValue(body.tarifaIva || 15);
-    const creditoAnterior = money(body.creditoAnterior);
     const shouldSave = Boolean(body.save);
     const shouldCreateDrafts = Boolean(body.createDrafts);
 
@@ -665,19 +832,82 @@ export async function POST(request: NextRequest) {
     );
     await requireCompanyPlan(companyId, 'pro', 'Tributos SRI', 'generar el formulario 104');
 
-    const [{ summary, source, sourceDetails }, retIvaRegistradas] = await Promise.all([
+    const [
+      { summary, source, sourceDetails },
+      retIvaRegistradas,
+      retEfectuadasRegistradas,
+      saldosAnteriores,
+    ] = await Promise.all([
       buildMonthly104(companyId, year, monthNumber, tarifaIva),
       receivedVatWithheld(companyId, year, monthNumber),
+      retencionesIvaEfectuadasRegistradas(companyId, year, monthNumber),
+      saldosFormularioAnterior(companyId, year, monthNumber),
     ]);
     // Casillero 609: lo registrado en Cuentas por cobrar, salvo que el usuario escriba otro valor.
     const retIvaRecibidas = body.retIvaRecibidas == null ? retIvaRegistradas : money(body.retIvaRecibidas);
+    // Retenciones efectuadas 721-731: las registradas, salvo override manual por casillero.
+    const retEfectuadas: RetencionesIvaEfectuadas104 =
+      body.retIvaEfectuadas && typeof body.retIvaEfectuadas === 'object'
+        ? {
+            cas721: money(body.retIvaEfectuadas.cas721),
+            cas723: money(body.retIvaEfectuadas.cas723),
+            cas725: money(body.retIvaEfectuadas.cas725),
+            cas727: money(body.retIvaEfectuadas.cas727),
+            cas729: money(body.retIvaEfectuadas.cas729),
+            cas731: money(body.retIvaEfectuadas.cas731),
+          }
+        : retEfectuadasRegistradas;
+    // Arrastre del mes anterior guardado, salvo que el usuario escriba otro valor.
+    const creditoAnterior =
+      body.creditoAnterior == null ? (saldosAnteriores?.cas605 ?? 0) : money(body.creditoAnterior);
+    const saldoRetencionesAnterior =
+      body.saldoRetencionesAnterior == null
+        ? (saldosAnteriores?.cas606 ?? 0)
+        : money(body.saldoRetencionesAnterior);
+    const impuestoLiquidarMesAnterior =
+      body.impuestoLiquidarMesAnterior == null
+        ? (saldosAnteriores?.cas483 ?? 0)
+        : money(body.impuestoLiquidarMesAnterior);
+    // Exportaciones manuales (campo ya existente en la UI): 407/417, entran al factor 563.
+    const exportaciones = money(body.exportaciones);
+    if (exportaciones > 0) {
+      source.ventas.push({ base: exportaciones, tarifa: '0', tipo: 'exportacionBienes' });
+    }
     const monthCode = String(monthNumber).padStart(2, '0');
     const result = calcularFormulario104({
       facturasVentas: source.ventas,
       facturasCompras: source.compras,
       saldoMesAnterior: creditoAnterior,
+      saldoRetencionesAnterior,
+      impuestoLiquidarMesAnterior,
+      liquidarCredito: Boolean(body.liquidarCredito),
+      cas484Override: body.cas484Override == null ? null : money(body.cas484Override),
       retencionesRecibidas: retIvaRecibidas,
+      retencionesEfectuadas: retEfectuadas,
       periodo: `${year}-${monthCode}`,
+      saldosAnterioresEsperados: saldosAnteriores
+        ? {
+            cas483: saldosAnteriores.cas483,
+            cas605: saldosAnteriores.cas605,
+            cas606: saldosAnteriores.cas606,
+          }
+        : undefined,
+      resumenParams: {
+        cas603: money(body.cas603),
+        cas604: money(body.cas604),
+        cas607: body.cas607 == null ? (saldosAnteriores?.cas607 ?? 0) : money(body.cas607),
+        cas608: body.cas608 == null ? (saldosAnteriores?.cas608 ?? 0) : money(body.cas608),
+        cas610: money(body.cas610),
+        cas611: money(body.cas611),
+        cas612: money(body.cas612),
+        cas613: money(body.cas613),
+        cas614: money(body.cas614),
+        cas621: money(body.cas621),
+        cas622: money(body.cas622),
+        cas800: money(body.cas800),
+        cas802: money(body.cas802),
+        cas898: money(body.cas898),
+      },
     });
 
     if (shouldSave) {
@@ -718,12 +948,19 @@ export async function POST(request: NextRequest) {
               notasDebitoEmitidas: summary.notasDebitoEmitidas,
               notasDebitoRecibidas: summary.notasDebitoRecibidas,
               creditoAnterior,
+              saldoRetencionesAnterior,
+              impuestoLiquidarMesAnterior,
+              exportaciones,
               retIvaRecibidas,
+              retIvaEfectuadas: retEfectuadas,
               ivaVentas: result.ventas.cas499,
+              impuestoDiferido: result.ventas.cas485,
               ivaCompras: result.compras.cas564,
-              creditoDisponible: result.compras.cas564 + creditoAnterior + retIvaRecibidas,
+              creditoDisponible:
+                result.compras.cas564 + creditoAnterior + saldoRetencionesAnterior + retIvaRecibidas,
               ivaPagar: result.resumen.cas902,
-              creditoAcumulado: result.resumen.cas615,
+              retencionesEfectuadasPagar: result.resumen.cas801,
+              creditoAcumulado: result.resumen.creditoProximoMes,
               factorProporcionalidad: result.compras.cas563,
               creditoTributarioSugerido: result.compras.cas564_sugerido,
               ivaNoCredito: result.compras.cas565,
@@ -763,6 +1000,8 @@ export async function POST(request: NextRequest) {
       sourceDetails,
       result,
       retIvaRegistradas,
+      retEfectuadasRegistradas,
+      saldosAnteriores,
       saved: shouldSave,
       draftEntries,
     });
