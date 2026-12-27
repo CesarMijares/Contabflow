@@ -93,7 +93,8 @@ beforeEach(async () => {
 });
 
 /** Compra a crédito: 10 × 10 al 15 % → subtotal 100, IVA 15, total 115. */
-async function nuevaCompra(numeroDocumento = '001-001-000000777') {
+let secuencialCompra = 777;
+async function nuevaCompra(numeroDocumento = `001-001-${String(secuencialCompra++).padStart(9, '0')}`) {
   const r = await call('compras/create', 'POST', {
     user: A.contador,
     body: {
