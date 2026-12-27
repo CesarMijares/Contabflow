@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
       ['owner', 'admin', 'accountant', 'contador'],
       'Tu rol no permite consultar produccion.'
     );
-    await requireCompanyPlan(companyId, 'pro', 'Produccion', 'consultar ordenes de produccion');
+    await requireCompanyPlan(companyId, 'pro', 'Produccion', 'consultar ordenes de produccion', 'produccion');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
     const [productsSnap, ordersSnap] = await Promise.all([

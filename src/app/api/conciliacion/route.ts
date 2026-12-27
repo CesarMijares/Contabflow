@@ -34,7 +34,7 @@ async function authorize(request: NextRequest, companyId: string, action: string
   const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
   await requireActiveSession(request, decoded.uid);
   await requireCompanyRole(companyId, decoded.uid, ['owner', 'admin', 'accountant', 'contador'], `Tu rol no permite ${action}.`);
-  await requireCompanyPlan(companyId, 'pro', 'Conciliación bancaria', action);
+  await requireCompanyPlan(companyId, 'pro', 'Conciliación bancaria', action, 'conciliacion');
   return decoded.uid;
 }
 

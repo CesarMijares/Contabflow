@@ -11,7 +11,7 @@ export async function authorizePayroll(request: NextRequest, companyId: string, 
   const decoded = await adminAuth.verifyIdToken(authHeader.split('Bearer ')[1]);
   await requireActiveSession(request, decoded.uid);
   await requireCompanyRole(companyId, decoded.uid, ['owner', 'admin', 'accountant', 'contador'], `Tu rol no permite ${action}.`);
-  await requireCompanyPlan(companyId, 'pro', 'Nómina', action);
+  await requireCompanyPlan(companyId, 'pro', 'Nómina', action, 'nomina');
   return decoded.uid;
 }
 

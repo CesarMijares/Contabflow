@@ -10,12 +10,14 @@ import { escapeHtml, sendEmail, type EmailResult } from '@/lib/email';
  * que copie los enlaces a mano en vez de dar la invitación por enviada.
  */
 
-export type InviteRole = 'owner' | 'admin' | 'accountant';
+export type InviteRole = 'owner' | 'admin' | 'accountant' | 'auxiliar_contable' | 'vendedor';
 
 export const INVITE_ROLE_LABELS: Record<InviteRole, string> = {
   owner: 'Propietario',
   admin: 'Administrador',
   accountant: 'Contador',
+  auxiliar_contable: 'Auxiliar contable',
+  vendedor: 'Vendedor',
 };
 
 export type InviteEmailInput = {

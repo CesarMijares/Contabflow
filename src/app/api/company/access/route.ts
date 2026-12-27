@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { sanitizeModuleOverrides } from '@/lib/plan-matrix';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -52,6 +53,7 @@ export async function GET(request: NextRequest) {
         status: clean(company.status) || 'active',
         subscriptionStatus: clean(company.subscriptionStatus) || null,
         planExpiresAt: serializeTimestamp(company.planExpiresAt),
+        moduleOverrides: sanitizeModuleOverrides(company.moduleOverrides),
       },
       membership: {
         role: clean(membership.role) || null,

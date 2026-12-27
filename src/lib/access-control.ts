@@ -1,7 +1,18 @@
 import { isPlanExpired } from '@/lib/billing';
+import {
+  effectivePlanForModules,
+  isModuleActive,
+  moduleForRoute,
+  normalizeCompanyRole,
+  PLAN_RANK,
+  type CompanyRoleId,
+  type ModuleId,
+  type ModuleOverrides,
+  type PlanId,
+} from '@/lib/plan-matrix';
 
-export type AppPlan = 'trial' | 'basic' | 'pro' | 'enterprise';
-export type CompanyRole = 'owner' | 'admin' | 'accountant';
+export type AppPlan = PlanId;
+export type CompanyRole = CompanyRoleId;
 export type SubscriptionStatus =
   | 'trialing'
   | 'active'
@@ -18,6 +29,8 @@ type AccessContext = {
   subscriptionStatus?: SubscriptionStatus;
   companyStatus?: string | null;
   planExpiresAt?: unknown;
+  /** Overrides de módulos de la empresa (companies/{id}.moduleOverrides). */
+  moduleOverrides?: ModuleOverrides | null;
 };
 
 type RouteRule = {
@@ -25,75 +38,80 @@ type RouteRule = {
   minPlan: AppPlan;
   roles: CompanyRole[];
   label: string;
+  moduleId?: ModuleId;
 };
 
-const PLAN_ORDER: Record<AppPlan, number> = {
-  trial: 0,
-  basic: 1,
-  pro: 2,
-  enterprise: 3,
-};
+const PLAN_ORDER = PLAN_RANK;
+
+// Roles por tipo de ruta (matriz de planes):
+// - OPERACION: dueño, admin, contador y auxiliar contable.
+// - VENTA: además el vendedor (resumen, clientes, facturación, inventario).
+const OPERACION: CompanyRole[] = ['owner', 'admin', 'accountant', 'auxiliar_contable'];
+const VENTA: CompanyRole[] = ['owner', 'admin', 'accountant', 'auxiliar_contable', 'vendedor'];
+const CONTABLE: CompanyRole[] = ['owner', 'admin', 'accountant'];
+const ADMIN: CompanyRole[] = ['owner', 'admin'];
 
 const DEFAULT_RULE: RouteRule = {
   prefix: '/',
   minPlan: 'trial',
-  roles: ['owner', 'admin', 'accountant'],
+  roles: OPERACION,
   label: 'Modulo',
 };
 
 const ROUTE_RULES: RouteRule[] = [
-  { prefix: '/dashboard', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Resumen' },
-  { prefix: '/notificaciones', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Notificaciones' },
-  { prefix: '/estudio', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Mi estudio' },
-  { prefix: '/ayuda', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Ayuda' },
-  { prefix: '/soporte', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Soporte' },
-  { prefix: '/accounts', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Plan de Cuentas' },
-  { prefix: '/plan-de-cuentas', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Plan de Cuentas' },
-  { prefix: '/saldos-iniciales', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Saldos iniciales' },
-  { prefix: '/transactions', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Libro Diario' },
-  { prefix: '/libro-diario', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Libro Diario' },
-  { prefix: '/libro-mayor', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Libro Mayor' },
-  { prefix: '/centros-costo', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Centros de costo' },
-  { prefix: '/asientos', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Asientos' },
-  { prefix: '/balance-comprobacion', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Balance de Comprobacion' },
-  { prefix: '/activos-fijos', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Activos fijos' },
-  { prefix: '/periodos', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Periodos' },
-  { prefix: '/clientes', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Clientes' },
-  { prefix: '/cuentas-por-cobrar', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Cuentas por Cobrar' },
-  { prefix: '/proveedores', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Proveedores' },
-  { prefix: '/compras', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Compras' },
-  { prefix: '/comprobantes-recibidos', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Comprobantes recibidos' },
-  { prefix: '/cuentas-por-pagar', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Cuentas por Pagar' },
-  { prefix: '/inventario', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Inventario' },
-  { prefix: '/configuracion-fiscal', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Configuracion Fiscal' },
+  { prefix: '/dashboard', minPlan: 'trial', roles: VENTA, label: 'Resumen' },
+  { prefix: '/notificaciones', minPlan: 'trial', roles: VENTA, label: 'Notificaciones' },
+  { prefix: '/estudio', minPlan: 'trial', roles: OPERACION, label: 'Mi estudio' },
+  { prefix: '/ayuda', minPlan: 'trial', roles: VENTA, label: 'Ayuda' },
+  { prefix: '/soporte', minPlan: 'trial', roles: VENTA, label: 'Soporte' },
+  { prefix: '/accounts', minPlan: 'trial', roles: OPERACION, label: 'Plan de Cuentas' },
+  { prefix: '/plan-de-cuentas', minPlan: 'trial', roles: OPERACION, label: 'Plan de Cuentas' },
+  { prefix: '/saldos-iniciales', minPlan: 'trial', roles: OPERACION, label: 'Saldos iniciales' },
+  { prefix: '/transactions', minPlan: 'trial', roles: OPERACION, label: 'Libro Diario' },
+  { prefix: '/libro-diario', minPlan: 'trial', roles: OPERACION, label: 'Libro Diario' },
+  { prefix: '/libro-mayor', minPlan: 'trial', roles: OPERACION, label: 'Libro Mayor' },
+  { prefix: '/centros-costo', minPlan: 'basic', roles: OPERACION, label: 'Centros de costo' },
+  { prefix: '/asientos', minPlan: 'trial', roles: OPERACION, label: 'Asientos' },
+  { prefix: '/balance-comprobacion', minPlan: 'trial', roles: OPERACION, label: 'Balance de Comprobacion' },
+  { prefix: '/activos-fijos', minPlan: 'basic', roles: OPERACION, label: 'Activos fijos' },
+  { prefix: '/periodos', minPlan: 'trial', roles: OPERACION, label: 'Periodos' },
+  { prefix: '/clientes', minPlan: 'basic', roles: VENTA, label: 'Clientes' },
+  { prefix: '/cuentas-por-cobrar', minPlan: 'basic', roles: OPERACION, label: 'Cuentas por Cobrar' },
+  { prefix: '/proveedores', minPlan: 'basic', roles: OPERACION, label: 'Proveedores' },
+  { prefix: '/compras', minPlan: 'basic', roles: OPERACION, label: 'Compras' },
+  { prefix: '/comprobantes-recibidos', minPlan: 'basic', roles: OPERACION, label: 'Comprobantes recibidos' },
+  { prefix: '/cuentas-por-pagar', minPlan: 'basic', roles: OPERACION, label: 'Cuentas por Pagar' },
+  { prefix: '/inventario', minPlan: 'basic', roles: VENTA, label: 'Inventario' },
+  { prefix: '/configuracion-fiscal', minPlan: 'basic', roles: OPERACION, label: 'Configuracion Fiscal' },
   // El asistente tributario es parte de crear la empresa: abierto desde el plan de prueba (gana por ser el prefijo más largo).
-  { prefix: '/configuracion-fiscal/asistente', minPlan: 'trial', roles: ['owner', 'admin', 'accountant'], label: 'Asistente tributario' },
-  { prefix: '/facturacion', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Facturacion' },
-  { prefix: '/facturacion-fisica', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'POS Ventas' },
-  { prefix: '/notas-credito', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Notas de Credito' },
-  { prefix: '/notas-debito', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Notas de Debito' },
-  { prefix: '/retenciones', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Retenciones' },
-  { prefix: '/guias-remision', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Guias de remision' },
-  { prefix: '/liquidaciones-compra', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Liquidaciones de compra' },
-  { prefix: '/cuentas-bancarias', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Cuentas bancarias' },
-  { prefix: '/tesoreria', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Tesoreria' },
-  { prefix: '/estados-financieros', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Estados Financieros' },
-  { prefix: '/reports', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Reportes' },
-  { prefix: '/reportes-detallados', minPlan: 'basic', roles: ['owner', 'admin', 'accountant'], label: 'Reportes' },
-  { prefix: '/produccion', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Produccion' },
-  { prefix: '/conciliacion', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Conciliacion Bancaria' },
-  { prefix: '/tributos-sri', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Modulos Tributarios' },
-  { prefix: '/nomina', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Nomina' },
-  { prefix: '/conciliacion-tributaria', minPlan: 'pro', roles: ['owner', 'admin', 'accountant'], label: 'Conciliacion tributaria' },
-  { prefix: '/auditoria', minPlan: 'pro', roles: ['owner', 'admin'], label: 'Auditoria' },
-  { prefix: '/seguridad', minPlan: 'pro', roles: ['owner', 'admin'], label: 'Seguridad' },
-  { prefix: '/usuarios-roles', minPlan: 'basic', roles: ['owner', 'admin'], label: 'Usuarios y Roles' },
-  { prefix: '/empresas', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Empresas' },
-  { prefix: '/scanner-diagnostico', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Scanner Local' },
-  { prefix: '/settings', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Configuracion General' },
-  { prefix: '/pricing', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Planes' },
-  { prefix: '/mi-suscripcion', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Mi suscripción' },
-  { prefix: '/payment-success', minPlan: 'trial', roles: ['owner', 'admin'], label: 'Pago' },
+  { prefix: '/configuracion-fiscal/asistente', minPlan: 'trial', roles: OPERACION, label: 'Asistente tributario' },
+  { prefix: '/facturacion', minPlan: 'basic', roles: VENTA, label: 'Facturacion' },
+  { prefix: '/facturacion-fisica', minPlan: 'basic', roles: VENTA, label: 'POS Ventas' },
+  { prefix: '/ruta', minPlan: 'basic', roles: ['owner', 'admin', 'vendedor'], label: 'Ruta de ventas' },
+  { prefix: '/notas-credito', minPlan: 'basic', roles: OPERACION, label: 'Notas de Credito' },
+  { prefix: '/notas-debito', minPlan: 'basic', roles: OPERACION, label: 'Notas de Debito' },
+  { prefix: '/retenciones', minPlan: 'basic', roles: OPERACION, label: 'Retenciones' },
+  { prefix: '/guias-remision', minPlan: 'basic', roles: OPERACION, label: 'Guias de remision' },
+  { prefix: '/liquidaciones-compra', minPlan: 'basic', roles: OPERACION, label: 'Liquidaciones de compra' },
+  { prefix: '/cuentas-bancarias', minPlan: 'basic', roles: OPERACION, label: 'Cuentas bancarias' },
+  { prefix: '/tesoreria', minPlan: 'basic', roles: OPERACION, label: 'Tesoreria' },
+  { prefix: '/estados-financieros', minPlan: 'basic', roles: OPERACION, label: 'Estados Financieros' },
+  { prefix: '/reports', minPlan: 'basic', roles: OPERACION, label: 'Reportes' },
+  { prefix: '/reportes-detallados', minPlan: 'basic', roles: OPERACION, label: 'Reportes' },
+  { prefix: '/produccion', minPlan: 'pro', roles: CONTABLE, label: 'Produccion' },
+  { prefix: '/conciliacion', minPlan: 'pro', roles: CONTABLE, label: 'Conciliacion Bancaria' },
+  { prefix: '/tributos-sri', minPlan: 'pro', roles: CONTABLE, label: 'Modulos Tributarios' },
+  { prefix: '/nomina', minPlan: 'pro', roles: CONTABLE, label: 'Nomina' },
+  { prefix: '/conciliacion-tributaria', minPlan: 'pro', roles: CONTABLE, label: 'Conciliacion tributaria' },
+  { prefix: '/auditoria', minPlan: 'pro', roles: ADMIN, label: 'Auditoria' },
+  { prefix: '/seguridad', minPlan: 'pro', roles: ADMIN, label: 'Seguridad' },
+  { prefix: '/usuarios-roles', minPlan: 'basic', roles: ADMIN, label: 'Usuarios y Roles' },
+  { prefix: '/empresas', minPlan: 'trial', roles: ADMIN, label: 'Empresas' },
+  { prefix: '/scanner-diagnostico', minPlan: 'trial', roles: ADMIN, label: 'Scanner Local' },
+  { prefix: '/settings', minPlan: 'trial', roles: ADMIN, label: 'Configuracion General' },
+  { prefix: '/pricing', minPlan: 'trial', roles: ADMIN, label: 'Planes' },
+  { prefix: '/mi-suscripcion', minPlan: 'trial', roles: ADMIN, label: 'Mi suscripción' },
+  { prefix: '/payment-success', minPlan: 'trial', roles: ADMIN, label: 'Pago' },
 ];
 
 export function normalizePlan(plan?: string | null): AppPlan {
@@ -110,17 +128,7 @@ export function normalizePlan(plan?: string | null): AppPlan {
 }
 
 export function normalizeRole(role?: string | null): CompanyRole | null {
-  switch ((role ?? '').trim().toLowerCase()) {
-    case 'owner':
-      return 'owner';
-    case 'admin':
-      return 'admin';
-    case 'accountant':
-    case 'contador':
-      return 'accountant';
-    default:
-      return null;
-  }
+  return normalizeCompanyRole(role);
 }
 
 export function isSubscriptionAllowed(plan: AppPlan, subscriptionStatus?: SubscriptionStatus) {
@@ -149,7 +157,8 @@ export function isRenewalRoute(pathname: string) {
 }
 
 export function hasRequiredPlan(currentPlan: AppPlan, requiredPlan: AppPlan) {
-  return PLAN_ORDER[currentPlan] >= PLAN_ORDER[requiredPlan];
+  // P-01: la prueba vigente accede a los módulos como Profesional.
+  return PLAN_ORDER[effectivePlanForModules(currentPlan)] >= PLAN_ORDER[requiredPlan];
 }
 
 export function evaluateAccess(pathname: string, context: AccessContext) {
@@ -208,6 +217,26 @@ export function evaluateAccess(pathname: string, context: AccessContext) {
       role,
       plan,
     };
+  }
+
+  // Módulos activos por empresa: un override apagado bloquea la ruta aunque
+  // el plan la incluya, y uno encendido (cortesía) la abre por encima del
+  // plan. Las rutas de renovación nunca se bloquean por override.
+  const moduleId = rule.moduleId ?? moduleForRoute(pathname);
+  if (!renewal && moduleId && context.moduleOverrides) {
+    if (!isModuleActive(plan, moduleId, context.moduleOverrides)) {
+      const apagado = context.moduleOverrides[moduleId] === false;
+      return {
+        allowed: false,
+        reason: apagado
+          ? `${rule.label} está desactivado para esta empresa.`
+          : `${rule.label} requiere como minimo el plan ${formatPlanName(rule.minPlan)}.`,
+        rule,
+        role,
+        plan,
+      };
+    }
+    return { allowed: true, reason: null, rule, role, plan };
   }
 
   if (!hasRequiredPlan(plan, rule.minPlan)) {

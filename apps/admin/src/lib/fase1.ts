@@ -5,7 +5,7 @@ export const TICKET_PRIORITIES = { low: 'Baja', normal: 'Normal', high: 'Alta', 
 export type TicketPriority = keyof typeof TICKET_PRIORITIES;
 export const PLAN_LABELS: Record<string, string> = { trial: 'Prueba (trial)', basic: 'Básico', pro: 'Profesional', enterprise: 'Empresarial' };
 export const SUBSCRIPTION_LABELS: Record<string, string> = { trialing: 'En prueba', active: 'Activa', past_due: 'Pago vencido', canceled: 'Cancelada', inactive: 'Inactiva' };
-export const COMPANY_ROLE_LABELS: Record<string, string> = { owner: 'Dueño', admin: 'Administrador', accountant: 'Contador', contador: 'Contador' };
+export const COMPANY_ROLE_LABELS: Record<string, string> = { owner: 'Dueño', admin: 'Administrador', accountant: 'Contador', contador: 'Contador', auxiliar_contable: 'Auxiliar contable', auxiliar: 'Auxiliar contable', vendedor: 'Vendedor' };
 
 export const clean = (v: unknown) => String(v ?? '').trim();
 export const isTicketStatus = (v: unknown): v is TicketStatus => clean(v) in TICKET_STATUS;

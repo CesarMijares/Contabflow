@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/contexts/auth-context';
 import { evaluateAccess } from '@/lib/access-control';
+import type { ModuleOverrides } from '@/lib/plan-matrix';
 
 type Company = {
   id: string;
@@ -11,6 +12,7 @@ type Company = {
   status?: string;
   subscriptionStatus?: string | null;
   planExpiresAt?: unknown;
+  moduleOverrides?: ModuleOverrides | null;
 };
 
 type Membership = {
@@ -81,6 +83,7 @@ export function useCompanyAccess(pathname?: string) {
   const subscriptionStatus = company?.subscriptionStatus || userProfile?.subscriptionStatus || null;
   const companyStatus = company?.status || userProfile?.status || 'active';
   const planExpiresAt = company?.planExpiresAt ?? userProfile?.planExpiresAt ?? null;
+  const moduleOverrides = company?.moduleOverrides ?? null;
 
   const access = useMemo(
     () =>
@@ -91,9 +94,10 @@ export function useCompanyAccess(pathname?: string) {
             subscriptionStatus,
             companyStatus,
             planExpiresAt,
+            moduleOverrides,
           })
         : null,
-    [companyStatus, pathname, plan, planExpiresAt, role, subscriptionStatus]
+    [companyStatus, moduleOverrides, pathname, plan, planExpiresAt, role, subscriptionStatus]
   );
 
   return {
@@ -104,6 +108,7 @@ export function useCompanyAccess(pathname?: string) {
     subscriptionStatus,
     companyStatus,
     planExpiresAt,
+    moduleOverrides,
     access,
     isLoading,
   };

@@ -79,7 +79,7 @@ function Opcion({ item, icon: Icon, activa, acceso, tourId }: { item: NavItem; i
 
 export function MainSidebar({}: { onClose?: () => void }) {
   const pathname = usePathname();
-  const { company, plan, role, subscriptionStatus, companyStatus, isLoading } = useCompanyAccess();
+  const { company, plan, role, subscriptionStatus, companyStatus, planExpiresAt, moduleOverrides, isLoading } = useCompanyAccess();
   const { userProfile } = useAuth();
   // Vista para estudios contables (ítem 52): solo con acceso a 2 o más empresas.
   const esEstudio = (userProfile?.companyIds?.length ?? 0) >= 2;
@@ -89,7 +89,7 @@ export function MainSidebar({}: { onClose?: () => void }) {
   // Al cambiar de pantalla (también desde el buscador) se abre el grupo donde está.
   useEffect(() => setAbierto(activa?.group ?? null), [activa?.group, pathname]);
 
-  const acceso = (href: string): Acceso => evaluateAccess(href, { role, plan, subscriptionStatus, companyStatus });
+  const acceso = (href: string): Acceso => evaluateAccess(href, { role, plan, subscriptionStatus, companyStatus, planExpiresAt, moduleOverrides });
 
   const grupo = (g: NavGroup) => {
     const Icon = ICONOS[g.id];
