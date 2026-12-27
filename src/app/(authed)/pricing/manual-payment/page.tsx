@@ -568,7 +568,7 @@ export default function ManualPaymentPage() {
               </CardHeader>
               <CardContent className="space-y-3 text-sm text-muted-foreground">
                 <p>
-                  La vigencia empieza desde la aprobación administrativa del pago, no desde el momento en que el cliente lo reporta.
+                  Revisamos y aprobamos tu pago en máximo 4 horas hábiles. La vigencia empieza desde la aprobación administrativa del pago, no desde el momento en que lo reportas.
                 </p>
                 {selectedPlan ? (
                   <div className="rounded-lg bg-muted p-3">

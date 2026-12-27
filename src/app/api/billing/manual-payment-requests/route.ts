@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
+import { MANUAL_PAYMENT_SLA_HORAS_HABILES, notifyManualPaymentRequest } from '@/lib/manual-payment-notice';
 import admin from 'firebase-admin';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import {
@@ -255,6 +256,22 @@ export async function POST(request: NextRequest) {
       accountType: authorizedAccount.accountType || null,
     });
 
+    // M-18: avisar al equipo para que la aprobación no dependa de que
+    // alguien entre a mirar. Si el correo falla, la solicitud ya quedó
+    // registrada y visible en la app interna.
+    await notifyManualPaymentRequest({
+      empresa: String(company.name || 'Empresa'),
+      correoCliente: String(profile.email || ''),
+      plan: BILLING_PLANS[requestedPlan].name,
+      monto: Number(amount) || 0,
+      metodo: String(paymentMethod),
+      banco: String(bankName || ''),
+      referencia: String(referenceNumber),
+      fechaPago: String(paymentDate),
+    }).catch((error) => {
+      console.error('No se pudo avisar al equipo del pago manual:', error);
+    });
+
     const planWindow = computePlanWindow(requestedPlan);
 
     return NextResponse.json({
@@ -263,6 +280,7 @@ export async function POST(request: NextRequest) {
       expectedAmount,
       requestedPlan,
       projectedExpiresAt: planWindow.expiresAt.toISOString(),
+      slaHorasHabiles: MANUAL_PAYMENT_SLA_HORAS_HABILES,
     });
   } catch (error: any) {
     const accessDenied = accessDeniedResponse(error);
