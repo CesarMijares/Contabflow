@@ -114,6 +114,28 @@ export async function POST(request: NextRequest) {
       const email = clean(body.email) || clean(decoded.email);
       await ensureUserProfile({ uid: decoded.uid, email, name });
 
+      // M-04: aceptación de Términos/Privacidad marcada en el registro.
+      // Solo se guarda si la versión enviada es la vigente; si no coincide,
+      // la pantalla legal dentro de la app la pedirá de nuevo.
+      const termsVersion = clean(body.termsVersion);
+      const privacyVersion = clean(body.privacyVersion);
+      if (
+        termsVersion === LEGAL_DOCUMENTS.termsVersion &&
+        privacyVersion === LEGAL_DOCUMENTS.privacyVersion
+      ) {
+        await userRef.set(
+          {
+            legalAcceptedVersion: termsVersion,
+            privacyAcceptedVersion: privacyVersion,
+            legalAcceptedAt: FieldValue.serverTimestamp(),
+            legalAcceptedBy: decoded.uid,
+            legalAcceptedSource: 'registro',
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
+
       const profile = await buildProfile(decoded.uid);
       return NextResponse.json({ success: true, profile });
     }

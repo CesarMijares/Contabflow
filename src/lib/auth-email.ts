@@ -31,7 +31,7 @@ export function buildPasswordResetEmail(link: string) {
     '',
     `Abre este enlace y elige tu contraseña: ${link}`,
     '',
-    'El enlace es personal y caduca: no lo compartas. Si ya venció, pide otro desde «¿La olvidaste?» en la pantalla de ingreso.',
+    'El enlace es personal, vence en 1 hora y solo sirve una vez: no lo compartas. Si ya venció, pide otro desde «¿La olvidaste?» en la pantalla de ingreso.',
     '',
     'Si no pediste este cambio, ignora este correo: tu contraseña actual sigue igual.',
     '',
@@ -41,7 +41,7 @@ export function buildPasswordResetEmail(link: string) {
     '<p>Hola:</p>',
     '<p>Pediste crear una contraseña nueva para tu cuenta de ContabFlow.</p>',
     `<p><a href="${escapeHtml(link)}">Crea tu contraseña nueva</a></p>`,
-    '<p>El enlace es personal y caduca: no lo compartas. Si ya venció, pide otro desde «¿La olvidaste?» en la pantalla de ingreso.</p>',
+    '<p>El enlace es personal, vence en 1 hora y solo sirve una vez: no lo compartas. Si ya venció, pide otro desde «¿La olvidaste?» en la pantalla de ingreso.</p>',
     '<p>Si no pediste este cambio, ignora este correo: tu contraseña actual sigue igual.</p>',
     '<p>— ContabFlow</p>',
   ].join('\n');
@@ -57,7 +57,7 @@ export function buildVerificationEmail(link: string) {
     '',
     `Abre este enlace para confirmarlo: ${link}`,
     '',
-    'El enlace es personal y caduca: no lo compartas. Si ya venció, pide otro desde la pantalla «Confirma tu correo».',
+    'El enlace es personal, vence en 1 hora y solo sirve una vez: no lo compartas. Si ya venció, pide otro desde la pantalla «Confirma tu correo».',
     '',
     'Si no creaste una cuenta en ContabFlow, ignora este correo.',
     '',
@@ -67,7 +67,7 @@ export function buildVerificationEmail(link: string) {
     '<p>Hola:</p>',
     '<p>Confirma este correo para terminar de activar tu cuenta de ContabFlow.</p>',
     `<p><a href="${escapeHtml(link)}">Confirma tu correo</a></p>`,
-    '<p>El enlace es personal y caduca: no lo compartas. Si ya venció, pide otro desde la pantalla «Confirma tu correo».</p>',
+    '<p>El enlace es personal, vence en 1 hora y solo sirve una vez: no lo compartas. Si ya venció, pide otro desde la pantalla «Confirma tu correo».</p>',
     '<p>Si no creaste una cuenta en ContabFlow, ignora este correo.</p>',
     '<p>— ContabFlow</p>',
   ].join('\n');
@@ -171,4 +171,30 @@ export async function processAuthEmailRequest(
   } catch {
     return finish('error');
   }
+}
+
+/** Aviso tras cambiar la contraseña (M-01): si no fue la persona, debe actuar ya. */
+export function buildPasswordChangedEmail() {
+  const subject = 'Tu contraseña de ContabFlow cambió';
+  const text = [
+    'Hola:',
+    '',
+    'La contraseña de tu cuenta de ContabFlow se cambió hace un momento y cerramos todas tus sesiones abiertas en otros dispositivos.',
+    '',
+    'Si fuiste tú, entra con tu contraseña nueva. Si no fuiste tú, pide un enlace nuevo desde «¿La olvidaste?» en la pantalla de ingreso y avisa a soporte de inmediato.',
+    '',
+    '— ContabFlow',
+  ].join('\n');
+  const html = [
+    '<p>Hola:</p>',
+    '<p>La contraseña de tu cuenta de ContabFlow se cambió hace un momento y cerramos todas tus sesiones abiertas en otros dispositivos.</p>',
+    '<p>Si fuiste tú, entra con tu contraseña nueva. Si no fuiste tú, pide un enlace nuevo desde «¿La olvidaste?» en la pantalla de ingreso y avisa a soporte de inmediato.</p>',
+    '<p>— ContabFlow</p>',
+  ].join('\n');
+  return { subject, html, text };
+}
+
+export async function sendPasswordChangedEmail(to: string): Promise<EmailResult> {
+  const { subject, html, text } = buildPasswordChangedEmail();
+  return sendEmail({ to, subject, html, text });
 }
