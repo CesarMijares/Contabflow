@@ -55,6 +55,13 @@ export function Form102Section({
           <FieldNumber label="Crédito ISD" value={form102.creditoISD} onChange={(value) => setForm102((current) => ({ ...current, creditoISD: value }))} />
           <FieldNumber label="RIMPE" value={form102.rimpe} onChange={(value) => setForm102((current) => ({ ...current, rimpe: value }))} />
           <FieldNumber label="Impuesto único" value={form102.impuestoUnico} onChange={(value) => setForm102((current) => ({ ...current, impuestoUnico: value }))} />
+          <FieldNumber label="Aportes IESS relación dependencia (751)" value={form102.aportesIessRelacionDependencia} onChange={(value) => setForm102((current) => ({ ...current, aportesIessRelacionDependencia: value }))} />
+          <FieldNumber label="No deducibles exterior (707)" value={form102.gastosNoDeduciblesExterior} onChange={(value) => setForm102((current) => ({ ...current, gastosNoDeduciblesExterior: value }))} />
+          <FieldNumber label="Otras deducciones/exoneraciones (795)" value={form102.otrasDeduccionesExoneraciones} onChange={(value) => setForm102((current) => ({ ...current, otrasDeduccionesExoneraciones: value }))} />
+          <FieldNumber label="Exoneración (110)" value={form102.exoneracion} onChange={(value) => setForm102((current) => ({ ...current, exoneracion: value }))} />
+          <FieldNumber label="Pago previo (890)" value={form102.pagoPrevio} onChange={(value) => setForm102((current) => ({ ...current, pagoPrevio: value }))} />
+          <FieldNumber label="Interés por mora (903)" value={form102.interesMora} onChange={(value) => setForm102((current) => ({ ...current, interesMora: value }))} />
+          <FieldNumber label="Multa (904)" value={form102.multa} onChange={(value) => setForm102((current) => ({ ...current, multa: value }))} />
         </div>
 
         <Card className="border-blue-100">
@@ -140,12 +147,15 @@ export function Form102Section({
                     ['698 Patrimonio', '698'],
                     ['699 Pasivo + patrimonio', '699'],
                     ['6999 Total ingresos', '6999'],
-                    ['751 Costos y gastos', '751'],
+                    ['751 Aportes IESS relación dependencia', '751'],
+                    ['741 Sueldos relación dependencia', '741'],
+                    ['759 Renta relación dependencia', '759'],
+                    ['7999 Total costos y gastos', '7999'],
                     ['767 Cargas familiares', '767'],
-                    ['773 Vivienda', '773'],
+                    ['773 Educación, arte y cultura', '773'],
                     ['774 Salud', '774'],
-                    ['775 Educación', '775'],
-                    ['776 Alimentación', '776'],
+                    ['775 Alimentación', '775'],
+                    ['776 Vivienda', '776'],
                     ['777 Vestimenta', '777'],
                     ['796 Turismo', '796'],
                     ['797 Total gastos personales', '797'],

@@ -106,26 +106,36 @@ const form102TraceMap: Record<string, { label: string; casilleros: string[] }> =
   nonCurrentLiabilities: { label: 'Pasivo no corriente', casilleros: ['569', '599'] },
   equity: { label: 'Patrimonio', casilleros: ['698', '699'] },
   cashAndBanks: { label: 'Efectivo y bancos', casilleros: ['311'] },
-  inventory: { label: 'Inventarios', casilleros: ['333'] },
+  inventory: { label: 'Inventarios (total en activo corriente)', casilleros: ['349'] },
+  finishedGoodsInventory: { label: 'Inventario productos terminados y mercaderías', casilleros: ['333'] },
   ivaCredit: { label: 'Credito tributario IVA', casilleros: ['327'] },
   incomeTaxCredit: { label: 'Credito tributario IR', casilleros: ['328', '850'] },
-  propertyPlantEquipment: { label: 'Propiedad, planta y equipo', casilleros: ['350', '379'] },
+  propertyPlantEquipment: { label: 'Propiedad, planta y equipo (total)', casilleros: ['379', '439'] },
+  land: { label: 'Terrenos', casilleros: ['350', '379'] },
   accumulatedDepreciation: { label: 'Depreciacion acumulada', casilleros: ['361', '379'] },
   incomeTaxPayable: { label: 'IR por pagar', casilleros: ['526'] },
-  operatingIncome: { label: 'Ingresos operacionales', casilleros: ['6012', '6999', '741', '832'] },
-  costsAndExpenses: { label: 'Costos y gastos', casilleros: ['751', '759', '832'] },
-  nonDeductibleExpenses: { label: 'Gastos no deducibles', casilleros: ['706', '832'] },
-  employeeProfitShare: { label: 'Participacion trabajadores', casilleros: ['704', '832'] },
-  deduccionesAdicionales: { label: 'Deducciones adicionales', casilleros: ['711', '781', '832'] },
+  operatingIncome: { label: 'Ingresos operacionales', casilleros: ['6011', '6999', '1005'] },
+  nonOperatingIncome: { label: 'Ingresos no operacionales', casilleros: ['6999'] },
+  costsAndExpenses: { label: 'Costos y gastos', casilleros: ['7999', '1020'] },
+  nonDeductibleExpenses: { label: 'Gastos no deducibles locales', casilleros: ['706', '728'] },
+  employeeProfitShare: { label: 'Participacion trabajadores', casilleros: ['704', '728'] },
+  deduccionesAdicionales: { label: 'Deducciones adicionales', casilleros: ['711', '728'] },
   gastosPersonales: { label: 'Gastos personales', casilleros: ['773', '774', '775', '776', '777', '796', '797', '828'] },
   cargasFamiliares: { label: 'Cargas familiares', casilleros: ['767', '828'] },
-  anticipoPagado: { label: 'Anticipo IR pagado', casilleros: ['840', '843'] },
+  anticipoPagado: { label: 'Anticipo IR pagado', casilleros: ['840', '1112'] },
   retencionesFuente: { label: 'Retenciones en la fuente', casilleros: ['845'] },
   retencionesRelacionDependencia: { label: 'Retenciones relacion dependencia', casilleros: ['846'] },
   creditoTributarioAniosAnteriores: { label: 'Credito anos anteriores', casilleros: ['850'] },
   creditoISD: { label: 'Credito ISD', casilleros: ['851'] },
-  rimpe: { label: 'RIMPE', casilleros: ['827', '902'] },
-  impuestoUnico: { label: 'Impuesto unico', casilleros: ['902'] },
+  rimpe: { label: 'RIMPE Emprendedores', casilleros: ['827', '842'] },
+  impuestoUnico: { label: 'Impuesto unico', casilleros: ['868'] },
+  aportesIessRelacionDependencia: { label: 'Aportes IESS relacion dependencia', casilleros: ['751', '759'] },
+  gastosNoDeduciblesExterior: { label: 'Gastos no deducibles exterior', casilleros: ['707', '728'] },
+  otrasDeduccionesExoneraciones: { label: 'Otras deducciones y exoneraciones', casilleros: ['795', '781', '832'] },
+  exoneracion: { label: 'Exoneracion', casilleros: ['110', '115'] },
+  pagoPrevio: { label: 'Pago previo', casilleros: ['890', '902'] },
+  interesMora: { label: 'Interes por mora', casilleros: ['903', '999'] },
+  multa: { label: 'Multa', casilleros: ['904', '999'] },
 };
 
 function buildForm102Input({
@@ -134,12 +144,14 @@ function buildForm102Input({
   balanceLinesByAccount,
   resultLinesByAccount,
   overrides,
+  obligadoLlevarContabilidad,
 }: {
   year: number;
   accounts: FirestoreAccount[];
   balanceLinesByAccount: Map<string, JournalLine[]>;
   resultLinesByAccount: Map<string, JournalLine[]>;
   overrides: Form102Overrides;
+  obligadoLlevarContabilidad?: boolean;
 }) {
   const sourceDetails: SourceDetail[] = [];
   const pushDetail = (account: FirestoreAccount, amount: number, target: string, lines: JournalLine[]) => {
@@ -193,6 +205,24 @@ function buildForm102Input({
     if (account.type === 'EQUITY') pushDetail(account, balance, 'equity', balanceLines);
     if (account.type === 'INCOME') pushDetail(account, result, 'operatingIncome', resultLines);
     if (account.type === 'EXPENSE') pushDetail(account, result, 'costsAndExpenses', resultLines);
+    // Subconjuntos que la conciliación 102 separa: no operacionales,
+    // participación a trabajadores (704) y no deducibles locales (706).
+    if (account.type === 'INCOME' && matchAny(account, [['no', 'operacional']])) {
+      pushDetail(account, result, 'nonOperatingIncome', resultLines);
+    }
+    if (
+      account.type === 'EXPENSE' &&
+      matchAny(account, [
+        ['participacion', 'trabajadores'],
+        ['participacion', 'utilidades'],
+        ['utilidades', 'trabajadores'],
+      ])
+    ) {
+      pushDetail(account, result, 'employeeProfitShare', resultLines);
+    }
+    if (account.type === 'EXPENSE' && matchAny(account, [['no', 'deducible']])) {
+      pushDetail(account, result, 'nonDeductibleExpenses', resultLines);
+    }
 
     if (account.type === 'ASSET' && matchAny(account, [['caja'], ['banco']])) {
       pushDetail(account, balance, 'cashAndBanks', balanceLines);
@@ -200,14 +230,38 @@ function buildForm102Input({
     if (account.type === 'ASSET' && matchAny(account, [['inventario'], ['mercaderia']])) {
       pushDetail(account, balance, 'inventory', balanceLines);
     }
+    // 333 solo productos terminados y mercaderías en almacén.
+    if (
+      account.type === 'ASSET' &&
+      matchAny(account, [['producto', 'terminado'], ['mercaderia']])
+    ) {
+      pushDetail(account, balance, 'finishedGoodsInventory', balanceLines);
+    }
     if (account.type === 'ASSET' && matchAny(account, [['iva', 'compras'], ['credito', 'iva']])) {
       pushDetail(account, balance, 'ivaCredit', balanceLines);
     }
     if (account.type === 'ASSET' && matchAny(account, [['renta', 'cobrar'], ['retencion', 'ir', 'cobrar']])) {
       pushDetail(account, balance, 'incomeTaxCredit', balanceLines);
     }
-    if (account.type === 'ASSET' && matchAny(account, [['propiedad'], ['planta'], ['equipo'], ['activo', 'fijo']])) {
+    if (
+      account.type === 'ASSET' &&
+      matchAny(account, [
+        ['propiedad'],
+        ['planta'],
+        ['equipo'],
+        ['activo', 'fijo'],
+        ['terreno'],
+        ['edificio'],
+        ['muebles'],
+        ['maquinaria'],
+        ['vehiculo'],
+      ])
+    ) {
       pushDetail(account, balance, 'propertyPlantEquipment', balanceLines);
+    }
+    // 350 solo terrenos.
+    if (account.type === 'ASSET' && matchAny(account, [['terreno']])) {
+      pushDetail(account, balance, 'land', balanceLines);
     }
     if (account.type === 'ASSET' && matchAny(account, [['depreciacion', 'acumulada']])) {
       pushDetail(account, Math.abs(balance), 'accumulatedDepreciation', balanceLines);
@@ -235,9 +289,17 @@ function buildForm102Input({
   pushManualDetail('creditoISD', numberValue(overrides.creditoISD));
   pushManualDetail('rimpe', numberValue(overrides.rimpe));
   pushManualDetail('impuestoUnico', numberValue(overrides.impuestoUnico));
+  pushManualDetail('aportesIessRelacionDependencia', numberValue(overrides.aportesIessRelacionDependencia));
+  pushManualDetail('gastosNoDeduciblesExterior', numberValue(overrides.gastosNoDeduciblesExterior));
+  pushManualDetail('otrasDeduccionesExoneraciones', numberValue(overrides.otrasDeduccionesExoneraciones));
+  pushManualDetail('exoneracion', numberValue(overrides.exoneracion));
+  pushManualDetail('pagoPrevio', numberValue(overrides.pagoPrevio));
+  pushManualDetail('interesMora', numberValue(overrides.interesMora));
+  pushManualDetail('multa', numberValue(overrides.multa));
 
   const input = {
     year,
+    obligadoLlevarContabilidad,
     balance: {
       currentAssets: sumTargets(sourceDetails, 'currentAssets'),
       nonCurrentAssets: sumTargets(sourceDetails, 'nonCurrentAssets'),
@@ -246,18 +308,29 @@ function buildForm102Input({
       equity: sumTargets(sourceDetails, 'equity'),
       cashAndBanks: sumTargets(sourceDetails, 'cashAndBanks'),
       inventory: sumTargets(sourceDetails, 'inventory'),
+      finishedGoodsInventory: sumTargets(sourceDetails, 'finishedGoodsInventory'),
       ivaCredit: sumTargets(sourceDetails, 'ivaCredit'),
       incomeTaxCredit: sumTargets(sourceDetails, 'incomeTaxCredit'),
       propertyPlantEquipment: sumTargets(sourceDetails, 'propertyPlantEquipment'),
+      land: sumTargets(sourceDetails, 'land'),
       accumulatedDepreciation: sumTargets(sourceDetails, 'accumulatedDepreciation'),
       incomeTaxPayable: sumTargets(sourceDetails, 'incomeTaxPayable'),
     },
     results: {
-      operatingIncome: sumTargets(sourceDetails, 'operatingIncome'),
-      nonOperatingIncome: 0,
-      costsAndExpenses: sumTargets(sourceDetails, 'costsAndExpenses'),
-      nonDeductibleExpenses: 0,
-      employeeProfitShare: 0,
+      // Los subconjuntos ya están dentro de los totales: se restan para no
+      // duplicar (participación va en 704, no en 7999; no deducibles se
+      // quedan en 7999 y se suman de vuelta en 706).
+      operatingIncome: money(
+        sumTargets(sourceDetails, 'operatingIncome') -
+          sumTargets(sourceDetails, 'nonOperatingIncome')
+      ),
+      nonOperatingIncome: sumTargets(sourceDetails, 'nonOperatingIncome'),
+      costsAndExpenses: money(
+        sumTargets(sourceDetails, 'costsAndExpenses') -
+          sumTargets(sourceDetails, 'employeeProfitShare')
+      ),
+      nonDeductibleExpenses: sumTargets(sourceDetails, 'nonDeductibleExpenses'),
+      employeeProfitShare: sumTargets(sourceDetails, 'employeeProfitShare'),
     },
     overrides,
   };
@@ -293,11 +366,16 @@ export async function POST(request: NextRequest) {
     await requireCompanyPlan(companyId, 'pro', 'Formulario 102', 'generar impuesto a la renta personas naturales');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const [accountsSnap, entriesSnap, linesSnap] = await Promise.all([
+    const [accountsSnap, entriesSnap, linesSnap, obligacionesSnap] = await Promise.all([
       companyRef.collection('chart_of_accounts').get(),
       companyRef.collection('journal_entries').get(),
       companyRef.collection('journal_lines').get(),
+      // Perfil fiscal (H-18): decide 840 (no obligados) vs 1112 (obligados).
+      companyRef.collection('config').doc('obligaciones').get(),
     ]);
+    const obligadoLlevarContabilidad = obligacionesSnap.exists
+      ? Boolean(obligacionesSnap.data()?.obligado_contabilidad)
+      : undefined;
 
     const accounts = accountsSnap.docs.map((doc) => ({
       id: doc.id,
@@ -347,6 +425,7 @@ export async function POST(request: NextRequest) {
       balanceLinesByAccount,
       resultLinesByAccount,
       overrides,
+      obligadoLlevarContabilidad,
     });
     const result = calcularFormulario102(input);
 

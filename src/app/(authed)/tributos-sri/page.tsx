@@ -787,6 +787,13 @@ export default function TributosSriPage() {
             creditoISD: form102.creditoISD,
             rimpe: form102.rimpe,
             impuestoUnico: form102.impuestoUnico,
+            aportesIessRelacionDependencia: form102.aportesIessRelacionDependencia,
+            gastosNoDeduciblesExterior: form102.gastosNoDeduciblesExterior,
+            otrasDeduccionesExoneraciones: form102.otrasDeduccionesExoneraciones,
+            exoneracion: form102.exoneracion,
+            pagoPrevio: form102.pagoPrevio,
+            interesMora: form102.interesMora,
+            multa: form102.multa,
           },
         }),
       });

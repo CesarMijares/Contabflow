@@ -122,6 +122,13 @@ export type Form102State = {
   creditoISD: number;
   rimpe: number;
   impuestoUnico: number;
+  aportesIessRelacionDependencia: number;
+  gastosNoDeduciblesExterior: number;
+  otrasDeduccionesExoneraciones: number;
+  exoneracion: number;
+  pagoPrevio: number;
+  interesMora: number;
+  multa: number;
 };
 
 export type Form102SourceDetail = {
@@ -236,6 +243,13 @@ export const defaultForm102State = (): Form102State => ({
   creditoISD: 0,
   rimpe: 0,
   impuestoUnico: 0,
+  aportesIessRelacionDependencia: 0,
+  gastosNoDeduciblesExterior: 0,
+  otrasDeduccionesExoneraciones: 0,
+  exoneracion: 0,
+  pagoPrevio: 0,
+  interesMora: 0,
+  multa: 0,
 });
 
 export const hierarchySuggestionMap: Record<
