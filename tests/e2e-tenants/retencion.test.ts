@@ -93,7 +93,8 @@ beforeEach(async () => {
 });
 
 /** Compra a crédito: 10 × 10 al 15 % → subtotal 100, IVA 15, total 115. */
-async function nuevaCompra(numeroDocumento = '001-001-000000777') {
+let secuencialCompra = 777;
+async function nuevaCompra(numeroDocumento = `001-001-${String(secuencialCompra++).padStart(9, '0')}`) {
   const r = await call('compras/create', 'POST', {
     user: A.contador,
     body: {
@@ -172,7 +173,7 @@ test('el servidor pone porcentajes del catálogo y recalcula los valores', async
   );
   assert.equal(ret.total, 6.5);
   assert.equal(ret.estado, 'Borrador');
-  assert.equal(ret.docSustento.numero, '001001000000777');
+  assert.equal(ret.docSustento.numero, String((await compra().get()).data()!.numeroDocumento).replace(/-/g, ''));
   assert.match(ret.numero, /^RET-\d{4}-\d{3}$/);
   // La autorización del proveedor queda en la compra para el ATS y la próxima vez.
   assert.equal((await compra().get()).data()!.autorizacionProveedor, AUT_PROVEEDOR);
