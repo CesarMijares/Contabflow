@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
       'Tu rol no permite registrar produccion.'
     );
     await requireActiveSession(request, decoded.uid);
-    await requireCompanyPlan(companyId, 'pro', 'Produccion', 'registrar ordenes de produccion');
+    await requireCompanyPlan(companyId, 'pro', 'Produccion', 'registrar ordenes de produccion', 'produccion');
 
     const result = await registerProductionOrder({
       companyId,

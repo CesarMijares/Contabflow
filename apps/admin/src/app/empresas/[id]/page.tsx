@@ -8,6 +8,8 @@ import { money } from '@/lib/fase2';
 import { companyRoleLabel, formatDate, planLabel, priorityLabel, statusLabel, subscriptionLabel } from '@/lib/fase1';
 import { can } from '@/lib/access';
 import { ImpersonateForm } from './impersonate-form';
+import { PlanMatrixForm } from './plan-matrix-form';
+import { normalizePlanId, PLAN_CATALOG } from '@/lib/plan-matrix';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,6 +41,17 @@ export default async function EmpresaPage({ params }: { params: Promise<{ id: st
             <div><dt>Última actualización</dt><dd>{formatDate(c.updatedAt)}</dd></div>
           </dl>
           <p className="muted small">Operación SRI y Billing están activos en sus módulos.</p>
+        </div>
+        <h2 className="section-title">Matriz del plan</h2>
+        <div className="card-wide">
+          <dl className="dl">
+            <div><dt>Plan contratado</dt><dd>{planLabel(c.plan)} · {subscriptionLabel(c.subscriptionStatus)}</dd></div>
+            <div><dt>Vigencia</dt><dd>{formatDate(c.planActivatedAt)} → {formatDate(c.planExpiresAt)}</dd></div>
+            <div><dt>Usuarios de la empresa</dt><dd>{detail.members.length} de {PLAN_CATALOG[normalizePlanId(c.plan)].userLimit} del plan</dd></div>
+            <div><dt>Empresas del dueño</dt><dd>{c.ownerCompanyCount ?? '—'}{PLAN_CATALOG[normalizePlanId(c.plan)].companyLimit ? ` de ${PLAN_CATALOG[normalizePlanId(c.plan)].companyLimit} del plan` : ' (plan sin límite)'}</dd></div>
+          </dl>
+          <p className="muted small">La prueba vigente accede a los módulos como Profesional. Encender un módulo por encima del plan es una cortesía; apagarlo lo bloquea aunque el plan lo incluya.</p>
+          <PlanMatrixForm companyId={c.id} plan={c.plan} moduleOverrides={c.moduleOverrides} canWrite={can(actor.role, 'billing:write')} />
         </div>
         <h2 className="section-title">Vista de soporte (solo lectura)</h2>
         {can(actor.role, 'impersonacion:use') ? <>

@@ -1,16 +1,20 @@
 import { isPlanExpired } from '@/lib/billing';
 import { adminDb } from '@/lib/firebase-admin';
 import { HttpError } from '@/lib/http-error';
+import {
+  effectivePlanForModules,
+  isModuleActive,
+  normalizeCompanyRole,
+  roleSatisfiesApiList,
+  PLAN_RANK,
+  sanitizeModuleOverrides,
+  type CompanyRoleId,
+  type ModuleId,
+  type PlanId,
+} from '@/lib/plan-matrix';
 
-export type ApiPlan = 'trial' | 'basic' | 'pro' | 'enterprise';
-export type ApiRole = 'owner' | 'admin' | 'accountant' | 'contador';
-
-const PLAN_RANK: Record<ApiPlan, number> = {
-  trial: 0,
-  basic: 1,
-  pro: 2,
-  enterprise: 3,
-};
+export type ApiPlan = PlanId;
+export type ApiRole = CompanyRoleId | 'contador' | 'auxiliar';
 
 export function normalizeApiPlan(plan: unknown): ApiPlan {
   const value = String(plan || 'trial')
@@ -42,8 +46,9 @@ export async function requireCompanyRole(
     throw new HttpError('No tienes acceso a esta empresa.', 403, 'NOT_MEMBER');
   }
 
-  const role = String(memberSnap.data()?.role || '').toLowerCase();
-  if (!roles.includes(role as ApiRole)) {
+  const rawRole = String(memberSnap.data()?.role || '').toLowerCase();
+  const role = normalizeCompanyRole(rawRole) ?? rawRole;
+  if (!roleSatisfiesApiList(role, roles, message)) {
     throw new HttpError(message, 403, 'ROLE_FORBIDDEN');
   }
 
@@ -54,7 +59,8 @@ export async function requireCompanyPlan(
   companyId: string,
   minPlan: ApiPlan,
   moduleName: string,
-  action: string
+  action: string,
+  moduleId?: ModuleId
 ) {
   const companySnap = await adminDb.collection('companies').doc(companyId).get();
   if (!companySnap.exists) {
@@ -83,9 +89,21 @@ export async function requireCompanyPlan(
     );
   }
 
-  if (PLAN_RANK[plan] < PLAN_RANK[minPlan]) {
+  // Módulos activos por empresa: override apagado bloquea aunque el plan
+  // incluya el módulo; override encendido (cortesía) lo abre sobre el plan.
+  const moduleOverrides = sanitizeModuleOverrides(company.moduleOverrides);
+  if (moduleId && moduleOverrides[moduleId] === false) {
+    throw new HttpError(`${moduleName} está desactivado para esta empresa.`, 402, 'MODULE_DISABLED');
+  }
+  const cortesia = moduleId ? moduleOverrides[moduleId] === true : false;
+
+  // P-01: la prueba vigente accede a los módulos como Profesional.
+  if (!cortesia && PLAN_RANK[effectivePlanForModules(plan)] < PLAN_RANK[minPlan]) {
+    throw new HttpError(`${moduleName} requiere como minimo el plan ${minPlan === 'basic' ? 'Basico' : minPlan}.`, 402, 'PLAN_REQUIRED');
+  }
+  if (moduleId && !isModuleActive(plan, moduleId, moduleOverrides)) {
     throw new HttpError(`${moduleName} requiere como minimo el plan ${minPlan === 'basic' ? 'Basico' : minPlan}.`, 402, 'PLAN_REQUIRED');
   }
 
-  return { company, plan, subscriptionStatus };
+  return { company, plan, subscriptionStatus, moduleOverrides };
 }

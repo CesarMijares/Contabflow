@@ -1,16 +1,18 @@
 import { adminDb } from '@/lib/firebase-admin';
 import { normalizeApiPlan, type ApiPlan } from '@/lib/api-access';
 import { HttpError } from '@/lib/http-error';
+import { PLAN_CATALOG } from '@/lib/plan-matrix';
 
 /**
- * Usuarios por empresa según el plan (incluye al dueño y a las invitaciones pendientes).
- * Valores propuestos: confirmar antes del lanzamiento comercial.
+ * Usuarios por empresa según el plan (incluye al dueño y a las invitaciones
+ * pendientes). Sale de la matriz única de planes (plan-matrix.ts):
+ * trial 2, Básico 2, Profesional 5, Empresarial 15.
  */
 export const PLAN_USER_LIMITS: Record<ApiPlan, number> = {
-  trial: 2,
-  basic: 2,
-  pro: 5,
-  enterprise: 15,
+  trial: PLAN_CATALOG.trial.userLimit,
+  basic: PLAN_CATALOG.basic.userLimit,
+  pro: PLAN_CATALOG.pro.userLimit,
+  enterprise: PLAN_CATALOG.enterprise.userLimit,
 };
 
 /** Estados de membresía que NO ocupan un cupo. */

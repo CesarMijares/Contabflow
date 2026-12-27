@@ -3,6 +3,7 @@ import { adminDb, serverTimestamp } from './firebase-admin';
 import { clean, isOpenTicket, type CompanyRow, type TicketRow } from './fase1';
 import { notifyClientReply } from './email';
 import type { InternalActor } from './internal-user';
+import { sanitizeModuleOverrides } from './plan-matrix';
 
 /** Lecturas/escrituras de Fase 1 sobre las mismas colecciones de la app principal. */
 const iso = (v: any): string | null => (!v ? null : typeof v.toDate === 'function' ? v.toDate().toISOString() : typeof v === 'string' ? v : null);
@@ -133,8 +134,11 @@ export async function getCompany360(id: string) {
   const activity = (auditSnap?.docs || []).map((doc) => { const a = doc.data(); return { id: doc.id, title: clean(a.title) || clean(a.action), description: clean(a.description), type: clean(a.type), createdByEmail: clean(a.createdByEmail), createdAt: iso(a.createdAt) }; })
     .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, 15);
   const owner = members.find((m) => m.uid === clean(raw.ownerId));
+  const ownerCompaniesSnap = clean(raw.ownerId)
+    ? await db.collection('companies').where('ownerId', '==', clean(raw.ownerId)).get().catch(() => null)
+    : null;
   return {
-    company: { ...toCompany(id, raw, owner?.email || ''), country: clean(raw.country), currency: clean(raw.currency), billingSource: clean(raw.billingSource), planActivatedAt: iso(raw.planActivatedAt), updatedAt: iso(raw.updatedAt) },
+    company: { ...toCompany(id, raw, owner?.email || ''), country: clean(raw.country), currency: clean(raw.currency), billingSource: clean(raw.billingSource), planActivatedAt: iso(raw.planActivatedAt), updatedAt: iso(raw.updatedAt), moduleOverrides: sanitizeModuleOverrides(raw.moduleOverrides), ownerCompanyCount: ownerCompaniesSnap ? ownerCompaniesSnap.size : null },
     members, tickets, openTickets: tickets.filter(isOpenTicket).length, activity,
   };
 }

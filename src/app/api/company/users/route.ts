@@ -8,7 +8,7 @@ import { createAuditRecordAdmin } from '@/lib/audit-admin';
 import { inviteEmailStatus, sendInviteEmail } from '@/lib/company-invite-email';
 import { rewriteAuthActionLink } from '@/lib/auth-action-link';
 
-type CompanyRole = 'owner' | 'admin' | 'accountant';
+type CompanyRole = 'owner' | 'admin' | 'accountant' | 'auxiliar_contable' | 'vendedor';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 
@@ -36,7 +36,15 @@ async function getMembership(companyId: string, uid: string) {
 
 function normalizeRole(role: string): CompanyRole | null {
   const normalized = role.trim().toLowerCase();
-  if (normalized === 'owner' || normalized === 'admin' || normalized === 'accountant') {
+  if (normalized === 'contador') return 'accountant';
+  if (normalized === 'auxiliar') return 'auxiliar_contable';
+  if (
+    normalized === 'owner' ||
+    normalized === 'admin' ||
+    normalized === 'accountant' ||
+    normalized === 'auxiliar_contable' ||
+    normalized === 'vendedor'
+  ) {
     return normalized;
   }
   return null;

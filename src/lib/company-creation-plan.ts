@@ -1,4 +1,5 @@
 import { normalizeBillingPlan, type BillingPlan } from '@/lib/billing';
+import { PLAN_CATALOG } from '@/lib/plan-matrix';
 
 /**
  * Plan con el que nace una empresa nueva (cierre M-15 de la matriz de mejora).
@@ -21,10 +22,10 @@ import { normalizeBillingPlan, type BillingPlan } from '@/lib/billing';
  */
 
 export const PLAN_COMPANY_LIMITS: Record<BillingPlan, number | null> = {
-  trial: 3,
-  basic: 3,
-  pro: null,
-  enterprise: null,
+  trial: PLAN_CATALOG.trial.companyLimit,
+  basic: PLAN_CATALOG.basic.companyLimit,
+  pro: PLAN_CATALOG.pro.companyLimit,
+  enterprise: PLAN_CATALOG.enterprise.companyLimit,
 };
 
 export type CompanyCreationProfile = {

@@ -41,10 +41,11 @@ describe('acceso con plan vencido', () => {
     assert.equal(isRenewalRoute('/pricingx'), false);
   });
 
-  it('configuración fiscal pide plan Básico, igual que su API', () => {
+  it('P-01: la prueba vigente accede como Profesional, también a configuración fiscal', () => {
     const trial = evaluateAccess('/configuracion-fiscal', { ...base, planExpiresAt: vigente });
-    assert.equal(trial.allowed, false);
-    assert.match(String(trial.reason), /Basico/);
+    assert.equal(trial.allowed, true);
+    assert.equal(trial.plan, 'trial');
+    assert.equal(evaluateAccess('/tributos-sri', { ...base, plan: 'basic', planExpiresAt: vigente }).allowed, false);
     assert.equal(evaluateAccess('/configuracion-fiscal', { ...base, plan: 'basic', planExpiresAt: vigente }).allowed, true);
   });
 });

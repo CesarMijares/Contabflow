@@ -4,7 +4,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { createAuditRecordAdmin } from '@/lib/audit-admin';
 
-type CompanyRole = 'owner' | 'admin' | 'accountant';
+type CompanyRole = 'owner' | 'admin' | 'accountant' | 'auxiliar_contable' | 'vendedor';
 
 async function requireUser(request: NextRequest) {
   const authHeader = request.headers.get('Authorization');
@@ -30,7 +30,15 @@ async function getMembership(companyId: string, uid: string) {
 
 function normalizeRole(role: string): CompanyRole | null {
   const normalized = role.trim().toLowerCase();
-  if (normalized === 'owner' || normalized === 'admin' || normalized === 'accountant') {
+  if (normalized === 'contador') return 'accountant';
+  if (normalized === 'auxiliar') return 'auxiliar_contable';
+  if (
+    normalized === 'owner' ||
+    normalized === 'admin' ||
+    normalized === 'accountant' ||
+    normalized === 'auxiliar_contable' ||
+    normalized === 'vendedor'
+  ) {
     return normalized;
   }
   return null;

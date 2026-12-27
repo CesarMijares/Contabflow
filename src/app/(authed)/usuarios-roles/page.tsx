@@ -39,7 +39,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/auth-context';
 
-type CompanyRole = 'owner' | 'admin' | 'accountant';
+type CompanyRole = 'owner' | 'admin' | 'accountant' | 'auxiliar_contable' | 'vendedor';
 type MemberStatus = 'pending' | 'verified' | 'active' | 'revoked' | string;
 
 type TeamMember = {
@@ -62,6 +62,8 @@ const ROLE_LABELS: Record<CompanyRole, string> = {
   owner: 'Propietario',
   admin: 'Administrador',
   accountant: 'Contador',
+  auxiliar_contable: 'Auxiliar contable',
+  vendedor: 'Vendedor',
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -403,6 +405,8 @@ export default function UsuariosRolesPage() {
                   <SelectContent>
                     <SelectItem value="admin">Administrador</SelectItem>
                     <SelectItem value="accountant">Contador</SelectItem>
+                    <SelectItem value="auxiliar_contable">Auxiliar contable</SelectItem>
+                    <SelectItem value="vendedor">Vendedor</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -574,6 +578,8 @@ export default function UsuariosRolesPage() {
                             <SelectItem value="owner" disabled>Propietario</SelectItem>
                             <SelectItem value="admin">Administrador</SelectItem>
                             <SelectItem value="accountant">Contador</SelectItem>
+                            <SelectItem value="auxiliar_contable">Auxiliar contable</SelectItem>
+                            <SelectItem value="vendedor">Vendedor</SelectItem>
                           </SelectContent>
                         </Select>
                         {status === 'pending' && canManageMembers && (

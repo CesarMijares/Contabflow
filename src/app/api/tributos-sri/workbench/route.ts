@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
       ['owner', 'admin', 'accountant', 'contador'],
       'Tu rol no permite consultar modulos tributarios.'
     );
-    await requireCompanyPlan(companyId, 'basic', 'Tributos SRI', 'consultar modulos tributarios');
+    await requireCompanyPlan(companyId, 'pro', 'Tributos SRI', 'consultar modulos tributarios', 'tributos_sri');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
     const [accountsSnap, impuestosSnap] = await Promise.all([
