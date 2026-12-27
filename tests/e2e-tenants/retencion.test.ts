@@ -173,7 +173,7 @@ test('el servidor pone porcentajes del catálogo y recalcula los valores', async
   );
   assert.equal(ret.total, 6.5);
   assert.equal(ret.estado, 'Borrador');
-  assert.equal(ret.docSustento.numero, '001001000000777');
+  assert.equal(ret.docSustento.numero, String((await compra().get()).data()!.numeroDocumento).replace(/-/g, ''));
   assert.match(ret.numero, /^RET-\d{4}-\d{3}$/);
   // La autorización del proveedor queda en la compra para el ATS y la próxima vez.
   assert.equal((await compra().get()).data()!.autorizacionProveedor, AUT_PROVEEDOR);
