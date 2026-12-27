@@ -1,4 +1,4 @@
-import type { Asociacion, MetodoPago, TipoVenta } from './tipos';
+import type { Asociacion, CargaItem, MetodoPago, Producto, TipoVenta } from './tipos';
 
 /** Lógica pura de la PWA: montos en centavos para no arrastrar decimales. */
 
@@ -131,4 +131,40 @@ export function resumenHoy(args: {
     botellasVendidas: args.vendido,
     botellasRestantes: Math.max(0, args.cargado - args.vendido - args.consumoMerma),
   };
+}
+
+/**
+ * Stock disponible para vender en la PWA (solo vista: ContabFlow sigue
+ * mostrando el inventario completo). Si el producto está en la carga del
+ * día, manda lo que queda de esa carga (cargado menos vendido/consumo);
+ * si no está cargado, manda el stock de inventario que trae el bootstrap.
+ */
+export function stockDisponible(producto: Producto, cargaDia: CargaItem[] = []): number {
+  const carga = cargaDia.find((i) => i.productoId === producto.id);
+  if (carga) return Math.max(0, carga.restante);
+  return Math.max(0, Number(producto.stock) || 0);
+}
+
+/**
+ * Lista de productos de la PWA sin la lista gigantesca de stock 0: por
+ * defecto solo aparecen los que tienen stock disponible. El interruptor
+ * «Mostrar sin stock» los vuelve a mostrar. Un producto ya elegido en la
+ * venta en curso nunca desaparece, aunque su disponible llegue a 0.
+ */
+export function productosVisibles(
+  productos: Producto[],
+  args: {
+    mostrarSinStock: boolean;
+    cargaDia?: CargaItem[];
+    cantidades?: Record<string, number>;
+  },
+): Producto[] {
+  if (args.mostrarSinStock) return productos;
+  return productos.filter(
+    (p) => stockDisponible(p, args.cargaDia) > 0 || (args.cantidades?.[p.id] ?? 0) > 0,
+  );
+}
+
+export function contarSinStock(productos: Producto[], cargaDia: CargaItem[] = []): number {
+  return productos.filter((p) => stockDisponible(p, cargaDia) <= 0).length;
 }

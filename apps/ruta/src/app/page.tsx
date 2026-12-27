@@ -15,7 +15,17 @@ import {
   salir,
   verificarDosPasos,
 } from '@/lib/api';
-import { bloquesDe, fmt, pasillosDe, pidePlaca, resumenVenta, totalVenta, validarAbono } from '@/lib/calculos';
+import {
+  bloquesDe,
+  contarSinStock,
+  fmt,
+  pasillosDe,
+  pidePlaca,
+  productosVisibles,
+  resumenVenta,
+  totalVenta,
+  validarAbono,
+} from '@/lib/calculos';
 import { vocabulario, type Vocabulario } from '@/lib/vocabulario';
 import { nuevaOperacion, reintentarOperacion, sincronizarCola } from '@/lib/cola';
 import { almacenColaIdb, guardarBootstrap, leerBootstrap } from '@/lib/idb';
@@ -75,6 +85,50 @@ function Hoja({ titulo, onCerrar, children }: { titulo: string; onCerrar: () => 
 
 function hoyEcuador(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Guayaquil' }).format(new Date());
+}
+
+/**
+ * «Mostrar sin stock»: apagado por defecto para que la lista de productos
+ * no sea gigantesca vendiendo con una mano. Se recuerda en el teléfono.
+ * Solo afecta la vista de esta PWA; en ContabFlow el inventario se ve completo.
+ */
+function useMostrarSinStock(): [boolean, (v: boolean) => void] {
+  const [mostrar, setMostrar] = useState(false);
+  useEffect(() => {
+    try {
+      setMostrar(localStorage.getItem('ruta-mostrar-sin-stock') === '1');
+    } catch { /* sin almacenamiento: queda apagado */ }
+  }, []);
+  const guardar = useCallback((v: boolean) => {
+    setMostrar(v);
+    try { localStorage.setItem('ruta-mostrar-sin-stock', v ? '1' : '0'); } catch { /* sigue en memoria */ }
+  }, []);
+  return [mostrar, guardar];
+}
+
+function InterruptorSinStock({
+  mostrar,
+  ocultos,
+  onCambiar,
+}: {
+  mostrar: boolean;
+  ocultos: number;
+  onCambiar: (v: boolean) => void;
+}) {
+  if (ocultos === 0 && !mostrar) return null;
+  return (
+    <label className="campo" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+      <input
+        type="checkbox"
+        checked={mostrar}
+        onChange={(e) => onCambiar(e.target.checked)}
+        style={{ width: 28, height: 28, flexShrink: 0 }}
+      />
+      <span style={{ margin: 0 }}>
+        Mostrar sin stock{ocultos > 0 ? ` (${ocultos} oculto${ocultos === 1 ? '' : 's'})` : ''}
+      </span>
+    </label>
+  );
 }
 
 export default function PaginaRuta() {
@@ -1244,6 +1298,7 @@ function TabVender({
   const [ncBloque, setNcBloque] = useState('');
   const [ncLocal, setNcLocal] = useState('');
   const [menuAbierto, setMenuAbierto] = useState(false);
+  const [mostrarSinStock, setMostrarSinStock] = useMostrarSinStock();
 
   const lineas = datos.productos
     .map((p) => ({ productoId: p.id, nombre: p.nombre, precio: p.precio, cantidad: cantidades[p.id] ?? 0, tarifaIva: p.tarifaIva }))
@@ -1262,7 +1317,13 @@ function TabVender({
   const filtrados = datos.clientes.filter((c) =>
     `${c.nombre} ${c.ubicacionTexto}`.toLowerCase().includes(busqueda.trim().toLowerCase()),
   );
-  const platos = datos.productos.filter((p) =>
+  const visibles = productosVisibles(datos.productos, {
+    mostrarSinStock,
+    cargaDia: datos.cargaDia.items,
+    cantidades,
+  });
+  const ocultosSinStock = contarSinStock(datos.productos, datos.cargaDia.items);
+  const platos = visibles.filter((p) =>
     p.nombre.toLowerCase().includes(busquedaPlato.trim().toLowerCase()),
   );
   const asociacionesFiado = datos.ubicaciones.asociaciones.filter((a) => a.id !== 'demo-salon');
@@ -1326,27 +1387,42 @@ function TabVender({
       },
       `Venta ${fmt(total)}${nuevoCliente ? ` · ${ncNombre.trim()}` : cliente ? ` · ${cliente.nombre}` : ' · cliente de paso'}`,
     );
-    if (nuevoCliente) {
-      const aso = datos.ubicaciones.asociaciones.find((a) => a.id === ncAso);
-      const pas = aso?.pasillos.find((p) => p.id === ncPas);
-      onDatos((d) => ({
-        ...d,
-        clientes: [
-          ...d.clientes,
-          {
-            id: idClienteNuevo,
-            nombre: ncNombre.trim(),
-            identificacion: '',
-            email: '',
-            telefono: '',
-            direccion: '',
-            ubicacion: ubicacionNueva,
-            ubicacionTexto: [aso?.nombre, pas?.nombre, `Local ${ncLocal.trim()}`].filter(Boolean).join(' · '),
-            saldo: resumen.deuda,
-          },
-        ],
-      }));
-    }
+    const aso = datos.ubicaciones.asociaciones.find((a) => a.id === ncAso);
+    const pas = aso?.pasillos.find((p) => p.id === ncPas);
+    onDatos((d) => ({
+      ...d,
+      /* Descuento local: si un producto llega a 0 sale de la lista al volver,
+         también con la venta en cola offline. El servidor manda al sincronizar. */
+      productos: d.productos.map((p) => {
+        const vendido = cantidades[p.id] ?? 0;
+        return vendido > 0 ? { ...p, stock: Math.max(0, p.stock - vendido) } : p;
+      }),
+      cargaDia: {
+        ...d.cargaDia,
+        items: d.cargaDia.items.map((i) => {
+          const vendido = cantidades[i.productoId] ?? 0;
+          return vendido > 0
+            ? { ...i, vendido: i.vendido + vendido, restante: Math.max(0, i.restante - vendido) }
+            : i;
+        }),
+      },
+      clientes: nuevoCliente
+        ? [
+            ...d.clientes,
+            {
+              id: idClienteNuevo,
+              nombre: ncNombre.trim(),
+              identificacion: '',
+              email: '',
+              telefono: '',
+              direccion: '',
+              ubicacion: ubicacionNueva,
+              ubicacionTexto: [aso?.nombre, pas?.nombre, `Local ${ncLocal.trim()}`].filter(Boolean).join(' · '),
+              saldo: resumen.deuda,
+            },
+          ]
+        : d.clientes,
+    }));
     setCantidades({});
     setEntrega('');
     setTransaccion('');
@@ -1580,10 +1656,13 @@ function TabVender({
           <div className="paso">
             <span className="num">1</span> ¿Qué lleva?
           </div>
+          <InterruptorSinStock mostrar={mostrarSinStock} ocultos={ocultosSinStock} onCambiar={setMostrarSinStock} />
           {datos.productos.length === 0 ? (
             <p className="muted">No hay productos cargados en ContabFlow para esta empresa.</p>
+          ) : visibles.length === 0 ? (
+            <p className="muted">No queda ningún producto con stock. Activa «Mostrar sin stock» para ver el inventario completo.</p>
           ) : (
-            datos.productos.map((prod) => (
+            visibles.map((prod) => (
               <div key={prod.id} className="producto">
                 <div className="crece">
                   <div className="nombre">{prod.nombre}</div>
@@ -1651,11 +1730,14 @@ function TabVender({
             enterKeyHint="search"
           />
         </label>
+        <InterruptorSinStock mostrar={mostrarSinStock} ocultos={ocultosSinStock} onCambiar={setMostrarSinStock} />
         {platos.length === 0 ? (
           <p className="muted">
             {datos.productos.length === 0
               ? 'Todavía no hay platos. Toca «+ Plato nuevo» para cargar el primero con su foto y precio.'
-              : 'Ningún plato coincide con la búsqueda.'}
+              : visibles.length === 0
+                ? 'No queda ningún plato con stock. Activa «Mostrar sin stock» para verlos todos.'
+                : 'Ningún plato coincide con la búsqueda.'}
           </p>
         ) : (
           <div className="platos">
@@ -2085,8 +2167,21 @@ function TabHoy({
   const [productoMerma, setProductoMerma] = useState(datos.productos[0]?.id ?? '');
   const [cantidadMerma, setCantidadMerma] = useState('');
   const [efectivoContado, setEfectivoContado] = useState('');
+  const [mostrarSinStock, setMostrarSinStock] = useMostrarSinStock();
 
   const carga = datos.cargaDia.items;
+  const visibles = productosVisibles(datos.productos, {
+    mostrarSinStock,
+    cargaDia: carga,
+  });
+  const ocultosSinStock = contarSinStock(datos.productos, carga);
+  /* El producto ya elegido en un selector nunca desaparece de su lista. */
+  const opcionesCarga = visibles.some((p) => p.id === productoCarga)
+    ? visibles
+    : datos.productos.filter((p) => p.id === productoCarga || visibles.includes(p));
+  const opcionesMerma = visibles.some((p) => p.id === productoMerma)
+    ? visibles
+    : datos.productos.filter((p) => p.id === productoMerma || visibles.includes(p));
   const cargado = carga.reduce((s, i) => s + i.cargado, 0);
   const vendido = carga.reduce((s, i) => s + i.vendido, 0);
   const restante = carga.reduce((s, i) => s + i.restante, 0);
@@ -2131,10 +2226,11 @@ function TabHoy({
         )}
 
         <h3>Agregar carga</h3>
+        <InterruptorSinStock mostrar={mostrarSinStock} ocultos={ocultosSinStock} onCambiar={setMostrarSinStock} />
         <label className="campo">
           <span>Producto</span>
           <select value={productoCarga} onChange={(e) => setProductoCarga(e.target.value)}>
-            {datos.productos.map((p) => (
+            {opcionesCarga.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.nombre}
               </option>
@@ -2204,7 +2300,7 @@ function TabHoy({
         <label className="campo">
           <span>Producto</span>
           <select value={productoMerma} onChange={(e) => setProductoMerma(e.target.value)}>
-            {datos.productos.map((p) => (
+            {opcionesMerma.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.nombre}
               </option>
