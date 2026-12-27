@@ -1,7 +1,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/lib/firebase-admin';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
-import { proximosVencimientos, type Deadline } from '@/lib/tax-calendar';
+import { proximosVencimientos } from '@/lib/tax-calendar';
 import { sendEmail } from '@/lib/email';
 import { buildTaxReminder, vencimientosPorAvisar } from '@/lib/tax-deadline-notice';
 

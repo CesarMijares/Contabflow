@@ -3,7 +3,6 @@ import { escapeHtml } from '@/lib/email';
 import { siteUrl } from '@/lib/site-url';
 
 export const TAX_REMINDER_DAYS = [3, 1, 0] as const;
-const clean = (v: unknown) => String(v ?? '').trim();
 
 export function vencimientosPorAvisar(deadlines: Deadline[]): Deadline[] {
   return deadlines.filter((d) => (TAX_REMINDER_DAYS as readonly number[]).includes(d.diasRestantes));
