@@ -46,7 +46,7 @@ before(async () => {
   });
   const cont = await postWithholdingAccounting(A.companyId, 'ret-nov');
   assert.equal(cont.contabilizada, true, JSON.stringify(cont));
-  // Compra sin retención (332).
+  // Compra sin retención y sin causal verificada de no sujeción: no entra al 332, queda en aviso.
   const sin = await call('compras/create', 'POST', {
     user: A.contador,
     body: {
@@ -69,13 +69,14 @@ before(async () => {
   assert.equal(rol.status, 200, rol.text);
 });
 
-test('103 de noviembre: retención 312, relación de dependencia 302, compra sin retención 332 y cuadre', async () => {
+test('103 de noviembre: retención 312, relación de dependencia 302, compra sin causal fuera del 332 y cuadre', async () => {
   const r = await f103();
   assert.equal(r.status, 200, r.text);
   const fila = (c: string) => r.json.rows.find((x: any) => x.codigo === c);
   assert.deepEqual([fila('302').base, fila('302').retenido, fila('302').casilleroRetenido], [2400, 21.49, '352']);
   assert.deepEqual([fila('312').base, fila('312').retenido, fila('312').casilleroRetenido], [1000, 20, '362']);
-  assert.equal(fila('332').base, 100);
+  assert.equal(fila('332'), undefined);
+  assert.ok(r.json.avisos.some((a: string) => /sin causal verificada, no incluido en 332/.test(a)), JSON.stringify(r.json.avisos));
   assert.equal(r.json.totals.retenido, 41.49);
   assert.equal(r.json.cuadre.saldoPorEnterar, 41.49);
   assert.equal(r.json.cuadre.cuadra, true);

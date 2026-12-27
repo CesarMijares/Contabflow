@@ -84,11 +84,43 @@ export async function loadF103(companyId: string, year: number, month: number) {
     ref.collection('declaraciones_103').doc(periodo).get(),
     withholdingAccounts(companyId),
   ]);
+  const comprasMes = comprasSnap.docs.filter((d) => !isOpeningDocument(d.data())).map((d) => ({ id: d.id, ...(d.data() as any) }));
+  // Período por pago/crédito en cuenta (art. 50 LRTI): una retención de una compra del mes puede
+  // emitirse el mes siguiente, y una emitida en el mes puede ser de una compra anterior. Se traen
+  // también las retenciones de las compras del mes y la fecha de la compra vinculada a cada una.
+  const retPorCompra = await whereIn(
+    ref.collection('retenciones'),
+    'compraId',
+    comprasMes.map((c) => c.id)
+  );
+  const retById = new Map<string, any>();
+  for (const d of [...retSnap.docs, ...retPorCompra]) retById.set(d.id, { id: d.id, ...(d.data() as any) });
+  const fechaCompra = new Map(comprasMes.map((c) => [c.id, clean(c.fecha)]));
+  const comprasFaltantes = [...retById.values()].map((r) => clean(r.compraId)).filter((id) => id && !fechaCompra.has(id));
+  for (const d of await getByIds(ref.collection('compras'), comprasFaltantes)) {
+    fechaCompra.set(d.id, clean((d.data() as any)?.fecha));
+  }
+  const retenciones = [...retById.values()].map((r) => ({
+    ...r,
+    fechaPagoCredito: (r.compraId && fechaCompra.get(clean(r.compraId))) || null,
+  }));
+  // Causal 332 verificable: pagos a proveedor de las compras del mes sin retención (tarjeta).
+  const sinRetencionIds = comprasMes
+    .filter((c) => !clean(c.estado).toLowerCase().includes('anulad') && !clean(c.retencionId))
+    .map((c) => c.id);
+  const pagosSnap = await whereIn(ref.collection('payments_payable'), 'compraId', sinRetencionIds);
+  const pagosPorCompra = new Map<string, any[]>();
+  for (const d of pagosSnap) {
+    const p = d.data() as any;
+    const lista = pagosPorCompra.get(clean(p.compraId)) ?? [];
+    lista.push(p);
+    pagosPorCompra.set(clean(p.compraId), lista);
+  }
   const rol = rolSnap.exists ? rolSnap.data()! : null;
   const result = buildF103({
     periodo,
-    retenciones: retSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) })),
-    compras: comprasSnap.docs.filter((d) => !isOpeningDocument(d.data())).map((d) => ({ id: d.id, ...(d.data() as any) })),
+    retenciones,
+    compras: comprasMes.map((c) => ({ ...c, pagos: pagosPorCompra.get(c.id) ?? [] })),
     rol: rol ? { aprobado: rol.status === 'aprobado', lines: Array.isArray(rol.lines) ? rol.lines : [] } : null,
   });
   const ruc = clean(companySnap.data()?.ruc || firmaSnap.data()?.ruc);

@@ -17,17 +17,27 @@ export const RETENCIONES_RENTA: ConceptoRetencion[] = [
   { codigo: '312', concepto: 'Transferencia de bienes muebles de naturaleza corporal', porcentaje: 2 },
   { codigo: '307', concepto: 'Servicios donde predomina la mano de obra', porcentaje: 3 },
   { codigo: '3440', concepto: 'Otras retenciones aplicables (porcentaje residual)', porcentaje: 3 },
-  { codigo: '303', concepto: 'Honorarios profesionales de personas naturales', porcentaje: 10 },
+  { codigo: '303', concepto: 'Honorarios, comisiones y demás pagos a personas naturales profesionales', porcentaje: 10 },
   { codigo: '303A', concepto: 'Servicios profesionales prestados por sociedades', porcentaje: 5 },
-  { codigo: '304', concepto: 'Servicios donde predomina el intelecto (sin título)', porcentaje: 10 },
-  { codigo: '308', concepto: 'Uso de imagen o renombre', porcentaje: 10 },
+  { codigo: '304', concepto: 'Servicios donde predomina el intelecto, distintos del 303 (incluye docentes)', porcentaje: 10 },
+  { codigo: '308', concepto: 'Utilización o aprovechamiento de imagen o renombre (personas naturales y sociedades)', porcentaje: 10 },
   { codigo: '309', concepto: 'Medios de comunicación y agencias de publicidad', porcentaje: 3 },
-  { codigo: '310', concepto: 'Transporte privado de pasajeros o de carga', porcentaje: 1 },
-  { codigo: '312A', concepto: 'Bienes agrícolas, pecuarios o forestales comprados al productor', porcentaje: 1 },
-  { codigo: '312C', concepto: 'Bienes agrícolas, pecuarios o forestales comprados a comercializadores', porcentaje: 1.75 },
+  { codigo: '310', concepto: 'Transporte privado de pasajeros o público o privado de carga', porcentaje: 1 },
+  {
+    codigo: '312A',
+    concepto:
+      'Compras al productor: bienes agrícolas, avícolas, pecuarios, apícolas, cunícolas, bioacuáticos, forestales, carnes en estado natural y art. 27.1 LRTI',
+    porcentaje: 1,
+  },
+  {
+    codigo: '312C',
+    concepto:
+      'Compras al comercializador: bienes agrícolas, avícolas, pecuarios, apícolas, cunícolas, bioacuáticos, forestales, carnes en estado natural y art. 27.1 LRTI',
+    porcentaje: 1.75,
+  },
   { codigo: '319', concepto: 'Arrendamiento mercantil (leasing)', porcentaje: 2 },
   { codigo: '320', concepto: 'Arrendamiento de bienes inmuebles', porcentaje: 10 },
-  { codigo: '322', concepto: 'Seguros y reaseguros', porcentaje: 2 },
+  { codigo: '322', concepto: 'Seguros y reaseguros (base: 10 % de las primas)', porcentaje: 2 },
   { codigo: '343', concepto: 'Otras retenciones al 1% (incluye RIMPE emprendedores)', porcentaje: 1 },
   { codigo: '343A', concepto: 'Energía eléctrica', porcentaje: 2 },
   { codigo: '343B', concepto: 'Construcción de obra material inmueble', porcentaje: 2 },
@@ -61,7 +71,14 @@ export type RetencionLinea = {
   baseImponible: number;
   porcentaje: number;
   valorRetenido: number;
+  /** Solo 322: prima ingresada; la base imponible es el 10 % de la prima (guía Formulario 103, casillero 322). */
+  primaSeguro?: number;
 };
+
+/** Base imponible efectiva de una línea de renta: en seguros (322) es el 10 % de la prima ingresada. */
+export function baseEfectivaRentaCents(codigo: string, baseIngresadaCents: number): number {
+  return codigo === '322' ? Math.round(baseIngresadaCents * 0.1) : baseIngresadaCents;
+}
 
 const clean = (value: unknown) => String(value ?? '').trim();
 const cents = (value: unknown) => Math.round((Number(value) || 0) * 100);
@@ -111,8 +128,11 @@ export function normalizeWithholdingLines(raw: unknown, compra: Record<string, a
     if (!impuesto) throw new HttpError(`Retención ${index + 1}: indica si es de renta o de IVA.`, 400, 'RET_IMPUESTO');
     const catalogo = (impuesto === '1' ? RETENCIONES_RENTA : RETENCIONES_IVA).find((c) => c.codigo === clean(r?.codigo));
     if (!catalogo) throw new HttpError(`Retención ${index + 1}: el código ${clean(r?.codigo) || '(vacío)'} no está en la tabla vigente.`, 400, 'RET_CODIGO');
-    const baseCents = cents(r?.baseImponible);
-    if (baseCents <= 0) throw new HttpError(`Retención ${index + 1}: la base imponible debe ser mayor que 0.`, 400, 'RET_BASE');
+    const ingresadaCents = cents(r?.baseImponible);
+    if (ingresadaCents <= 0) throw new HttpError(`Retención ${index + 1}: la base imponible debe ser mayor que 0.`, 400, 'RET_BASE');
+    // 322: lo que se ingresa es la prima y la base del casillero es el 10 % de la prima;
+    // el porcentaje del catálogo se aplica sobre esa base (guía Formulario 103, «322 y 372»).
+    const baseCents = impuesto === '1' ? baseEfectivaRentaCents(catalogo.codigo, ingresadaCents) : ingresadaCents;
     return {
       impuesto,
       codigo: catalogo.codigo,
@@ -120,11 +140,15 @@ export function normalizeWithholdingLines(raw: unknown, compra: Record<string, a
       baseImponible: money(baseCents),
       porcentaje: catalogo.porcentaje,
       valorRetenido: money(Math.round((baseCents * catalogo.porcentaje) / 100)),
+      ...(catalogo.codigo === '322' && impuesto === '1' ? { primaSeguro: money(ingresadaCents) } : {}),
     } as RetencionLinea;
   });
   if (!lineas.length) throw new HttpError('Agrega al menos una retención.', 400, 'RET_VACIA');
 
-  const baseRenta = lineas.filter((l) => l.impuesto === '1').reduce((s, l) => s + cents(l.baseImponible), 0);
+  // Contra el subtotal se compara lo ingresado (en 322, la prima), no la base reducida.
+  const baseRenta = lineas
+    .filter((l) => l.impuesto === '1')
+    .reduce((s, l) => s + cents(l.primaSeguro ?? l.baseImponible), 0);
   const baseIva = lineas.filter((l) => l.impuesto === '2').reduce((s, l) => s + cents(l.baseImponible), 0);
   if (baseRenta > cents(subtotal)) {
     throw new HttpError(`La base de renta (${money(baseRenta).toFixed(2)}) supera el subtotal de la compra (${subtotal.toFixed(2)}).`, 400, 'RET_BASE_RENTA');
