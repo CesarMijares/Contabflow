@@ -4,6 +4,8 @@ import { fechaDeValor } from '@/lib/fecha-ecuador';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookLock, CalendarClock, CheckCircle2, Lock, RotateCcw } from 'lucide-react';
 import { SidebarTrigger } from '@/components/ui/sidebar';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -110,6 +112,7 @@ export default function PeriodosPage() {
   const { toast } = useToast();
   const { role } = useCompanyAccess();
   const [submittingPeriodId, setSubmittingPeriodId] = useState<string | null>(null);
+  const [motivoReapertura, setMotivoReapertura] = useState('');
   const [closedPeriods, setClosedPeriods] = useState<ClosedPeriod[]>([]);
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -220,7 +223,7 @@ export default function PeriodosPage() {
     }
   };
 
-  const reopenPeriod = async (period: PeriodRow) => {
+  const reopenPeriod = async (period: PeriodRow, motivoOverride?: string) => {
     if (!activeCompanyId || !user || !canManagePeriods) return;
 
     setSubmittingPeriodId(period.id);
@@ -232,7 +235,7 @@ export default function PeriodosPage() {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ companyId: activeCompanyId, periodId: period.id }),
+        body: JSON.stringify({ companyId: activeCompanyId, periodId: period.id, motivo: (motivoOverride ?? motivoReapertura).trim() }),
       });
       const result = await response.json().catch(() => null);
       if (!response.ok) throw new Error(result?.error || 'No se pudo reabrir el periodo');
@@ -356,9 +359,13 @@ export default function PeriodosPage() {
                             El periodo {currentPeriod.id} volvera a aceptar movimientos contables. Usa esta accion solo si necesitas corregir registros.
                           </AlertDialogDescription>
                         </AlertDialogHeader>
+                        <div className="space-y-2">
+                          <Label htmlFor="motivo-reapertura">Motivo de la reapertura (obligatorio, queda en auditoría)</Label>
+                          <Input id="motivo-reapertura" value={motivoReapertura} onChange={(e) => setMotivoReapertura(e.target.value)} placeholder="Ej.: corregir asiento de compras de diciembre" />
+                        </div>
                         <AlertDialogFooter>
                           <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                          <AlertDialogAction onClick={() => void reopenPeriod(currentPeriod)}>
+                          <AlertDialogAction disabled={motivoReapertura.trim().length < 5} onClick={() => void reopenPeriod(currentPeriod)}>
                             Confirmar reapertura
                           </AlertDialogAction>
                         </AlertDialogFooter>
@@ -476,7 +483,12 @@ export default function PeriodosPage() {
                                 variant="outline"
                                 size="sm"
                                 disabled={!canManagePeriods || submittingPeriodId === period.id}
-                                onClick={() => void reopenPeriod(period)}
+                                onClick={() => {
+                                  const motivo = window.prompt(`Motivo para reabrir el periodo ${period.id} (obligatorio, queda en auditoría):`) || '';
+                                  if (motivo.trim().length < 5) return;
+                                  setMotivoReapertura(motivo.trim());
+                                  void reopenPeriod(period, motivo.trim());
+                                }}
                               >
                                 Reabrir
                               </Button>

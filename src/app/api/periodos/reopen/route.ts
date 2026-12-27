@@ -17,9 +17,13 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const companyId = clean(body.companyId);
     const periodId = clean(body.periodId);
+    const motivo = clean(body.motivo).slice(0, 300);
 
     if (!companyId || !periodId) {
       return NextResponse.json({ error: 'Empresa y periodo son obligatorios.' }, { status: 400 });
+    }
+    if (motivo.length < 5) {
+      return NextResponse.json({ error: 'Escribe el motivo de la reapertura (mínimo 5 caracteres). Queda en auditoría.' }, { status: 400 });
     }
 
     await requireCompanyRole(
@@ -43,7 +47,7 @@ export async function POST(request: NextRequest) {
       uid: decoded.uid,
       action: 'REOPEN_PERIOD',
       module: 'Periodos Contables',
-      description: `Reabrio el periodo ${periodId}.`,
+      description: `Reabrio el periodo ${periodId}. Motivo: ${motivo}`,
     });
 
     return NextResponse.json({ success: true, periodId });
