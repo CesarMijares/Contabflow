@@ -201,20 +201,20 @@ export default function SoportePage() {
     }
   };
 
-  const accion = async (action: 'reply' | 'resolve') => {
+  const accion = async (action: 'reply' | 'resolve' | 'reopen' | 'rate', rating?: number) => {
     if (!elegido) return;
     setEnviando(true);
     try {
       const res = await fetch('/api/support/tickets', {
         method: 'PATCH',
         headers: { ...(await auth()), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ticketId: elegido.id, action, message: respuesta, attachments: adjRespuesta }),
+        body: JSON.stringify({ ticketId: elegido.id, action, message: respuesta, attachments: adjRespuesta, rating }),
       });
       const r = await res.json().catch(() => null);
       if (!res.ok) throw new Error(r?.error || 'No se pudo enviar.');
       setRespuesta('');
       setAdjRespuesta([]);
-      toast({ title: action === 'resolve' ? 'Marcado como resuelto' : r?.reabierto ? 'Ticket reabierto' : 'Respuesta enviada' });
+      toast({ title: action === 'resolve' ? 'Marcado como resuelto' : action === 'rate' ? 'Gracias por tu calificación' : r?.reabierto ? 'Ticket reabierto' : 'Respuesta enviada' });
       await cargar();
     } catch (error: any) {
       toast({ variant: 'destructive', title: 'Soporte', description: error.message });
@@ -403,6 +403,17 @@ export default function SoportePage() {
                           <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" className="hidden" onChange={(e) => e.target.files?.[0] && void subir(e.target.files[0], 'respuesta')} />
                         </label>
                         {elegido.status !== 'resolved' && <Button size="sm" variant="outline" onClick={() => void accion('resolve')} disabled={enviando}>Está resuelto</Button>}
+                        {elegido.status === 'resolved' && (
+                          <>
+                            <span className="inline-flex items-center gap-1 text-sm">
+                              ¿Cómo te atendimos?
+                              {[1, 2, 3, 4, 5].map((n) => (
+                                <button key={n} type="button" aria-label={`${n} de 5`} className="text-lg leading-none text-amber-500 hover:scale-110" disabled={enviando} onClick={() => void accion('rate', n)}>★</button>
+                              ))}
+                            </span>
+                            <Button size="sm" variant="outline" onClick={() => void accion('reopen')} disabled={enviando}>El problema volvió: reabrir</Button>
+                          </>
+                        )}
                       </div>
                     </div>
                   )}

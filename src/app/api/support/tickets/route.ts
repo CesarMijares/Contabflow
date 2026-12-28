@@ -29,7 +29,7 @@ import { addBusinessMinutes } from '@/lib/support-hours';
  * Tickets de soporte de la empresa (ítem 55, prototipo p55).
  * GET ?companyId=… : tickets de la empresa con su conversación pública (sin notas internas).
  * POST: crea un ticket. La prioridad la proponen las tres preguntas de impacto; soporte la confirma.
- * PATCH { action: 'reply' | 'resolve', ticketId, message?, attachments? }: el cliente responde o cierra.
+ * PATCH { action: 'reply' | 'resolve' | 'reopen' | 'rate', ticketId, message?, attachments?, rating? }: el cliente responde, cierra, reabre o califica (M-30).
  */
 
 const clean = (value: unknown) => String(value ?? '').trim();
@@ -228,7 +228,7 @@ export async function PATCH(request: NextRequest) {
     const ticket = snap.data() || {};
     const companyId = clean(ticket.companyId);
     await requireCompanyRole(companyId, uid, ROLES, 'Tu rol no permite responder tickets de soporte.');
-    if (['closed'].includes(String(ticket.status))) return NextResponse.json({ error: 'El ticket está cerrado.' }, { status: 409 });
+    if (['closed'].includes(String(ticket.status)) && action !== 'rate') return NextResponse.json({ error: 'El ticket está cerrado.' }, { status: 409 });
     const now = admin.firestore.FieldValue.serverTimestamp();
 
     if (action === 'reply') {
@@ -262,6 +262,23 @@ export async function PATCH(request: NextRequest) {
       });
       await createSupportEvent({ ticketId, companyId, action: 'client_resolved', actorUid: uid, actorEmail: email, actorName: displayName || email, message: 'Marcado como resuelto por el cliente.', status: 'resolved' });
       return NextResponse.json({ ok: true });
+    }
+
+    if (action === 'reopen') {
+      if (ticket.status !== 'resolved') return NextResponse.json({ error: 'Solo se puede reabrir un ticket resuelto.' }, { status: 409 });
+      await ticketRef.update({ status: 'in_progress', resolvedAt: null, reopenedAt: now, updatedAt: now });
+      await createSupportEvent({ ticketId, companyId, action: 'client_reopened', actorUid: uid, actorEmail: email, actorName: displayName || email, message: clean(body.message).slice(0, 4000) || 'El cliente reabrió el ticket: el problema volvió.', status: 'in_progress' });
+      return NextResponse.json({ ok: true, reabierto: true });
+    }
+
+    if (action === 'rate') {
+      const rating = Math.round(Number(body.rating));
+      if (!(rating >= 1 && rating <= 5)) return NextResponse.json({ error: 'Califica de 1 a 5.' }, { status: 400 });
+      if (!['resolved', 'closed'].includes(String(ticket.status))) return NextResponse.json({ error: 'Califica cuando el ticket esté resuelto.' }, { status: 409 });
+      const comentario = clean(body.message).slice(0, 1000);
+      await ticketRef.update({ satisfaccion: { rating, comentario, at: now, by: uid }, updatedAt: now });
+      await createSupportEvent({ ticketId, companyId, action: 'client_rated', actorUid: uid, actorEmail: email, actorName: displayName || email, message: `Calificación ${rating}/5${comentario ? `: ${comentario}` : ''}` });
+      return NextResponse.json({ ok: true, rating });
     }
 
     return NextResponse.json({ error: 'Acción no válida.' }, { status: 400 });

@@ -68,6 +68,7 @@ const mesActual = () => hoy().slice(0, 7);
 const vacio: Omit<Employee, 'id'> = {
   nombre: '',
   cedula: '',
+  correo: '',
   cargo: '',
   fechaIngreso: '',
   fechaSalida: null,
@@ -257,6 +258,24 @@ export default function NominaPage() {
 
   const t = data?.totals;
   const aprobado = !!data?.approved;
+  const enviarRoles = async () => {
+    if (!companyId) return;
+    setOcupado(true);
+    try {
+      const res = await fetch('/api/nomina/enviar-roles', {
+        method: 'POST',
+        headers: { ...(await headers()), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ companyId, periodo }),
+      });
+      const r = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(r?.error || 'No se pudieron enviar los roles.');
+      toast({ title: 'Roles enviados', description: `${r.enviados} correo(s) enviado(s)${r.sinCorreo ? `, ${r.sinCorreo} sin correo en su ficha` : ''}.` });
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'No se enviaron los roles', description: error.message });
+    } finally {
+      setOcupado(false);
+    }
+  };
   const anio = periodo.slice(0, 4);
 
   return (
@@ -303,6 +322,11 @@ export default function NominaPage() {
                       <Button variant="outline" onClick={descargarPdf} disabled={!data.lines.length}>
                         <FileText className="mr-2 h-4 w-4" /> PDF planilla IESS
                       </Button>
+                      {aprobado && (
+                        <Button variant="outline" onClick={() => void enviarRoles()} disabled={ocupado || !data.lines.length}>
+                          Enviar roles por correo
+                        </Button>
+                      )}
                       {aprobado ? (
                         <Button variant="outline" disabled={ocupado || Object.keys(data.pagos).length > 0} onClick={() => setConfirmar('anular')}>
                           Anular aprobación
@@ -825,6 +849,9 @@ export default function NominaPage() {
                 </Field>
                 <Field label="Cédula">
                   <Input inputMode="numeric" value={ficha.cedula} onChange={(e) => setFicha({ ...ficha, cedula: e.target.value })} />
+                </Field>
+                <Field label="Correo (para enviarle su rol de pago)">
+                  <Input type="email" value={ficha.correo ?? ''} onChange={(e) => setFicha({ ...ficha, correo: e.target.value })} />
                 </Field>
                 <Field label="Cargo">
                   <Input value={ficha.cargo ?? ''} onChange={(e) => setFicha({ ...ficha, cargo: e.target.value })} />
