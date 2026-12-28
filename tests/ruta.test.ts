@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  agruparDeudores, claveTransaccion, decisionIdempotente, errorFiadoSinUbicacion, parseItems, uuidValido, ventaMontos,
+  agruparDeudores, claveTransaccion, decisionIdempotente, aplicarCambiosCarga, decisionStockRuta, errorFiadoSinUbicacion, saldoCargaMostrado, parseItems, restanteCarga, uuidValido, ventaMontos,
 } from '../src/lib/ruta';
 import { invoiceBalanceCents } from '../src/lib/invoice-status';
 
@@ -126,4 +126,55 @@ test('venta de ruta: todas las lecturas de la transacción van antes que las esc
   }
   assert.equal(venta.match(/reserveCounter\(/g)?.length, 1, 'una sola reserva, en la fase de lecturas');
   assert.doesNotMatch(venta, /await tx\.get\(ref\.collection\('ruta_transacciones'\)/, 'la clave de transacción se lee en la fase de lecturas');
+});
+
+test('venta contra carga del día: cargado 12, vendido 0, venta 6 entra aunque inventario esté en 0', () => {
+  const restante = restanteCarga({ cargado: 12, vendido: 0, consumo: 0, merma: 0, traspasoNeto: 0 });
+  assert.equal(restante, 12);
+  const d = decisionStockRuta({ stockInventario: 0, cargaRestante: restante, cantidad: 6 });
+  assert.equal(d.alcanza, true);
+  assert.equal(d.enCarga, true);
+  assert.equal(d.descuentoInventario, 0);
+  assert.equal(d.faltanteInventario, 6);
+});
+
+test('venta contra carga del día: cargado 6, venta 3 entra; el inventario descuenta solo lo que tiene', () => {
+  const d = decisionStockRuta({ stockInventario: 2, cargaRestante: restanteCarga({ cargado: 6, vendido: 0, consumo: 0, merma: 0 }), cantidad: 3 });
+  assert.equal(d.alcanza, true);
+  assert.equal(d.descuentoInventario, 2);
+  assert.equal(d.faltanteInventario, 1);
+});
+
+test('venta mayor que lo cargado se rechaza aunque sobre inventario', () => {
+  const d = decisionStockRuta({ stockInventario: 50, cargaRestante: restanteCarga({ cargado: 12, vendido: 10, consumo: 0, merma: 0 }), cantidad: 6 });
+  assert.equal(d.disponible, 2);
+  assert.equal(d.alcanza, false);
+});
+
+test('sin carga manda el inventario como siempre (política M-23 intacta)', () => {
+  assert.equal(decisionStockRuta({ stockInventario: 0, cargaRestante: null, cantidad: 1 }).alcanza, false);
+  const d = decisionStockRuta({ stockInventario: 10, cargaRestante: null, cantidad: 6 });
+  assert.deepEqual([d.alcanza, d.descuentoInventario, d.faltanteInventario], [true, 6, 0]);
+  assert.equal(restanteCarga(null), null);
+});
+
+test('dos cargas del mismo producto el mismo día acumulan: 8 + 3 = 11, vendido 8, quedan 3', () => {
+  let items = aplicarCambiosCarga({}, [{ productoId: 'te', nombre: 'TE ZHI TEA', campo: 'cargado', delta: 8 }]);
+  items = aplicarCambiosCarga(items, [{ productoId: 'te', nombre: 'TE ZHI TEA', campo: 'vendido', delta: 8 }]);
+  assert.equal(saldoCargaMostrado(items.te), 0);
+  items = aplicarCambiosCarga(items, [{ productoId: 'te', nombre: 'TE ZHI TEA', campo: 'cargado', delta: 3 }]);
+  assert.equal(items.te.cargado, 11);
+  assert.equal(items.te.vendido, 8);
+  assert.equal(saldoCargaMostrado(items.te), 3);
+});
+
+test('carga registrada después de vender sin carga previa reconcilia y el saldo nunca es negativo', () => {
+  let items = aplicarCambiosCarga({}, [{ productoId: 'te', nombre: 'TE ZHI TEA', campo: 'vendido', delta: 8 }]);
+  assert.equal(items.te.cargado, 0);
+  assert.equal(saldoCargaMostrado(items.te), 0);
+  items = aplicarCambiosCarga(items, [{ productoId: 'te', nombre: 'TE ZHI TEA', campo: 'cargado', delta: 3 }]);
+  assert.equal(items.te.cargado, 11);
+  assert.equal(saldoCargaMostrado(items.te), 3);
+  const d = decisionStockRuta({ stockInventario: 0, cargaRestante: restanteCarga(items.te), cantidad: 3 });
+  assert.equal(d.alcanza, true);
 });

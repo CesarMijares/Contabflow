@@ -66,3 +66,83 @@ export function errorFiadoSinUbicacion(saldo:number,ubicacion:unknown):string|nu
  if(clean(u.asociacionId,80)&&clean(u.pasilloId,80)&&clean(u.local,30))return null;
  return 'El fiado necesita la ubicación del local (asociación, pasillo y número de local) para poder cobrarlo.';
 }
+
+/**
+ * Stock que manda en una salida de ruta (venta, consumo, merma).
+ *
+ * La carga del día es lo que la persona lleva físicamente: si el producto
+ * está en su carga de hoy, lo vendible es el restante de esa carga
+ * (cargado + traspasos − vendido − consumo − merma), la misma regla que
+ * ya usa la PWA para mostrar la lista. Si no está en la carga, manda el
+ * stock de inventario, como siempre.
+ *
+ * El inventario solo descuenta lo que tiene: la carga no mueve
+ * inventario al registrarse, así que una carga puede superar la
+ * existencia registrada (producto creado sin stock inicial, existencia
+ * no repuesta). Ese faltante lo cubre la carga física y queda
+ * registrado aparte (`faltanteInventario`), nunca como stock negativo
+ * silencioso ni con doble descuento. La política general de stock
+ * negativo (M-23) no cambia: sin carga que lo cubra, la salida se
+ * rechaza igual que hoy.
+ */
+export type DecisionStockRuta = {
+  disponible: number;
+  alcanza: boolean;
+  enCarga: boolean;
+  descuentoInventario: number;
+  faltanteInventario: number;
+};
+const qty6 = (n: unknown) => Math.round((Number(n) || 0) * 1e6) / 1e6;
+export function restanteCarga(item: Record<string, any> | null | undefined): number | null {
+  if (!item) return null;
+  return qty6((Number(item.cargado) || 0) + (Number(item.traspasoNeto) || 0)
+    - (Number(item.vendido) || 0) - (Number(item.consumo) || 0) - (Number(item.merma) || 0));
+}
+export function decisionStockRuta(args: {
+  stockInventario: number;
+  cargaRestante: number | null;
+  cantidad: number;
+}): DecisionStockRuta {
+  const cantidad = qty6(args.cantidad);
+  const inventario = qty6(args.stockInventario);
+  const enCarga = args.cargaRestante !== null && args.cargaRestante !== undefined;
+  const disponible = enCarga ? Math.max(0, qty6(args.cargaRestante)) : inventario;
+  const alcanza = disponible + 1e-6 >= cantidad;
+  const descuentoInventario = alcanza ? Math.min(cantidad, Math.max(0, inventario)) : 0;
+  return {
+    disponible, alcanza, enCarga,
+    descuentoInventario: qty6(descuentoInventario),
+    faltanteInventario: alcanza ? qty6(cantidad - descuentoInventario) : 0,
+  };
+}
+
+export type CargaItemRuta = { nombre: string; cargado: number; vendido: number; consumo: number; merma: number; traspasoNeto: number };
+/**
+ * Aplica cambios a la carga del día acumulando: cargar 8 y luego 3 del
+ * mismo producto deja cargado 11. Si al registrar una carga el restante
+ * quedaría negativo (se vendió antes de que la carga quedara registrada,
+ * p. ej. la primera carga no entró y la segunda sí), el cargado se
+ * reconcilia para que el restante sea lo recién cargado: vendido 8 +
+ * carga 3 ⇒ cargado 11, quedan 3. El saldo de la carga nunca es negativo.
+ */
+export function aplicarCambiosCarga(
+  itemsPrevios: Record<string, CargaItemRuta>,
+  cambios: Array<{ productoId: string; nombre: string; campo: keyof Omit<CargaItemRuta, 'nombre'>; delta: number }>,
+): Record<string, CargaItemRuta> {
+  const items: Record<string, CargaItemRuta> = { ...itemsPrevios };
+  for (const c of cambios) {
+    const item = { ...(items[c.productoId] ?? { nombre: c.nombre, cargado: 0, vendido: 0, consumo: 0, merma: 0, traspasoNeto: 0 }) };
+    item.nombre = c.nombre || item.nombre;
+    item[c.campo] = qty6((item[c.campo] || 0) + c.delta);
+    if (c.campo === 'cargado') {
+      const restante = restanteCarga(item) ?? 0;
+      if (restante < 0) item.cargado = qty6(item.cargado - restante + c.delta);
+    }
+    items[c.productoId] = item;
+  }
+  return items;
+}
+/** Saldo mostrado de la carga: nunca negativo. */
+export function saldoCargaMostrado(item: Record<string, any> | null | undefined): number {
+  return Math.max(0, restanteCarga(item) ?? 0);
+}
