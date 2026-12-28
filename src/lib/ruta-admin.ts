@@ -14,7 +14,7 @@ import { compararRecorrido, textoUbicacion, type Ubicacion } from '@/lib/ubicaci
 import { fotoMostrable, validarImagenRuta } from '@/lib/ruta-imagen';
 import { loadUbicaciones, ubicacionDeCliente } from '@/lib/ubicaciones-admin';
 import {
-  agruparDeudores, cents, claveTransaccion, clean, decisionIdempotente, efectivoEsperadoRuta, fechaValida,
+  agruparDeudores, cents, claveTransaccion, clean, decisionIdempotente, aplicarCambiosCarga, decisionStockRuta, efectivoEsperadoRuta, fechaValida, restanteCarga, saldoCargaMostrado,
   errorFiadoSinUbicacion, metodoRuta, money, parseItems, roundMoney, uuidValido, ventaMontos, type RutaTipo,
 } from '@/lib/ruta';
 
@@ -99,19 +99,20 @@ type CargaItem = { nombre: string; cargado: number; vendido: number; consumo: nu
 function ajustarCarga(tx: Transaction, snap: FirebaseFirestore.DocumentSnapshot, actor: RutaActor, fecha: string,
   cambios: Array<{ productoId: string; nombre: string; campo: keyof Omit<CargaItem, 'nombre'>; delta: number }>, email = actor.email) {
   const data = snap.exists ? snap.data() ?? {} : {};
-  const items: Record<string, CargaItem> = { ...(data.items ?? {}) };
-  for (const c of cambios) {
-    const item = items[c.productoId] ?? { nombre: c.nombre, cargado: 0, vendido: 0, consumo: 0, merma: 0, traspasoNeto: 0 };
-    item.nombre = c.nombre || item.nombre;
-    item[c.campo] = Math.round(((item[c.campo] || 0) + c.delta) * 1e6) / 1e6;
-    items[c.productoId] = item;
-  }
+  const items: Record<string, CargaItem> = aplicarCambiosCarga(data.items ?? {}, cambios);
   tx.set(snap.ref, {
     companyId: actor.companyId, fecha, uid: snap.id.slice(fecha.length + 1), email,
     items, updatedAt: FieldValue.serverTimestamp(),
     ...(snap.exists ? {} : { createdAt: FieldValue.serverTimestamp() }),
   }, { merge: true });
   return items;
+}
+
+
+/** Restante de la carga del día por producto, desde el snapshot ya leído. */
+function restantePorProducto(snap: FirebaseFirestore.DocumentSnapshot): Map<string, number> {
+  const items = (snap.exists ? snap.data()?.items ?? {} : {}) as Record<string, CargaItem>;
+  return new Map(Object.entries(items).map(([id, i]) => [id, restanteCarga(i) ?? 0]));
 }
 
 // ---------------------------------------------------------------- lectura
@@ -204,7 +205,7 @@ export async function rutaCargaDia(actor: RutaActor, fecha: string, uid = actor.
   const items = Object.entries((d.items ?? {}) as Record<string, CargaItem>).map(([productoId, i]) => ({
     productoId, nombre: i.nombre, cargado: i.cargado || 0, vendido: i.vendido || 0,
     consumo: i.consumo || 0, merma: i.merma || 0, traspasoNeto: i.traspasoNeto || 0,
-    restante: Math.round(((i.cargado || 0) + (i.traspasoNeto || 0) - (i.vendido || 0) - (i.consumo || 0) - (i.merma || 0)) * 1e6) / 1e6,
+    restante: saldoCargaMostrado(i),
   }));
   return { fecha, uid, email: clean(d.email) || actor.email, items };
 }
@@ -284,12 +285,24 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
     // tarjeta de la cola: vale para el fiado y se guarda en el cliente.
     const cliente = clienteBase.ubicacion || !nuevaUbicacion
       ? clienteBase : { ...clienteBase, ubicacion: nuevaUbicacion };
+    const restanteCargaDia = restantePorProducto(cargaSnap);
     const lineas = items.map((item, idx) => {
       const snap = productoSnaps[idx];
       if (!snap.exists) throw new HttpError(`El producto ${item.productoId} no existe en esta empresa.`, 400);
       const p = snap.data() ?? {};
-      if (!kardex.permitirStockNegativo && !isServiceProduct(p) && (Number(p.cantidad) || 0) + 1e-6 < item.cantidad) {
-        throw new HttpError(`No hay stock suficiente de ${clean(p.nombre) || item.productoId}.`, 400, 'STOCK_INSUFICIENTE');
+      // Lo cargado hoy es lo que lleva y puede vender: si el producto está
+      // en su carga, manda el restante de la carga, no la existencia de
+      // inventario (la carga no mueve inventario al registrarse y puede
+      // superarla). Sin carga, manda inventario como siempre.
+      const stock = isServiceProduct(p) ? null : decisionStockRuta({
+        stockInventario: Number(p.cantidad) || 0,
+        cargaRestante: restanteCargaDia.has(item.productoId) ? restanteCargaDia.get(item.productoId)! : null,
+        cantidad: item.cantidad,
+      });
+      if (stock && !stock.alcanza && !kardex.permitirStockNegativo) {
+        throw new HttpError(stock.enCarga
+          ? `No hay stock suficiente de ${clean(p.nombre) || item.productoId} en tu carga de hoy: quedan ${stock.disponible}.`
+          : `No hay stock suficiente de ${clean(p.nombre) || item.productoId}.`, 400, 'STOCK_INSUFICIENTE');
       }
       const precio = roundMoney(item.precioUnitario ?? p.precio_unitario);
       const tarifaIva = item.tarifaIva ?? (Number(p.tarifa_iva) || 0);
@@ -300,6 +313,8 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
         precioUnitario: precio, descuento: 0, tarifaIva,
         base, iva: roundMoney(item.cantidad * precio - base), total: roundMoney(item.cantidad * precio),
         esServicio: isServiceProduct(p),
+        descuentoInventario: stock?.descuentoInventario ?? 0,
+        faltanteInventario: stock?.faltanteInventario ?? 0,
       };
     });
     const total = roundMoney(lineas.reduce((s, l) => s + l.total, 0));
@@ -343,20 +358,25 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
     counter.commit();
     const costo: Record<string, { cantidad: number; total: number }> = {};
     for (const linea of lineas) {
-      if (linea.esServicio) continue;
+      if (linea.esServicio || !(linea.descuentoInventario > 0)) continue;
+      // El inventario descuenta solo lo que tiene; el faltante cubierto
+      // por la carga física queda registrado en la factura y la
+      // operación (rutaStockSinInventario), sin stock negativo silencioso.
       if (kardex.activo) {
         const plan = applyMovesInTx(tx, linea.snap, [{
-          tipo: 'venta', cantidad: linea.cantidad, fecha, documento: `Ruta ${numero}`,
+          tipo: 'venta', cantidad: linea.descuentoInventario, fecha, documento: `Ruta ${numero}`,
           detalle: clean(cliente.nombre) || 'Cliente de paso', origen: { module: 'ruta', id: facturaRef.id },
         }], actor.uid);
         costo[linea.productoId] = { cantidad: plan.steps[0].cantidad, total: plan.steps[0].total };
       } else {
         tx.update(linea.snap.ref, {
-          cantidad: (Number(linea.snap.data()?.cantidad) || 0) - linea.cantidad,
+          cantidad: (Number(linea.snap.data()?.cantidad) || 0) - linea.descuentoInventario,
           updated_at: new Date().toISOString(),
         });
       }
     }
+    const sinInventario = Object.fromEntries(
+      lineas.filter((l) => l.faltanteInventario > 0).map((l) => [l.productoId, l.faltanteInventario]));
     tx.set(facturaRef, {
       numero, canal: 'ruta', rutaOperacionUuid: uuid,
       clienteId: clienteId || '', clienteNombre: clean(cliente.nombre) || 'Cliente de paso',
@@ -373,6 +393,7 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
       estado: 'Borrador', estadoPago: montos.saldo > 0 ? 'Pendiente' : 'Pagada', estadoSRI: 'No enviado',
       accountingStatus: 'pendiente_autorizacion', journalEntryId: null,
       stockReservado: true, rutaStockEntregado: true,
+      ...(Object.keys(sinInventario).length ? { rutaStockSinInventario: sinInventario } : {}),
       ...(Object.keys(costo).length ? { kardexCosto: costo } : {}),
       items: lineas.map((l) => ({ productoId: l.productoId, codigo: l.codigo, descripcion: l.descripcion, cantidad: l.cantidad, precioUnitario: l.precioUnitario, descuento: l.descuento, tarifaIva: l.tarifaIva, base: l.base, iva: l.iva, total: l.total })),
       companyId: actor.companyId, createdBy: actor.uid,
@@ -382,7 +403,7 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
       lineas.map((l) => ({ productoId: l.productoId, nombre: l.descripcion, campo: 'vendido' as const, delta: l.cantidad })));
     const r = { facturaId: facturaRef.id, numero, total, pagado: montos.pagado, saldo: montos.saldo, monto: total };
     guardarOperacion(tx, actor, uuid, 'venta', fecha,
-      { clienteId, clienteNombre: clean(cliente.nombre), tipo, metodo, banco: banco || metodo, numeroTransaccion: numeroTx, items: lineas.map((l) => ({ productoId: l.productoId, nombre: l.descripcion, cantidad: l.cantidad, total: l.total })) }, r);
+      { clienteId, clienteNombre: clean(cliente.nombre), tipo, metodo, banco: banco || metodo, numeroTransaccion: numeroTx, items: lineas.map((l) => ({ productoId: l.productoId, nombre: l.descripcion, cantidad: l.cantidad, total: l.total })), ...(Object.keys(sinInventario).length ? { stockSinInventario: sinInventario } : {}) }, r);
     return { duplicada: false, ...r };
   });
   if (!resultado.duplicada) {
@@ -490,24 +511,33 @@ export async function rutaConsumoMerma(actor: RutaActor, body: Record<string, an
       readKardexConfigInTx(tx, ref), tx.get(cargaRef(actor.companyId, fecha, actor.uid)),
       ...items.map((i) => tx.get(ref.collection('productos').doc(i.productoId))),
     ]);
+    const restanteCargaDia = restantePorProducto(cargaSnap);
     const detalleItems = items.map((item, idx) => {
       const snap = snaps[idx];
       if (!snap.exists) throw new HttpError(`El producto ${item.productoId} no existe en esta empresa.`, 400);
       const p = snap.data() ?? {};
-      if (!kardex.permitirStockNegativo && !isServiceProduct(p) && (Number(p.cantidad) || 0) + 1e-6 < item.cantidad) {
-        throw new HttpError(`No hay stock suficiente de ${clean(p.nombre) || item.productoId}.`, 400, 'STOCK_INSUFICIENTE');
+      const stock = isServiceProduct(p) ? null : decisionStockRuta({
+        stockInventario: Number(p.cantidad) || 0,
+        cargaRestante: restanteCargaDia.has(item.productoId) ? restanteCargaDia.get(item.productoId)! : null,
+        cantidad: item.cantidad,
+      });
+      if (stock && !stock.alcanza && !kardex.permitirStockNegativo) {
+        throw new HttpError(stock.enCarga
+          ? `No hay stock suficiente de ${clean(p.nombre) || item.productoId} en tu carga de hoy: quedan ${stock.disponible}.`
+          : `No hay stock suficiente de ${clean(p.nombre) || item.productoId}.`, 400, 'STOCK_INSUFICIENTE');
       }
-      if (!isServiceProduct(p)) {
+      if (stock && stock.descuentoInventario > 0) {
         if (kardex.activo) {
           applyMovesInTx(tx, snap, [{
-            tipo: 'ajuste_salida', cantidad: item.cantidad, fecha, documento: `Ruta ${tipo}`,
+            tipo: 'ajuste_salida', cantidad: stock.descuentoInventario, fecha, documento: `Ruta ${tipo}`,
             detalle: clean(body.motivo, 160) || tipo, origen: { module: 'ruta', id: clean(body.operacion_uuid, 60) },
           }], actor.uid);
         } else {
-          tx.update(snap.ref, { cantidad: (Number(p.cantidad) || 0) - item.cantidad, updated_at: new Date().toISOString() });
+          tx.update(snap.ref, { cantidad: (Number(p.cantidad) || 0) - stock.descuentoInventario, updated_at: new Date().toISOString() });
         }
       }
-      return { productoId: item.productoId, nombre: clean(p.nombre), cantidad: item.cantidad };
+      return { productoId: item.productoId, nombre: clean(p.nombre), cantidad: item.cantidad,
+        ...(stock && stock.faltanteInventario > 0 ? { stockSinInventario: stock.faltanteInventario } : {}) };
     });
     ajustarCarga(tx, cargaSnap, actor, fecha,
       detalleItems.map((i) => ({ productoId: i.productoId, nombre: i.nombre, campo: tipo, delta: i.cantidad })));
