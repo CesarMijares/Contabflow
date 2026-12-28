@@ -508,6 +508,7 @@ export default function PaginaRuta() {
           enLinea={enLinea}
           sincronizando={sincronizandoUi}
           encolar={encolar}
+          onDatos={(fn) => setDatos((d) => (d ? fn(d) : d))}
           onReintentar={async (uuid) => {
             await reintentarOperacion(almacenColaIdb, uuid);
             await refrescarCola();
@@ -2302,6 +2303,7 @@ function TabHoy({
   enLinea,
   sincronizando,
   encolar,
+  onDatos,
   onReintentar,
   onCompletarUbicacion,
   onCambiarEmpresa,
@@ -2312,6 +2314,7 @@ function TabHoy({
   enLinea: boolean;
   sincronizando: boolean;
   encolar: Encolar;
+  onDatos: (fn: (d: Bootstrap) => Bootstrap) => void;
   onReintentar: (uuid: string) => Promise<void>;
   onCompletarUbicacion: (uuid: string, ubicacion: UbicacionCola) => Promise<void>;
   onCambiarEmpresa: () => void;
@@ -2334,15 +2337,16 @@ function TabHoy({
   });
   const ocultosSinStock = contarSinStock(datos.productos, carga);
   /* El producto ya elegido en un selector nunca desaparece de su lista. */
-  const opcionesCarga = visibles.some((p) => p.id === productoCarga)
-    ? visibles
-    : datos.productos.filter((p) => p.id === productoCarga || visibles.includes(p));
+  /* Agregar carga muestra TODOS los productos: cargar es como entra el
+     stock a la ruta; si el producto agotado se oculta, no se puede
+     volver a cargar (caso TE ZHI TEA: vendido 8, segunda carga de 3). */
+  const opcionesCarga = datos.productos;
   const opcionesMerma = visibles.some((p) => p.id === productoMerma)
     ? visibles
     : datos.productos.filter((p) => p.id === productoMerma || visibles.includes(p));
   const cargado = carga.reduce((s, i) => s + i.cargado, 0);
   const vendido = carga.reduce((s, i) => s + i.vendido, 0);
-  const restante = carga.reduce((s, i) => s + i.restante, 0);
+  const restante = carga.reduce((s, i) => s + Math.max(0, i.restante), 0);
   const deudaTotal = datos.deudores.reduce((s, d) => s + d.saldo, 0);
 
   return (
@@ -2378,7 +2382,7 @@ function TabHoy({
                   cargado {i.cargado} · vendido {i.vendido} · consumo {i.consumo} · merma {i.merma}
                 </div>
               </div>
-              <span className="grande">{i.restante}</span>
+              <span className="grande">{Math.max(0, i.restante)}</span>
             </div>
           ))
         )}
@@ -2403,11 +2407,29 @@ function TabHoy({
           className="btn suave"
           disabled={!productoCarga || !(Number(cantidadCarga) > 0)}
           onClick={async () => {
+            const cantidad = Number(cantidadCarga);
             await encolar(
               '/api/ruta/carga-dia',
-              { fecha: hoyEcuador(), items: [{ productoId: productoCarga, cantidad: Number(cantidadCarga) }] },
+              { fecha: hoyEcuador(), items: [{ productoId: productoCarga, cantidad }] },
               `Carga +${cantidadCarga}`,
             );
+            /* Acumulación local inmediata: cargar 8 y luego 3 se ve
+               cargado 11 sin esperar señal; el servidor manda al sincronizar. */
+            onDatos((d) => {
+              const items = [...d.cargaDia.items];
+              const idx = items.findIndex((i) => i.productoId === productoCarga);
+              if (idx >= 0) {
+                const i = items[idx];
+                let cargado = i.cargado + cantidad;
+                let restante = cargado + (i.traspasoNeto ?? 0) - i.vendido - i.consumo - i.merma;
+                if (restante < 0) { cargado += -restante + cantidad; restante = cantidad; }
+                items[idx] = { ...i, cargado, restante: Math.max(0, restante) };
+              } else {
+                const prod = d.productos.find((p) => p.id === productoCarga);
+                items.push({ productoId: productoCarga, nombre: prod?.nombre ?? productoCarga, cargado: cantidad, vendido: 0, consumo: 0, merma: 0, traspasoNeto: 0, restante: cantidad });
+              }
+              return { ...d, cargaDia: { ...d.cargaDia, items } };
+            });
             setCantidadCarga('');
           }}
         >
