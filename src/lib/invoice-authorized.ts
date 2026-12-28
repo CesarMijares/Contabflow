@@ -59,14 +59,14 @@ export async function reserveInvoiceStockInTx(
 ): Promise<{ apply: (invoiceRef: DocumentReference) => void }> {
   if (invoice.stockReservado || isLegacyPostedDraft(invoice)) return { apply: () => undefined };
   const groups = invoiceStockGroups(invoice.items);
-  const kardex = groups.length ? await readKardexConfigInTx(tx, companyRef) : { activo: false };
+  const kardex = groups.length ? await readKardexConfigInTx(tx, companyRef) : { activo: false, permitirStockNegativo: false };
   const snaps = await Promise.all(groups.map((g) => tx.get(companyRef.collection('productos').doc(g.productoId))));
   snaps.forEach((snap, index) => {
     const group = groups[index];
     if (!snap.exists) {
       throw new HttpError(`El producto ${group.nombre} ya no existe en el inventario.`, 400, 'STOCK_PRODUCTO');
     }
-    if (!isServiceProduct(snap.data()) && (Number(snap.data()?.cantidad) || 0) + 1e-6 < group.cantidad) {
+    if (!kardex.permitirStockNegativo && !isServiceProduct(snap.data()) && (Number(snap.data()?.cantidad) || 0) + 1e-6 < group.cantidad) {
       throw new HttpError(`No hay stock suficiente para emitir ${group.nombre}.`, 400, 'STOCK_INSUFICIENTE');
     }
   });
@@ -191,7 +191,7 @@ export async function postInvoiceAccounting(companyId: string, invoiceId: string
     if (invoice.journalEntryId) return { contabilizada: true, journalEntryId: invoice.journalEntryId as string };
 
     const groups = invoice.stockReservado ? [] : invoiceStockGroups(invoice.items);
-    const kardex = groups.length ? await readKardexConfigInTx(tx, companyRef) : { activo: false };
+    const kardex = groups.length ? await readKardexConfigInTx(tx, companyRef) : { activo: false, permitirStockNegativo: false };
     const productos = await Promise.all(groups.map((g) => tx.get(companyRef.collection('productos').doc(g.productoId))));
 
     const total = toCents(invoice.total);

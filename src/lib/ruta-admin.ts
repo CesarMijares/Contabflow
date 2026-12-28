@@ -299,7 +299,7 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
         cargaRestante: restanteCargaDia.has(item.productoId) ? restanteCargaDia.get(item.productoId)! : null,
         cantidad: item.cantidad,
       });
-      if (stock && !stock.alcanza) {
+      if (stock && !stock.alcanza && !kardex.permitirStockNegativo) {
         throw new HttpError(stock.enCarga
           ? `No hay stock suficiente de ${clean(p.nombre) || item.productoId} en tu carga de hoy: quedan ${stock.disponible}.`
           : `No hay stock suficiente de ${clean(p.nombre) || item.productoId}.`, 400, 'STOCK_INSUFICIENTE');
@@ -521,7 +521,7 @@ export async function rutaConsumoMerma(actor: RutaActor, body: Record<string, an
         cargaRestante: restanteCargaDia.has(item.productoId) ? restanteCargaDia.get(item.productoId)! : null,
         cantidad: item.cantidad,
       });
-      if (stock && !stock.alcanza) {
+      if (stock && !stock.alcanza && !kardex.permitirStockNegativo) {
         throw new HttpError(stock.enCarga
           ? `No hay stock suficiente de ${clean(p.nombre) || item.productoId} en tu carga de hoy: quedan ${stock.disponible}.`
           : `No hay stock suficiente de ${clean(p.nombre) || item.productoId}.`, 400, 'STOCK_INSUFICIENTE');

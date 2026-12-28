@@ -15,7 +15,7 @@ import { ADJUSTMENT_REASONS, kardexCsv, type KardexMovement, type ValuationRow }
 
 type Tab = 'kardex' | 'valuacion' | 'ajuste' | 'activar';
 type Cuenta = { id: string; code: string; name: string } | null;
-type Config = { activo: boolean; fechaCorte: string | null };
+type Config = { activo: boolean; fechaCorte: string | null; permitirStockNegativo?: boolean };
 type Producto = { id: string; codigo_principal?: string; codigo_barras?: string; nombre: string; cantidad?: number; costo_promedio?: number; unidad_medida?: string };
 type Movimientos = { config: Config; producto: ValuationRow; unidad: string; costoVentas: number; saldoAnterior: KardexMovement['saldo'] | null; movimientos: (KardexMovement & { id: string })[] };
 type Valuacion = {
@@ -233,6 +233,23 @@ function KardexPage() {
           </Link>
           <h1 className="text-2xl font-bold">Inventario · Kardex</h1>
           <p className="text-sm text-muted-foreground">Método promedio ponderado{config?.activo ? '' : ' · todavía no está activo'}</p>
+          <label className="mt-2 flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={config?.permitirStockNegativo === true}
+              onChange={async (e) => {
+                const permitir = e.target.checked;
+                try {
+                  await post({ accion: 'stock-negativo', permitir });
+                  setConfig((c) => (c ? { ...c, permitirStockNegativo: permitir } : c));
+                  toast({ title: permitir ? 'Stock negativo permitido' : 'Stock negativo bloqueado', description: permitir ? 'Las ventas sin existencia entran y el producto queda en negativo hasta corregirlo.' : 'Ninguna venta entra sin existencia suficiente.' });
+                } catch (error: any) {
+                  toast({ variant: 'destructive', title: 'Kardex', description: error.message });
+                }
+              }}
+            />
+            Permitir vender sin stock (stock negativo)
+          </label>
         </div>
         <div className="flex flex-wrap gap-2">
           {config?.activo && (
