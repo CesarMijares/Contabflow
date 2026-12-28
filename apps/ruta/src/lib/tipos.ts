@@ -42,6 +42,7 @@ export type FacturaDeudor = {
   numero: string | number | null;
   fecha: string;
   origen: string;
+  detalle?: string;
 };
 
 export type Deudor = {
