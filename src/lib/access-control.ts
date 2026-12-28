@@ -88,7 +88,7 @@ const ROUTE_RULES: RouteRule[] = [
   { prefix: '/configuracion-fiscal/asistente', minPlan: 'trial', roles: OPERACION, label: 'Asistente tributario' },
   { prefix: '/facturacion', minPlan: 'basic', roles: VENTA, label: 'Facturacion' },
   { prefix: '/facturacion-fisica', minPlan: 'basic', roles: VENTA, label: 'POS Ventas' },
-  { prefix: '/ruta', minPlan: 'basic', roles: ['owner', 'admin', 'vendedor'], label: 'Ruta de ventas' },
+  { prefix: '/ruta', minPlan: 'pro', roles: ['owner', 'admin', 'vendedor'], label: 'Ruta de ventas' },
   { prefix: '/notas-credito', minPlan: 'basic', roles: OPERACION, label: 'Notas de Credito' },
   { prefix: '/notas-debito', minPlan: 'basic', roles: OPERACION, label: 'Notas de Debito' },
   { prefix: '/retenciones', minPlan: 'basic', roles: OPERACION, label: 'Retenciones' },
