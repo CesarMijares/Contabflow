@@ -317,6 +317,28 @@ export default function UsuariosRolesPage() {
     }
   };
 
+  const handleTransfer = async (member: TeamMember) => {
+    if (!companyId) return;
+    if (!window.confirm(`¿Transferir la propiedad de la empresa a ${member.name || member.email}? Tú quedarás como administrador.`)) return;
+    setBusyMemberId(member.id);
+    try {
+      const token = await getToken();
+      const response = await fetch('/api/company/transfer-ownership', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ companyId, newOwnerId: member.id }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'No se pudo transferir la propiedad.');
+      toast({ title: 'Propiedad transferida', description: result.message || 'El nuevo dueño ya puede administrar la empresa.' });
+      await loadMembers();
+    } catch (error: any) {
+      toast({ variant: 'destructive', title: 'Error al transferir', description: error.message || 'No se pudo transferir la propiedad.' });
+    } finally {
+      setBusyMemberId(null);
+    }
+  };
+
   const handleDelete = async (member: TeamMember) => {
     if (!companyId) return;
 
@@ -606,6 +628,11 @@ export default function UsuariosRolesPage() {
                           </div>
                         )}
                         {member.emailVerified && <Check className="h-5 w-5 text-emerald-600" />}
+                        {currentUserRole === 'owner' && member.role !== 'owner' && status === 'active' && (
+                          <Button type="button" variant="outline" size="sm" disabled={isBusy} onClick={() => void handleTransfer(member)}>
+                            Hacer propietario
+                          </Button>
+                        )}
                         {member.role !== 'owner' && canManageMembers && (
                           <Button
                             variant="ghost"
