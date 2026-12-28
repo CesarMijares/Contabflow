@@ -23,10 +23,22 @@ import {
   pidePlaca,
   productosVisibles,
   resumenVenta,
+  stockDisponible,
   totalVenta,
   validarAbono,
 } from '@/lib/calculos';
 import { vocabulario, type Vocabulario } from '@/lib/vocabulario';
+import {
+  cantidadesRepetidas,
+  clientesDelPasillo,
+  decisionDeshacer,
+  franjaLlevo,
+  ordenarCobros,
+  parsePosicionRecorrido,
+  posicionInicial,
+  type ItemVentaRapida,
+  type PosicionRecorrido,
+} from '@/lib/recorrido';
 import {
   completarUbicacionOperacion,
   esperaReintentoMs,
@@ -150,12 +162,24 @@ export default function PaginaRuta() {
   const [datosDeCache, setDatosDeCache] = useState(false);
   const [cola, setCola] = useState<OperacionCola[]>([]);
   const [enLinea, setEnLinea] = useState(true);
-  const [pestana, setPestana] = useState<Pestana>('ruta');
+  const [pestana, setPestana] = useState<Pestana>('vender');
   const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'error' | 'info'; texto: string } | null>(null);
   const [clienteSel, setClienteSel] = useState<Cliente | null>(null);
   const [clienteCobro, setClienteCobro] = useState<string>('');
   const [posicion, setPosicion] = useState<PosicionUsuaria>({ ...PUNTO_CARPA, fuente: 'manual' });
   const [saltados, setSaltados] = useState<ReadonlySet<string>>(new Set());
+  /* Dónde está parada en el recorrido: se recuerda en el teléfono. */
+  const [posRecorrido, setPosRecorrido] = useState<PosicionRecorrido | null>(null);
+  useEffect(() => {
+    try {
+      const crudo = JSON.parse(localStorage.getItem('ruta-posicion-recorrido') ?? 'null');
+      if (crudo && typeof crudo === 'object') setPosRecorrido(crudo as PosicionRecorrido);
+    } catch { /* sin almacenamiento: primer pasillo */ }
+  }, []);
+  const guardarPosRecorrido = useCallback((pos: PosicionRecorrido) => {
+    setPosRecorrido(pos);
+    try { localStorage.setItem('ruta-posicion-recorrido', JSON.stringify(pos)); } catch { /* sigue en memoria */ }
+  }, []);
   useEffect(() => {
     try {
       const pos = JSON.parse(localStorage.getItem('ruta-posicion') ?? 'null') as PosicionUsuaria | null;
@@ -235,7 +259,7 @@ export default function PaginaRuta() {
 
   const encolar = useCallback(
     async (ruta: string, cuerpo: Record<string, unknown>, etiqueta: string) => {
-      if (!empresa) return;
+      if (!empresa) return null;
       const op = nuevaOperacion({ companyId: empresa.id, ruta, cuerpo, etiqueta });
       await almacenColaIdb.guardar(op);
       await refrescarCola();
@@ -244,8 +268,29 @@ export default function PaginaRuta() {
         navigator.onLine ? `${etiqueta} — enviando a ContabFlow…` : `${etiqueta} — guardado sin señal, se enviará solo.`,
       );
       void sincronizar();
+      return op;
     },
     [empresa, refrescarCola, sincronizar],
+  );
+
+  /**
+   * Deshacer seguro: si la venta sigue en la cola se retira de ahí (nunca
+   * llegó a ContabFlow); si ya sincronizó se encola el reverso al servidor
+   * con UUID nuevo. La pantalla revierte su descuento local al instante.
+   */
+  const deshacerVenta = useCallback(
+    async (uuid: string, etiqueta: string) => {
+      const enCola = (await almacenColaIdb.listar().catch(() => [])).some((o) => o.uuid === uuid);
+      if (decisionDeshacer(enCola) === 'retirar-de-cola') {
+        await almacenColaIdb.borrar(uuid);
+        await refrescarCola();
+        avisar('ok', `Deshecho: ${etiqueta} no se envió a ContabFlow.`);
+      } else {
+        await encolar('/api/ruta/ventas/anular', { fecha: hoyEcuador(), venta_uuid: uuid }, `Anulación · ${etiqueta}`);
+        avisar('ok', `Deshecho: se pidió anular ${etiqueta} en ContabFlow.`);
+      }
+    },
+    [encolar, refrescarCola, avisar],
   );
 
   const abrirEmpresa = useCallback(
@@ -487,6 +532,10 @@ export default function PaginaRuta() {
           esRestaurante={vocabulario(empresa?.nombre).esRestaurante}
           onDatos={(fn) => setDatos((d) => (d ? fn(d) : d))}
           avisar={avisar}
+          posRecorrido={posRecorrido}
+          onPosRecorrido={guardarPosRecorrido}
+          onDeshacerVenta={deshacerVenta}
+          onIrCobrar={() => setPestana('cobrar')}
         />
       ) : pestana === 'cobrar' ? (
         <TabCobrar
@@ -500,6 +549,9 @@ export default function PaginaRuta() {
           onCobrado={(punto) => { if (punto) guardarPosicion({ ...punto, fuente: 'manual' }); }}
           onDatos={(fn) => setDatos((d) => (d ? fn(d) : d))}
           avisar={avisar}
+          posRecorrido={posRecorrido}
+          onPosRecorrido={guardarPosRecorrido}
+          onVerMapa={() => setPestana('ruta')}
         />
       ) : (
         <TabHoy
@@ -527,10 +579,10 @@ export default function PaginaRuta() {
       <nav className="nav" aria-label={vocabulario(empresa?.nombre).titulo}>
         {(
           [
-            ['ruta', vocabulario(empresa?.nombre).pestanaRuta],
-            ['cobrar', 'Cobrar'],
             ['vender', 'Vender'],
+            ['cobrar', 'Cobrar'],
             ['hoy', 'Hoy'],
+            ['ruta', vocabulario(empresa?.nombre).esRestaurante ? vocabulario(empresa?.nombre).pestanaRuta : 'Mapa'],
           ] as Array<[Pestana, string]>
         ).map(([id, etiqueta]) => (
           <button
@@ -662,7 +714,7 @@ function DosPasos({
   );
 }
 
-type Encolar = (ruta: string, cuerpo: Record<string, unknown>, etiqueta: string) => Promise<void>;
+type Encolar = (ruta: string, cuerpo: Record<string, unknown>, etiqueta: string) => Promise<OperacionCola | null>;
 
 function TabRuta({
   vocab,
@@ -1323,6 +1375,10 @@ function TabVender({
   esRestaurante,
   onDatos,
   avisar,
+  posRecorrido,
+  onPosRecorrido,
+  onDeshacerVenta,
+  onIrCobrar,
 }: {
   datos: Bootstrap;
   clienteInicial: Cliente | null;
@@ -1330,6 +1386,10 @@ function TabVender({
   esRestaurante: boolean;
   onDatos: (fn: (d: Bootstrap) => Bootstrap) => void;
   avisar: Avisar;
+  posRecorrido: PosicionRecorrido | null;
+  onPosRecorrido: (pos: PosicionRecorrido) => void;
+  onDeshacerVenta: (uuid: string, etiqueta: string) => Promise<void>;
+  onIrCobrar: () => void;
 }) {
   const [cantidades, setCantidades] = useState<Record<string, number>>({});
   const [clienteId, setClienteId] = useState<string>(clienteInicial?.id ?? '');
@@ -1338,6 +1398,7 @@ function TabVender({
   }, [clienteInicial]);
   const [busqueda, setBusqueda] = useState('');
   const [busquedaPlato, setBusquedaPlato] = useState('');
+  const [busquedaLocal, setBusquedaLocal] = useState('');
   const [pagando, setPagando] = useState(false);
   const [forma, setForma] = useState<FormaPago>('efectivo');
   const [entrega, setEntrega] = useState('');
@@ -1352,6 +1413,52 @@ function TabVender({
   const [ncLocal, setNcLocal] = useState('');
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [mostrarSinStock, setMostrarSinStock] = useMostrarSinStock();
+  /* Recorrido: pasillo donde está → producto → Cobrado/Fiado. */
+  const [vista, setVista] = useState<'pasillo' | 'producto'>('pasillo');
+  const [esPaso, setEsPaso] = useState(false);
+  const [pendienteNuevo, setPendienteNuevo] = useState<{ id: string; nombre: string; local: string } | null>(null);
+  const [nuevoAbierto, setNuevoAbierto] = useState(false);
+  const [nuevoNombre, setNuevoNombre] = useState('');
+  const [nuevoLocal, setNuevoLocal] = useState('');
+  const [fueraVuelta, setFueraVuelta] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    try {
+      const sal = JSON.parse(localStorage.getItem(`ruta-vuelta-${hoyEcuador()}`) ?? '[]') as string[];
+      if (Array.isArray(sal)) setFueraVuelta(new Set(sal));
+    } catch { /* sin almacenamiento: vuelta en memoria */ }
+  }, []);
+  const guardarFueraVuelta = useCallback((next: ReadonlySet<string>) => {
+    setFueraVuelta(next);
+    try { localStorage.setItem(`ruta-vuelta-${hoyEcuador()}`, JSON.stringify([...next])); } catch { /* memoria */ }
+  }, []);
+  type RegistroVenta = {
+    uuid: string;
+    etiqueta: string;
+    tipo: TipoVenta;
+    total: number;
+    deuda: number;
+    clienteId: string;
+    clienteNombre: string;
+    nuevoClienteId: string;
+    items: ItemVentaRapida[];
+    cantidades: Record<string, number>;
+  };
+  const [ultimoRegistro, setUltimoRegistro] = useState<RegistroVenta | null>(null);
+  const [ultimaVenta, setUltimaVenta] = useState<RegistroVenta | null>(null);
+  useEffect(() => {
+    if (!ultimoRegistro) return;
+    const t = setTimeout(() => setUltimoRegistro(null), 15000);
+    return () => clearTimeout(t);
+  }, [ultimoRegistro]);
+  const toqueX = useRef<number | null>(null);
+
+  const asociaciones = datos.ubicaciones.asociaciones.filter((a) => a.id !== 'demo-salon');
+  const posicion = posicionInicial(parsePosicionRecorrido(posRecorrido, asociaciones), asociaciones);
+  const asoActual = asociaciones.find((a) => a.id === posicion.asociacionId);
+  const pasActual = asoActual?.pasillos.find((p) => p.id === posicion.pasilloId);
+  const locales = clientesDelPasillo(datos.clientes, posicion, fueraVuelta);
+  const siguiente = locales[0] ?? null;
+  const llevo = franjaLlevo(datos.cargaDia.items);
 
   const lineas = datos.productos
     .map((p) => ({ productoId: p.id, nombre: p.nombre, precio: p.precio, cantidad: cantidades[p.id] ?? 0, tarifaIva: p.tarifaIva }))
@@ -1363,13 +1470,19 @@ function TabVender({
     lineas,
     tipo,
     metodo,
-    clienteId: clienteId || (nuevoCliente ? 'nuevo' : null),
+    clienteId: clienteId || (nuevoCliente || pendienteNuevo ? 'nuevo' : null),
     entrega: Number(entrega.replace(',', '.')) || 0,
   });
   const cliente = datos.clientes.find((c) => c.id === clienteId) ?? null;
+  const nombreCliente = pendienteNuevo?.nombre ?? cliente?.nombre ?? '';
   const filtrados = datos.clientes.filter((c) =>
     `${c.nombre} ${c.ubicacionTexto}`.toLowerCase().includes(busqueda.trim().toLowerCase()),
   );
+  const localesBuscados = busquedaLocal.trim()
+    ? datos.clientes.filter((c) =>
+        `${c.nombre} ${c.ubicacionTexto}`.toLowerCase().includes(busquedaLocal.trim().toLowerCase()),
+      ).slice(0, 8)
+    : [];
   const visibles = productosVisibles(datos.productos, {
     mostrarSinStock,
     cargaDia: datos.cargaDia.items,
@@ -1379,7 +1492,7 @@ function TabVender({
   const platos = visibles.filter((p) =>
     p.nombre.toLowerCase().includes(busquedaPlato.trim().toLowerCase()),
   );
-  const asociacionesFiado = datos.ubicaciones.asociaciones.filter((a) => a.id !== 'demo-salon');
+  const asociacionesFiado = asociaciones;
   const bloquesNc = bloquesDe(datos.ubicaciones.asociaciones, ncAso, ncPas);
   const nuevoValido = Boolean(
     ncNombre.trim() && ncAso && ncPas && (bloquesNc === 0 || ncBloque),
@@ -1393,9 +1506,9 @@ function TabVender({
       ? 'Elige al menos un plato.'
       : necesitaCliente && nuevoCliente && !nuevoValido
         ? 'El fiado necesita nombre y ubicación del local (asociación y pasillo).'
-        : necesitaCliente && !nuevoCliente && !cliente
+        : necesitaCliente && !nuevoCliente && !pendienteNuevo && !cliente
           ? 'El fiado necesita un cliente del local: búscalo o créalo con su ubicación.'
-          : necesitaCliente && !nuevoCliente && cliente && !clienteConUbicacion
+          : necesitaCliente && esRestaurante && !nuevoCliente && cliente && !clienteConUbicacion
             ? `${cliente.nombre} no tiene ubicación del local guardada. Elige otro cliente o créalo con su asociación y pasillo.`
             : forma !== 'efectivo' && forma !== 'fiado' && resumen.pagado > 0 && !transaccion.trim()
               ? 'Escribe el número de transacción.'
@@ -1406,31 +1519,85 @@ function TabVender({
   const fijarCantidad = (id: string, n: number) =>
     setCantidades((c) => ({ ...c, [id]: Math.max(0, n) }));
 
-  const registrar = async () => {
-    const idClienteNuevo = nuevoCliente ? crypto.randomUUID() : '';
-    const ubicacionNueva = nuevoCliente
+  const abrirLocal = (c: Cliente) => {
+    setClienteId(c.id);
+    setPendienteNuevo(null);
+    setEsPaso(false);
+    setBusquedaLocal('');
+    setVista('producto');
+  };
+
+  const registrarVenta = async (args: {
+    tipoVenta: TipoVenta;
+    metodoPago: MetodoPago;
+    pagado: number;
+    deuda: number;
+    bancoPago?: string;
+    numeroTx?: string;
+  }) => {
+    if (lineas.length === 0) return;
+    /* Cliente nuevo del recorrido: solo nombre, ubicación puesta por el
+       pasillo donde está parada y número de local opcional si se ve. */
+    const nuevoRecorrido = pendienteNuevo
       ? {
-          asociacionId: ncAso,
-          pasilloId: ncPas,
-          bloque: bloquesNc > 0 ? Number(ncBloque) : null,
-          local: ncLocal.trim(),
-          referencia: '',
+          id: pendienteNuevo.id,
+          nombre: pendienteNuevo.nombre,
+          ubicacion: {
+            asociacionId: posicion.asociacionId,
+            pasilloId: posicion.pasilloId,
+            bloque: null,
+            local: pendienteNuevo.local.trim(),
+            referencia: '',
+          },
         }
       : null;
-    await encolar(
+    const nuevoHoja = nuevoCliente
+      ? {
+          id: crypto.randomUUID(),
+          nombre: ncNombre.trim(),
+          ubicacion: {
+            asociacionId: ncAso,
+            pasilloId: ncPas,
+            bloque: bloquesNc > 0 ? Number(ncBloque) : null,
+            local: ncLocal.trim(),
+            referencia: '',
+          },
+        }
+      : null;
+    const nuevo = nuevoRecorrido ?? nuevoHoja;
+    /* Cliente existente sin ubicación + fiado: se completa con el pasillo
+       actual en la misma operación, sin formulario. */
+    const completarUbicacion =
+      !nuevo && cliente && !clienteConUbicacion && args.deuda > 0 && !esRestaurante
+        ? {
+            id: cliente.id,
+            nombre: cliente.nombre,
+            ubicacion: {
+              asociacionId: posicion.asociacionId,
+              pasilloId: posicion.pasilloId,
+              bloque: null,
+              local: '',
+              referencia: '',
+            },
+          }
+        : null;
+    const conUbicacion = nuevo ?? completarUbicacion;
+    const idCliente = nuevo?.id ?? clienteId;
+    const etiquetaCliente = nuevo?.nombre ?? cliente?.nombre ?? 'cliente de paso';
+    const etiqueta = `Venta ${fmt(total)} · ${etiquetaCliente}`;
+    const op = await encolar(
       '/api/ruta/ventas',
       {
         fecha: hoyEcuador(),
-        cliente_id: nuevoCliente ? idClienteNuevo : clienteId || undefined,
-        ...(nuevoCliente
-          ? { cliente_nuevo: { nombre: ncNombre.trim(), ubicacion: ubicacionNueva } }
+        cliente_id: idCliente || undefined,
+        ...(conUbicacion
+          ? { cliente_nuevo: { nombre: conUbicacion.nombre, ubicacion: conUbicacion.ubicacion } }
           : {}),
-        tipo,
-        pagado: tipo === 'fiado' ? 0 : resumen.pagado,
-        metodo_pago: metodo,
-        banco: forma === 'deuna' ? 'Deuna' : banco.trim() || undefined,
-        numero_transaccion:
-          forma === 'transferencia' || forma === 'deuna' ? transaccion.trim() : undefined,
+        tipo: args.tipoVenta,
+        pagado: args.tipoVenta === 'fiado' ? 0 : args.pagado,
+        metodo_pago: args.metodoPago,
+        banco: args.bancoPago || undefined,
+        numero_transaccion: args.numeroTx || undefined,
         items: lineas.map((l) => ({
           productoId: l.productoId,
           cantidad: l.cantidad,
@@ -1438,44 +1605,62 @@ function TabVender({
           tarifaIva: l.tarifaIva,
         })),
       },
-      `Venta ${fmt(total)}${nuevoCliente ? ` · ${ncNombre.trim()}` : cliente ? ` · ${cliente.nombre}` : ' · cliente de paso'}`,
+      etiqueta,
     );
-    const aso = datos.ubicaciones.asociaciones.find((a) => a.id === ncAso);
-    const pas = aso?.pasillos.find((p) => p.id === ncPas);
+    const aso = datos.ubicaciones.asociaciones.find((a) => a.id === conUbicacion?.ubicacion.asociacionId);
+    const pas = aso?.pasillos.find((p) => p.id === conUbicacion?.ubicacion.pasilloId);
+    const cantidadesVenta = { ...cantidades };
     onDatos((d) => ({
       ...d,
       /* Descuento local: si un producto llega a 0 sale de la lista al volver,
          también con la venta en cola offline. El servidor manda al sincronizar. */
       productos: d.productos.map((p) => {
-        const vendido = cantidades[p.id] ?? 0;
+        const vendido = cantidadesVenta[p.id] ?? 0;
         return vendido > 0 ? { ...p, stock: Math.max(0, p.stock - vendido) } : p;
       }),
       cargaDia: {
         ...d.cargaDia,
         items: d.cargaDia.items.map((i) => {
-          const vendido = cantidades[i.productoId] ?? 0;
+          const vendido = cantidadesVenta[i.productoId] ?? 0;
           return vendido > 0
             ? { ...i, vendido: i.vendido + vendido, restante: Math.max(0, i.restante - vendido) }
             : i;
         }),
       },
-      clientes: nuevoCliente
+      clientes: nuevo
         ? [
             ...d.clientes,
             {
-              id: idClienteNuevo,
-              nombre: ncNombre.trim(),
+              id: nuevo.id,
+              nombre: nuevo.nombre,
               identificacion: '',
               email: '',
               telefono: '',
               direccion: '',
-              ubicacion: ubicacionNueva,
-              ubicacionTexto: [aso?.nombre, pas?.nombre, ncLocal.trim() ? `Local ${ncLocal.trim()}` : ''].filter(Boolean).join(' · '),
-              saldo: resumen.deuda,
+              ubicacion: nuevo.ubicacion,
+              ubicacionTexto: [aso?.nombre, pas?.nombre, nuevo.ubicacion.local ? `Local ${nuevo.ubicacion.local}` : ''].filter(Boolean).join(' · '),
+              saldo: args.deuda,
             },
           ]
-        : d.clientes,
+        : d.clientes.map((c) =>
+            c.id === idCliente && args.deuda > 0 ? { ...c, saldo: Math.round((c.saldo + args.deuda) * 100) / 100 } : c,
+          ),
     }));
+    const registro: RegistroVenta = {
+      uuid: op?.uuid ?? '',
+      etiqueta,
+      tipo: args.tipoVenta,
+      total,
+      deuda: args.deuda,
+      clienteId: idCliente,
+      clienteNombre: etiquetaCliente,
+      nuevoClienteId: nuevo?.id ?? '',
+      items: lineas.map((l) => ({ productoId: l.productoId, nombre: l.nombre, cantidad: l.cantidad })),
+      cantidades: cantidadesVenta,
+    };
+    setUltimoRegistro(registro);
+    setUltimaVenta(registro);
+    if (idCliente) guardarFueraVuelta(new Set([...fueraVuelta, idCliente]));
     setCantidades({});
     setEntrega('');
     setTransaccion('');
@@ -1483,8 +1668,93 @@ function TabVender({
     setNuevoCliente(false);
     setNcNombre('');
     setNcLocal('');
+    setPendienteNuevo(null);
     setPagando(false);
+    setVista('pasillo');
   };
+
+  const registrar = () =>
+    registrarVenta({
+      tipoVenta: tipo,
+      metodoPago: metodo,
+      pagado: resumen.pagado,
+      deuda: resumen.deuda,
+      bancoPago: forma === 'deuna' ? 'Deuna' : banco.trim(),
+      numeroTx: forma === 'transferencia' || forma === 'deuna' ? transaccion.trim() : '',
+    });
+
+  /* Toque 3: Cobrado o Fiado, sin pantalla de confirmación. */
+  const registrarRapido = (tipoVenta: 'contado' | 'fiado') =>
+    registrarVenta({
+      tipoVenta,
+      metodoPago: 'efectivo',
+      pagado: tipoVenta === 'contado' ? total : 0,
+      deuda: tipoVenta === 'fiado' ? total : 0,
+    });
+
+  const deshacer = async (registro: RegistroVenta) => {
+    if (registro.uuid) await onDeshacerVenta(registro.uuid, registro.etiqueta);
+    onDatos((d) => ({
+      ...d,
+      productos: d.productos.map((p) => {
+        const vendido = registro.cantidades[p.id] ?? 0;
+        return vendido > 0 ? { ...p, stock: p.stock + vendido } : p;
+      }),
+      cargaDia: {
+        ...d.cargaDia,
+        items: d.cargaDia.items.map((i) => {
+          const vendido = registro.cantidades[i.productoId] ?? 0;
+          return vendido > 0
+            ? { ...i, vendido: Math.max(0, i.vendido - vendido), restante: i.restante + vendido }
+            : i;
+        }),
+      },
+      clientes: d.clientes
+        .filter((c) => c.id !== registro.nuevoClienteId)
+        .map((c) =>
+          c.id === registro.clienteId && registro.deuda > 0
+            ? { ...c, saldo: Math.max(0, Math.round((c.saldo - registro.deuda) * 100) / 100) }
+            : c,
+        ),
+    }));
+    if (registro.clienteId) {
+      const next = new Set(fueraVuelta);
+      next.delete(registro.clienteId);
+      guardarFueraVuelta(next);
+    }
+    setUltimoRegistro(null);
+  };
+
+  const repetirUltima = () => {
+    if (!ultimaVenta) return;
+    setCantidades(cantidadesRepetidas(ultimaVenta.items));
+    if (siguiente && siguiente.id !== ultimaVenta.clienteId) {
+      setClienteId(siguiente.id);
+      setPendienteNuevo(null);
+      setEsPaso(false);
+    } else if (ultimaVenta.clienteId) {
+      setClienteId(ultimaVenta.clienteId);
+      setEsPaso(false);
+    } else {
+      setEsPaso(true);
+    }
+    setVista('producto');
+  };
+
+  const avisoRegistro = ultimoRegistro && (
+    <div className="aviso-registro" role="status">
+      <div className="crece">
+        <div className="titulo-registro">
+          {ultimoRegistro.tipo === 'fiado' ? 'Fiado registrado' : 'Cobrado registrado'} ·{' '}
+          {ultimoRegistro.clienteNombre} {fmt(ultimoRegistro.total)}
+        </div>
+        <div className="detalle">Ya quedó anotado; sigue con el siguiente local.</div>
+      </div>
+      <button className="btn-deshacer" onClick={() => void deshacer(ultimoRegistro)}>
+        Deshacer
+      </button>
+    </div>
+  );
 
   const seccionPago = (
     <>
@@ -1702,12 +1972,209 @@ function TabVender({
     </>
   );
 
-  if (!esRestaurante) {
+  if (!esRestaurante && vista === 'pasillo') {
     return (
       <>
-        <section className="tarjeta con-barra">
-          <div className="paso">
-            <span className="num">1</span> ¿Qué lleva?
+        <section className="tarjeta recorrido">
+          <div className="franja-llevo" aria-label="Lo que llevas en tu carga">
+            <span className="llevo-titulo">Llevo:</span>
+            {llevo.length === 0 ? (
+              <span>sin carga registrada hoy</span>
+            ) : (
+              llevo.map((i) => (
+                <span key={i.nombre} className="llevo-item">{i.nombre} <strong>{i.restante}</strong></span>
+              ))
+            )}
+          </div>
+          <h2 className="donde-estoy">¿Dónde estoy?</h2>
+          <div className="chips" role="tablist" aria-label="Asociación donde estás">
+            {asociaciones.map((a) => (
+              <button
+                key={a.id}
+                className={`chip ${posicion.asociacionId === a.id ? 'activo' : ''}`}
+                aria-pressed={posicion.asociacionId === a.id}
+                onClick={() => onPosRecorrido({ asociacionId: a.id, pasilloId: a.pasillos[0]?.id ?? '' })}
+              >
+                {a.nombre}
+              </button>
+            ))}
+          </div>
+          <div className="pastillas-pasillo" aria-label="Pasillo donde estás">
+            {(asoActual?.pasillos ?? []).map((pas) => (
+              <button
+                key={pas.id}
+                className={`pastilla ${posicion.pasilloId === pas.id ? 'activo' : ''}`}
+                aria-pressed={posicion.pasilloId === pas.id}
+                onClick={() => onPosRecorrido({ asociacionId: posicion.asociacionId, pasilloId: pas.id })}
+              >
+                {posicion.pasilloId === pas.id ? '✓ ' : ''}{pas.nombre}
+              </button>
+            ))}
+          </div>
+
+          {avisoRegistro}
+          {ultimaVenta && (
+            <button className="btn repetir" onClick={repetirUltima}>
+              Repetir última venta
+              <span>Para el local de al lado · {ultimaVenta.items.map((i) => `${i.cantidad} ${i.nombre}`).join(' · ')} · {fmt(ultimaVenta.total)}</span>
+            </button>
+          )}
+
+          <div className="recorrido-cabecera">
+            <span>En tu recorrido · {pasActual?.nombre ?? ''}</span>
+            <span>{locales.length} local{locales.length === 1 ? '' : 'es'}</span>
+          </div>
+          {locales.length === 0 ? (
+            <p className="muted">
+              No quedan locales por visitar en este pasillo. Cambia de pasillo arriba, registra un
+              cliente nuevo o vende a un cliente de paso.
+            </p>
+          ) : (
+            locales.map((c, idx) => (
+              <article
+                key={c.id}
+                className={`tarjeta-local ${idx === 0 ? 'siguiente' : ''}`}
+                onTouchStart={(e) => { toqueX.current = e.touches[0].clientX; }}
+                onTouchEnd={(e) => {
+                  const inicio = toqueX.current;
+                  toqueX.current = null;
+                  if (inicio !== null && e.changedTouches[0].clientX - inicio < -70) {
+                    guardarFueraVuelta(new Set([...fueraVuelta, c.id]));
+                  }
+                }}
+              >
+                {idx === 0 && <span className="etiqueta-siguiente-local">SIGUIENTE</span>}
+                <span className="orden-local" aria-hidden="true">{idx + 1}</span>
+                <div className="crece">
+                  <div className="nombre">{c.nombre}</div>
+                  {c.saldo > 0 && <div className="debe-rojo">debe {fmt(c.saldo)}</div>}
+                  <div className="detalle">{c.ubicacionTexto || `${asoActual?.nombre ?? ''} · ${pasActual?.nombre ?? ''}`}</div>
+                </div>
+                <div className="acciones-local">
+                  <button className="btn-vender-local" onClick={() => abrirLocal(c)} aria-label={`Vender a ${c.nombre}`}>
+                    Vender →
+                  </button>
+                  <button
+                    className="btn-saltar"
+                    onClick={() => guardarFueraVuelta(new Set([...fueraVuelta, c.id]))}
+                    aria-label={`Saltar a ${c.nombre} en esta vuelta`}
+                  >
+                    Saltar
+                  </button>
+                </div>
+              </article>
+            ))
+          )}
+
+          <button
+            className="btn cliente-paso"
+            onClick={() => {
+              setEsPaso(true);
+              setClienteId('');
+              setPendienteNuevo(null);
+              setVista('producto');
+            }}
+          >
+            Cliente de paso
+            <span>Vender en 2 toques · sin nombre ni formulario</span>
+          </button>
+          <button className="btn suave" onClick={() => setNuevoAbierto(true)}>
+            + Cliente nuevo en este pasillo
+          </button>
+
+          <label className="campo buscador">
+            <span className="icono-buscar">{IconoBuscar}</span>
+            <input
+              value={busquedaLocal}
+              onChange={(e) => setBusquedaLocal(e.target.value)}
+              placeholder="Buscar un local de otro pasillo…"
+              aria-label="Buscar un local de otro pasillo"
+              inputMode="search"
+              enterKeyHint="search"
+            />
+          </label>
+          {localesBuscados.map((c) => (
+            <div key={c.id} className="cliente-fila">
+              <button
+                className="crece"
+                style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: 0, minHeight: 52 }}
+                onClick={() => abrirLocal(c)}
+              >
+                <div className="nombre">{c.nombre}</div>
+                <div className="detalle">{c.ubicacionTexto || 'Sin ubicación'}</div>
+              </button>
+              {c.saldo > 0 && <span className="saldo">Debe {fmt(c.saldo)}</span>}
+            </div>
+          ))}
+
+          {datos.deudores.length > 0 && (
+            <button className="btn aviso" onClick={onIrCobrar}>
+              Segunda vuelta: cobrar ({datos.deudores.length})
+            </button>
+          )}
+        </section>
+
+        {nuevoAbierto && (
+          <Hoja titulo="Cliente nuevo en este pasillo" onCerrar={() => setNuevoAbierto(false)}>
+            <p className="muted">
+              Ubicación ya puesta: {asoActual?.nombre} · {pasActual?.nombre}. Solo falta el nombre.
+            </p>
+            <label className="campo">
+              <span>Nombre del local o la persona</span>
+              <input
+                value={nuevoNombre}
+                onChange={(e) => setNuevoNombre(e.target.value)}
+                placeholder="Ej.: Las mochilas"
+                autoFocus
+              />
+            </label>
+            <label className="campo">
+              <span>N.º de local (si se ve)</span>
+              <input
+                inputMode="numeric"
+                enterKeyHint="done"
+                value={nuevoLocal}
+                onChange={(e) => setNuevoLocal(e.target.value)}
+                placeholder="Opcional"
+              />
+            </label>
+            <button
+              className="btn primario"
+              disabled={!nuevoNombre.trim()}
+              onClick={() => {
+                setPendienteNuevo({ id: crypto.randomUUID(), nombre: nuevoNombre.trim(), local: nuevoLocal });
+                setClienteId('');
+                setEsPaso(false);
+                setNuevoAbierto(false);
+                setNuevoNombre('');
+                setNuevoLocal('');
+                setVista('producto');
+              }}
+            >
+              Venderle
+            </button>
+          </Hoja>
+        )}
+      </>
+    );
+  }
+
+  if (!esRestaurante && vista === 'producto') {
+    const puedeFiado = Boolean(nombreCliente);
+    return (
+      <>
+        <section className="tarjeta con-barra recorrido">
+          <button className="btn-volver" onClick={() => setVista('pasillo')}>
+            ← {asoActual?.nombre} · {pasActual?.nombre}
+          </button>
+          <div className="venta-local-cabecera">
+            <div className="nombre">{esPaso ? 'Cliente de paso' : nombreCliente || 'Venta'}</div>
+            <div className="detalle">
+              {esPaso
+                ? 'Sin nombre ni formulario: producto y Cobrado.'
+                : `${asoActual?.nombre ?? ''} · ${pasActual?.nombre ?? ''} · ya quedó puesto, no tienes que escribir nada.`}
+            </div>
+            {cliente && cliente.saldo > 0 && <div className="debe-rojo">ya debe {fmt(cliente.saldo)}</div>}
           </div>
           <InterruptorSinStock mostrar={mostrarSinStock} ocultos={ocultosSinStock} onCambiar={setMostrarSinStock} />
           {datos.productos.length === 0 ? (
@@ -1715,43 +2182,75 @@ function TabVender({
           ) : visibles.length === 0 ? (
             <p className="muted">No queda ningún producto con stock. Activa «Mostrar sin stock» para ver el inventario completo.</p>
           ) : (
-            visibles.map((prod) => (
-              <div key={prod.id} className="producto">
-                <div className="crece">
-                  <div className="nombre">{prod.nombre}</div>
-                  <div className="detalle">
-                    {fmt(prod.precio)} · quedan {prod.stock} en inventario
+            visibles.map((prod) => {
+              const n = cantidades[prod.id] ?? 0;
+              const llevoN = stockDisponible(prod, datos.cargaDia.items);
+              return (
+                <article key={prod.id} className={`tarjeta-producto ${n > 0 ? 'elegido' : ''}`}>
+                  <button
+                    className="producto-tocar crece"
+                    onClick={() => fijarCantidad(prod.id, n === 0 ? 1 : n)}
+                    aria-label={`Elegir ${prod.nombre}`}
+                  >
+                    {prod.foto ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img className="producto-foto" src={prod.foto} alt="" loading="lazy" />
+                    ) : (
+                      <span className="producto-inicial" aria-hidden="true">
+                        {prod.nombre.trim().charAt(0).toUpperCase() || 'P'}
+                      </span>
+                    )}
+                    <span className="crece">
+                      <span className="nombre">{prod.nombre}</span>
+                      <span className="detalle">{fmt(prod.precio)} c/u · llevo {llevoN}</span>
+                    </span>
+                    {n > 0 && <span className="producto-total">{fmt(prod.precio * n)}</span>}
+                  </button>
+                  <div className="cantidades-rapidas" role="group" aria-label={`Cantidad de ${prod.nombre}`}>
+                    {[1, 2, 3].map((k) => (
+                      <button
+                        key={k}
+                        className={n === k ? 'activo' : ''}
+                        aria-label={`${k} × ${prod.nombre}`}
+                        aria-pressed={n === k}
+                        onClick={() => fijarCantidad(prod.id, n === k ? 0 : k)}
+                      >
+                        {k}
+                      </button>
+                    ))}
+                    <button aria-label={`Uno más de ${prod.nombre}`} onClick={() => fijarCantidad(prod.id, n + 1)}>
+                      +
+                    </button>
+                    {n > 0 && (
+                      <button className="menos" aria-label={`Quitar uno de ${prod.nombre}`} onClick={() => fijarCantidad(prod.id, n - 1)}>
+                        −
+                      </button>
+                    )}
                   </div>
-                </div>
-                <div className="cantidad">
-                  <button
-                    aria-label={`Quitar ${prod.nombre}`}
-                    disabled={(cantidades[prod.id] ?? 0) === 0}
-                    onClick={() => fijarCantidad(prod.id, (cantidades[prod.id] ?? 0) - 1)}
-                  >
-                    −
-                  </button>
-                  <span className="n">{cantidades[prod.id] ?? 0}</span>
-                  <button
-                    className="mas"
-                    aria-label={`Agregar ${prod.nombre}`}
-                    onClick={() => fijarCantidad(prod.id, (cantidades[prod.id] ?? 0) + 1)}
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-            ))
+                </article>
+              );
+            })
           )}
-          {lineas.length === 0 && <p className="muted">Toca el + de un producto para empezar la venta.</p>}
+          {lineas.length === 0 && <p className="muted">Toca un producto: cantidad 1 por defecto.</p>}
+          <button className="btn-otra-forma" disabled={lineas.length === 0} onClick={() => setPagando(true)}>
+            Otra forma de pago: Deuna, transferencia o paga una parte
+          </button>
         </section>
-        <div className="barra-accion">
+        <div className="barra-accion barra-cobrado-fiado">
           <div className="resumen">
             <div className="etiqueta">Total</div>
             <div className="valor">{fmt(total)}</div>
           </div>
-          <button className="btn primario" disabled={lineas.length === 0} onClick={() => setPagando(true)}>
-            Cobrar
+          <button className="btn primario" disabled={lineas.length === 0} onClick={() => void registrarRapido('contado')}>
+            ✓ Cobrado
+          </button>
+          <button
+            className="btn aviso"
+            disabled={lineas.length === 0 || !puedeFiado}
+            onClick={() => void registrarRapido('fiado')}
+            aria-label={puedeFiado ? `Dejar fiado ${fmt(total)}` : 'El fiado necesita un local identificado'}
+          >
+            Fiado
           </button>
         </div>
         {pagando && (
@@ -1766,6 +2265,13 @@ function TabVender({
   return (
     <>
       <section className="tarjeta con-barra">
+        {avisoRegistro}
+        {ultimaVenta && (
+          <button className="btn repetir" onClick={repetirUltima}>
+            Repetir última venta
+            <span>{ultimaVenta.items.map((i) => `${i.cantidad} ${i.nombre}`).join(' · ')} · {fmt(ultimaVenta.total)}</span>
+          </button>
+        )}
         <div className="platos-cabecera">
           <h2>Platos del día · Salón</h2>
           <button className="btn-plato-nuevo" onClick={() => setMenuAbierto(true)}>
@@ -1985,6 +2491,9 @@ function TabCobrar({
   onCobrado,
   onDatos,
   avisar,
+  posRecorrido,
+  onPosRecorrido,
+  onVerMapa,
 }: {
   datos: Bootstrap;
   encolar: Encolar;
@@ -1996,6 +2505,9 @@ function TabCobrar({
   onCobrado: (punto: Punto | null) => void;
   onDatos: (fn: (d: Bootstrap) => Bootstrap) => void;
   avisar: Avisar;
+  posRecorrido: PosicionRecorrido | null;
+  onPosRecorrido: (pos: PosicionRecorrido) => void;
+  onVerMapa: () => void;
 }) {
   const [deudor, setDeudor] = useState<Deudor | null>(null);
   const [facturaId, setFacturaId] = useState('');
@@ -2003,6 +2515,7 @@ function TabCobrar({
   const [metodo, setMetodo] = useState<MetodoPago>('efectivo');
   const [banco, setBanco] = useState('');
   const [transaccion, setTransaccion] = useState('');
+  const [cobrando, setCobrando] = useState(false);
 
   const abrir = useCallback((d: Deudor) => {
     setDeudor(d);
@@ -2012,7 +2525,7 @@ function TabCobrar({
     setTransaccion('');
   }, []);
 
-  /* Al llegar desde «Cobrarle» en la ruta, abrir directo a ese cliente. */
+  /* Al llegar desde «Cobrarle» en el mapa, abrir directo a ese cliente. */
   useEffect(() => {
     if (!clienteInicialId) return;
     const d = datos.deudores.find((x) => x.clienteId === clienteInicialId);
@@ -2033,58 +2546,160 @@ function TabCobrar({
       })
     : null;
   const totalPorCobrar = datos.deudores.reduce((sum, d) => sum + d.saldo, 0);
-  /* Mismo orden sugerido que el mapa: vecino más cercano desde tu posición. */
+  const asociaciones = datos.ubicaciones.asociaciones.filter((a) => a.id !== 'demo-salon');
+  const pos = posicionInicial(parsePosicionRecorrido(posRecorrido, asociaciones), asociaciones);
+  const asoActual = asociaciones.find((a) => a.id === pos.asociacionId);
+  const pasActual = asoActual?.pasillos.find((p) => p.id === pos.pasilloId);
+  /* Segunda vuelta: primero el pasillo donde está; el mapa es solo apoyo. */
+  const { ordenados, quedanEnPasillo } = ordenarCobros(datos.deudores, pos, saltados);
+  const siguienteCobro = ordenados[0] ?? null;
+  const resto = ordenados.slice(1);
+  const saltadosHoy = datos.deudores.filter((d) => saltados.has(d.clienteId) && d.saldo > 0);
   const paradas = useMemo(
     () => rutaCobro({ deudores: datos.deudores, catalogo: datos.ubicaciones.asociaciones, posicion, saltados }),
     [datos.deudores, datos.ubicaciones.asociaciones, posicion, saltados],
   );
-  const saltadosHoy = datos.deudores.filter((d) => saltados.has(d.clienteId) && d.saldo > 0);
+
+  const descontarLocal = (clienteId: string, montoCobrado: number, facturaCobradaId?: string) => {
+    onDatos((d) => ({
+      ...d,
+      clientes: d.clientes.map((c) =>
+        c.id === clienteId
+          ? { ...c, saldo: Math.max(0, Math.round((c.saldo - montoCobrado) * 100) / 100) }
+          : c,
+      ),
+      deudores: d.deudores
+        .map((x) => {
+          if (x.clienteId !== clienteId) return x;
+          const facturas = x.facturas
+            .map((f) =>
+              !facturaCobradaId || f.facturaId === facturaCobradaId
+                ? { ...f, saldo: Math.max(0, Math.round((f.saldo - montoCobrado) * 100) / 100) }
+                : f,
+            )
+            .filter((f) => f.saldo > 0);
+          return {
+            ...x,
+            saldo: Math.max(0, Math.round((x.saldo - montoCobrado) * 100) / 100),
+            facturas,
+          };
+        })
+        .filter((x) => x.saldo > 0),
+    }));
+  };
+
+  /* Cobro en 1 toque: todo el saldo en efectivo y pasa solo al siguiente. */
+  const cobrarTodo = async (d: Deudor) => {
+    if (cobrando || d.facturas.length === 0) return;
+    setCobrando(true);
+    try {
+      for (const f of d.facturas) {
+        await encolar(
+          '/api/ruta/abonos',
+          { fecha: hoyEcuador(), factura_id: f.facturaId, monto: f.saldo, metodo: 'efectivo' },
+          `Abono ${fmt(f.saldo)} · ${d.clienteNombre}`,
+        );
+      }
+      descontarLocal(d.clienteId, d.saldo);
+      onCobrado(paradas.find((p) => p.deudor.clienteId === d.clienteId)?.punto ?? null);
+      avisar('ok', `Cobrado ${fmt(d.saldo)} a ${d.clienteNombre}. Siguiente cobro listo.`);
+    } finally {
+      setCobrando(false);
+    }
+  };
 
   return (
-    <section className="tarjeta">
-      <h2>Cobrar</h2>
+    <section className="tarjeta recorrido">
+      <div className="cobrar-cabecera">
+        <div className="crece">
+          <h2>Cobrar</h2>
+          <div className="detalle">Segunda vuelta · cobro en 1 toque</div>
+        </div>
+        <span className="pill ok">{pasActual?.nombre ?? 'Pasillo'}</span>
+      </div>
+      <div className="chips" aria-label="Pasillo donde estás cobrando">
+        {(asoActual?.pasillos ?? []).map((pas) => (
+          <button
+            key={pas.id}
+            className={`chip ${pos.pasilloId === pas.id ? 'activo' : ''}`}
+            aria-pressed={pos.pasilloId === pas.id}
+            onClick={() => onPosRecorrido({ asociacionId: pos.asociacionId, pasilloId: pas.id })}
+          >
+            {pas.nombre}
+          </button>
+        ))}
+      </div>
+
       {datos.deudores.length === 0 ? (
         <p className="muted">Nadie debe nada. Todo cobrado.</p>
+      ) : !siguienteCobro ? (
+        <p className="muted">
+          No quedan cobros en esta vuelta: los demás están saltados por hoy. Reactívalos abajo si
+          vuelves a pasar.
+        </p>
       ) : (
         <>
-          <p className="muted">
-            {datos.deudores.length} cliente(s) deben en total <strong>{fmt(totalPorCobrar)}</strong>, en el
-            orden sugerido del mapa desde tu posición. Toca uno para registrar su abono.
-          </p>
-          {paradas.map((parada) => {
-            const d = parada.deudor;
-            return (
-              <div key={d.clienteId} className={`deudor ${parada.orden === 1 ? 'siguiente' : ''}`}>
-                <span className="orden-parada" aria-hidden="true">{parada.orden}</span>
-                <button
-                  className="crece"
-                  style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: 0, minHeight: 56 }}
-                  onClick={() => abrir(d)}
-                  aria-label={`Cobrar a ${d.clienteNombre}, debe ${fmt(d.saldo)}`}
-                >
-                  <div className="nombre">
-                    {parada.orden === 1 ? 'Siguiente cobro · ' : ''}{d.clienteNombre}
-                  </div>
-                  <div className="detalle">{d.ubicacionTexto || 'Sin ubicación'} · {parada.textoDistancia}</div>
-                </button>
-                <span className="saldo">{fmt(d.saldo)}</span>
-                <button className="btn-saltar" onClick={() => onSaltar(d.clienteId)} aria-label={`Saltar a ${d.clienteNombre} por hoy`}>
-                  Saltar
-                </button>
-              </div>
-            );
-          })}
-          {saltadosHoy.length > 0 && (
+          <div className="quedan-cobros" role="status">
+            <span>
+              Quedan {quedanEnPasillo} cobro{quedanEnPasillo === 1 ? '' : 's'} en este pasillo
+              {ordenados.length > quedanEnPasillo
+                ? ` · ${ordenados.length - quedanEnPasillo} más en el mercado`
+                : ''}
+            </span>
+            <span className="puntos-progreso" aria-hidden="true">
+              {Array.from({ length: Math.min(6, Math.max(1, quedanEnPasillo)) }, (_, i) => (
+                <span key={i} className={i === 0 ? 'punto-progreso activo' : 'punto-progreso'} />
+              ))}
+            </span>
+          </div>
+
+          <article className="tarjeta-siguiente-cobro">
+            <span className="etiqueta-siguiente-local">SIGUIENTE COBRO</span>
+            <div className="nombre grande-cobro">{siguienteCobro.clienteNombre}</div>
+            <div className="detalle">
+              {siguienteCobro.ubicacionTexto || `${asoActual?.nombre ?? ''} · ${pasActual?.nombre ?? ''}`}
+            </div>
+            <div className="monto-cobro">{fmt(siguienteCobro.saldo)}</div>
+            <div className="detalle-fiado">
+              {siguienteCobro.facturas.map((f) => (
+                <div key={f.facturaId}>
+                  {f.detalle ? `${f.detalle} · ` : ''}fiado{f.fecha ? ` ${f.fecha}` : ''}
+                  {siguienteCobro.facturas.length > 1 ? ` · saldo ${fmt(f.saldo)}` : ''}
+                </div>
+              ))}
+            </div>
+          </article>
+
+          <button className="btn primario btn-cobro" disabled={cobrando} onClick={() => void cobrarTodo(siguienteCobro)}>
+            ✓ Cobró
+          </button>
+          <button className="btn btn-no-esta" onClick={() => onSaltar(siguienteCobro.clienteId)}>
+            No está
+          </button>
+          <button className="btn suave" onClick={() => onSaltar(siguienteCobro.clienteId)}>
+            Saltar →
+          </button>
+          <button className="btn-otra-forma" onClick={() => abrir(siguienteCobro)}>
+            Pago parcial o Deuna / transferencia
+          </button>
+
+          {resto.length > 0 && (
             <>
-              <h3 style={{ margin: '16px 0 4px' }}>Saltados hoy</h3>
-              {saltadosHoy.map((d) => (
-                <div key={d.clienteId} className="deudor saltado">
-                  <div className="crece">
+              <h3>Después en la vuelta · total por cobrar {fmt(totalPorCobrar)}</h3>
+              {resto.map((d) => (
+                <div key={d.clienteId} className="deudor">
+                  <button
+                    className="crece"
+                    style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: 0, minHeight: 56 }}
+                    onClick={() => abrir(d)}
+                    aria-label={`Cobrar a ${d.clienteNombre}, debe ${fmt(d.saldo)}`}
+                  >
                     <div className="nombre">{d.clienteNombre}</div>
-                    <div className="detalle">{d.ubicacionTexto || 'Sin ubicación'} · debe {fmt(d.saldo)}</div>
-                  </div>
-                  <button className="btn-saltar" onClick={() => onReactivar(d.clienteId)}>
-                    Volver a la ruta
+                    <div className="detalle">{d.ubicacionTexto || 'Sin ubicación'}</div>
+                  </button>
+                  <span className="saldo">{fmt(d.saldo)}</span>
+                  <button className="btn-saltar" onClick={() => onSaltar(d.clienteId)} aria-label={`Saltar a ${d.clienteNombre} por hoy`}>
+                    Saltar
                   </button>
                 </div>
               ))}
@@ -2092,6 +2707,27 @@ function TabCobrar({
           )}
         </>
       )}
+
+      {saltadosHoy.length > 0 && (
+        <>
+          <h3 style={{ margin: '16px 0 4px' }}>Saltados hoy</h3>
+          {saltadosHoy.map((d) => (
+            <div key={d.clienteId} className="deudor saltado">
+              <div className="crece">
+                <div className="nombre">{d.clienteNombre}</div>
+                <div className="detalle">{d.ubicacionTexto || 'Sin ubicación'} · debe {fmt(d.saldo)}</div>
+              </div>
+              <button className="btn-saltar" onClick={() => onReactivar(d.clienteId)}>
+                Volver a la ruta
+              </button>
+            </div>
+          ))}
+        </>
+      )}
+
+      <button className="btn-plano" onClick={onVerMapa}>
+        {ICONOS.ruta} Ver mapa de apoyo
+      </button>
 
       {deudor && factura && (
         <Hoja titulo={`Cobrar a ${deudor.clienteNombre}`} onCerrar={() => setDeudor(null)}>
@@ -2183,6 +2819,7 @@ function TabCobrar({
                 },
                 `Abono ${fmt(montoNum)} · ${deudor.clienteNombre}`,
               );
+              descontarLocal(deudor.clienteId, montoNum, factura.facturaId);
               /* Ya estás en ese local: la ruta se recalcula desde ahí. */
               onCobrado(paradas.find((p) => p.deudor.clienteId === deudor.clienteId)?.punto ?? null);
               setDeudor(null);

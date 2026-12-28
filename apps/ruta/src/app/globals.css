@@ -388,3 +388,119 @@ button.pill { border: 0; min-height: 36px; }
 .foto-previa { width: 100%; max-height: 220px; object-fit: cover; border-radius: 16px; display: block; }
 .resumen-pago { display: flex; justify-content: space-between; align-items: center; font-size: 17px; font-weight: 800; margin: 8px 0; }
 .resumen-pago .valor { font-size: 26px; font-weight: 900; }
+
+/* Recorrido aprobado (2026-12-27): pasillo → producto → Cobrado/Fiado,
+   cobrar en 1 toque. Botones enormes al pulgar, sin lista gigante. */
+.franja-llevo {
+  display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center;
+  background: var(--verde-oscuro); color: #fff; border-radius: 14px;
+  padding: 10px 14px; font-size: 15px; margin-bottom: 12px;
+}
+.franja-llevo .llevo-titulo { font-weight: 900; }
+.franja-llevo .llevo-item strong { font-size: 17px; }
+.donde-estoy { font-size: 26px !important; margin: 4px 0 2px !important; }
+.pastillas-pasillo { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 14px; }
+.pastilla {
+  flex: 1 1 30%; min-height: 58px; border: 2px solid var(--borde); border-radius: 14px;
+  background: #fff; color: var(--texto); font-size: 16px; font-weight: 800; padding: 8px 4px; white-space: nowrap;
+}
+.pastilla.activo { background: var(--verde); border-color: var(--verde); color: #fff; }
+.recorrido-cabecera {
+  display: flex; justify-content: space-between; gap: 10px; margin: 16px 0 8px;
+  font-size: 14px; font-weight: 900; letter-spacing: .03em; text-transform: uppercase;
+  color: var(--texto-suave);
+}
+.tarjeta-local {
+  position: relative; display: flex; gap: 12px; align-items: center;
+  border: 2px solid var(--borde); border-radius: 18px; padding: 16px 14px; margin: 10px 0;
+  background: #fff; touch-action: pan-y;
+}
+.tarjeta-local.siguiente { border-color: var(--verde); background: var(--verde-fondo); box-shadow: var(--sombra); }
+.etiqueta-siguiente-local {
+  position: absolute; top: -11px; right: 14px; background: var(--verde); color: #fff;
+  border-radius: 999px; padding: 2px 12px; font-size: 12px; font-weight: 900; letter-spacing: .05em;
+}
+.orden-local {
+  flex: 0 0 auto; width: 38px; height: 38px; border-radius: 50%;
+  background: #e3eaf3; color: var(--texto); font-weight: 900; font-size: 18px;
+  display: flex; align-items: center; justify-content: center;
+}
+.tarjeta-local.siguiente .orden-local { background: var(--verde); color: #fff; }
+.tarjeta-local .nombre { font-size: 20px; }
+.debe-rojo { color: var(--rojo); font-weight: 900; font-size: 16px; margin-top: 2px; }
+.acciones-local { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+.btn-vender-local {
+  min-height: 58px; border: 0; border-radius: 14px; padding: 0 20px;
+  background: var(--verde); color: #fff; font-size: 18px; font-weight: 900;
+}
+.btn.cliente-paso, .btn.repetir {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  text-align: left; margin-top: 14px; min-height: 72px;
+}
+.btn.cliente-paso { background: #fff; border: 2px solid var(--verde); color: var(--verde-oscuro); font-size: 20px; }
+.btn.repetir { background: var(--verde); color: #fff; font-size: 19px; }
+.btn.cliente-paso span, .btn.repetir span { font-size: 14px; font-weight: 700; opacity: .85; }
+.aviso-registro {
+  display: flex; gap: 12px; align-items: center; background: var(--verde-fondo);
+  border: 2px solid var(--verde); border-radius: 16px; padding: 14px; margin: 12px 0;
+}
+.titulo-registro { font-size: 18px; font-weight: 900; color: var(--verde-oscuro); }
+.btn-deshacer {
+  flex-shrink: 0; min-height: 54px; border: 2px solid var(--verde-oscuro); border-radius: 14px;
+  background: #fff; color: var(--verde-oscuro); font-size: 16px; font-weight: 900; padding: 0 16px;
+}
+.btn-volver {
+  min-height: 50px; border: 0; background: none; color: var(--verde-oscuro);
+  font-size: 16px; font-weight: 900; padding: 0; text-align: left;
+}
+.venta-local-cabecera { background: var(--verde-fondo); border-radius: 16px; padding: 14px; margin: 6px 0 12px; }
+.venta-local-cabecera .nombre { font-size: 22px; }
+.tarjeta-producto {
+  border: 2px solid var(--borde); border-radius: 18px; padding: 12px; margin: 10px 0; background: #fff;
+}
+.tarjeta-producto.elegido { border-color: var(--verde); box-shadow: 0 0 0 2px var(--verde-fondo); }
+.producto-tocar {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px;
+  background: none; border: 0; color: inherit; text-align: left; padding: 0;
+}
+.producto-tocar .nombre, .producto-tocar .detalle { display: block; }
+.producto-tocar .nombre { font-size: 19px; }
+.producto-foto { width: 64px; height: 64px; border-radius: 14px; object-fit: cover; flex-shrink: 0; }
+.producto-inicial {
+  width: 64px; height: 64px; border-radius: 14px; background: var(--verde-fondo);
+  color: var(--verde-oscuro); font-size: 30px; font-weight: 900; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.producto-total { font-size: 20px; font-weight: 900; color: var(--verde-oscuro); white-space: nowrap; }
+.cantidades-rapidas { display: flex; gap: 6px; margin-top: 10px; }
+.cantidades-rapidas button {
+  flex: 1; min-height: 56px; border: 0; border-radius: 13px;
+  background: #e3eaf3; color: var(--texto); font-size: 19px; font-weight: 900;
+}
+.cantidades-rapidas button.activo { background: var(--verde); color: #fff; }
+.cantidades-rapidas button.menos { background: var(--rojo-fondo); color: var(--rojo); }
+.barra-cobrado-fiado .btn { min-height: 72px; font-size: 20px; }
+.barra-cobrado-fiado .btn.aviso { background: #e8930c; }
+.btn-otra-forma {
+  width: 100%; min-height: 54px; border: 0; background: none; color: var(--verde-oscuro);
+  font-size: 16px; font-weight: 800; text-decoration: underline; margin-top: 8px;
+}
+.cobrar-cabecera { display: flex; align-items: center; gap: 10px; }
+.cobrar-cabecera h2 { font-size: 28px !important; margin: 0 !important; }
+.quedan-cobros {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  background: var(--verde-fondo); border-radius: 14px; padding: 12px 14px;
+  font-size: 16px; font-weight: 800; color: var(--verde-oscuro); margin: 10px 0;
+}
+.puntos-progreso { display: flex; gap: 5px; flex-shrink: 0; }
+.punto-progreso { width: 11px; height: 11px; border-radius: 50%; background: #b5e2c8; }
+.punto-progreso.activo { background: var(--verde); width: 15px; height: 15px; }
+.tarjeta-siguiente-cobro {
+  position: relative; border: 2px solid var(--borde); border-radius: 20px;
+  padding: 22px 18px 18px; margin: 14px 0; background: #fff; box-shadow: var(--sombra);
+}
+.grande-cobro { font-size: 28px; }
+.monto-cobro { font-size: 64px; font-weight: 900; line-height: 1.05; margin: 8px 0; letter-spacing: -0.02em; }
+.detalle-fiado { color: var(--texto-suave); font-size: 16px; font-weight: 700; line-height: 1.5; }
+.btn-cobro { min-height: 78px; font-size: 26px; }
+.btn-no-esta { background: #5b6b7f; color: #fff; margin-top: 10px; min-height: 64px; font-size: 19px; }

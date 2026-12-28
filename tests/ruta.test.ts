@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  agruparDeudores, claveTransaccion, decisionIdempotente, aplicarCambiosCarga, decisionStockRuta, errorFiadoSinUbicacion, saldoCargaMostrado, parseItems, restanteCarga, uuidValido, ventaMontos,
+  agruparDeudores, claveTransaccion, decisionAnulacionVenta, decisionIdempotente, detalleItemsFactura, efectivoEsperadoRuta, aplicarCambiosCarga, decisionStockRuta, errorFiadoSinUbicacion, RUTA_TIPOS, saldoCargaMostrado, parseItems, restanteCarga, uuidValido, ventaMontos,
 } from '../src/lib/ruta';
 import { invoiceBalanceCents } from '../src/lib/invoice-status';
 
@@ -181,4 +181,150 @@ test('carga registrada después de vender sin carga previa reconcilia y el saldo
   assert.equal(saldoCargaMostrado(items.te), 3);
   const d = decisionStockRuta({ stockInventario: 0, cargaRestante: restanteCarga(items.te), cantidad: 3 });
   assert.equal(d.alcanza, true);
+});
+
+// ---- Reverso seguro de venta de ruta («Deshacer» ya sincronizado) ----
+
+const opVentaAnulable = () => ({
+  tipo: 'venta', estado: 'registrada', uid: 'johanna', fecha: '2026-12-27',
+  detalle: { metodo: 'efectivo', clienteId: 'c1' },
+  resultado: { facturaId: 'f1', numero: 'BOR-1', total: 3, pagado: 1, saldo: 2 },
+});
+const facturaAnulable = () => ({
+  canal: 'ruta', estado: 'Borrador', estadoSRI: 'No enviado',
+  saldoRuta: 2, cobrosRuta: 1, total: 3,
+});
+const decisionBase = (extra: Record<string, any> = {}) => decisionAnulacionVenta({
+  operacion: opVentaAnulable(), factura: facturaAnulable(),
+  tieneCuentaPorCobrar: false, actorUid: 'johanna', actorRole: 'contador',
+  ...extra,
+});
+
+test('anulación: venta de ruta en borrador sin abonos es anulable por quien vendió', () => {
+  assert.deepEqual(decisionBase(), { anulable: true });
+  // Fiado puro (pagado 0, cobrosRuta 0) y contado puro también.
+  assert.equal(decisionBase({
+    operacion: { ...opVentaAnulable(), resultado: { facturaId: 'f1', total: 3, pagado: 0, saldo: 3 } },
+    factura: { ...facturaAnulable(), saldoRuta: 3, cobrosRuta: 0 },
+  }).anulable, true);
+  assert.equal(decisionBase({
+    operacion: { ...opVentaAnulable(), resultado: { facturaId: 'f1', total: 3, pagado: 3, saldo: 0 } },
+    factura: { ...facturaAnulable(), saldoRuta: 0, cobrosRuta: 3 },
+  }).anulable, true);
+});
+
+test('anulación: owner/admin puede deshacer la venta de otra persona; otro rol no', () => {
+  assert.equal(decisionBase({ actorUid: 'cesar', actorRole: 'owner' }).anulable, true);
+  assert.equal(decisionBase({ actorUid: 'cesar', actorRole: 'admin' }).anulable, true);
+  const d = decisionBase({ actorUid: 'otra', actorRole: 'accountant' });
+  assert.equal(d.anulable, false);
+  if (!d.anulable) { assert.equal(d.codigo, 'SIN_PERMISO'); assert.equal(d.status, 403); }
+});
+
+test('anulación: venta no encontrada o que no es venta', () => {
+  const noExiste = decisionBase({ operacion: null, factura: null });
+  assert.equal(noExiste.anulable, false);
+  if (!noExiste.anulable) { assert.equal(noExiste.codigo, 'VENTA_NO_ENCONTRADA'); assert.equal(noExiste.status, 404); }
+  const noEsVenta = decisionBase({ operacion: { ...opVentaAnulable(), tipo: 'abono' } });
+  assert.equal(noEsVenta.anulable, false);
+  if (!noEsVenta.anulable) assert.equal(noEsVenta.codigo, 'VENTA_NO_ANULABLE');
+});
+
+test('anulación: ya anulada no se anula dos veces (operación o factura)', () => {
+  for (const extra of [
+    { operacion: { ...opVentaAnulable(), estado: 'anulada' } },
+    { factura: { ...facturaAnulable(), estado: 'Anulada', saldoRuta: 0, cobrosRuta: 0 } },
+  ]) {
+    const d = decisionBase(extra);
+    assert.equal(d.anulable, false);
+    if (!d.anulable) { assert.equal(d.codigo, 'VENTA_YA_ANULADA'); assert.equal(d.status, 409); }
+  }
+});
+
+test('anulación: con abonos posteriores se rechaza con VENTA_CON_ABONOS', () => {
+  // cobrosRuta creció de 1 (pagado al vender) a 2: hubo un abono después.
+  const d = decisionBase({ factura: { ...facturaAnulable(), saldoRuta: 1, cobrosRuta: 2 } });
+  assert.equal(d.anulable, false);
+  if (!d.anulable) {
+    assert.equal(d.codigo, 'VENTA_CON_ABONOS');
+    assert.match(d.error, /abonos/);
+  }
+});
+
+test('anulación: factura autorizada, con cuenta por cobrar u otro canal no es anulable', () => {
+  const casos: Array<Record<string, any>> = [
+    { factura: { ...facturaAnulable(), estadoSRI: 'Autorizado' } },
+    { factura: { ...facturaAnulable(), estado: 'Emitida' } },
+    { tieneCuentaPorCobrar: true },
+    { factura: { ...facturaAnulable(), canal: 'pos' } },
+    { factura: null },
+    { operacion: { ...opVentaAnulable(), estado: 'error' } },
+  ];
+  for (const extra of casos) {
+    const d = decisionBase(extra);
+    assert.equal(d.anulable, false, JSON.stringify(extra));
+    if (!d.anulable) assert.equal(d.codigo, 'VENTA_NO_ANULABLE');
+  }
+});
+
+test('anulación: tipo registrado e idempotente como toda operación de ruta', () => {
+  assert.ok((RUTA_TIPOS as readonly string[]).includes('anulacion'));
+  const guardada = { tipo: 'anulacion', resultado: { anulada: true, ventaUuid: 'v1', total: 3, pagado: 1 } };
+  assert.deepEqual(decisionIdempotente(guardada),
+    { duplicada: true, resultado: { anulada: true, ventaUuid: 'v1', total: 3, pagado: 1 } });
+});
+
+test('cierre con anulación: mismo día neto cero, sin doble conteo', () => {
+  const ops = [
+    { tipo: 'venta', estado: 'anulada', detalle: { metodo: 'efectivo' }, resultado: { total: 3, pagado: 1 } },
+    { tipo: 'anulacion', estado: 'registrada', detalle: { metodo: 'efectivo', pagado: 1 }, resultado: { total: 3, pagado: 1 } },
+    { tipo: 'venta', estado: 'registrada', detalle: { metodo: 'efectivo' }, resultado: { total: 2, pagado: 2 } },
+  ];
+  // La venta anulada suma en su fecha y la anulación resta en la suya:
+  // 1 − 1 + 2 = 2. Saltar la anulada y restar daría 1 (doble conteo).
+  assert.equal(efectivoEsperadoRuta(ops), 2);
+});
+
+test('cierre con anulación: otro día resta la devolución; por transferencia no toca la caja', () => {
+  assert.equal(efectivoEsperadoRuta([
+    { tipo: 'anulacion', detalle: { metodo: 'efectivo', pagado: 1 }, resultado: { pagado: 1 } },
+    { tipo: 'abono', detalle: { metodo: 'efectivo' }, resultado: { monto: 5 } },
+  ]), 4);
+  assert.equal(efectivoEsperadoRuta([
+    { tipo: 'venta', estado: 'anulada', detalle: { metodo: 'deuna' }, resultado: { pagado: 3 } },
+    { tipo: 'anulacion', detalle: { metodo: 'deuna', pagado: 3 }, resultado: { pagado: 3 } },
+  ]), 0);
+});
+
+test('anulación: todas las lecturas de la transacción van antes que las escrituras', async () => {
+  const { readFileSync } = await import('node:fs');
+  const fuente = readFileSync(new URL('../src/lib/ruta-admin.ts', import.meta.url), 'utf8');
+  const fn = fuente.slice(fuente.indexOf('export async function rutaAnularVenta'),
+    fuente.indexOf('async function operacionSimple'));
+  assert.ok(fn.length > 0, 'existe rutaAnularVenta');
+  const primeraEscritura = Math.min(...[
+    'applyMovesInTx(tx', 'ajustarCarga(tx', 'tx.delete(', 'tx.update(', 'tx.set(',
+  ].map((m) => { const p = fn.indexOf(m); assert.ok(p > 0, `escritura ${m}`); return p; }));
+  for (const m of fn.matchAll(/tx\.get\(/g)) {
+    assert.ok((m.index ?? 0) < primeraEscritura, 'ninguna lectura después de la primera escritura');
+  }
+  assert.ok(fn.indexOf('decisionAnulacionVenta(') < primeraEscritura,
+    'la decisión de anulabilidad va antes de escribir');
+});
+
+test('detalle de deudor: cantidad + descripción, máximo 3 ítems, viaja en agruparDeudores', () => {
+  assert.equal(detalleItemsFactura([
+    { descripcion: 'Jamaica', cantidad: 2 }, { descripcion: 'Café', cantidad: 1 },
+  ]), '2 Jamaica · 1 Café');
+  assert.equal(detalleItemsFactura([
+    { descripcion: 'Jamaica', cantidad: 2 }, { descripcion: 'Café', cantidad: 1 },
+    { descripcion: 'Boldo', cantidad: 3 }, { descripcion: 'Sábila', cantidad: 1 },
+  ]), '2 Jamaica · 1 Café · 3 Boldo …');
+  assert.equal(detalleItemsFactura([{ nombre: 'Ortiga', cantidad: 0.5 }]), '0.5 Ortiga');
+  assert.equal(detalleItemsFactura([]), '');
+  assert.equal(detalleItemsFactura(undefined), '');
+  const r = agruparDeudores([
+    { facturaId: 'f1', clienteId: 'c1', clienteNombre: 'Ana', saldo: 2, origen: 'ruta', detalle: '2 Jamaica' },
+  ]);
+  assert.equal(r[0].facturas[0].detalle, '2 Jamaica');
 });

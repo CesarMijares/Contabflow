@@ -7,10 +7,10 @@ import { test } from 'node:test';
 const pagina = readFileSync(new URL('../src/app/page.tsx', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8');
 
-test('navegación inferior: Ruta, Cobrar, Vender central destacado y Hoy, con iconos', () => {
+test('navegación inferior: Vender y Cobrar modos grandes, Hoy y Mapa de apoyo', () => {
   const nav = pagina.slice(pagina.indexOf('<nav className="nav"'), pagina.indexOf('</nav>'));
   const orden = [...nav.matchAll(/\['(ruta|cobrar|vender|hoy)',/g)].map((m) => m[1]);
-  assert.deepEqual(orden, ['ruta', 'cobrar', 'vender', 'hoy']);
+  assert.deepEqual(orden, ['vender', 'cobrar', 'hoy', 'ruta']);
   assert.match(nav, /central/);
   assert.match(nav, /ICONOS\[id\]/);
   assert.match(css, /\.nav \{[^}]*position: fixed/);
@@ -19,7 +19,7 @@ test('navegación inferior: Ruta, Cobrar, Vender central destacado y Hoy, con ic
 });
 
 test('vender y cobrar: total siempre visible y acción al pulgar', () => {
-  assert.match(pagina, /¿Qué lleva\?/);
+  assert.match(pagina, /¿Dónde estoy\?/);
   assert.match(pagina, /Cobrar/);
   assert.match(pagina, /barra-accion/);
   assert.match(css, /\.barra-accion \{[^}]*position: fixed/);

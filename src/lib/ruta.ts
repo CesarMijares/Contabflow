@@ -1,6 +1,6 @@
 
 /** Tipos y reglas puras de Ruta Mayorista (Fase 1). Sin Firebase: testeable. */
-export const RUTA_TIPOS = ['venta','abono','gasto','consumo','merma','cierre','traspaso','cliente','carga','producto','qr_deuna'] as const;
+export const RUTA_TIPOS = ['venta','abono','gasto','consumo','merma','cierre','traspaso','cliente','carga','producto','qr_deuna','anulacion'] as const;
 export type RutaTipo = (typeof RUTA_TIPOS)[number];
 export const clean = (v: unknown, max = 200) => String(v ?? '').replace(/\s+/g,' ').trim().slice(0,max);
 export const cents = (v: unknown) => Math.round((Number(v)||0)*100);
@@ -35,7 +35,18 @@ export function claveTransaccion(banco:unknown,numero:unknown){
  const b=clean(banco,60).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-');
  const n=clean(numero,80).toUpperCase().replace(/[^A-Z0-9]+/g,'');
  return b&&n?`${b}_${n}`:null;}
-export type DeudorFactura={facturaId:string;clienteId:string;clienteNombre:string;saldo:number;numero?:string|null;fecha?:string;origen:string};
+export type DeudorFactura={facturaId:string;clienteId:string;clienteNombre:string;saldo:number;numero?:string|null;fecha?:string;origen:string;detalle?:string};
+/** Detalle corto de lo fiado para la tarjeta de cobro: «2 Jamaica · 1 Café» (máx. 3 ítems). */
+export function detalleItemsFactura(items:unknown):string{
+ if(!Array.isArray(items))return '';
+ const partes=items
+  .map((i:any)=>{const nombre=clean(i?.descripcion||i?.nombre,60);const cantidad=Number(i?.cantidad)||0;
+   if(!nombre||!(cantidad>0))return '';
+   const cant=Number.isInteger(cantidad)?String(cantidad):String(Math.round(cantidad*1000)/1000);
+   return `${cant} ${nombre}`;})
+  .filter(Boolean);
+ if(!partes.length)return '';
+ return partes.slice(0,3).join(' · ')+(partes.length>3?' …':'');}
 export function agruparDeudores(facturas:DeudorFactura[]){
  const map=new Map<string,{clienteId:string;clienteNombre:string;saldo:number;facturas:DeudorFactura[]}>();
  for(const f of facturas){if(cents(f.saldo)<=0)continue;const k=f.clienteId||f.clienteNombre;
@@ -45,16 +56,81 @@ export function agruparDeudores(facturas:DeudorFactura[]){
 /**
  * Efectivo esperado en caja: solo entra/sale efectivo. Una transferencia o
  * Deuna no está en la caja física, así que no suma al cierre de efectivo.
+ *
+ * Anulación («Deshacer» de una venta ya sincronizada): la venta anulada
+ * SIGUE sumando en su fecha, porque ese efectivo entró a la caja ese día,
+ * y la operación 'anulacion' resta lo pagado original en SU fecha, porque
+ * es cuando el efectivo se devuelve. Mismo día: neto cero. Días distintos:
+ * cada cierre cuadra con su caja. Saltar la venta anulada Y restar la
+ * anulación contaría la devolución dos veces; por eso no se salta.
  */
 export function efectivoEsperadoRuta(ops:Array<Record<string,any>>){
  let total=0;
  for(const o of ops){
   if(o?.estado==='error'||clean(o?.detalle?.metodo,40).toLowerCase()!=='efectivo')continue;
   if(o.tipo==='venta')total+=cents(o.resultado?.pagado);
+  else if(o.tipo==='anulacion')total-=cents(o.resultado?.pagado??o.detalle?.pagado);
   else if(o.tipo==='abono')total+=cents(o.resultado?.monto??o.monto);
   else if(o.tipo==='gasto')total-=cents(o.monto);
  }
  return money(total);}
+
+/**
+ * Decisión pura del reverso seguro de una venta de ruta ya sincronizada
+ * («Deshacer»): solo se anula una venta de ruta en borrador, sin enviar al
+ * SRI, sin cuenta por cobrar y sin abonos posteriores, y solo la deshace
+ * quien la vendió o un owner/admin. Todo lo demás se corrige en ContabFlow
+ * (nota de crédito, etc.), nunca borrando a ciegas. El servidor lee la
+ * operación y la factura y pasa aquí los datos; esta función no toca
+ * Firebase y es la que prueban los tests.
+ */
+export type CodigoAnulacionVenta =
+  | 'VENTA_NO_ENCONTRADA' | 'VENTA_YA_ANULADA' | 'VENTA_CON_ABONOS'
+  | 'VENTA_NO_ANULABLE' | 'SIN_PERMISO';
+export type DecisionAnulacionVenta =
+  | { anulable: true }
+  | { anulable: false; codigo: CodigoAnulacionVenta; status: number; error: string };
+export function decisionAnulacionVenta(args: {
+  operacion: Record<string, any> | null | undefined;
+  factura: Record<string, any> | null | undefined;
+  tieneCuentaPorCobrar: boolean;
+  actorUid: string;
+  actorRole: string;
+}): DecisionAnulacionVenta {
+  const no = (codigo: CodigoAnulacionVenta, status: number, error: string): DecisionAnulacionVenta =>
+    ({ anulable: false, codigo, status, error });
+  const op = args.operacion;
+  if (!op) return no('VENTA_NO_ENCONTRADA', 404,
+    'Esa venta no está registrada en ContabFlow; si sigue en la cola del teléfono, retírala desde ahí.');
+  if (op.tipo !== 'venta') return no('VENTA_NO_ANULABLE', 409,
+    'Esa operación no es una venta de ruta y no se puede deshacer desde aquí.');
+  const rol = clean(args.actorRole, 40).toLowerCase();
+  if (clean(op.uid, 80) !== clean(args.actorUid, 80) && rol !== 'owner' && rol !== 'admin') {
+    return no('SIN_PERMISO', 403,
+      'Esa venta la registró otra persona; solo quien la vendió o un administrador puede deshacerla.');
+  }
+  if (op.estado === 'anulada') return no('VENTA_YA_ANULADA', 409, 'Esa venta ya fue anulada; no se anuló dos veces.');
+  if (op.estado !== 'registrada') return no('VENTA_NO_ANULABLE', 409,
+    'Esa venta no quedó registrada correctamente; revísala en ContabFlow antes de corregirla.');
+  const f = args.factura;
+  if (!f) return no('VENTA_NO_ANULABLE', 409,
+    'No se encontró la factura de esa venta en ContabFlow; revísala ahí antes de corregirla.');
+  if (clean(f.estado, 40).toLowerCase() === 'anulada') return no('VENTA_YA_ANULADA', 409,
+    'La factura de esa venta ya está anulada; no se anuló dos veces.');
+  if (f.canal !== 'ruta') return no('VENTA_NO_ANULABLE', 409,
+    'Esa factura no es de ruta; corrígela en ContabFlow, no con Deshacer.');
+  if (clean(f.estado, 40) !== 'Borrador' || clean(f.estadoSRI, 40).toLowerCase() !== 'no enviado') {
+    return no('VENTA_NO_ANULABLE', 409,
+      'La factura ya fue emitida o autorizada en el SRI; corrígela con una nota de crédito en ContabFlow, no con Deshacer.');
+  }
+  if (args.tieneCuentaPorCobrar) return no('VENTA_NO_ANULABLE', 409,
+    'Esa venta ya tiene cuenta por cobrar en ContabFlow; corrígela ahí, no con Deshacer.');
+  // cobrosRuta parte en lo pagado al vender; si creció, hubo abonos
+  // posteriores y deshacer dejaría esos cobros sin venta que los respalde.
+  if (cents(f.cobrosRuta) > cents(op.resultado?.pagado)) return no('VENTA_CON_ABONOS', 409,
+    'Esa venta ya recibió abonos después de registrada; no se puede deshacer. Corrígela en ContabFlow.');
+  return { anulable: true };
+}
 /** Decisión de idempotencia pura: si el UUID ya existe, se devuelve lo registrado. */
 export function decisionIdempotente(existente:Record<string,any>|null|undefined){
  return existente?{duplicada:true,resultado:existente.resultado??null}:{duplicada:false,resultado:null};}
