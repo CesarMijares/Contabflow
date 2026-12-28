@@ -94,4 +94,6 @@ export type OperacionCola = {
   ultimoError?: string;
   /** Motivo del último fallo, persistido para mostrarlo tras recargar. */
   ultimoErrorTipo?: 'red' | 'sesion' | 'mfa' | 'servidor' | 'validacion';
+  /** Código del servidor (p. ej. FIADO_SIN_UBICACION), para dar salida en la tarjeta. */
+  ultimoErrorCodigo?: string;
 };

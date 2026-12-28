@@ -109,3 +109,21 @@ test('imagen de plato/QR: tipo real por bytes, tope de tamaño y foto mostrable'
   assert.equal(fotoMostrable('company-assets/otra-empresa/productos/x.jpg'), null);
   assert.equal(fotoMostrable(''), null);
 });
+
+test('venta de ruta: todas las lecturas de la transacción van antes que las escrituras', async () => {
+  // Regresión 2026-12-27: la venta fiada a cliente nuevo «las mochilas»
+  // escribía el cliente (y la transacción) y recién después reserveCounter
+  // leía el contador; Firestore rechaza leer tras escribir y la venta
+  // quedaba atascada en la cola con error genérico (ref. 13MHE6).
+  const { readFileSync } = await import('node:fs');
+  const fuente = readFileSync(new URL('../src/lib/ruta-admin.ts', import.meta.url), 'utf8');
+  const venta = fuente.slice(fuente.indexOf('export async function rutaVenta'), fuente.indexOf('export async function rutaAbono'));
+  const reserva = venta.indexOf('reserveCounter(tx, ref, INVOICE_DRAFT_COUNTER)');
+  assert.ok(reserva > 0, 'la venta reserva el contador de factura');
+  for (const escritura of ['tx.set(ref.collection(\'clientes\')', 'tx.update(ref.collection(\'clientes\')', 'tx.set(ref.collection(\'ruta_transacciones\')']) {
+    const pos = venta.indexOf(escritura);
+    assert.ok(pos > reserva, `${escritura} debe ir después de leer el contador`);
+  }
+  assert.equal(venta.match(/reserveCounter\(/g)?.length, 1, 'una sola reserva, en la fase de lecturas');
+  assert.doesNotMatch(venta, /await tx\.get\(ref\.collection\('ruta_transacciones'\)/, 'la clave de transacción se lee en la fase de lecturas');
+});

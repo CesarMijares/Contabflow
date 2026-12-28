@@ -262,15 +262,28 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
   const resultado = await adminDb.runTransaction(async (tx) => {
     const dup = await duplicadaEnTx(tx, opRef(actor.companyId, uuid));
     if (dup) return dup;
-    const [clienteSnap, kardex, cargaSnap, ...productoSnaps] = await Promise.all([
+    // TODAS las lecturas antes de cualquier escritura (regla de Firestore):
+    // el contador de factura y la clave de transacción también se leen aquí.
+    // Antes se escribía el cliente nuevo / la transacción y recién después
+    // reserveCounter leía el contador: Firestore rechazaba la transacción
+    // entera y la venta quedaba atascada en la cola con error genérico
+    // (venta fiada a cliente nuevo «las mochilas», 2026-12-27).
+    const claveTxPrevia = numeroTx ? claveTransaccion(banco || metodo, numeroTx) : null;
+    const [clienteSnap, kardex, cargaSnap, counter, txSnapPrevia, ...productoSnaps] = await Promise.all([
       clienteId ? tx.get(ref.collection('clientes').doc(clienteId)) : Promise.resolve(null),
       readKardexConfigInTx(tx, ref),
       tx.get(cargaRef(actor.companyId, fecha, actor.uid)),
+      reserveCounter(tx, ref, INVOICE_DRAFT_COUNTER),
+      claveTxPrevia ? tx.get(ref.collection('ruta_transacciones').doc(claveTxPrevia)) : Promise.resolve(null),
       ...items.map((i) => tx.get(ref.collection('productos').doc(i.productoId))),
     ]);
     if (clienteId && !clienteSnap?.exists && !nuevoRaw) throw new HttpError('El cliente no existe en esta empresa.', 404);
-    const cliente = clienteSnap?.exists ? clienteSnap.data() ?? {}
+    const clienteBase = clienteSnap?.exists ? clienteSnap.data() ?? {}
       : nuevoRaw ? { nombre: nuevoNombre, ubicacion: nuevaUbicacion, ruc: '', email: '', direccion: '' } : {};
+    // Cliente existente sin ubicación + ubicación completada desde la
+    // tarjeta de la cola: vale para el fiado y se guarda en el cliente.
+    const cliente = clienteBase.ubicacion || !nuevaUbicacion
+      ? clienteBase : { ...clienteBase, ubicacion: nuevaUbicacion };
     const lineas = items.map((item, idx) => {
       const snap = productoSnaps[idx];
       if (!snap.exists) throw new HttpError(`El producto ${item.productoId} no existe en esta empresa.`, 400);
@@ -299,10 +312,15 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
     if (metodo !== 'efectivo' && montos.pagado > 0 && !numeroTx) {
       throw new HttpError('El n.º de transacción es obligatorio para transferencia y Deuna.', 400);
     }
-    const claveTx = numeroTx && montos.pagado > 0 ? claveTransaccion(banco || metodo, numeroTx) : null;
-    if (claveTx) {
-      const txSnap = await tx.get(ref.collection('ruta_transacciones').doc(claveTx));
-      if (txSnap.exists) throw new HttpError('Ese n.º de transacción ya fue registrado; no se duplicó la venta.', 409, 'TRANSACCION_REPETIDA');
+    const claveTx = numeroTx && montos.pagado > 0 ? claveTxPrevia : null;
+    if (claveTx && txSnapPrevia?.exists) {
+      throw new HttpError('Ese n.º de transacción ya fue registrado; no se duplicó la venta.', 409, 'TRANSACCION_REPETIDA');
+    }
+    if (nuevoRaw && clienteSnap?.exists && !clienteBase.ubicacion && nuevaUbicacion) {
+      tx.update(ref.collection('clientes').doc(clienteId), {
+        ubicacion: nuevaUbicacion,
+        updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid,
+      });
     }
     if (nuevoRaw && !clienteSnap?.exists) {
       tx.set(ref.collection('clientes').doc(clienteId), {
@@ -321,7 +339,6 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
       });
     }
 
-    const counter = await reserveCounter(tx, ref, INVOICE_DRAFT_COUNTER);
     const numero = formatInvoiceDraftNumber(counter.value, fecha.replace(/-/g, ''));
     counter.commit();
     const costo: Record<string, { cantidad: number; total: number }> = {};
