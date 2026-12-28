@@ -74,3 +74,10 @@ test('QR Deuna y formulario de menú: subir, guardar en ContabFlow y ver al cobr
   assert.match(pagina, /Subir foto del plato/);
   assert.match(pagina, /\/api\/ruta\/productos/);
 });
+
+test('número de local opcional: no bloquea cliente, fiado ni completar ubicación', () => {
+  assert.match(pagina, /N\.º de local \(si se ve\)/);
+  assert.doesNotMatch(pagina, /local\.trim\(\) &&/);
+  assert.doesNotMatch(pagina, /ncLocal\.trim\(\) &&/);
+  assert.doesNotMatch(pagina, /ubicacion\?\.local,/);
+});
