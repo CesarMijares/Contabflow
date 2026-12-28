@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { useAuth } from '@/contexts/auth-context';
 import { useToast } from '@/hooks/use-toast';
 import type { F103Row } from '@/lib/f103-rdep';
+import { buildDimmXml } from '@/lib/dimm-xml';
 
 /** Formulario 103 mensual (ítem 44, prototipo p44). */
 
@@ -167,6 +168,26 @@ export function Form103Section() {
             </Button>
             <Button variant="outline" onClick={pdf}>
               <FileText className="mr-2 h-4 w-4" /> PDF
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                const casilleros: Record<string, Record<string, number>> = { retenciones: {} };
+                for (const r of data.rows) {
+                  if (r.casilleroBase) casilleros.retenciones[`cas${r.casilleroBase}`] = (casilleros.retenciones[`cas${r.casilleroBase}`] || 0) + r.base;
+                  if (r.casilleroRetenido) casilleros.retenciones[`cas${r.casilleroRetenido}`] = (casilleros.retenciones[`cas${r.casilleroRetenido}`] || 0) + r.retenido;
+                }
+                const [anio, mes] = periodo.split('-').map(Number);
+                const xml = buildDimmXml({ formulario: '103', ruc: data.ruc, razonSocial: data.empresa, anio, mes, casilleros });
+                const url = URL.createObjectURL(new Blob([xml], { type: 'application/xml' }));
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `formulario-103-${periodo}.xml`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+            >
+              <Download className="mr-2 h-4 w-4" /> XML casilleros para SRI en Línea
             </Button>
             {d?.estado === 'declarado' ? (
               <>

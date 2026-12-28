@@ -22,6 +22,7 @@ import type {
 } from '../_lib/tributos-utils';
 import { formatMoney, monthOptions, parseNumber } from '../_lib/tributos-utils';
 import { FieldNumber, MetricCard, RowValue } from './tributos-fields';
+import { buildDimmXml, DIMM_CHECKLIST } from '@/lib/dimm-xml';
 
 type Form104Result = ReturnType<typeof calcularFormulario104>;
 
@@ -339,9 +340,28 @@ export function Form104Section({
               <BookCheck className="mr-2 h-4 w-4" />
               {saving104 ? 'Guardando...' : 'Guardar borradores 104'}
             </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                const mes = monthOptions.indexOf(ivaForm.mes) + 1;
+                const xml = buildDimmXml({ formulario: '104', anio: ivaForm.anio, mes, casilleros: form104Result as unknown as Record<string, unknown> });
+                const url = URL.createObjectURL(new Blob([xml], { type: 'application/xml' }));
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `formulario-104-${ivaForm.anio}-${String(mes).padStart(2, '0')}.xml`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+            >
+              Descargar XML casilleros para SRI en Línea
+            </Button>
             <Button variant="outline" asChild>
               <Link href="/asientos">Revisar en Asientos</Link>
             </Button>
+          <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+            {DIMM_CHECKLIST.map((paso) => <li key={paso}>{paso}</li>)}
+          </ol>
           </div>
         </div>
       </CardContent>
