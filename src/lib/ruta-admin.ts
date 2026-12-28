@@ -7,6 +7,7 @@ import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { accessDeniedResponse, HttpError, safeErrorMessage } from '@/lib/http-error';
 import { invoiceHasReceivable } from '@/lib/invoice-status';
+import { returnCost } from '@/lib/kardex';
 import { applyMovesInTx, readKardexConfigInTx } from '@/lib/kardex-admin';
 import { registerInvoiceCollection } from '@/lib/receivable-collection';
 import { isServiceProduct } from '@/lib/sales-accounts';
@@ -14,7 +15,7 @@ import { compararRecorrido, textoUbicacion, type Ubicacion } from '@/lib/ubicaci
 import { fotoMostrable, validarImagenRuta } from '@/lib/ruta-imagen';
 import { loadUbicaciones, ubicacionDeCliente } from '@/lib/ubicaciones-admin';
 import {
-  agruparDeudores, cents, claveTransaccion, clean, decisionIdempotente, aplicarCambiosCarga, decisionStockRuta, efectivoEsperadoRuta, fechaValida, restanteCarga, saldoCargaMostrado,
+  agruparDeudores, cents, claveTransaccion, clean, decisionAnulacionVenta, decisionIdempotente, detalleItemsFactura, aplicarCambiosCarga, decisionStockRuta, efectivoEsperadoRuta, fechaValida, restanteCarga, saldoCargaMostrado,
   errorFiadoSinUbicacion, metodoRuta, money, parseItems, roundMoney, uuidValido, ventaMontos, type RutaTipo,
 } from '@/lib/ruta';
 
@@ -131,6 +132,7 @@ async function saldosPorCliente(companyId: string) {
       facturaId: doc.id, clienteId: clean(d.clienteId), clienteNombre: clean(d.clienteNombre),
       saldo: roundMoney(d.saldoPendiente), numero: d.numero ?? null,
       fecha: clean(d.fechaEmision), origen: d.canal === 'ruta' ? 'ruta' : 'factura',
+      detalle: detalleItemsFactura(d.items),
     });
   }
   for (const doc of ruta.docs) {
@@ -140,6 +142,7 @@ async function saldosPorCliente(companyId: string) {
       facturaId: doc.id, clienteId: clean(d.clienteId), clienteNombre: clean(d.clienteNombre),
       saldo: roundMoney(d.saldoRuta), numero: d.numero ?? null,
       fecha: clean(d.fechaEmision), origen: 'ruta',
+      detalle: detalleItemsFactura(d.items),
     });
   }
   return agruparDeudores([...porFactura.values()]);
@@ -483,6 +486,162 @@ export async function rutaAbono(actor: RutaActor, body: Record<string, any>) {
   });
 }
 
+/**
+ * Reverso seguro de una venta de ruta YA sincronizada (el «Deshacer» de la
+ * PWA cuando la venta salió de la cola offline; si sigue en cola, la PWA
+ * retira la operación y esto no se llama). Nunca borra a ciegas: valida con
+ * decisionAnulacionVenta y revierte en UNA transacción factura, carga del
+ * día, inventario/Kardex y la clave de transacción. Idempotente por el
+ * operacion_uuid NUEVO de la anulación: un reintento devuelve el resultado
+ * guardado; otra anulación con uuid distinto choca con VENTA_YA_ANULADA.
+ */
+export async function rutaAnularVenta(actor: RutaActor, body: Record<string, any>) {
+  const uuid = requireUuid(body); const fecha = requireFecha(body);
+  const ventaUuid = clean(body.venta_uuid || body.ventaUuid, 60).toLowerCase();
+  if (!uuidValido(ventaUuid)) {
+    throw new HttpError('venta_uuid (UUID de la venta original) es obligatorio.', 400, 'VENTA_UUID_REQUERIDO');
+  }
+  if (ventaUuid === uuid) {
+    throw new HttpError('operacion_uuid debe ser un UUID nuevo, distinto del de la venta.', 400, 'UUID_REQUERIDO');
+  }
+  const ref = companyRef(actor.companyId);
+
+  const resultado = await adminDb.runTransaction(async (tx) => {
+    const dup = await duplicadaEnTx(tx, opRef(actor.companyId, uuid));
+    if (dup) return dup;
+    // TODAS las lecturas antes de cualquier escritura (regla de Firestore,
+    // lección PR #150): operación original, factura, carga del día de la
+    // venta, Kardex, clave de transacción y productos, en ese orden porque
+    // cada lectura revela la siguiente referencia.
+    const opSnap = await tx.get(opRef(actor.companyId, ventaUuid));
+    const op = opSnap.exists ? opSnap.data() ?? {} : null;
+    const facturaId = clean(op?.resultado?.facturaId, 80);
+    const fechaVenta = fechaValida(op?.fecha) ?? fecha;
+    const uidVenta = clean(op?.uid, 80);
+    const claveTx = claveTransaccion(op?.detalle?.banco || op?.detalle?.metodo, op?.detalle?.numeroTransaccion);
+    const [facturaSnap, cargaSnap, kardex, txSnap] = await Promise.all([
+      facturaId ? tx.get(ref.collection('facturas').doc(facturaId)) : Promise.resolve(null),
+      uidVenta ? tx.get(cargaRef(actor.companyId, fechaVenta, uidVenta)) : Promise.resolve(null),
+      readKardexConfigInTx(tx, ref),
+      claveTx ? tx.get(ref.collection('ruta_transacciones').doc(claveTx)) : Promise.resolve(null),
+    ]);
+    const factura = facturaSnap?.exists ? facturaSnap.data() ?? {} : null;
+    // Ítems autoritativos: los de la factura; si no hay factura (la decisión
+    // rechazará), los del detalle de la operación, para leer igual.
+    const itemsRaw: Array<Record<string, any>> = Array.isArray(factura?.items) && factura.items.length
+      ? factura.items : (Array.isArray(op?.detalle?.items) ? op.detalle.items : []);
+    const items = itemsRaw
+      .map((i) => ({ productoId: clean(i?.productoId, 80), nombre: clean(i?.descripcion || i?.nombre), cantidad: Number(i?.cantidad) || 0 }))
+      .filter((i) => i.productoId && i.cantidad > 0);
+    const productoSnaps = await Promise.all(
+      items.map((i) => tx.get(ref.collection('productos').doc(i.productoId))));
+
+    const decision = decisionAnulacionVenta({
+      operacion: op, factura,
+      tieneCuentaPorCobrar: factura ? invoiceHasReceivable(factura) : false,
+      actorUid: actor.uid, actorRole: actor.role,
+    });
+    if (!decision.anulable) throw new HttpError(decision.error, decision.status, decision.codigo);
+    if (fecha < fechaVenta) {
+      throw new HttpError('La fecha de la anulación no puede ser anterior a la de la venta.', 400, 'FECHA_INVALIDA');
+    }
+    // Desde aquí factura/op existen y son anulables (decision lo garantiza).
+    const total = roundMoney(op!.resultado?.total ?? factura!.total);
+    const pagado = roundMoney(op!.resultado?.pagado);
+    const saldo = roundMoney(op!.resultado?.saldo);
+    const metodo = metodoRuta(op!.detalle?.metodo) || clean(factura!.rutaMetodoPago, 40) || 'efectivo';
+    const numero = clean(factura!.numero) || clean(op!.resultado?.numero) || null;
+
+    // Inventario: vuelve solo lo que la venta descontó de verdad; la parte
+    // cubierta por la carga física (rutaStockSinInventario) nunca salió del
+    // inventario y no debe entrar. Servicios y productos borrados no vuelven.
+    const sinInventario = (factura!.rutaStockSinInventario ?? {}) as Record<string, unknown>;
+    const kardexDevuelto: Record<string, { cantidad: number; total: number }> = {
+      ...((factura!.kardexDevuelto ?? {}) as Record<string, { cantidad: number; total: number }>),
+    };
+    items.forEach((item, idx) => {
+      const snap = productoSnaps[idx];
+      if (!snap.exists || isServiceProduct(snap.data())) return;
+      const devuelto = Math.max(0, Math.round((item.cantidad - (Number(sinInventario[item.productoId]) || 0)) * 1e6) / 1e6);
+      if (!(devuelto > 0)) return;
+      if (kardex.activo) {
+        // Entra al costo con que salió en la factura (kardexCosto); si la
+        // venta salió antes del Kardex, al costo promedio actual.
+        const c = returnCost(factura!.kardexCosto?.[item.productoId], kardexDevuelto[item.productoId], devuelto);
+        const plan = applyMovesInTx(tx, snap, [{
+          tipo: 'devolucion_venta', cantidad: devuelto, fecha,
+          ...(c && c.cantidad === devuelto ? { costo: c.costo, total: c.total } : {}),
+          documento: `Ruta ${numero ?? ''}`.trim(),
+          detalle: `Anulación de venta de ruta ${ventaUuid}`,
+          origen: { module: 'ruta', id: facturaId },
+        }], actor.uid);
+        const prev = kardexDevuelto[item.productoId] ?? { cantidad: 0, total: 0 };
+        kardexDevuelto[item.productoId] = {
+          cantidad: Math.round((prev.cantidad + plan.steps[0].cantidad) * 1e6) / 1e6,
+          total: roundMoney(prev.total + plan.steps[0].total),
+        };
+      } else {
+        tx.update(snap.ref, {
+          cantidad: (Number(snap.data()?.cantidad) || 0) + devuelto,
+          updated_at: new Date().toISOString(),
+        });
+      }
+    });
+
+    // Carga del día de la venta (fecha/uid originales): vendido baja lo
+    // vendido; el restante mostrado nunca es negativo (saldoCargaMostrado).
+    // Solo ítems que están en esa carga: la venta los sumó ahí al registrarse.
+    if (cargaSnap?.exists) {
+      const enCarga = (cargaSnap.data()?.items ?? {}) as Record<string, unknown>;
+      const cambios = items.filter((i) => i.productoId in enCarga)
+        .map((i) => ({ productoId: i.productoId, nombre: i.nombre, campo: 'vendido' as const, delta: -i.cantidad }));
+      if (cambios.length) ajustarCarga(tx, cargaSnap, actor, fechaVenta, cambios, clean(op!.email, 120) || actor.email);
+    }
+
+    // La clave de transacción queda libre para registrar el número corregido
+    // en la venta nueva, solo si era de esta venta.
+    if (claveTx && txSnap?.exists && clean(txSnap.data()?.operacionUuid, 60).toLowerCase() === ventaUuid) {
+      tx.delete(ref.collection('ruta_transacciones').doc(claveTx));
+    }
+
+    tx.update(ref.collection('facturas').doc(facturaId), {
+      estado: 'Anulada', estadoPago: 'Anulada', saldoRuta: 0, cobrosRuta: 0,
+      stockReservado: false, rutaStockEntregado: false,
+      rutaAnulacion: { uuid, ventaUuid, fecha, uid: actor.uid, total, pagado, saldo },
+      ...(Object.keys(kardexDevuelto).length ? { kardexDevuelto } : {}),
+      updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid,
+    });
+    tx.update(opRef(actor.companyId, ventaUuid), {
+      estado: 'anulada',
+      anuladaPor: { uuid, uid: actor.uid, email: actor.email, fecha },
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    const r = { anulada: true, ventaUuid, facturaId, numero, total, pagado, saldo, metodo, monto: total };
+    // La operación de anulación lleva el uid de quien vendió, no el de quien
+    // anula: el cierre de caja es por persona y el efectivo salió de la caja
+    // de quien vendió (efectivoEsperadoRuta resta ahí). Quién anuló queda en
+    // detalle.anuladaPor y en la auditoría.
+    tx.set(opRef(actor.companyId, uuid), {
+      companyId: actor.companyId, tipo: 'anulacion', estado: 'registrada', fecha,
+      uid: uidVenta, email: clean(op!.email, 120),
+      detalle: {
+        ventaUuid, facturaId, numero,
+        clienteId: clean(op!.detalle?.clienteId, 80), clienteNombre: clean(op!.detalle?.clienteNombre),
+        metodo, total, pagado, saldo,
+        items: items.map((i) => ({ productoId: i.productoId, nombre: i.nombre, cantidad: i.cantidad })),
+        anuladaPor: { uid: actor.uid, email: actor.email, role: actor.role },
+      },
+      resultado: r, monto: total, intentosDuplicados: 0,
+      createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+    });
+    return { duplicada: false, ...r };
+  });
+  if (!resultado.duplicada) {
+    await createAuditRecordAdmin({ companyId: actor.companyId, uid: actor.uid, action: 'ANULAR', module: 'Ruta Mayorista', description: `Anulación de venta de ruta ${resultado.numero ?? ''} por ${Number(resultado.total ?? 0).toFixed(2)} (venta ${ventaUuid}).` }).catch(() => undefined);
+  }
+  return resultado;
+}
+
 async function operacionSimple(actor: RutaActor, body: Record<string, any>, tipo: RutaTipo,
   aplicar: (tx: Transaction, fecha: string) => Promise<Record<string, unknown>>) {
   const uuid = requireUuid(body); const fecha = requireFecha(body);
@@ -599,7 +758,11 @@ export async function rutaCierre(actor: RutaActor, body: Record<string, any>) {
   const ops = opsSnap.docs.map((d) => d.data());
   const suma = (tipo: string, campo: string) => roundMoney(ops.filter((o) => o.tipo === tipo)
     .reduce((s, o) => s + (Number(o.resultado?.[campo] ?? o.detalle?.[campo] ?? o.monto) || 0), 0));
-  const ventas = suma('venta', 'total'); const cobradoVentas = suma('venta', 'pagado');
+  // La venta anulada suma en su fecha y la anulación resta en la suya
+  // (mismo criterio que efectivoEsperadoRuta): mismo día neto cero, y una
+  // anulación de otro día no reescribe el cierre ya hecho de la venta.
+  const ventas = roundMoney(suma('venta', 'total') - suma('anulacion', 'total'));
+  const cobradoVentas = roundMoney(suma('venta', 'pagado') - suma('anulacion', 'pagado'));
   const abonos = suma('abono', 'monto'); const gastos = suma('gasto', 'monto');
   const efectivoEsperado = efectivoEsperadoRuta(ops);
   const efectivoContado = body.efectivo_contado === undefined ? null : roundMoney(body.efectivo_contado);
