@@ -52,6 +52,7 @@ export async function listEmployees(companyId: string): Promise<Employee[]> {
         id: d.id,
         nombre: String(e.nombre ?? ''),
         cedula: String(e.cedula ?? ''),
+        correo: String(e.correo ?? ''),
         cargo: String(e.cargo ?? ''),
         fechaIngreso: String(e.fechaIngreso ?? ''),
         fechaSalida: e.fechaSalida ? String(e.fechaSalida) : null,

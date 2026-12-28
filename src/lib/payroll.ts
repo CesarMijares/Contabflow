@@ -63,6 +63,7 @@ export type Employee = {
   nombres?: string;
   gastosDetalle?: GastosDetalle | null;
   cedula: string;
+  correo?: string;
   cargo?: string;
   fechaIngreso: string; // YYYY-MM-DD
   fechaSalida?: string | null;
@@ -550,12 +551,15 @@ export function sanitizeEmployee(input: any): { employee: Omit<Employee, 'id'> }
   if (!FECHA.test(fechaIngreso)) return { error: 'La fecha de ingreso es obligatoria.' };
   if (fechaSalida && (!FECHA.test(fechaSalida) || fechaSalida < fechaIngreso)) return { error: 'La fecha de salida no puede ser anterior al ingreso.' };
   if (sueldo <= 0) return { error: 'El sueldo debe ser mayor que cero.' };
+  const correo = String(input?.correo ?? '').trim().toLowerCase().slice(0, 120);
+  if (correo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) return { error: 'El correo del empleado no es válido.' };
   const pick = <T extends string>(v: unknown, ok: readonly T[], def: T): T => (ok.includes(v as T) ? (v as T) : def);
   return {
     employee: {
       nombre,
       ...(apellidos && nombres ? { apellidos, nombres } : {}),
       cedula,
+      correo,
       cargo: String(input?.cargo ?? '').trim().slice(0, 80),
       fechaIngreso,
       fechaSalida,
