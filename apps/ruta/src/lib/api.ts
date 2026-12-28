@@ -217,7 +217,8 @@ export function enviadorCola(user: User): (op: OperacionCola) => Promise<Resulta
       };
     }
     const error = String(res.data?.error || `Error ${res.status}`);
-    if (res.status >= 500) return { ok: false, error, reintentable: true, tipo: 'servidor' };
-    return { ok: false, error, reintentable: false, tipo: 'validacion' };
+    const codigo = typeof res.data?.code === 'string' ? res.data.code : undefined;
+    if (res.status >= 500) return { ok: false, error, reintentable: true, tipo: 'servidor', codigo };
+    return { ok: false, error, reintentable: false, tipo: 'validacion', codigo };
   };
 }
