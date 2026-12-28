@@ -24,6 +24,8 @@ import { hoyEcuador } from '@/lib/fecha-ecuador';
 import { postJournalEntry } from '@/services/accounting-service';
 import {
   autoMatch,
+  conceptRuleKey,
+  detectBankProfile,
   detectColumns,
   mappingProblem,
   parseStatement,
@@ -60,6 +62,7 @@ const COLUMNAS: Array<[ColumnKey, string]> = [
   ['credito', 'Crédito'],
   ['monto', 'Monto (con signo)'],
   ['saldo', 'Saldo'],
+  ['tipo', 'Tipo D/C'],
 ];
 
 export default function ConciliacionPage() {
@@ -79,6 +82,7 @@ export default function ConciliacionPage() {
   const [books, setBooks] = useState<Books | null>(null);
 
   const [fileName, setFileName] = useState('');
+  const [bancoDetectado, setBancoDetectado] = useState<string | null>(null);
   const [rawRows, setRawRows] = useState<Record<string, unknown>[]>([]);
   const [headers, setHeaders] = useState<string[]>([]);
   const [mapping, setMapping] = useState<ColumnMapping>({});
@@ -149,6 +153,7 @@ export default function ConciliacionPage() {
       const cols = Array.from(new Set(rows.flatMap((r) => Object.keys(r))));
       const detected = detectColumns(cols);
       setFileName(file.name);
+      setBancoDetectado(detectBankProfile(cols, file.name));
       setRawRows(rows);
       setHeaders(cols);
       setMapping(detected);
@@ -163,8 +168,14 @@ export default function ConciliacionPage() {
     }
   };
 
-  const abrirCrear = (movement: BankMovement) =>
-    setCrear({ movement, counterId: suggestCounterAccount(movement.concept, movement.amount, counterAccounts), description: movement.concept || 'Movimiento bancario' });
+  const abrirCrear = (movement: BankMovement) => {
+    let aprendida = '';
+    try {
+      const reglas = JSON.parse(localStorage.getItem(`conciliacion-reglas-${companyId}`) || '{}');
+      aprendida = reglas[conceptRuleKey(movement.concept)] || '';
+    } catch { /* sin reglas */ }
+    setCrear({ movement, counterId: aprendida || suggestCounterAccount(movement.concept, movement.amount, counterAccounts), description: movement.concept || 'Movimiento bancario' });
+  };
 
   const registrarAsiento = async () => {
     if (!crear || !accountId) return;
@@ -188,7 +199,13 @@ export default function ConciliacionPage() {
           { accountId: otra.id, accountCode: otra.code, accountName: otra.name, debe: entra ? 0 : monto, haber: entra ? monto : 0 },
         ],
       });
-      toast({ title: 'Asiento registrado', description: 'Se emparejó con el movimiento del banco.' });
+      try {
+        const key = `conciliacion-reglas-${companyId}`;
+        const reglas = JSON.parse(localStorage.getItem(key) || '{}');
+        reglas[conceptRuleKey(crear.movement.concept)] = otra.id;
+        localStorage.setItem(key, JSON.stringify(reglas));
+      } catch { /* regla no guardada */ }
+      toast({ title: 'Asiento registrado', description: 'Se emparejó con el movimiento del banco y la contrapartida quedó aprendida.' });
       setCrear(null);
       await cargar();
     } catch (error: any) {
@@ -304,7 +321,7 @@ export default function ConciliacionPage() {
               {fileName && !books?.closed ? (
                 <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
                   <div>
-                    Archivo <b>{fileName}</b> · {bank.length} movimientos de {nombreMes(month)}
+                    Archivo <b>{fileName}</b>{bancoDetectado ? <> · formato <b>{bancoDetectado}</b> reconocido</> : null} · {bank.length} movimientos de {nombreMes(month)}
                     {fueraDelMes ? ` (se ignoran ${fueraDelMes} de otros meses)` : ''} · columnas:{' '}
                     {COLUMNAS.filter(([k]) => mapping[k]).map(([k, l]) => `${l} = «${mapping[k]}»`).join(', ') || 'ninguna'}.{' '}
                     <button type="button" className="font-semibold underline" onClick={() => setShowMapping((v) => !v)}>
