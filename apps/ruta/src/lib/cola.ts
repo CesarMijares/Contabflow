@@ -19,7 +19,7 @@ export type TipoFalloSync = 'red' | 'sesion' | 'mfa' | 'servidor' | 'validacion'
 
 export type ResultadoEnvio =
   | { ok: true; duplicada?: boolean }
-  | { ok: false; error: string; reintentable: boolean; tipo?: TipoFalloSync };
+  | { ok: false; error: string; reintentable: boolean; tipo?: TipoFalloSync; codigo?: string };
 
 export type Enviador = (op: OperacionCola) => Promise<ResultadoEnvio>;
 
@@ -72,6 +72,9 @@ export function textoEstadoCola(op: OperacionCola, enLinea: boolean, sincronizan
   if (!enLinea) return 'Por enviar — se manda solo al volver la señal';
   if (op.ultimoErrorTipo === 'sesion') return 'Por enviar — tu sesión venció, entra otra vez y se manda solo';
   if (op.ultimoErrorTipo === 'mfa') return 'Por enviar — falta verificar el código de dos pasos';
+  if (op.ultimoErrorTipo === 'servidor') {
+    return `Por enviar — ContabFlow no pudo registrarla todavía (${op.ultimoError ?? 'error del servidor'}). Se reintenta solo; si sigue así, avisa con esa referencia.`;
+  }
   if (op.ultimoError) return `Por enviar — ${op.ultimoError} Se reintenta solo.`;
   return 'Por enviar — se manda solo en unos segundos';
 }
@@ -119,6 +122,7 @@ export async function sincronizarCola(
         intentos: op.intentos + 1,
         ultimoError: resultado.error,
         ultimoErrorTipo: resultado.tipo ?? 'red',
+        ultimoErrorCodigo: resultado.codigo,
       });
       break; // sin señal: el resto espera a la próxima pasada
     }
@@ -128,6 +132,7 @@ export async function sincronizarCola(
       intentos: op.intentos + 1,
       ultimoError: resultado.error,
       ultimoErrorTipo: resultado.tipo ?? 'validacion',
+      ultimoErrorCodigo: resultado.codigo,
     });
   }
   resumen.quedan = (await almacen.listar()).length;
@@ -138,5 +143,48 @@ export async function sincronizarCola(
 export async function reintentarOperacion(almacen: AlmacenCola, uuid: string): Promise<void> {
   const op = (await almacen.listar()).find((o) => o.uuid === uuid);
   if (!op) return;
-  await almacen.guardar({ ...op, estado: 'por-enviar', ultimoError: undefined, ultimoErrorTipo: undefined });
+  await almacen.guardar({ ...op, estado: 'por-enviar', ultimoError: undefined, ultimoErrorTipo: undefined, ultimoErrorCodigo: undefined });
+}
+
+/** La venta fiada rechazada por falta de ubicación tiene salida en su tarjeta. */
+export function necesitaUbicacion(op: OperacionCola): boolean {
+  return op.ruta === '/api/ruta/ventas' && op.ultimoErrorCodigo === 'FIADO_SIN_UBICACION';
+}
+
+export type UbicacionCola = {
+  asociacionId: string;
+  pasilloId: string;
+  bloque: number | null;
+  local: string;
+  referencia: string;
+};
+
+/**
+ * Completa la ubicación del local en la operación atascada y la deja lista
+ * para reenviar con el MISMO UUID: el servidor crea o actualiza el cliente
+ * con esa ubicación en la misma transacción de la venta, sin duplicar.
+ */
+export async function completarUbicacionOperacion(
+  almacen: AlmacenCola,
+  uuid: string,
+  ubicacion: UbicacionCola,
+): Promise<void> {
+  const op = (await almacen.listar()).find((o) => o.uuid === uuid);
+  if (!op) return;
+  const previo = (op.cuerpo.cliente_nuevo ?? {}) as Record<string, unknown>;
+  const nombre =
+    (typeof previo.nombre === 'string' && previo.nombre.trim()) ||
+    op.etiqueta.split('·').slice(1).join('·').trim() ||
+    'Cliente de la ruta';
+  await almacen.guardar({
+    ...op,
+    estado: 'por-enviar',
+    ultimoError: undefined,
+    ultimoErrorTipo: undefined,
+    ultimoErrorCodigo: undefined,
+    cuerpo: {
+      ...op.cuerpo,
+      cliente_nuevo: { ...previo, nombre, ubicacion },
+    },
+  });
 }

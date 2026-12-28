@@ -96,3 +96,64 @@ test('la app reintenta al volver la señal, al primer plano y periódicamente', 
   assert.match(page, /mostrarReintentar\(op, sincronizando\)/);
   assert.match(page, /Sincronizando…/);
 });
+
+test('fiado sin ubicación: completar en la tarjeta reenvía con el mismo UUID', async () => {
+  const { completarUbicacionOperacion, necesitaUbicacion } = await import('../src/lib/cola');
+  const almacen = almacenMemoria();
+  const venta = nuevaOperacion({
+    companyId: 'empresa1',
+    ruta: '/api/ruta/ventas',
+    cuerpo: { fecha: '2026-12-27', tipo: 'fiado', cliente_id: 'cli-mochilas', items: [] },
+    etiqueta: 'Venta $1,00 · las mochilas',
+    uuid: 'uuid-mochilas',
+    ahora: '2026-12-27T10:00:00Z',
+  });
+  await almacen.guardar(venta);
+  await sincronizarCola(almacen, async () => ({
+    ok: false,
+    error: 'El fiado necesita la ubicación del local.',
+    reintentable: false,
+    tipo: 'validacion' as const,
+    codigo: 'FIADO_SIN_UBICACION',
+  }));
+  const atascada = (await almacen.listar())[0];
+  assert.equal(atascada.estado, 'error');
+  assert.equal(atascada.ultimoErrorCodigo, 'FIADO_SIN_UBICACION');
+  assert.equal(necesitaUbicacion(atascada), true);
+  await completarUbicacionOperacion(almacen, 'uuid-mochilas', {
+    asociacionId: '9-de-octubre',
+    pasilloId: 'pasaje-3',
+    bloque: null,
+    local: '118',
+    referencia: '',
+  });
+  const lista = (await almacen.listar())[0];
+  assert.equal(lista.estado, 'por-enviar');
+  assert.equal(lista.cuerpo.operacion_uuid, 'uuid-mochilas');
+  const nuevo = lista.cuerpo.cliente_nuevo as { nombre: string; ubicacion: { local: string } };
+  assert.equal(nuevo.nombre, 'las mochilas');
+  assert.equal(nuevo.ubicacion.local, '118');
+  const enviados: string[] = [];
+  const r = await sincronizarCola(almacen, async (o) => {
+    enviados.push(String(o.cuerpo.operacion_uuid));
+    return { ok: true };
+  });
+  assert.deepEqual(enviados, ['uuid-mochilas']);
+  assert.equal(r.quedan, 0);
+});
+
+test('error de servidor en cola dice qué pasa y conserva la referencia', async () => {
+  const almacen = almacenMemoria();
+  await almacen.guardar(op('uuid-1'));
+  await sincronizarCola(almacen, async () => ({
+    ok: false,
+    error: 'No se pudo registrar la operación de ruta. (ref. 13MHE6)',
+    reintentable: true,
+    tipo: 'servidor' as const,
+  }));
+  const persistida = (await almacen.listar())[0];
+  const texto = textoEstadoCola(persistida, true, false);
+  assert.match(texto, /no pudo registrarla todavía/);
+  assert.match(texto, /13MHE6/);
+  assert.match(texto, /avisa con esa referencia/);
+});

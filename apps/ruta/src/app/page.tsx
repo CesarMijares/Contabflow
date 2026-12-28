@@ -28,12 +28,15 @@ import {
 } from '@/lib/calculos';
 import { vocabulario, type Vocabulario } from '@/lib/vocabulario';
 import {
+  completarUbicacionOperacion,
   esperaReintentoMs,
   mostrarReintentar,
+  necesitaUbicacion,
   nuevaOperacion,
   reintentarOperacion,
   sincronizarCola,
   textoEstadoCola,
+  type UbicacionCola,
 } from '@/lib/cola';
 import { almacenColaIdb, guardarBootstrap, leerBootstrap } from '@/lib/idb';
 import { PLANO_DATA_URL } from '@/lib/plano';
@@ -507,6 +510,11 @@ export default function PaginaRuta() {
           encolar={encolar}
           onReintentar={async (uuid) => {
             await reintentarOperacion(almacenColaIdb, uuid);
+            await refrescarCola();
+            void sincronizar();
+          }}
+          onCompletarUbicacion={async (uuid, ubicacion) => {
+            await completarUbicacionOperacion(almacenColaIdb, uuid, ubicacion);
             await refrescarCola();
             void sincronizar();
           }}
@@ -2188,6 +2196,106 @@ function TabCobrar({
   );
 }
 
+/** Salida en la misma tarjeta: fiado sin ubicación se completa y se reenvía. */
+function CompletarUbicacion({
+  datos,
+  onGuardar,
+}: {
+  datos: Bootstrap;
+  onGuardar: (ubicacion: UbicacionCola) => Promise<void>;
+}) {
+  const asociaciones = datos.ubicaciones.asociaciones.filter((a) => a.id !== 'demo-salon');
+  const [asoId, setAsoId] = useState('');
+  const [pasId, setPasId] = useState('');
+  const [bloque, setBloque] = useState('');
+  const [local, setLocal] = useState('');
+  const bloques = bloquesDe(datos.ubicaciones.asociaciones, asoId, pasId);
+  const placa = pidePlaca(datos.ubicaciones.asociaciones, asoId, pasId);
+  const valido = Boolean(asoId && pasId && local.trim() && (bloques === 0 || bloque));
+  return (
+    <div className="crece" style={{ flexBasis: '100%' }}>
+      <p className="muted">
+        Esta venta quedó fiada y falta la ubicación del local. Complétala aquí y se reenvía sola,
+        sin duplicarse.
+      </p>
+      <label className="campo">
+        <span>Asociación</span>
+        <select
+          value={asoId}
+          onChange={(e) => {
+            setAsoId(e.target.value);
+            setPasId('');
+            setBloque('');
+          }}
+        >
+          <option value="">Elige la asociación…</option>
+          {asociaciones.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.nombre}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="campo">
+        <span>Pasillo / pasaje</span>
+        <select
+          value={pasId}
+          disabled={!asoId}
+          onChange={(e) => {
+            setPasId(e.target.value);
+            setBloque('');
+          }}
+        >
+          <option value="">Elige el pasillo…</option>
+          {pasillosDe(datos.ubicaciones.asociaciones, asoId).map((pas) => (
+            <option key={pas.id} value={pas.id}>
+              {pas.nombre}
+            </option>
+          ))}
+        </select>
+      </label>
+      {bloques > 0 && (
+        <label className="campo">
+          <span>Bloque</span>
+          <select value={bloque} onChange={(e) => setBloque(e.target.value)}>
+            <option value="">Elige el bloque…</option>
+            {Array.from({ length: bloques }, (_, i) => (
+              <option key={i + 1} value={i + 1}>
+                Bloque {i + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label className="campo">
+        <span>{placa ? 'Número de placa del local' : 'Número de local'}</span>
+        <input
+          inputMode="numeric"
+          enterKeyHint="done"
+          value={local}
+          onChange={(e) => setLocal(e.target.value)}
+          placeholder="Ej.: 118"
+        />
+      </label>
+      <button
+        className="btn primario"
+        disabled={!valido}
+        onClick={() =>
+          void onGuardar({
+            asociacionId: asoId,
+            pasilloId: pasId,
+            bloque: bloques > 0 ? Number(bloque) : null,
+            local: local.trim(),
+            referencia: '',
+          })
+        }
+      >
+        Completar ubicación y reenviar
+      </button>
+    </div>
+  );
+}
+
 function TabHoy({
   datos,
   cola,
@@ -2195,6 +2303,7 @@ function TabHoy({
   sincronizando,
   encolar,
   onReintentar,
+  onCompletarUbicacion,
   onCambiarEmpresa,
   onSalir,
 }: {
@@ -2204,6 +2313,7 @@ function TabHoy({
   sincronizando: boolean;
   encolar: Encolar;
   onReintentar: (uuid: string) => Promise<void>;
+  onCompletarUbicacion: (uuid: string, ubicacion: UbicacionCola) => Promise<void>;
   onCambiarEmpresa: () => void;
   onSalir: () => void;
 }) {
@@ -2394,6 +2504,12 @@ function TabHoy({
                 <button className="chip" onClick={() => void onReintentar(op.uuid)}>
                   Reintentar
                 </button>
+              )}
+              {necesitaUbicacion(op) && (
+                <CompletarUbicacion
+                  datos={datos}
+                  onGuardar={(ubicacion) => onCompletarUbicacion(op.uuid, ubicacion)}
+                />
               )}
             </div>
           ))
