@@ -215,3 +215,37 @@ export function isFixedAssetAccount(a: { code?: string; name?: string; type?: st
 }
 
 export const categoryOfAccount = (name: unknown): AssetCategory => categoryFromText(name) ?? 'otros';
+
+
+/**
+ * M-28: asiento de baja o venta de un activo.
+ * Debe: depreciación acumulada + cobro (si se vende) + pérdida (si valor en libros > venta).
+ * Haber: costo del activo + utilidad (si venta > valor en libros). Siempre cuadra.
+ */
+export function buildDisposal(
+  a: FixedAsset,
+  posted: number,
+  input: { valorVenta: number; cuentaCobroId?: string | null; cuentaResultadoId: string },
+  accounts: Array<{ id: string; code: string; name: string }>
+): { lines: RunLine[]; acumulada: number; valorLibros: number; resultado: number } | { error: string } {
+  if (a.bajaDesde) return { error: 'El activo ya está dado de baja.' };
+  const valorVenta = round2(Number(input.valorVenta) || 0);
+  if (valorVenta < 0) return { error: 'El valor de venta no puede ser negativo.' };
+  if (valorVenta > 0 && !input.cuentaCobroId) return { error: 'Elige la cuenta donde entra el cobro de la venta.' };
+  const byId = new Map(accounts.map((x) => [x.id, x]));
+  const need = [a.cuentaActivoId, a.cuentaDepAcumId, input.cuentaResultadoId, ...(valorVenta > 0 ? [input.cuentaCobroId!] : [])];
+  for (const id of need) if (!byId.has(id)) return { error: 'Una de las cuentas elegidas no existe o no acepta asientos.' };
+  const acumulada = round2(a.depAcumInicial + posted);
+  const valorLibros = round2(a.costo - acumulada);
+  const resultado = round2(valorVenta - valorLibros);
+  const line = (id: string, debe: number, haber: number, detalle: string): RunLine => ({
+    accountId: id, accountCode: byId.get(id)!.code, accountName: byId.get(id)!.name, debe, haber, detalle,
+  });
+  const lines: RunLine[] = [];
+  if (acumulada > 0) lines.push(line(a.cuentaDepAcumId, acumulada, 0, `Baja de ${a.nombre}: depreciación acumulada`));
+  if (valorVenta > 0) lines.push(line(input.cuentaCobroId!, valorVenta, 0, `Venta de ${a.nombre}`));
+  if (resultado < 0) lines.push(line(input.cuentaResultadoId, -resultado, 0, `Pérdida en baja de ${a.nombre}`));
+  lines.push(line(a.cuentaActivoId, 0, round2(a.costo), `Baja de ${a.nombre}: costo`));
+  if (resultado > 0) lines.push(line(input.cuentaResultadoId, 0, resultado, `Utilidad en venta de ${a.nombre}`));
+  return { lines, acumulada, valorLibros, resultado };
+}

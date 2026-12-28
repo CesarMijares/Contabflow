@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
       runs: runs
         .map((r) => ({ month: r.month, entryId: r.entryId, status: r.status, total: r.items.reduce((s, i) => s + i.monto, 0), count: r.items.length }))
         .sort((a, b) => b.month.localeCompare(a.month)),
-      accounts: accounts.filter((a) => a.acceptsEntries !== false && a.isActive !== false && ['ASSET', 'EXPENSE'].includes(a.type)),
+      accounts: accounts.filter((a) => a.acceptsEntries !== false && a.isActive !== false && ['ASSET', 'EXPENSE', 'INCOME'].includes(a.type)),
     });
   } catch (error: any) {
     return assetsFailure(error, 'No se pudieron cargar los activos fijos.');

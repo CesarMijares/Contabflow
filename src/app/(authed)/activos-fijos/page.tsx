@@ -97,6 +97,7 @@ export default function ActivosFijosPage() {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<null | { kind: 'registrar' | 'revertir' } | { kind: 'baja'; asset: AssetRow }>(null);
   const [importErrors, setImportErrors] = useState<Array<{ row: number; error: string }>>([]);
+  const [baja, setBaja] = useState({ fecha: hoyEcuador(), valorVenta: '0', cuentaCobroId: '', cuentaResultadoId: '' });
 
   const headers = useCallback(async () => ({ Authorization: `Bearer ${await user!.getIdToken()}`, 'Content-Type': 'application/json' }), [user]);
 
@@ -221,10 +222,10 @@ export default function ActivosFijosPage() {
     try {
       let res: Response;
       if (c.kind === 'baja') {
-        res = await fetch('/api/activos-fijos', {
-          method: 'PATCH',
+        res = await fetch('/api/activos-fijos/baja', {
+          method: 'POST',
           headers: await headers(),
-          body: JSON.stringify({ companyId, id: c.asset.id, bajaDesde: hoyEcuador().slice(0, 7) }),
+          body: JSON.stringify({ companyId, id: c.asset.id, fecha: baja.fecha, valorVenta: Number(baja.valorVenta) || 0, cuentaCobroId: baja.cuentaCobroId || null, cuentaResultadoId: baja.cuentaResultadoId }),
         });
       } else {
         res = await fetch('/api/activos-fijos/depreciacion', {
@@ -235,7 +236,7 @@ export default function ActivosFijosPage() {
       }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error);
-      toast({ title: c.kind === 'baja' ? 'Activo dado de baja' : c.kind === 'registrar' ? 'Depreciación registrada' : 'Depreciación revertida' });
+      toast({ title: c.kind === 'baja' ? `Activo dado de baja · ${data.resultado >= 0 ? 'utilidad' : 'pérdida'} $ ${money(Math.abs(data.resultado ?? 0))}` : c.kind === 'registrar' ? 'Depreciación registrada' : 'Depreciación revertida' });
       await cargar();
     } catch (error: any) {
       toast({ variant: 'destructive', title: 'No se completó', description: error?.message });
@@ -646,12 +647,39 @@ export default function ActivosFijosPage() {
                 ? `Se registrará un asiento por $ ${money(preview?.preview?.total ?? 0)} con fecha ${preview ? fecha(preview.date) : ''}.`
                 : confirm?.kind === 'revertir'
                   ? 'Se registrará el asiento contrario con la misma fecha y podrás generarla de nuevo.'
-                  : 'Deja de depreciarse desde este mes. Si lo vendiste, registra la venta en un asiento aparte.'}
+                  : confirm && 'asset' in confirm ? `Valor en libros $ ${money(confirm.asset.valorLibros)}. Se registra el asiento de baja con la utilidad o pérdida; deja de depreciarse desde el mes de la baja.` : ''}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {confirm?.kind === 'baja' && (
+            <div className="grid grid-cols-2 gap-3">
+              <label className="space-y-1 text-sm">Fecha de baja
+                <Input type="date" value={baja.fecha} onChange={(e) => setBaja({ ...baja, fecha: e.target.value })} />
+              </label>
+              <label className="space-y-1 text-sm">Valor de venta (0 si solo se da de baja)
+                <Input inputMode="decimal" value={baja.valorVenta} onChange={(e) => setBaja({ ...baja, valorVenta: e.target.value })} />
+              </label>
+              {Number(baja.valorVenta) > 0 && (
+                <label className="space-y-1 text-sm">Cuenta del cobro
+                  <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={baja.cuentaCobroId} onChange={(e) => setBaja({ ...baja, cuentaCobroId: e.target.value })}>
+                    <option value="">Elige caja o banco…</option>
+                    {accounts.filter((a) => a.type === 'ASSET').map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+                  </select>
+                </label>
+              )}
+              <label className="space-y-1 text-sm">Cuenta de utilidad / pérdida
+                <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={baja.cuentaResultadoId} onChange={(e) => setBaja({ ...baja, cuentaResultadoId: e.target.value })}>
+                  <option value="">Elige la cuenta…</option>
+                  {accounts.filter((a) => ['INCOME', 'EXPENSE'].includes(a.type)).map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+                </select>
+              </label>
+              <p className="col-span-2 text-sm text-muted-foreground">
+                Resultado estimado: {(Number(baja.valorVenta) || 0) - confirm.asset.valorLibros >= 0 ? 'utilidad' : 'pérdida'} de $ {money(Math.abs((Number(baja.valorVenta) || 0) - confirm.asset.valorLibros))}
+              </p>
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void ejecutar()}>Confirmar</AlertDialogAction>
+            <AlertDialogAction disabled={confirm?.kind === 'baja' && (!baja.cuentaResultadoId || (Number(baja.valorVenta) > 0 && !baja.cuentaCobroId))} onClick={() => void ejecutar()}>Confirmar</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
