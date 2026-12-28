@@ -63,8 +63,9 @@ export function decisionIdempotente(existente:Record<string,any>|null|undefined)
 export function errorFiadoSinUbicacion(saldo:number,ubicacion:unknown):string|null{
  if(cents(saldo)<=0)return null;
  const u=(ubicacion??{}) as Record<string,unknown>;
- if(clean(u.asociacionId,80)&&clean(u.pasilloId,80)&&clean(u.local,30))return null;
- return 'El fiado necesita la ubicación del local (asociación, pasillo y número de local) para poder cobrarlo.';
+ // El número de local es opcional: hay locales sin número visible.
+ if(clean(u.asociacionId,80)&&clean(u.pasilloId,80))return null;
+ return 'El fiado necesita la ubicación del local (asociación y pasillo) para poder cobrarlo.';
 }
 
 /**

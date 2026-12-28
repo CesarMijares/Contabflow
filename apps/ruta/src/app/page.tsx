@@ -1141,7 +1141,7 @@ function FormularioCliente({
   const [referencia, setReferencia] = useState('');
   const bloques = bloquesDe(asociaciones, asoId, pasId);
   const placa = pidePlaca(asociaciones, asoId, pasId);
-  const valido = nombre.trim() && asoId && pasId && local.trim() && (bloques === 0 || bloque);
+  const valido = nombre.trim() && asoId && pasId && (bloques === 0 || bloque);
 
   return (
     <div>
@@ -1203,7 +1203,7 @@ function FormularioCliente({
         </label>
       )}
       <label className="campo">
-        <span>{placa ? 'Número de placa del local (este pasaje aún no está numerado en el plano)' : 'Número de local'}</span>
+        <span>{placa ? 'N.º de placa del local (si se ve; este pasaje aún no está numerado en el plano)' : 'N.º de local (si se ve)'}</span>
         <input inputMode="numeric" enterKeyHint="done" value={local} onChange={(e) => setLocal(e.target.value)} placeholder="Ej.: 118" />
       </label>
       <label className="campo">
@@ -1382,21 +1382,21 @@ function TabVender({
   const asociacionesFiado = datos.ubicaciones.asociaciones.filter((a) => a.id !== 'demo-salon');
   const bloquesNc = bloquesDe(datos.ubicaciones.asociaciones, ncAso, ncPas);
   const nuevoValido = Boolean(
-    ncNombre.trim() && ncAso && ncPas && ncLocal.trim() && (bloquesNc === 0 || ncBloque),
+    ncNombre.trim() && ncAso && ncPas && (bloquesNc === 0 || ncBloque),
   );
   const necesitaCliente = resumen.deuda > 0;
   const clienteConUbicacion = Boolean(
-    cliente?.ubicacion?.asociacionId && cliente?.ubicacion?.pasilloId && cliente?.ubicacion?.local,
+    cliente?.ubicacion?.asociacionId && cliente?.ubicacion?.pasilloId,
   );
   const errorPago =
     lineas.length === 0
       ? 'Elige al menos un plato.'
       : necesitaCliente && nuevoCliente && !nuevoValido
-        ? 'El fiado necesita nombre y ubicación del local (asociación, pasillo y número de local).'
+        ? 'El fiado necesita nombre y ubicación del local (asociación y pasillo).'
         : necesitaCliente && !nuevoCliente && !cliente
           ? 'El fiado necesita un cliente del local: búscalo o créalo con su ubicación.'
           : necesitaCliente && !nuevoCliente && cliente && !clienteConUbicacion
-            ? `${cliente.nombre} no tiene ubicación del local guardada. Elige otro cliente o créalo con su asociación, pasillo y local.`
+            ? `${cliente.nombre} no tiene ubicación del local guardada. Elige otro cliente o créalo con su asociación y pasillo.`
             : forma !== 'efectivo' && forma !== 'fiado' && resumen.pagado > 0 && !transaccion.trim()
               ? 'Escribe el número de transacción.'
               : forma === 'transferencia' && resumen.pagado > 0 && !banco.trim()
@@ -1470,7 +1470,7 @@ function TabVender({
               telefono: '',
               direccion: '',
               ubicacion: ubicacionNueva,
-              ubicacionTexto: [aso?.nombre, pas?.nombre, `Local ${ncLocal.trim()}`].filter(Boolean).join(' · '),
+              ubicacionTexto: [aso?.nombre, pas?.nombre, ncLocal.trim() ? `Local ${ncLocal.trim()}` : ''].filter(Boolean).join(' · '),
               saldo: resumen.deuda,
             },
           ]
@@ -1579,8 +1579,8 @@ function TabVender({
         <>
           <h3>¿A qué local se le fía?</h3>
           <p className="muted">
-            Se deja fiado en el local, igual que en la ruta: sin asociación, pasillo y número de
-            local no se registra.
+            Se deja fiado en el local, igual que en la ruta: sin asociación y pasillo no se
+            registra. El número de local es opcional, solo si se ve.
           </p>
           {!nuevoCliente && (
             <>
@@ -1682,8 +1682,8 @@ function TabVender({
               <label className="campo">
                 <span>
                   {pidePlaca(datos.ubicaciones.asociaciones, ncAso, ncPas)
-                    ? 'Número de placa del local (este pasaje aún no está numerado en el plano)'
-                    : 'Número de local'}
+                    ? 'N.º de placa del local (si se ve; este pasaje aún no está numerado en el plano)'
+                    : 'N.º de local (si se ve)'}
                 </span>
                 <input inputMode="numeric" enterKeyHint="done" value={ncLocal} onChange={(e) => setNcLocal(e.target.value)} placeholder="Ej.: 118" />
               </label>
@@ -2212,7 +2212,7 @@ function CompletarUbicacion({
   const [local, setLocal] = useState('');
   const bloques = bloquesDe(datos.ubicaciones.asociaciones, asoId, pasId);
   const placa = pidePlaca(datos.ubicaciones.asociaciones, asoId, pasId);
-  const valido = Boolean(asoId && pasId && local.trim() && (bloques === 0 || bloque));
+  const valido = Boolean(asoId && pasId && (bloques === 0 || bloque));
   return (
     <div className="crece" style={{ flexBasis: '100%' }}>
       <p className="muted">
@@ -2269,7 +2269,7 @@ function CompletarUbicacion({
         </label>
       )}
       <label className="campo">
-        <span>{placa ? 'Número de placa del local' : 'Número de local'}</span>
+        <span>{placa ? 'N.º de placa del local (si se ve)' : 'N.º de local (si se ve)'}</span>
         <input
           inputMode="numeric"
           enterKeyHint="done"

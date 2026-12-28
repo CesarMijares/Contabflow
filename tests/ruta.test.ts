@@ -87,9 +87,13 @@ test('CORS de la PWA: solo orígenes conocidos y solo rutas de ruta/entrada', as
   assert.equal(esRutaCorsPwa('/api/facturacion/emitir'), false);
 });
 
-test('fiado sin ubicación del local se rechaza; contado no la exige', () => {
-  assert.match(errorFiadoSinUbicacion(5, null) ?? '', /ubicación del local/);
-  assert.match(errorFiadoSinUbicacion(5, { asociacionId: 'mta-3', pasilloId: 'mta-3-3', local: '' }) ?? '', /ubicación/);
+test('fiado sin asociación/pasillo se rechaza; el número de local es opcional', () => {
+  assert.match(errorFiadoSinUbicacion(5, null) ?? '', /asociación y pasillo/);
+  assert.match(errorFiadoSinUbicacion(5, { asociacionId: '', pasilloId: 'mta-3-3', local: '118' }) ?? '', /ubicación/);
+  assert.match(errorFiadoSinUbicacion(5, { asociacionId: 'mta-3', pasilloId: '', local: '118' }) ?? '', /ubicación/);
+  // Hay locales sin número visible: sin número de local el fiado entra igual.
+  assert.equal(errorFiadoSinUbicacion(5, { asociacionId: 'mta-3', pasilloId: 'mta-3-3', local: '' }), null);
+  assert.equal(errorFiadoSinUbicacion(5, { asociacionId: 'mta-3', pasilloId: 'mta-3-3' }), null);
   assert.equal(errorFiadoSinUbicacion(5, { asociacionId: 'mta-3', pasilloId: 'mta-3-3', local: '118' }), null);
   assert.equal(errorFiadoSinUbicacion(0, null), null);
 });

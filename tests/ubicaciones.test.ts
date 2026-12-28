@@ -43,6 +43,8 @@ test('texto y orden del recorrido', () => {
   assert.equal(textoUbicacion(en('Baños', 2, '213'), cat), 'Pueblos Unidos · Pasillo Baños · Bloque 2 · Local 213');
   const nueve = cat[2];
   assert.equal(textoUbicacion({ asociacionId: nueve.id, pasilloId: nueve.pasillos[1].id, bloque: null, local: 'Esquina', referencia: '' }, cat), '9 de Octubre · Pasaje 2 · Esquina');
+  // Sin número de local visible: asociación · pasillo, sin huecos.
+  assert.equal(textoUbicacion({ asociacionId: nueve.id, pasilloId: nueve.pasillos[1].id, bloque: null, local: '', referencia: '' }, cat), '9 de Octubre · Pasaje 2');
   const l = [null, en('Mocha', 1, '451'), en('Baños', 3, '9'), en('Baños', 1, '20'), en('Baños', 1, '3')];
   assert.deepEqual([...l].sort((a, b) => compararRecorrido(a, b, cat)).map((u) => u?.local), ['3', '20', '9', '451', undefined]);
 });
