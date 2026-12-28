@@ -288,7 +288,7 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
       const snap = productoSnaps[idx];
       if (!snap.exists) throw new HttpError(`El producto ${item.productoId} no existe en esta empresa.`, 400);
       const p = snap.data() ?? {};
-      if (!isServiceProduct(p) && (Number(p.cantidad) || 0) + 1e-6 < item.cantidad) {
+      if (!kardex.permitirStockNegativo && !isServiceProduct(p) && (Number(p.cantidad) || 0) + 1e-6 < item.cantidad) {
         throw new HttpError(`No hay stock suficiente de ${clean(p.nombre) || item.productoId}.`, 400, 'STOCK_INSUFICIENTE');
       }
       const precio = roundMoney(item.precioUnitario ?? p.precio_unitario);
@@ -494,7 +494,7 @@ export async function rutaConsumoMerma(actor: RutaActor, body: Record<string, an
       const snap = snaps[idx];
       if (!snap.exists) throw new HttpError(`El producto ${item.productoId} no existe en esta empresa.`, 400);
       const p = snap.data() ?? {};
-      if (!isServiceProduct(p) && (Number(p.cantidad) || 0) + 1e-6 < item.cantidad) {
+      if (!kardex.permitirStockNegativo && !isServiceProduct(p) && (Number(p.cantidad) || 0) + 1e-6 < item.cantidad) {
         throw new HttpError(`No hay stock suficiente de ${clean(p.nombre) || item.productoId}.`, 400, 'STOCK_INSUFICIENTE');
       }
       if (!isServiceProduct(p)) {

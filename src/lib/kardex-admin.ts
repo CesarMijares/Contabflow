@@ -32,7 +32,7 @@ export class KardexError extends Error {
   }
 }
 
-export type KardexConfig = { activo: boolean; fechaCorte: string | null; activadoAt?: string | null; cuentaInventarioId?: string | null };
+export type KardexConfig = { activo: boolean; fechaCorte: string | null; activadoAt?: string | null; cuentaInventarioId?: string | null; permitirStockNegativo?: boolean };
 
 const company = (companyId: string) => adminDb.collection('companies').doc(companyId);
 export const kardexConfigRef = (companyRef: DocumentReference) => companyRef.collection('config').doc('kardex');
@@ -43,6 +43,7 @@ function parseConfig(data: Record<string, any> | undefined): KardexConfig {
     fechaCorte: data?.fechaCorte ?? null,
     activadoAt: data?.activadoAt ?? null,
     cuentaInventarioId: typeof data?.cuentaInventarioId === 'string' && data.cuentaInventarioId ? data.cuentaInventarioId : null,
+    permitirStockNegativo: data?.permitirStockNegativo === true,
   };
 }
 
