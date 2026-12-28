@@ -6,6 +6,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { requireActiveSession } from '@/lib/session-guard';
+import { loadKardexConfig } from '@/lib/kardex-admin';
 import { HttpError } from '@/lib/http-error';
 import { INVOICE_DRAFT_COUNTER, formatInvoiceDraftNumber, reserveCounter } from '@/lib/document-counter';
 import { findSalesAccounts, isServiceProduct } from '@/lib/sales-accounts';
@@ -172,6 +173,7 @@ export async function POST(request: NextRequest) {
         });
       });
     const productRefs = Array.from(productGroups.values());
+    const permitirStockNegativo = productRefs.length ? (await loadKardexConfig(companyId)).permitirStockNegativo === true : false;
     const productSnaps = productRefs.map(({ ref }) => fichas.get(ref.id)!);
 
     for (const [index, snap] of productSnaps.entries()) {
@@ -182,7 +184,7 @@ export async function POST(request: NextRequest) {
         );
       }
       // Un servicio no lleva stock (H-17).
-      if (!isServiceProduct(snap.data()) && numberValue(snap.data()?.cantidad) + 0.000001 < productRefs[index].quantity) {
+      if (!permitirStockNegativo && !isServiceProduct(snap.data()) && numberValue(snap.data()?.cantidad) + 0.000001 < productRefs[index].quantity) {
         return NextResponse.json(
           { error: `No hay stock suficiente para facturar ${productRefs[index].label}.` },
           { status: 400 }

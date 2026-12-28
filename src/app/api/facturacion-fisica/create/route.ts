@@ -164,6 +164,7 @@ export async function POST(request: NextRequest) {
         ...productRefs.map((ref) => tx.get(ref)),
       ]);
       const kardexActivo = kardexSnap.data()?.activo === true;
+      const permitirStockNegativo = kardexSnap.data()?.permitirStockNegativo === true;
       const posConfig = {
         ...DEFAULT_POS_CONFIG,
         ...(configSnap.exists ? configSnap.data() : {}),
@@ -186,7 +187,7 @@ export async function POST(request: NextRequest) {
             throw new Error(`El producto ${cart[index].nombre} no existe.`);
           }
           const stock = numberValue(snap.data()?.cantidad);
-          if (!servicios.has(snap.id) && stock + 0.000001 < (pedido.get(snap.id) ?? 0)) {
+          if (!permitirStockNegativo && !servicios.has(snap.id) && stock + 0.000001 < (pedido.get(snap.id) ?? 0)) {
             throw new Error(`No hay stock suficiente para vender ${cart[index].nombre}.`);
           }
         });

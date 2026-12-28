@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { accessDeniedResponse, safeErrorMessage } from '@/lib/http-error';
 import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
-import { adminAuth } from '@/lib/firebase-admin';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { requireActiveSession } from '@/lib/session-guard';
 import {
   KardexError,
@@ -13,6 +13,7 @@ import {
   loadValuation,
   previewActivation,
   registerAdjustment,
+  kardexConfigRef,
   setInventoryAccount,
 } from '@/lib/kardex-admin';
 
@@ -102,6 +103,13 @@ export async function POST(request: NextRequest) {
       const uid = await authorize(request, companyId, 'cambiar la cuenta de inventario');
       const cuenta = await setInventoryAccount(companyId, uid, clean(body.cuentaId));
       return NextResponse.json({ success: true, cuenta });
+    }
+
+    if (accion === 'stock-negativo') {
+      await authorize(request, companyId, 'cambiar la regla de stock negativo');
+      const permitir = body.permitir === true;
+      await kardexConfigRef(adminDb.collection('companies').doc(companyId)).set({ permitirStockNegativo: permitir }, { merge: true });
+      return NextResponse.json({ success: true, permitirStockNegativo: permitir });
     }
 
     if (accion === 'ajuste') {
