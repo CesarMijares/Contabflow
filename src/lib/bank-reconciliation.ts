@@ -4,7 +4,7 @@
  * Cálculo puro para la pantalla, la API y las pruebas.
  */
 
-export type ColumnKey = 'fecha' | 'concepto' | 'documento' | 'debito' | 'credito' | 'monto' | 'saldo';
+export type ColumnKey = 'fecha' | 'concepto' | 'documento' | 'debito' | 'credito' | 'monto' | 'saldo' | 'tipo';
 export type ColumnMapping = Partial<Record<ColumnKey, string>>;
 
 export type BankMovement = {
@@ -40,12 +40,13 @@ const norm = (s: string) =>
 
 const KEYWORDS: Record<ColumnKey, string[]> = {
   fecha: ['fecha', 'fechamovimiento', 'fechatransaccion', 'fechacontable', 'date'],
-  concepto: ['concepto', 'descripcion', 'detalle', 'transaccion', 'referenciadetalle', 'description', 'glosa'],
-  documento: ['documento', 'numdocumento', 'nrodocumento', 'referencia', 'comprobante', 'cheque', 'nodocumento'],
+  concepto: ['concepto', 'descripcion', 'detalle', 'transaccion', 'referenciadetalle', 'description', 'glosa', 'movimiento', 'descripcionmovimiento'],
+  documento: ['documento', 'numdocumento', 'nrodocumento', 'referencia', 'comprobante', 'cheque', 'nodocumento', 'numerodocumento', 'secuencial', 'numtransaccion'],
   debito: ['debito', 'debitos', 'cargo', 'cargos', 'egreso', 'egresos', 'retiro', 'retiros', 'debe'],
   credito: ['credito', 'creditos', 'abono', 'abonos', 'ingreso', 'ingresos', 'deposito', 'depositos', 'haber'],
   monto: ['monto', 'valor', 'importe', 'amount'],
-  saldo: ['saldo', 'saldodisponible', 'saldocontable', 'balance'],
+  saldo: ['saldo', 'saldodisponible', 'saldocontable', 'balance', 'saldofinal'],
+  tipo: ['tipo', 'tipomovimiento', 'dc', 'debcred', 'naturaleza'],
 };
 
 /** Reconoce las columnas por su encabezado («Débito», «Créditos», «Saldo disponible»…). */
@@ -135,6 +136,12 @@ export function parseStatement(rows: Record<string, unknown>[], mapping: ColumnM
     if (amount === null) {
       errors.push(`Fila ${row}: monto no reconocido.`);
       return;
+    }
+    // M-27: bancos que traen monto sin signo + columna Tipo (D/C, Débito/Crédito).
+    if (mapping.monto && mapping.tipo) {
+      const tipo = norm(String(raw[mapping.tipo] ?? ''));
+      if (/^(d|deb|debito|debe|cargo|egreso)/.test(tipo)) amount = -Math.abs(amount);
+      else if (/^(c|cred|credito|haber|abono|ingreso)/.test(tipo)) amount = Math.abs(amount);
     }
     if (amount === 0) return;
     const balance = mapping.saldo ? parseMoney(raw[mapping.saldo]) : null;
@@ -234,4 +241,22 @@ export function suggestCounterAccount(concept: string, amount: number, accounts:
   }
   if (amount > 0 && /interes/.test(n)) return find('INCOME', /interes|financier/);
   return '';
+}
+
+
+/** M-27: perfil de banco ecuatoriano reconocido por nombre de archivo o encabezados. */
+export function detectBankProfile(headers: string[], fileName = ''): string | null {
+  const texto = norm(`${fileName} ${headers.join(' ')}`);
+  if (/pichincha/.test(texto)) return 'Banco Pichincha';
+  if (/guayaquil/.test(texto)) return 'Banco Guayaquil';
+  if (/produbanco/.test(texto)) return 'Produbanco';
+  if (/pacifico/.test(texto)) return 'Banco del Pacífico';
+  if (/internacional/.test(texto)) return 'Banco Internacional';
+  if (/bolivariano/.test(texto)) return 'Banco Bolivariano';
+  return null;
+}
+
+/** Clave de regla aprendida: primeras palabras del concepto sin números. */
+export function conceptRuleKey(concept: string): string {
+  return norm(concept.replace(/\d+/g, ' ')).slice(0, 40);
 }
