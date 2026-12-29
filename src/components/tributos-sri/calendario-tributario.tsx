@@ -54,8 +54,19 @@ const ETIQUETA_CELDA: Record<Deadline['kind'], string> = {
   retenciones: '103',
   ats_mensual: 'ATS',
   iva_semestral: 'IVA sem.',
+  retenciones_semestral: '103 sem.',
   ats_semestral: 'ATS sem.',
   renta: 'Renta',
+  rdep: 'RDEP',
+  anticipo_utilidades: 'Anticipo util.',
+  agp: 'AGP',
+  rebefics: 'REBEFICS',
+  adi: 'ADI',
+  patrimonial: 'Patrimonial',
+  opr_ipt: 'OPR/IPT',
+  ict: 'ICT',
+  isd_anual: 'ISD anual',
+  proyeccion_gastos: 'Proy. gastos',
 };
 
 const accion = (kind: Deadline['kind']) => (kind.startsWith('ats') ? 'Generar' : 'Preparar');
