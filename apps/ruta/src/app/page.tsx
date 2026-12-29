@@ -29,6 +29,14 @@ import {
 } from '@/lib/calculos';
 import { vocabulario, type Vocabulario } from '@/lib/vocabulario';
 import {
+  deudoresDelPasillo,
+  interpretarVoz,
+  requiereConfirmacion,
+  resumenLlevo,
+  tieneReconocimientoVoz,
+  type ComandoVoz,
+} from '@/lib/voz';
+import {
   cantidadesRepetidas,
   clientesDelPasillo,
   decisionDeshacer,
@@ -552,6 +560,7 @@ export default function PaginaRuta() {
           posRecorrido={posRecorrido}
           onPosRecorrido={guardarPosRecorrido}
           onVerMapa={() => setPestana('ruta')}
+          onVenderCliente={(c) => { setClienteSel(c); setPestana('vender'); }}
         />
       ) : (
         <TabHoy
@@ -1368,6 +1377,343 @@ function QrDeuna({
 
 type FormaPago = 'efectivo' | 'transferencia' | 'deuna' | 'fiado';
 
+/* Control por voz aprobado por César (2026-12-29): botón Hablar enorme,
+   pantalla «Escuchando…» con la frase en vivo, consultas directas y
+   registro solo tras la tarjeta «Entendí esto» con Registrar/Cancelar.
+   Reconocimiento en español del navegador, gratis en el teléfono; sin
+   soporte, mensaje claro y la app sigue usable con toques. */
+type ReconocimientoVoz = {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+
+function decirVoz(texto: string) {
+  try {
+    const sintesis = window.speechSynthesis;
+    if (!sintesis) return;
+    const u = new SpeechSynthesisUtterance(texto);
+    u.lang = 'es-EC';
+    sintesis.speak(u);
+  } catch { /* la respuesta hablada es opcional */ }
+}
+
+function ControlVoz({
+  datos,
+  posicion,
+  onConfirmar,
+  onDirecto,
+  onVenderCliente,
+  onCobrarCliente,
+  onEmpezarCobrar,
+}: {
+  datos: Bootstrap;
+  posicion: PosicionRecorrido;
+  onConfirmar: (comando: ComandoVoz) => void;
+  onDirecto: (comando: ComandoVoz) => void;
+  onVenderCliente: (cliente: Cliente) => void;
+  onCobrarCliente: (clienteId: string) => void;
+  onEmpezarCobrar: () => void;
+}) {
+  const [abierto, setAbierto] = useState(false);
+  const [escuchando, setEscuchando] = useState(false);
+  const [frase, setFrase] = useState('');
+  const [comando, setComando] = useState<ComandoVoz | null>(null);
+  const [error, setError] = useState('');
+  const reconocimiento = useRef<ReconocimientoVoz | null>(null);
+
+  const cerrar = () => {
+    reconocimiento.current?.stop();
+    setAbierto(false);
+    setEscuchando(false);
+    setComando(null);
+    setFrase('');
+    setError('');
+  };
+
+  const procesar = (texto: string) => {
+    const asociaciones = datos.ubicaciones.asociaciones.filter((a) => a.id !== 'demo-salon');
+    const resultado = interpretarVoz(texto, {
+      productos: datos.productos,
+      clientes: datos.clientes,
+      deudores: datos.deudores,
+      asociaciones,
+      posicion,
+    });
+    if (resultado.tipo === 'cancelar') { cerrar(); return; }
+    if (resultado.tipo === 'corregir') { escuchar(); return; }
+    if (
+      resultado.tipo === 'pasillo' || resultado.tipo === 'siguiente-local' ||
+      resultado.tipo === 'repetir' || resultado.tipo === 'deshacer' ||
+      resultado.tipo === 'no-esta' || resultado.tipo === 'saltar' ||
+      resultado.tipo === 'siguiente-cobro'
+    ) {
+      onDirecto(resultado);
+      cerrar();
+      return;
+    }
+    setComando(resultado);
+  };
+
+  const escuchar = () => {
+    setAbierto(true);
+    setComando(null);
+    setError('');
+    setFrase('');
+    if (!tieneReconocimientoVoz(window)) {
+      setError('Este teléfono no trae reconocimiento de voz en el navegador. La app sigue igual con toques: vender en 3, cobrar en 1.');
+      return;
+    }
+    const w = window as unknown as Record<string, unknown>;
+    const Constructor = (w.SpeechRecognition ?? w.webkitSpeechRecognition) as new () => ReconocimientoVoz;
+    const rec = new Constructor();
+    reconocimiento.current = rec;
+    rec.lang = 'es-EC';
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    rec.onresult = (e) => {
+      let texto = '';
+      let final = false;
+      for (let i = 0; i < e.results.length; i++) {
+        texto += e.results[i][0]?.transcript ?? '';
+        if (e.results[i].isFinal) final = true;
+      }
+      setFrase(texto);
+      if (final && texto.trim()) {
+        setEscuchando(false);
+        procesar(texto);
+      }
+    };
+    rec.onerror = (e) => {
+      setEscuchando(false);
+      setError(
+        e.error === 'not-allowed'
+          ? 'Falta el permiso de micrófono. Actívalo para esta app y vuelve a tocar Hablar.'
+          : e.error === 'no-speech'
+            ? 'No se escuchó nada. Acércate el teléfono y toca Hablar otra vez.'
+            : 'No se pudo escuchar. Revisa la señal o sigue con toques.',
+      );
+    };
+    rec.onend = () => setEscuchando(false);
+    try {
+      rec.start();
+      setEscuchando(true);
+    } catch {
+      setError('No se pudo abrir el micrófono. Sigue con toques.');
+    }
+  };
+
+  const elegirOpcion = (opcion: ComandoVoz) => {
+    if (opcion.tipo === 'buscar-cliente' || opcion.tipo === 'cuanto-debe' || requiereConfirmacion(opcion)) {
+      setComando(opcion);
+    } else {
+      onDirecto(opcion);
+      cerrar();
+    }
+  };
+
+  const clienteConsulta =
+    comando && (comando.tipo === 'buscar-cliente' || comando.tipo === 'cuanto-debe')
+      ? datos.clientes.find((c) => c.id === comando.clienteId) ?? null
+      : null;
+  const deudorConsulta = clienteConsulta
+    ? datos.deudores.find((d) => d.clienteId === clienteConsulta.id) ?? null
+    : null;
+  const listaDeudores =
+    comando?.tipo === 'consulta-deudores'
+      ? deudoresDelPasillo(datos.deudores, comando.asociacionId, comando.pasilloId)
+      : [];
+  const asoConsulta =
+    comando?.tipo === 'consulta-deudores'
+      ? datos.ubicaciones.asociaciones.find((a) => a.id === comando.asociacionId)
+      : null;
+  const pasConsulta = asoConsulta?.pasillos.find(
+    (p) => comando?.tipo === 'consulta-deudores' && p.id === comando.pasilloId,
+  );
+
+  return (
+    <>
+      <button className="btn-hablar" onClick={escuchar} aria-label="Hablar: control por voz">
+        <span className="btn-hablar-circulo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="9" y="3" width="6" height="11" rx="3" />
+            <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+          </svg>
+        </span>
+        Hablar
+      </button>
+      {abierto && (
+        <div className="voz-velo" role="dialog" aria-modal="true" aria-label="Control por voz">
+          <div className="voz-panel">
+            {error && (
+              <>
+                <div className="voz-titulo">Control por voz</div>
+                <p className="voz-frase">{error}</p>
+                <button className="btn primario voz-btn" onClick={cerrar}>Seguir con toques</button>
+              </>
+            )}
+            {!error && escuchando && (
+              <>
+                <div className="voz-micro pulsante" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="9" y="3" width="6" height="11" rx="3" />
+                    <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+                  </svg>
+                </div>
+                <div className="voz-titulo">Escuchando…</div>
+                <p className="voz-frase">{frase ? `«${frase}»` : 'Di por ejemplo: «Dos jamaicas con dulce fiado a las mochilas»'}</p>
+                <p className="muted voz-ejemplos">«Una sábila cobrado» · «Cobró doña Carmen» · «¿Quiénes me deben en este pasillo?»</p>
+                <button className="btn suave voz-btn" onClick={cerrar}>Cancelar</button>
+              </>
+            )}
+            {!error && !escuchando && comando?.tipo === 'ambiguo' && (
+              <>
+                <div className="voz-titulo">{comando.pregunta}</div>
+                {comando.opciones.map((opcion) => (
+                  <button key={opcion.etiqueta} className="btn primario voz-btn" onClick={() => elegirOpcion(opcion.comando)}>
+                    {opcion.etiqueta}
+                  </button>
+                ))}
+                <button className="btn suave voz-btn" onClick={cerrar}>Cancelar</button>
+              </>
+            )}
+            {!error && !escuchando && comando?.tipo === 'venta' && (
+              <>
+                <div className="voz-titulo">Entendí esto</div>
+                <article className="voz-tarjeta">
+                  <div className="nombre grande-cobro">
+                    {comando.items.map((i) => `${i.cantidad} ${i.nombre}`).join(' · ')}
+                  </div>
+                  <div className="detalle">
+                    {comando.accion === 'fiado' ? 'Fiado' : comando.accion === 'deuna' ? 'Deuna' : comando.accion === 'transferencia' ? 'Transferencia' : 'Cobrado'}
+                    {' · '}{comando.clienteNombre}
+                  </div>
+                  <div className="monto-cobro">{fmt(comando.total)}</div>
+                  {comando.requiereTransaccion && (
+                    <div className="detalle">Al registrar se abre la hoja de pago para escribir el número de transacción.</div>
+                  )}
+                </article>
+                <button className="btn primario voz-btn" onClick={() => { onConfirmar(comando); decirVoz('Registrado'); cerrar(); }}>
+                  Registrar
+                </button>
+                <button className="btn suave voz-btn" onClick={escuchar}>Corregir hablando</button>
+                <button className="btn suave voz-btn" onClick={cerrar}>Cancelar</button>
+              </>
+            )}
+            {!error && !escuchando && comando?.tipo === 'cobro' && (
+              <>
+                <div className="voz-titulo">Entendí esto</div>
+                <article className="voz-tarjeta">
+                  <div className="nombre grande-cobro">Cobro a {comando.clienteNombre}</div>
+                  <div className="detalle">Debe {fmt(comando.saldo)}{comando.monto === null ? ' · paga todo' : ' · pago parcial'}</div>
+                  <div className="monto-cobro">{fmt(comando.monto ?? comando.saldo)}</div>
+                </article>
+                <button className="btn primario voz-btn" onClick={() => { onConfirmar(comando); decirVoz('Registrado'); cerrar(); }}>
+                  Registrar
+                </button>
+                <button className="btn suave voz-btn" onClick={escuchar}>Corregir hablando</button>
+                <button className="btn suave voz-btn" onClick={cerrar}>Cancelar</button>
+              </>
+            )}
+            {!error && !escuchando && comando?.tipo === 'consulta-deudores' && (
+              <>
+                <div className="voz-titulo">Te deben en {asoConsulta?.nombre} · {pasConsulta?.nombre}</div>
+                <p className="voz-frase">
+                  {listaDeudores.length} cliente{listaDeudores.length === 1 ? '' : 's'} · total por cobrar{' '}
+                  {fmt(listaDeudores.reduce((s, d) => s + d.saldo, 0))}
+                  {comando.todosBloques ? ' · todos los bloques' : ''}
+                </p>
+                <div className="voz-lista">
+                  {listaDeudores.length === 0 && <p className="muted">Nadie debe en este pasillo. Todo cobrado.</p>}
+                  {listaDeudores.map((d) => (
+                    <div key={d.clienteId} className="deudor">
+                      <div className="crece">
+                        <div className="nombre">{d.clienteNombre}</div>
+                        <div className="detalle">{d.ubicacionTexto || 'Sin ubicación'}</div>
+                      </div>
+                      <span className="saldo">{fmt(d.saldo)}</span>
+                      <button className="btn-saltar" onClick={() => { onCobrarCliente(d.clienteId); cerrar(); }}>
+                        Cobrar
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                {listaDeudores.length > 0 && (
+                  <button className="btn primario voz-btn" onClick={() => { onEmpezarCobrar(); cerrar(); }}>
+                    Empezar a cobrar
+                  </button>
+                )}
+                <button className="btn suave voz-btn" onClick={cerrar}>Cerrar</button>
+              </>
+            )}
+            {!error && !escuchando && clienteConsulta && (
+              <>
+                <div className="voz-titulo">{clienteConsulta.nombre}</div>
+                <article className="voz-tarjeta">
+                  <div className="detalle">{clienteConsulta.ubicacionTexto || 'Sin ubicación del local'}</div>
+                  <div className="monto-cobro">{fmt(deudorConsulta?.saldo ?? clienteConsulta.saldo)}</div>
+                  <div className="detalle">
+                    {(deudorConsulta?.saldo ?? clienteConsulta.saldo) > 0 ? 'Eso te debe.' : 'No te debe nada.'}
+                  </div>
+                  {deudorConsulta?.facturas.map((f) => (
+                    <div key={f.facturaId} className="detalle-fiado">
+                      {f.detalle ? `${f.detalle} · ` : ''}fiado{f.fecha ? ` ${f.fecha}` : ''} · saldo {fmt(f.saldo)}
+                    </div>
+                  ))}
+                </article>
+                <button className="btn primario voz-btn" onClick={() => { onVenderCliente(clienteConsulta); cerrar(); }}>
+                  Venderle
+                </button>
+                {(deudorConsulta?.saldo ?? 0) > 0 && (
+                  <button className="btn aviso voz-btn" onClick={() => { onCobrarCliente(clienteConsulta.id); cerrar(); }}>
+                    Cobrarle
+                  </button>
+                )}
+                <button className="btn suave voz-btn" onClick={cerrar}>Cerrar</button>
+              </>
+            )}
+            {!error && !escuchando && comando?.tipo === 'cuanto-llevo' && (
+              <>
+                <div className="voz-titulo">Lo que llevas</div>
+                <p className="voz-frase">{resumenLlevo(datos.cargaDia.items)}</p>
+                <button className="btn primario voz-btn" onClick={cerrar}>Cerrar</button>
+              </>
+            )}
+            {!error && !escuchando && comando?.tipo === 'cuanto-deben' && (
+              <>
+                <div className="voz-titulo">Total por cobrar</div>
+                <div className="monto-cobro">{fmt(datos.deudores.reduce((s, d) => s + d.saldo, 0))}</div>
+                <p className="voz-frase">{datos.deudores.length} cliente{datos.deudores.length === 1 ? '' : 's'} con deuda en el mercado.</p>
+                <button className="btn primario voz-btn" onClick={() => { onEmpezarCobrar(); cerrar(); }}>
+                  Empezar a cobrar
+                </button>
+                <button className="btn suave voz-btn" onClick={cerrar}>Cerrar</button>
+              </>
+            )}
+            {!error && !escuchando && comando?.tipo === 'no-entendido' && (
+              <>
+                <div className="voz-titulo">No entendí eso</div>
+                <p className="voz-frase">
+                  {frase ? `Escuché «${frase}». ` : ''}Prueba: «Dos jamaicas con dulce fiado a las mochilas»,
+                  «Una sábila cobrado», «Cobró doña Carmen» o «Búscame distribuidora Lourdes».
+                  Si es fiado, di también el cliente.
+                </p>
+                <button className="btn primario voz-btn" onClick={escuchar}>Hablar otra vez</button>
+                <button className="btn suave voz-btn" onClick={cerrar}>Seguir con toques</button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function TabVender({
   datos,
   clienteInicial,
@@ -1534,8 +1880,18 @@ function TabVender({
     deuda: number;
     bancoPago?: string;
     numeroTx?: string;
+    /* Venta confirmada por voz: cantidades y cliente ya entendidos. */
+    directa?: { cantidades: Record<string, number>; clienteId: string | null };
   }) => {
-    if (lineas.length === 0) return;
+    const cantidadesUso = args.directa?.cantidades ?? cantidades;
+    const lineasUso = datos.productos
+      .map((prod) => ({ productoId: prod.id, nombre: prod.nombre, precio: prod.precio, cantidad: cantidadesUso[prod.id] ?? 0, tarifaIva: prod.tarifaIva }))
+      .filter((l) => l.cantidad > 0);
+    const totalUso = totalVenta(lineasUso);
+    const clienteUso = args.directa
+      ? datos.clientes.find((c) => c.id === args.directa?.clienteId) ?? null
+      : cliente;
+    if (lineasUso.length === 0) return;
     /* Cliente nuevo del recorrido: solo nombre, ubicación puesta por el
        pasillo donde está parada y número de local opcional si se ve. */
     const nuevoRecorrido = pendienteNuevo
@@ -1568,10 +1924,10 @@ function TabVender({
     /* Cliente existente sin ubicación + fiado: se completa con el pasillo
        actual en la misma operación, sin formulario. */
     const completarUbicacion =
-      !nuevo && cliente && !clienteConUbicacion && args.deuda > 0 && !esRestaurante
+      !nuevo && clienteUso && !(clienteUso.ubicacion?.asociacionId && clienteUso.ubicacion?.pasilloId) && args.deuda > 0 && !esRestaurante
         ? {
-            id: cliente.id,
-            nombre: cliente.nombre,
+            id: clienteUso.id,
+            nombre: clienteUso.nombre,
             ubicacion: {
               asociacionId: posicion.asociacionId,
               pasilloId: posicion.pasilloId,
@@ -1582,9 +1938,9 @@ function TabVender({
           }
         : null;
     const conUbicacion = nuevo ?? completarUbicacion;
-    const idCliente = nuevo?.id ?? clienteId;
-    const etiquetaCliente = nuevo?.nombre ?? cliente?.nombre ?? 'cliente de paso';
-    const etiqueta = `Venta ${fmt(total)} · ${etiquetaCliente}`;
+    const idCliente = nuevo?.id ?? clienteUso?.id ?? (args.directa ? '' : clienteId);
+    const etiquetaCliente = nuevo?.nombre ?? clienteUso?.nombre ?? 'cliente de paso';
+    const etiqueta = `Venta ${fmt(totalUso)} · ${etiquetaCliente}`;
     const op = await encolar(
       '/api/ruta/ventas',
       {
@@ -1598,7 +1954,7 @@ function TabVender({
         metodo_pago: args.metodoPago,
         banco: args.bancoPago || undefined,
         numero_transaccion: args.numeroTx || undefined,
-        items: lineas.map((l) => ({
+        items: lineasUso.map((l) => ({
           productoId: l.productoId,
           cantidad: l.cantidad,
           precioUnitario: l.precio,
@@ -1609,7 +1965,7 @@ function TabVender({
     );
     const aso = datos.ubicaciones.asociaciones.find((a) => a.id === conUbicacion?.ubicacion.asociacionId);
     const pas = aso?.pasillos.find((p) => p.id === conUbicacion?.ubicacion.pasilloId);
-    const cantidadesVenta = { ...cantidades };
+    const cantidadesVenta = { ...cantidadesUso };
     onDatos((d) => ({
       ...d,
       /* Descuento local: si un producto llega a 0 sale de la lista al volver,
@@ -1650,12 +2006,12 @@ function TabVender({
       uuid: op?.uuid ?? '',
       etiqueta,
       tipo: args.tipoVenta,
-      total,
+      total: totalUso,
       deuda: args.deuda,
       clienteId: idCliente,
       clienteNombre: etiquetaCliente,
       nuevoClienteId: nuevo?.id ?? '',
-      items: lineas.map((l) => ({ productoId: l.productoId, nombre: l.nombre, cantidad: l.cantidad })),
+      items: lineasUso.map((l) => ({ productoId: l.productoId, nombre: l.nombre, cantidad: l.cantidad })),
       cantidades: cantidadesVenta,
     };
     setUltimoRegistro(registro);
@@ -1740,6 +2096,79 @@ function TabVender({
     }
     setVista('producto');
   };
+
+  /* Control por voz: confirmar registra; consultar y recorrer es directo. */
+  const registrarAbonoVoz = async (clienteIdVoz: string, monto: number | null) => {
+    const deudor = datos.deudores.find((d) => d.clienteId === clienteIdVoz);
+    if (!deudor || deudor.saldo <= 0) { avisar('error', 'Ese cliente no tiene deuda por cobrar.'); return; }
+    let restante = Math.min(monto ?? deudor.saldo, deudor.saldo);
+    const cobrado = restante;
+    for (const f of deudor.facturas) {
+      if (restante <= 0) break;
+      const abono = Math.min(f.saldo, restante);
+      await encolar('/api/ruta/abonos',
+        { fecha: hoyEcuador(), factura_id: f.facturaId, monto: abono, metodo: 'efectivo' },
+        `Abono ${fmt(abono)} · ${deudor.clienteNombre}`);
+      restante = Math.round((restante - abono) * 100) / 100;
+    }
+    onDatos((d) => ({
+      ...d,
+      clientes: d.clientes.map((c) => c.id === clienteIdVoz
+        ? { ...c, saldo: Math.max(0, Math.round((c.saldo - cobrado) * 100) / 100) } : c),
+      deudores: d.deudores.map((x) => x.clienteId === clienteIdVoz
+        ? { ...x, saldo: Math.max(0, Math.round((x.saldo - cobrado) * 100) / 100),
+            facturas: x.facturas.map((f) => ({ ...f, saldo: Math.max(0, Math.round((f.saldo - cobrado) * 100) / 100) })).filter((f) => f.saldo > 0) }
+        : x).filter((x) => x.saldo > 0),
+    }));
+    avisar('ok', `Cobrado ${fmt(cobrado)} a ${deudor.clienteNombre}.`);
+  };
+
+  const confirmarVoz = (comando: ComandoVoz) => {
+    if (comando.tipo === 'cobro') { void registrarAbonoVoz(comando.clienteId, comando.monto); return; }
+    if (comando.tipo !== 'venta') return;
+    const cantidadesVoz: Record<string, number> = {};
+    for (const i of comando.items) cantidadesVoz[i.productoId] = i.cantidad;
+    if (comando.requiereTransaccion) {
+      /* Deuna/transferencia: falta el número, se completa en la hoja de pago. */
+      setCantidades(cantidadesVoz);
+      setClienteId(comando.clienteId ?? '');
+      setEsPaso(comando.esPaso);
+      setPendienteNuevo(null);
+      setForma(comando.accion === 'deuna' ? 'deuna' : 'transferencia');
+      setVista('producto');
+      setPagando(true);
+      return;
+    }
+    void registrarVenta({
+      tipoVenta: comando.accion === 'fiado' ? 'fiado' : 'contado',
+      metodoPago: 'efectivo',
+      pagado: comando.accion === 'fiado' ? 0 : comando.total,
+      deuda: comando.accion === 'fiado' ? comando.total : 0,
+      directa: { cantidades: cantidadesVoz, clienteId: comando.clienteId },
+    });
+  };
+
+  const directoVoz = (comando: ComandoVoz) => {
+    if (comando.tipo === 'pasillo') onPosRecorrido({ asociacionId: comando.asociacionId, pasilloId: comando.pasilloId });
+    else if (comando.tipo === 'siguiente-local' && siguiente) abrirLocal(siguiente);
+    else if (comando.tipo === 'repetir') repetirUltima();
+    else if (comando.tipo === 'deshacer' && ultimoRegistro) void deshacer(ultimoRegistro);
+    else if ((comando.tipo === 'saltar' || comando.tipo === 'no-esta') && siguiente) {
+      guardarFueraVuelta(new Set([...fueraVuelta, siguiente.id]));
+    } else if (comando.tipo === 'siguiente-cobro') onIrCobrar();
+  };
+
+  const controlVoz = !esRestaurante && (
+    <ControlVoz
+      datos={datos}
+      posicion={posicion}
+      onConfirmar={confirmarVoz}
+      onDirecto={directoVoz}
+      onVenderCliente={abrirLocal}
+      onCobrarCliente={() => onIrCobrar()}
+      onEmpezarCobrar={onIrCobrar}
+    />
+  );
 
   const avisoRegistro = ultimoRegistro && (
     <div className="aviso-registro" role="status">
@@ -2114,6 +2543,7 @@ function TabVender({
           )}
         </section>
 
+        {controlVoz}
         {nuevoAbierto && (
           <Hoja titulo="Cliente nuevo en este pasillo" onCerrar={() => setNuevoAbierto(false)}>
             <p className="muted">
@@ -2253,6 +2683,7 @@ function TabVender({
             Fiado
           </button>
         </div>
+        {controlVoz}
         {pagando && (
           <Hoja titulo="Cobrar" onCerrar={() => setPagando(false)}>
             {seccionPago}
@@ -2494,6 +2925,7 @@ function TabCobrar({
   posRecorrido,
   onPosRecorrido,
   onVerMapa,
+  onVenderCliente,
 }: {
   datos: Bootstrap;
   encolar: Encolar;
@@ -2508,6 +2940,7 @@ function TabCobrar({
   posRecorrido: PosicionRecorrido | null;
   onPosRecorrido: (pos: PosicionRecorrido) => void;
   onVerMapa: () => void;
+  onVenderCliente: (cliente: Cliente) => void;
 }) {
   const [deudor, setDeudor] = useState<Deudor | null>(null);
   const [facturaId, setFacturaId] = useState('');
@@ -2725,6 +3158,44 @@ function TabCobrar({
         </>
       )}
 
+      <ControlVoz
+        datos={datos}
+        posicion={pos}
+        onConfirmar={(comando) => {
+          if (comando.tipo === 'cobro') {
+            const d = datos.deudores.find((x) => x.clienteId === comando.clienteId);
+            if (!d) { avisar('error', 'Ese cliente no tiene deuda por cobrar.'); return; }
+            if (comando.monto === null || comando.monto >= d.saldo) { void cobrarTodo(d); return; }
+            void (async () => {
+              let restante = comando.monto ?? 0;
+              for (const f of d.facturas) {
+                if (restante <= 0) break;
+                const abono = Math.min(f.saldo, restante);
+                await encolar('/api/ruta/abonos',
+                  { fecha: hoyEcuador(), factura_id: f.facturaId, monto: abono, metodo: 'efectivo' },
+                  `Abono ${fmt(abono)} · ${d.clienteNombre}`);
+                restante = Math.round((restante - abono) * 100) / 100;
+              }
+              descontarLocal(d.clienteId, comando.monto ?? 0);
+              avisar('ok', `Cobrado ${fmt(comando.monto ?? 0)} a ${d.clienteNombre}.`);
+            })();
+          } else if (comando.tipo === 'venta') {
+            avisar('info', 'Para vender por voz ve a la pestaña Vender y toca Hablar.');
+          }
+        }}
+        onDirecto={(comando) => {
+          if (comando.tipo === 'pasillo') onPosRecorrido({ asociacionId: comando.asociacionId, pasilloId: comando.pasilloId });
+          else if ((comando.tipo === 'no-esta' || comando.tipo === 'saltar' || comando.tipo === 'siguiente-cobro') && siguienteCobro) {
+            onSaltar(siguienteCobro.clienteId);
+          }
+        }}
+        onVenderCliente={onVenderCliente}
+        onCobrarCliente={(id) => {
+          const d = datos.deudores.find((x) => x.clienteId === id);
+          if (d) abrir(d);
+        }}
+        onEmpezarCobrar={() => undefined}
+      />
       <button className="btn-plano" onClick={onVerMapa}>
         {ICONOS.ruta} Ver mapa de apoyo
       </button>

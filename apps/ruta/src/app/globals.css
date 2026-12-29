@@ -504,3 +504,46 @@ button.pill { border: 0; min-height: 36px; }
 .detalle-fiado { color: var(--texto-suave); font-size: 16px; font-weight: 700; line-height: 1.5; }
 .btn-cobro { min-height: 78px; font-size: 26px; }
 .btn-no-esta { background: #5b6b7f; color: #fff; margin-top: 10px; min-height: 64px; font-size: 19px; }
+
+/* Control por voz: botón Hablar enorme al pulgar y panel de escucha. */
+.btn-hablar {
+  position: fixed; right: 16px; bottom: 168px; z-index: 40;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  border: 0; background: none; color: var(--verde-oscuro);
+  font-size: 15px; font-weight: 900; padding: 0;
+}
+.btn-hablar-circulo {
+  width: 76px; height: 76px; border-radius: 50%;
+  background: var(--verde); color: #fff; box-shadow: var(--sombra);
+  display: flex; align-items: center; justify-content: center;
+}
+.btn-hablar-circulo svg { width: 38px; height: 38px; }
+.voz-velo {
+  position: fixed; inset: 0; z-index: 60; background: rgba(16, 24, 40, 0.55);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.voz-panel {
+  background: #fff; width: 100%; max-width: 560px; max-height: 92dvh; overflow-y: auto;
+  border-radius: 24px 24px 0 0; padding: 24px 20px calc(20px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; gap: 12px; text-align: center;
+}
+.voz-titulo { font-size: 28px; font-weight: 900; }
+.voz-frase { font-size: 20px; font-weight: 700; line-height: 1.45; margin: 0; }
+.voz-ejemplos { margin: 0; }
+.voz-micro {
+  width: 118px; height: 118px; border-radius: 50%; margin: 8px auto 0;
+  background: var(--verde); color: #fff;
+  display: flex; align-items: center; justify-content: center;
+}
+.voz-micro svg { width: 58px; height: 58px; }
+.voz-micro.pulsante { animation: voz-pulso 1.4s ease-in-out infinite; }
+@keyframes voz-pulso {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(31, 164, 99, 0.45); }
+  50% { box-shadow: 0 0 0 26px rgba(31, 164, 99, 0); }
+}
+.voz-tarjeta {
+  border: 2px solid var(--borde); border-radius: 20px; padding: 18px;
+  background: #fff; box-shadow: var(--sombra); text-align: center;
+}
+.voz-btn { min-height: 68px; font-size: 20px; width: 100%; }
+.voz-lista { display: flex; flex-direction: column; gap: 8px; text-align: left; }
