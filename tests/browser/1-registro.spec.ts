@@ -8,6 +8,9 @@ test('registro: crea la cuenta y pide verificar el correo', async ({ page }) => 
   await page.locator('#name').fill('Persona Registro E2E');
   await page.locator('#email').fill(correo);
   await page.locator('#password').fill(`Reg-${Date.now()}`);
+  // El botón queda deshabilitado hasta aceptar Términos y Privacidad (LOPDP).
+  await page.locator('#acepta-legal').check();
+  await expect(page.getByRole('button', { name: 'Crear cuenta' })).toBeEnabled();
   await page.getByRole('button', { name: 'Crear cuenta' }).click();
   await expect(page).toHaveURL(/\/verificar-correo/, { timeout: 30_000 });
 
