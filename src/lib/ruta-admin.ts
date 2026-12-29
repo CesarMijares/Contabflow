@@ -47,7 +47,7 @@ export async function authorizeRuta(request: NextRequest, companyIdRaw: unknown)
   // El companyId puede venir del cliente, pero la membresía y el rol se validan
   // siempre en servidor: sin membresía no hay acceso a otra empresa.
   const { role } = await requireCompanyRole(companyId, decoded.uid, [...ROLES], 'Tu rol no permite operar la ruta.');
-  await requireCompanyPlan(companyId, 'basic', 'Ruta Mayorista', 'usar la API de ruta');
+  await requireCompanyPlan(companyId, 'pro', 'Ruta Mayorista', 'usar la API de ruta', 'ruta_ventas');
   return { uid: decoded.uid, email: decoded.email || '', companyId, role };
 }
 

@@ -150,8 +150,8 @@ export const MODULE_CATALOG: ModuleCatalogEntry[] = [
   {
     id: 'ruta_ventas',
     label: 'Ruta de ventas',
-    minPlan: 'basic',
-    description: 'App móvil de venta en ruta (Ruta Mayorista / restaurante).',
+    minPlan: 'pro',
+    description: 'App móvil de venta en ruta (Ruta Mayorista / restaurante). Incluido en Profesional; en Básico se activa como módulo adicional (+$20/mes) desde la app interna.',
     routes: ['/ruta'],
   },
   {
