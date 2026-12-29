@@ -48,6 +48,15 @@ export async function GET(request: NextRequest) {
         negocio_popular: Boolean(regimen.negocio_popular),
         agente_retencion: Boolean(regimen.agente_retencion),
         obligado_contabilidad: Boolean(regimen.obligado_contabilidad),
+        empleador_rdep: Boolean(regimen.empleador_rdep),
+        anexo_gastos_personales: Boolean(regimen.anexo_gastos_personales),
+        rebefics: Boolean(regimen.rebefics),
+        adi: Boolean(regimen.adi),
+        declaracion_patrimonial: Boolean(regimen.declaracion_patrimonial),
+        opr_ipt: Boolean(regimen.opr_ipt),
+        ict: Boolean(regimen.ict),
+        isd_anual: Boolean(regimen.isd_anual),
+        proyeccion_gastos: Boolean(regimen.proyeccion_gastos),
       },
     });
   } catch (error: any) {

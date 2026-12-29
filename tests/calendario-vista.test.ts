@@ -20,9 +20,12 @@ test('un mes ya pasado da días negativos y no entra en los próximos', () => {
   assert.ok(proximosVencimientos(sociedad, { hoy }).every((v) => v.diasRestantes >= 0));
 });
 
-test('proximosVencimientos sigue igual tras el cambio interno', () => {
+test('proximosVencimientos incluye el RDEP 2027 de la sociedad', () => {
   const lista = proximosVencimientos(sociedad, { hoy, horizonteDias: 45 });
-  assert.deepEqual([...new Set(lista.map((v) => v.vence))], ['2026-12-10', '2027-01-11']);
+  // Calendario SRI 2027: RDEP dígito 1 vence el 21-ene-2027; una sociedad
+  // es empleadora potencial y el calendario se lo avisa sin bandera extra.
+  assert.deepEqual([...new Set(lista.map((v) => v.vence))], ['2026-12-10', '2027-01-11', '2027-01-21']);
+  assert.ok(lista.some((v) => v.kind === 'rdep' && v.vence === '2027-01-21'));
 });
 
 test('feriados y motivo del traslado', () => {

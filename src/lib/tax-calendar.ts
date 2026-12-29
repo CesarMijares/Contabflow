@@ -2,6 +2,8 @@ import { hoyEcuador } from '@/lib/fecha-ecuador';
 
 /**
  * Calendario de vencimientos tributarios por noveno dígito del RUC (punto 46).
+ * Adaptado al Calendario Tributario SRI 2027 (actualización 24-dic-2026,
+ * boletín 065 del 28-dic-2026): https://www.sri.gob.ec/calendario-responsabilidades-tributarias
  *
  * Regla del SRI: la fecha ordinaria va del 10 al 28 según el noveno dígito
  * (1 → 10, 2 → 12, … 9 → 26, 0 → 28). Si cae en fin de semana o feriado nacional
@@ -28,7 +30,11 @@ export const FERIADOS_NACIONALES = new Set([
 ]);
 export const ULTIMO_ANIO_CON_FERIADOS = 2027;
 
-export type ObligationKind = 'iva_mensual' | 'iva_semestral' | 'retenciones' | 'ats_mensual' | 'ats_semestral' | 'renta';
+export type ObligationKind =
+  | 'iva_mensual' | 'iva_semestral' | 'retenciones' | 'retenciones_semestral'
+  | 'ats_mensual' | 'ats_semestral' | 'renta' | 'rdep' | 'anticipo_utilidades'
+  | 'agp' | 'rebefics' | 'adi' | 'patrimonial' | 'opr_ipt' | 'ict' | 'isd_anual'
+  | 'proyeccion_gastos';
 
 export type TaxProfile = {
   ruc: string;
@@ -36,6 +42,16 @@ export type TaxProfile = {
   negocio_popular?: boolean;
   agente_retencion?: boolean;
   obligado_contabilidad?: boolean;
+  /** Banderas opcionales (config/obligaciones): solo si constan, se avisa. */
+  empleador_rdep?: boolean;
+  anexo_gastos_personales?: boolean;
+  rebefics?: boolean;
+  adi?: boolean;
+  declaracion_patrimonial?: boolean;
+  opr_ipt?: boolean;
+  ict?: boolean;
+  isd_anual?: boolean;
+  proyeccion_gastos?: boolean;
 };
 
 export type Deadline = {
@@ -70,16 +86,31 @@ export function esHabil(fecha: string) {
 }
 
 /** Fecha de vencimiento real para un mes (1–12) y un noveno dígito. */
-export function fechaVencimiento(anio: number, mes: number, digito: number) {
-  const ordinaria = iso(anio, mes, diaOrdinario(digito));
+/** Traslado SRI: siguiente día hábil; si cambia de mes, último día hábil del mes. */
+export function trasladarAHabil(ordinaria: string) {
+  const mes = Number(ordinaria.slice(5, 7));
   let fecha = ordinaria;
   while (!esHabil(fecha)) fecha = new Date(shift(fecha, 1)).toISOString().slice(0, 10);
   if (Number(fecha.slice(5, 7)) !== mes) {
-    // El traslado cambiaba de mes: se adelanta al último día hábil del mes original.
     fecha = ordinaria;
     while (!esHabil(fecha)) fecha = new Date(shift(fecha, -1)).toISOString().slice(0, 10);
   }
   return fecha;
+}
+
+export function fechaVencimiento(anio: number, mes: number, digito: number) {
+  return trasladarAHabil(iso(anio, mes, diaOrdinario(digito)));
+}
+
+/** RDEP 2027: fechas especiales por noveno dígito (ene/feb), con traslado a hábil. */
+const RDEP_2027: Record<number, string> = {
+  1: '2027-01-21', 2: '2027-01-23', 3: '2027-01-25', 4: '2027-01-27', 5: '2027-01-29',
+  6: '2027-01-31', 7: '2027-02-01', 8: '2027-02-03', 9: '2027-02-05', 0: '2027-02-07',
+};
+export function fechaRdep(anio: number, digito: number): string | null {
+  if (anio !== 2027) return null;
+  const ordinaria = RDEP_2027[digito];
+  return ordinaria ? trasladarAHabil(ordinaria) : null;
 }
 
 /** Tercer dígito 6 (público) o 9 (privado): sociedad. Menor a 6: persona natural. */
@@ -87,12 +118,26 @@ export const esSociedad = (ruc: string) => ['6', '9'].includes(String(ruc).repla
 
 /** Obligaciones probables según el perfil fiscal guardado. La ficha RUC manda. */
 export function obligaciones(perfil: TaxProfile): ObligationKind[] {
-  if (perfil.negocio_popular) return ['renta'];
-  const semestral = Boolean(perfil.contribuyente_rimpe);
-  const kinds: ObligationKind[] = [semestral ? 'iva_semestral' : 'iva_mensual'];
-  if (perfil.agente_retencion || perfil.obligado_contabilidad || esSociedad(perfil.ruc)) kinds.push('retenciones');
-  if (perfil.obligado_contabilidad || esSociedad(perfil.ruc) || semestral) kinds.push(semestral ? 'ats_semestral' : 'ats_mensual');
+  const kinds: ObligationKind[] = [];
+  if (!perfil.negocio_popular) {
+    const semestral = Boolean(perfil.contribuyente_rimpe);
+    kinds.push(semestral ? 'iva_semestral' : 'iva_mensual');
+    if (perfil.agente_retencion || perfil.obligado_contabilidad || esSociedad(perfil.ruc)) {
+      kinds.push(semestral ? 'retenciones_semestral' : 'retenciones');
+    }
+    if (perfil.obligado_contabilidad || esSociedad(perfil.ruc) || semestral) kinds.push(semestral ? 'ats_semestral' : 'ats_mensual');
+  }
   kinds.push('renta');
+  if (perfil.empleador_rdep || perfil.obligado_contabilidad || esSociedad(perfil.ruc)) kinds.push('rdep');
+  if (esSociedad(perfil.ruc)) kinds.push('anticipo_utilidades');
+  if (perfil.anexo_gastos_personales) kinds.push('agp');
+  if (perfil.rebefics) kinds.push('rebefics');
+  if (perfil.adi) kinds.push('adi');
+  if (perfil.declaracion_patrimonial) kinds.push('patrimonial');
+  if (perfil.opr_ipt) kinds.push('opr_ipt');
+  if (perfil.ict) kinds.push('ict');
+  if (perfil.isd_anual) kinds.push('isd_anual');
+  if (perfil.proyeccion_gastos) kinds.push('proyeccion_gastos');
   return kinds;
 }
 
@@ -106,11 +151,14 @@ export function vencimientosDelMes(perfil: TaxProfile, anio: number, mes: number
   const digito = novenoDigito(perfil.ruc);
   if (digito === null || anio > ULTIMO_ANIO_CON_FERIADOS) return [];
   const hoyIso = hoyEcuador(hoy);
-  const vence = fechaVencimiento(anio, mes, digito);
-  const diasRestantes = Math.round((toDate(vence).getTime() - toDate(hoyIso).getTime()) / DAY_MS);
+  const venceOrdinario = fechaVencimiento(anio, mes, digito);
   const result: Deadline[] = [];
-  const add = (kind: ObligationKind, titulo: string, periodo: string) =>
+  const add = (kind: ObligationKind, titulo: string, periodo: string, vence = venceOrdinario) => {
+    if (Number(vence.slice(0, 4)) !== anio || Number(vence.slice(5, 7)) !== mes) return;
+    const diasRestantes = Math.round((toDate(vence).getTime() - toDate(hoyIso).getTime()) / DAY_MS);
     result.push({ id: `${kind}-${periodo.replace(/\s+/g, '-')}`, kind, titulo, periodo, vence, diasRestantes });
+  };
+  const ejercicio = `ejercicio ${anio - 1}`;
 
   for (const kind of obligaciones(perfil)) {
     if (kind === 'iva_mensual' || kind === 'retenciones') {
@@ -121,18 +169,44 @@ export function vencimientosDelMes(perfil: TaxProfile, anio: number, mes: number
       const per = addMonths(anio, mes, -2);
       const periodo = `${MESES[per.mes - 1]} ${per.anio}`;
       add(kind, `Anexo Transaccional Simplificado (ATS) de ${periodo}`, periodo);
-    } else if (kind === 'iva_semestral' && (mes === 1 || mes === 7)) {
+    } else if ((kind === 'iva_semestral' || kind === 'retenciones_semestral') && (mes === 1 || mes === 7)) {
       const periodo = mes === 7 ? `enero–junio ${anio}` : `julio–diciembre ${anio - 1}`;
-      add(kind, `Declaración semestral de IVA de ${periodo}`, periodo);
+      add(kind, kind === 'iva_semestral'
+        ? `Declaración semestral de IVA de ${periodo}`
+        : `Retenciones en la fuente semestral (103) de ${periodo}`, periodo);
     } else if (kind === 'ats_semestral' && (mes === 2 || mes === 8)) {
       const periodo = mes === 8 ? `enero–junio ${anio}` : `julio–diciembre ${anio - 1}`;
       add(kind, `ATS semestral de ${periodo}`, periodo);
     } else if (kind === 'renta') {
-      const mesRenta = esSociedad(perfil.ruc) || perfil.contribuyente_rimpe || perfil.negocio_popular ? 4 : 3;
-      if (mes === mesRenta) {
-        const periodo = `ejercicio ${anio - 1}`;
-        add(kind, `Impuesto a la renta del ${periodo}`, periodo);
-      }
+      // SRI 2027: PN régimen general marzo; sociedades (incl. RIMPE emprendedor)
+      // abril; PN RIMPE (incl. negocio popular) mayo. Nota boletín 065: PN RIMPE
+      // no categorizadas al 31-dic-2026 declaran hasta marzo 2027 (confirmar en SRI).
+      const mesRenta = esSociedad(perfil.ruc) ? 4
+        : (perfil.contribuyente_rimpe || perfil.negocio_popular) ? 5 : 3;
+      if (mes === mesRenta) add(kind, `Impuesto a la renta del ${ejercicio}`, ejercicio);
+    } else if (kind === 'rdep' && (mes === 1 || mes === 2)) {
+      const vence = fechaRdep(anio, digito);
+      if (vence) add(kind, `Anexo RDEP del ${ejercicio}`, ejercicio, vence);
+    } else if (kind === 'anticipo_utilidades' && anio === 2027 && [8, 9, 10].includes(mes)) {
+      const cuota = mes - 7;
+      add(kind, `Anticipo por utilidades no distribuidas, cuota ${cuota} de 3`, `cuota ${cuota} ${anio}`);
+    } else if (kind === 'agp' && mes === 2) {
+      add(kind, `Anexo de gastos personales (AGP) del ${ejercicio}`, ejercicio);
+    } else if (kind === 'rebefics' && mes === 2) {
+      add(kind, `Anexo REBEFICS del ${ejercicio}`, ejercicio);
+    } else if (kind === 'adi' && mes === 5) {
+      add(kind, `Anexo de dividendos (ADI) del ${ejercicio}`, ejercicio);
+    } else if (kind === 'patrimonial' && mes === 5) {
+      add(kind, `Declaración patrimonial del ${ejercicio}`, ejercicio);
+    } else if (kind === 'opr_ipt' && mes === (esSociedad(perfil.ruc) ? 6 : 5)) {
+      add(kind, `Anexo OPR/IPT del ${ejercicio}`, ejercicio);
+    } else if (kind === 'ict' && mes === 7) {
+      add(kind, `Informe de cumplimiento tributario (ICT) del ${ejercicio}`, ejercicio);
+    } else if (kind === 'isd_anual' && mes === 4) {
+      add(kind, `Declaración anual de ISD del ${ejercicio}`, ejercicio);
+    } else if (kind === 'proyeccion_gastos' && [2, 6, 9].includes(mes)) {
+      const vence = mes === 2 ? trasladarAHabil(iso(anio, 2, 28)) : venceOrdinario;
+      add(kind, mes === 2 ? `Proyección de gastos personales ${anio}` : `Actualización de proyección de gastos personales ${anio}`, `${anio}`, vence);
     }
   }
   return result;
@@ -182,7 +256,18 @@ export function tituloCorto(v: Pick<Deadline, 'kind' | 'periodo'>): string {
     case 'retenciones': return `Retenciones (103)${mesCorto(v.periodo)}`;
     case 'ats_mensual': return `ATS${mesCorto(v.periodo)}`;
     case 'iva_semestral': return 'IVA semestral';
+    case 'retenciones_semestral': return 'Retenciones semestral';
     case 'ats_semestral': return 'ATS semestral';
+    case 'rdep': return 'RDEP';
+    case 'anticipo_utilidades': return 'Anticipo utilidades';
+    case 'agp': return 'AGP';
+    case 'rebefics': return 'REBEFICS';
+    case 'adi': return 'ADI';
+    case 'patrimonial': return 'Patrimonial';
+    case 'opr_ipt': return 'OPR/IPT';
+    case 'ict': return 'ICT';
+    case 'isd_anual': return 'ISD anual';
+    case 'proyeccion_gastos': return 'Proyección gastos';
     default: return 'Impuesto a la renta';
   }
 }
