@@ -189,7 +189,7 @@ export function InventoryList({
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right font-mono font-semibold text-gray-900">
-                      {p.tipo === 'servicio' ? 'Servicio' : Number(p.cantidad ?? 0).toLocaleString('es-EC', { maximumFractionDigits: 4 })}
+                      {p.tipo === 'servicio' ? 'Servicio' : <>{Number(p.cantidad ?? 0).toLocaleString('es-EC', { maximumFractionDigits: 4 })}{Number((p as any).enRutaHoy ?? 0) > 0 ? <span className="block text-xs text-emerald-600">+{Number((p as any).enRutaHoy).toLocaleString('es-EC')} en ruta hoy</span> : null}</>}
                     </td>
                     <td className="px-4 py-3 text-right font-mono font-semibold text-gray-900">
                       $ {Number(p.precio_unitario).toFixed(2)}

@@ -6,7 +6,7 @@
 /** `bloques`: 0 si el pasillo no se divide en bloques (o aún no se sabe). Puede variar dentro de una asociación. */
 export type Pasillo = { id: string; nombre: string; bloques: number };
 export type Asociacion = { id: string; nombre: string; pasillos: Pasillo[] };
-export type Ubicacion = { asociacionId: string; pasilloId: string; bloque: number | null; local: string; referencia: string };
+export type Ubicacion = { asociacionId: string; pasilloId: string; bloque: number | null; local: string; referencia: string; fueraMayorista?: boolean };
 
 export const MAX_BLOQUES = 20;
 const MAX_ASOCIACIONES = 60;
@@ -73,6 +73,12 @@ export function sanitizarCatalogo(raw: unknown): { asociaciones: Asociacion[] } 
 
 /** null si el cliente no tiene ubicación en el recorrido (usa solo su dirección). */
 export function sanitizarUbicacion(raw: any, catalogo: Asociacion[]): { ubicacion: Ubicacion | null } | { error: string } {
+  // Fuera del mayorista: referencia libre, sin asociación ni pasillo.
+  if (raw?.fueraMayorista === true) {
+    const referencia = clean(raw.referencia, 160);
+    if (!referencia) return { error: 'Fuera del mayorista, escribe una referencia para cobrar.' };
+    return { ubicacion: { asociacionId: '', pasilloId: '', bloque: null, local: clean(raw.local, 30), referencia, fueraMayorista: true } };
+  }
   if (!raw || !raw.asociacionId) return { ubicacion: null };
   const a = catalogo.find((x) => x.id === raw.asociacionId);
   if (!a) return { error: 'La asociación elegida ya no existe.' };
@@ -87,6 +93,7 @@ export function sanitizarUbicacion(raw: any, catalogo: Asociacion[]): { ubicacio
 }
 
 export function textoUbicacion(u: Ubicacion | null | undefined, catalogo: Asociacion[]): string {
+  if (u?.fueraMayorista) return ['Fuera del mayorista', u.referencia].filter(Boolean).join(' · ');
   const a = u && catalogo.find((x) => x.id === u.asociacionId);
   if (!u || !a) return '';
   const p = a.pasillos.find((x) => x.id === u.pasilloId)?.nombre ?? '';

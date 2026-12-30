@@ -1,6 +1,6 @@
 
 /** Tipos y reglas puras de Ruta Mayorista (Fase 1). Sin Firebase: testeable. */
-export const RUTA_TIPOS = ['venta','abono','gasto','consumo','merma','cierre','traspaso','cliente','carga','producto','qr_deuna','anulacion'] as const;
+export const RUTA_TIPOS = ['venta','abono','gasto','consumo','merma','cierre','traspaso','cliente','carga','producto','qr_deuna','anulacion','apertura','reapertura'] as const;
 export type RutaTipo = (typeof RUTA_TIPOS)[number];
 export const clean = (v: unknown, max = 200) => String(v ?? '').replace(/\s+/g,' ').trim().slice(0,max);
 export const cents = (v: unknown) => Math.round((Number(v)||0)*100);
@@ -141,6 +141,9 @@ export function errorFiadoSinUbicacion(saldo:number,ubicacion:unknown):string|nu
  const u=(ubicacion??{}) as Record<string,unknown>;
  // El número de local es opcional: hay locales sin número visible.
  if(clean(u.asociacionId,80)&&clean(u.pasilloId,80))return null;
+ // Fuera del mayorista: ubicación libre con referencia (barrio, calle,
+ // negocio) en vez de asociación/pasillo; dentro sigue exigiendo ambos.
+ if(u.fueraMayorista===true&&clean(u.referencia,160))return null;
  return 'El fiado necesita la ubicación del local (asociación y pasillo) para poder cobrarlo.';
 }
 

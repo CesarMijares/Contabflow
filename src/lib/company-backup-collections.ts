@@ -43,6 +43,7 @@ export const BACKUP_COLLECTIONS = [
   'notifications',
   'kardex_movimientos',
   'ajustes_inventario',
+  'ruta_carga_dia',
 ] as const;
 
 export type BackupCollection = (typeof BACKUP_COLLECTIONS)[number];

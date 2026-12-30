@@ -59,6 +59,7 @@ import {
   type UbicacionCola,
 } from '@/lib/cola';
 import { almacenColaIdb, guardarBootstrap, leerBootstrap } from '@/lib/idb';
+import { compartirPdfResumen, lineasResumen } from '@/lib/resumen-dia';
 import { PLANO_DATA_URL } from '@/lib/plano';
 import { PUNTO_CARPA, puntoCliente, puntoDesdeGps, rutaCobro, type ParadaCobro, type PosicionUsuaria, type Punto } from '@/lib/mapa';
 import type {
@@ -1762,10 +1763,12 @@ function TabVender({
   /* Recorrido: pasillo donde está → producto → Cobrado/Fiado. */
   const [vista, setVista] = useState<'pasillo' | 'producto'>('pasillo');
   const [esPaso, setEsPaso] = useState(false);
-  const [pendienteNuevo, setPendienteNuevo] = useState<{ id: string; nombre: string; local: string } | null>(null);
+  const [pendienteNuevo, setPendienteNuevo] = useState<{ id: string; nombre: string; local: string; fuera?: boolean; referencia?: string } | null>(null);
   const [nuevoAbierto, setNuevoAbierto] = useState(false);
   const [nuevoNombre, setNuevoNombre] = useState('');
   const [nuevoLocal, setNuevoLocal] = useState('');
+  const [nuevoFuera, setNuevoFuera] = useState(false);
+  const [nuevoReferencia, setNuevoReferencia] = useState('');
   const [fueraVuelta, setFueraVuelta] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     try {
@@ -1898,13 +1901,15 @@ function TabVender({
       ? {
           id: pendienteNuevo.id,
           nombre: pendienteNuevo.nombre,
-          ubicacion: {
-            asociacionId: posicion.asociacionId,
-            pasilloId: posicion.pasilloId,
-            bloque: null,
-            local: pendienteNuevo.local.trim(),
-            referencia: '',
-          },
+          ubicacion: pendienteNuevo.fuera
+            ? { asociacionId: '', pasilloId: '', bloque: null, local: '', referencia: (pendienteNuevo.referencia ?? '').trim(), fueraMayorista: true }
+            : {
+                asociacionId: posicion.asociacionId,
+                pasilloId: posicion.pasilloId,
+                bloque: null,
+                local: pendienteNuevo.local.trim(),
+                referencia: '',
+              },
         }
       : null;
     const nuevoHoja = nuevoCliente
@@ -2558,6 +2563,16 @@ function TabVender({
                 autoFocus
               />
             </label>
+            <div className="segmentos" role="group" aria-label="Dónde es la venta">
+              <button className={!nuevoFuera ? 'activo' : ''} onClick={() => setNuevoFuera(false)}>Dentro del mayorista</button>
+              <button className={nuevoFuera ? 'activo' : ''} onClick={() => setNuevoFuera(true)}>Fuera del mayorista</button>
+            </div>
+            {nuevoFuera ? (
+              <label className="campo">
+                <span>Referencia para cobrar (barrio, calle o negocio)</span>
+                <input value={nuevoReferencia} onChange={(e) => setNuevoReferencia(e.target.value)} placeholder="Ej.: tienda de la esquina" />
+              </label>
+            ) : (
             <label className="campo">
               <span>N.º de local (si se ve)</span>
               <input
@@ -2568,11 +2583,12 @@ function TabVender({
                 placeholder="Opcional"
               />
             </label>
+            )}
             <button
               className="btn primario"
-              disabled={!nuevoNombre.trim()}
+              disabled={!nuevoNombre.trim() || (nuevoFuera && !nuevoReferencia.trim())}
               onClick={() => {
-                setPendienteNuevo({ id: crypto.randomUUID(), nombre: nuevoNombre.trim(), local: nuevoLocal });
+                setPendienteNuevo({ id: crypto.randomUUID(), nombre: nuevoNombre.trim(), local: nuevoLocal, fuera: nuevoFuera, referencia: nuevoReferencia });
                 setClienteId('');
                 setEsPaso(false);
                 setNuevoAbierto(false);
@@ -3436,6 +3452,12 @@ function TabHoy({
   const [productoMerma, setProductoMerma] = useState(datos.productos[0]?.id ?? '');
   const [cantidadMerma, setCantidadMerma] = useState('');
   const [efectivoContado, setEfectivoContado] = useState('');
+  const [metodoGasto, setMetodoGasto] = useState<'efectivo' | 'transferencia' | 'deuna'>('efectivo');
+  const [motivoMerma, setMotivoMerma] = useState('');
+  const [conteo, setConteo] = useState<Record<string, string>>({});
+  const [motivoReapertura, setMotivoReapertura] = useState('');
+  const dia = datos.dia ?? { estado: 'sin_aperturar' as const, inicial: null, conteoFinal: null, efectivoContado: null };
+  const resumen = datos.resumenDia;
   const [mostrarSinStock, setMostrarSinStock] = useMostrarSinStock();
 
   const carga = datos.cargaDia.items;
@@ -3461,6 +3483,26 @@ function TabHoy({
     <>
       <section className="tarjeta">
         <h2>Hoy · {datos.fecha}</h2>
+        <p className="muted">
+          Día {dia.estado === 'abierto' ? 'abierto' : dia.estado === 'cerrado' ? 'cerrado' : 'sin aperturar'}.
+          {dia.estado === 'sin_aperturar' ? ' Carga el inventario (paso 1) y apertura el día (paso 2) antes de vender.' : ''}
+        </p>
+        <h3>Paso 1 · Cargar inventario y stock cargado</h3>
+        {datos.productos.filter((prod) => prod.tipo !== 'servicio').map((prod) => {
+          const enCarga = carga.find((i) => i.productoId === prod.id);
+          return (
+            <div key={prod.id} className="producto">
+              <div className="crece">
+                <div className="nombre">{prod.nombre}</div>
+                <div className="detalle">
+                  inventario ContabFlow {prod.stockInventario ?? prod.stock} · en ruta {enCarga?.restante ?? prod.stockEnRuta ?? 0}
+                  {enCarga ? ` · cargado ${enCarga.cargado} · vendido ${enCarga.vendido} · consumo ${enCarga.consumo} · merma ${enCarga.merma}` : ' · sin carga hoy'}
+                </div>
+              </div>
+              <span className="grande">{enCarga?.restante ?? prod.stock}</span>
+            </div>
+          );
+        })}
         <div className="kpis">
           <div className="kpi">
             <div className="etiqueta">Cargado</div>
@@ -3495,7 +3537,7 @@ function TabHoy({
           ))
         )}
 
-        <h3>Agregar carga</h3>
+        <h3>Agregar carga (acumula si cargas dos veces)</h3>
         <InterruptorSinStock mostrar={mostrarSinStock} ocultos={ocultosSinStock} onCambiar={setMostrarSinStock} />
         <label className="campo">
           <span>Producto</span>
@@ -3546,7 +3588,26 @@ function TabHoy({
       </section>
 
       <section className="tarjeta">
-        <h2>Gasto del día</h2>
+        <h2>Paso 2 · Aperturar el día de trabajo</h2>
+        <p className="muted">Fija el inventario inicial de hoy. Si el stock se cargó en ContabFlow y aún no hay carga, la apertura lo toma como carga del día.</p>
+        <button
+          className="btn"
+          disabled={dia.estado !== 'sin_aperturar'}
+          onClick={async () => {
+            await encolar('/api/ruta/apertura', { fecha: hoyEcuador() }, 'Apertura del día');
+            onDatos((d) => ({ ...d, dia: { ...(d.dia ?? dia), estado: 'abierto' } }));
+          }}
+        >
+          {dia.estado === 'sin_aperturar' ? 'Aperturar día' : dia.estado === 'abierto' ? 'Día abierto' : 'Día cerrado'}
+        </button>
+        <h2>Paso 3 · Vender o fiar</h2>
+        <p className="muted">En la pestaña Vender, dentro del mayorista en 3 toques o por voz; fuera del mayorista, cliente de paso o cliente nuevo con referencia libre.</p>
+        <h2>Paso 5 · Cobrar el fiado</h2>
+        <p className="muted">En la pestaña Cobrar, un toque por cobro; parcial y Deuna como paso secundario.</p>
+      </section>
+
+      <section className="tarjeta">
+        <h2>Paso 4 · Registrar gastos</h2>
         <label className="campo">
           <span>Concepto</span>
           <input value={gastoConcepto} onChange={(e) => setGastoConcepto(e.target.value)} placeholder="Ej.: pasaje, hielo" />
@@ -3554,6 +3615,14 @@ function TabHoy({
         <label className="campo">
           <span>Monto</span>
           <input inputMode="decimal" value={gastoMonto} onChange={(e) => setGastoMonto(e.target.value)} placeholder="0,00" />
+        </label>
+        <label className="campo">
+          <span>Forma de pago</span>
+          <select value={metodoGasto} onChange={(e) => setMetodoGasto(e.target.value as typeof metodoGasto)}>
+            <option value="efectivo">Efectivo</option>
+            <option value="transferencia">Transferencia</option>
+            <option value="deuna">Deuna</option>
+          </select>
         </label>
         <button
           className="btn suave"
@@ -3565,7 +3634,7 @@ function TabHoy({
                 fecha: hoyEcuador(),
                 concepto: gastoConcepto.trim(),
                 monto: Number(gastoMonto.replace(',', '.')) || 0,
-                metodo: 'efectivo',
+                metodo: metodoGasto,
               },
               `Gasto ${gastoConcepto.trim()}`,
             );
@@ -3576,7 +3645,7 @@ function TabHoy({
           Registrar gasto
         </button>
 
-        <h3>Consumo propio / merma</h3>
+        <h3>Paso 6 · Consumo propio / merma</h3>
         <div className="segmentos" role="group" aria-label="Tipo de salida">
           <button className={tipoMerma === 'consumo' ? 'activo' : ''} onClick={() => setTipoMerma('consumo')}>
             Me lo tomé
@@ -3598,6 +3667,10 @@ function TabHoy({
         <label className="campo">
           <span>Cantidad</span>
           <input inputMode="numeric" value={cantidadMerma} onChange={(e) => setCantidadMerma(e.target.value)} />
+        </label>
+        <label className="campo">
+          <span>Motivo</span>
+          <input value={motivoMerma} onChange={(e) => setMotivoMerma(e.target.value)} placeholder="Ej.: se rompió, me lo tomé" />
         </label>
         <button
           className="btn suave"
@@ -3647,10 +3720,17 @@ function TabHoy({
       </section>
 
       <section className="tarjeta">
-        <h2>Cierre del día</h2>
+        <h2>Paso 7 · Cerrar día de trabajo</h2>
         <p className="muted">
-          Cuenta el efectivo de la caja y escríbelo. ContabFlow calcula lo esperado y la diferencia.
+          Cuenta en físico lo que sobró de cada producto y el efectivo de la caja. El resumen dirá si el saldo es cero, falta o sobra dinero.
         </p>
+        {carga.map((i) => (
+          <label key={i.productoId} className="campo">
+            <span>{i.nombre} · sobraron en físico (esperado {i.restante})</span>
+            <input inputMode="numeric" value={conteo[i.productoId] ?? ''} placeholder={String(i.restante)}
+              onChange={(e) => setConteo((c) => ({ ...c, [i.productoId]: e.target.value }))} />
+          </label>
+        ))}
         <label className="campo">
           <span>Efectivo contado</span>
           <input
@@ -3666,14 +3746,49 @@ function TabHoy({
           onClick={async () => {
             await encolar(
               '/api/ruta/cierre',
-              { fecha: hoyEcuador(), efectivo_contado: Number(efectivoContado.replace(',', '.')) || 0 },
+              {
+                fecha: hoyEcuador(),
+                efectivo_contado: Number(efectivoContado.replace(',', '.')) || 0,
+                conteo_final: Object.fromEntries(carga.map((i) => [i.productoId, conteo[i.productoId] === undefined || conteo[i.productoId] === '' ? i.restante : Number(conteo[i.productoId]) || 0])),
+              },
               'Cierre del día',
             );
+            onDatos((d) => ({ ...d, dia: { ...(d.dia ?? dia), estado: 'cerrado' } }));
             setEfectivoContado('');
           }}
         >
           Cerrar el día
         </button>
+      </section>
+
+      <section className="tarjeta">
+        <h2>Paso 8 · Resumen de venta en PDF</h2>
+        {resumen ? (
+          <>
+            {lineasResumen(resumen).slice(0, 30).map((l, i) => (
+              <p key={i} className={l.startsWith('Falta') || l.startsWith('Sobra') ? 'detalle' : 'muted'}>{l || ' '}</p>
+            ))}
+            <button className="btn" onClick={() => void compartirPdfResumen(resumen)}>
+              Descargar / compartir PDF
+            </button>
+          </>
+        ) : <p className="muted">El resumen se calcula con los datos de ContabFlow al sincronizar.</p>}
+        {dia.estado === 'cerrado' && (
+          <>
+            <label className="campo">
+              <span>Motivo para reabrir el día</span>
+              <input value={motivoReapertura} onChange={(e) => setMotivoReapertura(e.target.value)} />
+            </label>
+            <button className="btn suave" disabled={!motivoReapertura.trim()}
+              onClick={async () => {
+                await encolar('/api/ruta/reapertura', { fecha: hoyEcuador(), motivo: motivoReapertura.trim() }, 'Reapertura del día');
+                onDatos((d) => ({ ...d, dia: { ...(d.dia ?? dia), estado: 'abierto' } }));
+                setMotivoReapertura('');
+              }}>
+              Reabrir día con motivo
+            </button>
+          </>
+        )}
       </section>
 
       <section className="tarjeta">

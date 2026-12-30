@@ -13,6 +13,7 @@ import { registerInvoiceCollection } from '@/lib/receivable-collection';
 import { isServiceProduct } from '@/lib/sales-accounts';
 import { compararRecorrido, textoUbicacion, type Ubicacion } from '@/lib/ubicaciones';
 import { fotoMostrable, validarImagenRuta } from '@/lib/ruta-imagen';
+import { resumenDiaRuta } from '@/lib/ruta-dia';
 import { loadUbicaciones, ubicacionDeCliente } from '@/lib/ubicaciones-admin';
 import {
   agruparDeudores, cents, claveTransaccion, clean, decisionAnulacionVenta, decisionIdempotente, detalleItemsFactura, aplicarCambiosCarga, decisionStockRuta, efectivoEsperadoRuta, fechaValida, restanteCarga, saldoCargaMostrado,
@@ -47,7 +48,7 @@ export async function authorizeRuta(request: NextRequest, companyIdRaw: unknown)
   // El companyId puede venir del cliente, pero la membresía y el rol se validan
   // siempre en servidor: sin membresía no hay acceso a otra empresa.
   const { role } = await requireCompanyRole(companyId, decoded.uid, [...ROLES], 'Tu rol no permite operar la ruta.');
-  await requireCompanyPlan(companyId, 'pro', 'Ruta Mayorista', 'usar la API de ruta', 'ruta_ventas');
+  await requireCompanyPlan(companyId, 'basic', 'Ruta Mayorista', 'usar la API de ruta');
   return { uid: decoded.uid, email: decoded.email || '', companyId, role };
 }
 
@@ -150,14 +151,16 @@ async function saldosPorCliente(companyId: string) {
 
 export async function rutaBootstrap(actor: RutaActor) {
   const ref = companyRef(actor.companyId);
-  const [clientesSnap, productosSnap, catalogo, deudores, carga, qrSnap] = await Promise.all([
+  const [clientesSnap, productosSnap, catalogo, deudores, carga, qrSnap, opsSnap] = await Promise.all([
     ref.collection('clientes').orderBy('nombre').get(),
     ref.collection('productos').orderBy('nombre').get(),
     loadUbicaciones(actor.companyId),
     saldosPorCliente(actor.companyId),
     rutaCargaDia(actor, hoyEcuador()),
     ref.collection('config').doc('qr_deuna').get(),
+    ref.collection('ruta_operaciones').where('fecha', '==', hoyEcuador()).where('uid', '==', actor.uid).get(),
   ]);
+  const cargaPorProducto = new Map(carga.items.map((i) => [i.productoId, i]));
   const saldoDe = new Map(deudores.map((d) => [d.clienteId, d.saldo]));
   const clientes = clientesSnap.docs.map((doc) => {
     const d = doc.data();
@@ -179,13 +182,27 @@ export async function rutaBootstrap(actor: RutaActor) {
       const d = doc.data();
       return {
         id: doc.id, codigo: clean(d.codigo_principal), nombre: clean(d.nombre),
-        precio: roundMoney(d.precio_unitario), stock: Number(d.cantidad) || 0,
+        precio: roundMoney(d.precio_unitario),
+        // Stock visible: en Ruta manda lo que lleva en la carga de hoy;
+        // sin carga, el inventario de ContabFlow. Ambos viajan para que
+        // Hoy muestre inventario y en-ruta sin esconder ninguno.
+        stockInventario: Number(d.cantidad) || 0,
+        stockEnRuta: cargaPorProducto.get(doc.id)?.restante ?? 0,
+        cargadoHoy: cargaPorProducto.get(doc.id)?.cargado ?? 0,
+        stock: cargaPorProducto.has(doc.id) ? cargaPorProducto.get(doc.id)!.restante : (Number(d.cantidad) || 0),
         unidad: clean(d.unidad_medida) || 'unidad', tarifaIva: Number(d.tarifa_iva) || 0,
         tipo: isServiceProduct(d) ? 'servicio' : 'producto',
         foto: fotoMostrable(d.foto_ruta) ?? fotoMostrable(d.image_url),
       };
     }),
     deudores, cargaDia: carga,
+    dia: carga.dia,
+    resumenDia: resumenDiaRuta({
+      fecha: hoyEcuador(), carga: carga.items, inicial: carga.dia.inicial,
+      ops: opsSnap.docs.map((d) => d.data()),
+      deudores: deudores.map((d) => ({ clienteNombre: d.clienteNombre, saldo: d.saldo })),
+      conteoFinal: carga.dia.conteoFinal, efectivoContado: carga.dia.efectivoContado,
+    }),
   };
 }
 
@@ -210,7 +227,16 @@ export async function rutaCargaDia(actor: RutaActor, fecha: string, uid = actor.
     consumo: i.consumo || 0, merma: i.merma || 0, traspasoNeto: i.traspasoNeto || 0,
     restante: saldoCargaMostrado(i),
   }));
-  return { fecha, uid, email: clean(d.email) || actor.email, items };
+  return {
+    fecha, uid, email: clean(d.email) || actor.email, items,
+    dia: {
+      estado: (clean(d.estadoDia, 20) || 'sin_aperturar') as 'sin_aperturar' | 'abierto' | 'cerrado',
+      inicial: (d.inicialDia ?? null) as Record<string, number> | null,
+      conteoFinal: (d.conteoFinal ?? null) as Record<string, number> | null,
+      efectivoContado: d.efectivoContado === undefined || d.efectivoContado === null ? null : roundMoney(d.efectivoContado),
+      motivoReapertura: clean(d.motivoReapertura, 200),
+    },
+  };
 }
 
 // ---------------------------------------------------------------- escritura
@@ -242,6 +268,7 @@ export async function rutaCrearCliente(actor: RutaActor, body: Record<string, an
 }
 
 export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
+  await exigirDiaNoCerrado(actor, requireFecha(body));
   const uuid = requireUuid(body); const fecha = requireFecha(body);
   const items = parseItems(body.items);
   if ('error' in items) throw new HttpError(items.error, 400);
@@ -416,6 +443,7 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
 }
 
 export async function rutaAbono(actor: RutaActor, body: Record<string, any>) {
+  await exigirDiaNoCerrado(actor, requireFecha(body));
   const uuid = requireUuid(body); const fecha = requireFecha(body);
   const facturaId = clean(body.factura_id || body.facturaId, 80);
   const monto = roundMoney(body.monto ?? body.amount);
@@ -642,6 +670,13 @@ export async function rutaAnularVenta(actor: RutaActor, body: Record<string, any
   return resultado;
 }
 
+async function exigirDiaNoCerrado(actor: RutaActor, fecha: string) {
+  const snap = await cargaRef(actor.companyId, fecha, actor.uid).get();
+  if (snap.exists && clean(snap.data()?.estadoDia, 20) === 'cerrado') {
+    throw new HttpError('El día está cerrado. Reábrelo con un motivo para seguir registrando.', 409, 'DIA_CERRADO');
+  }
+}
+
 async function operacionSimple(actor: RutaActor, body: Record<string, any>, tipo: RutaTipo,
   aplicar: (tx: Transaction, fecha: string) => Promise<Record<string, unknown>>) {
   const uuid = requireUuid(body); const fecha = requireFecha(body);
@@ -655,12 +690,14 @@ async function operacionSimple(actor: RutaActor, body: Record<string, any>, tipo
 }
 
 export async function rutaGasto(actor: RutaActor, body: Record<string, any>) {
+  await exigirDiaNoCerrado(actor, requireFecha(body));
   const monto = roundMoney(body.monto); const concepto = clean(body.concepto, 160);
   if (!(monto > 0) || !concepto) throw new HttpError('Concepto y monto mayor que cero son obligatorios.', 400);
   return operacionSimple(actor, body, 'gasto', async () => ({ monto, detalle: { concepto, monto, metodo: metodoRuta(body.metodo) || 'efectivo' } }));
 }
 
 export async function rutaConsumoMerma(actor: RutaActor, body: Record<string, any>) {
+  await exigirDiaNoCerrado(actor, requireFecha(body));
   const tipo = clean(body.tipo, 20).toLowerCase() === 'consumo' ? 'consumo' : 'merma';
   const items = parseItems(body.items);
   if ('error' in items) throw new HttpError(items.error, 400);
@@ -705,6 +742,7 @@ export async function rutaConsumoMerma(actor: RutaActor, body: Record<string, an
 }
 
 export async function rutaCarga(actor: RutaActor, body: Record<string, any>) {
+  await exigirDiaNoCerrado(actor, requireFecha(body));
   const items = parseItems(body.items);
   if ('error' in items) throw new HttpError(items.error, 400);
   const ref = companyRef(actor.companyId);
@@ -749,12 +787,64 @@ export async function rutaTraspaso(actor: RutaActor, body: Record<string, any>) 
   });
 }
 
+
+/**
+ * Paso 2 del proceso: aperturar el día. Fija el inventario inicial con
+ * fecha. Si cargó en Ruta, el inicial es la carga; si el stock se cargó
+ * en ContabFlow y aún no hay carga, la apertura lo toma como carga del
+ * día (así el stock cargado se ve en Llevo/Hoy y no queda invisible).
+ */
+export async function rutaApertura(actor: RutaActor, body: Record<string, any>) {
+  const ref = companyRef(actor.companyId);
+  return operacionSimple(actor, body, 'apertura', async (tx, fecha) => {
+    const cargaSnap = await tx.get(cargaRef(actor.companyId, fecha, actor.uid));
+    const data = cargaSnap.exists ? cargaSnap.data() ?? {} : {};
+    if (clean(data.estadoDia, 20) === 'cerrado') {
+      throw new HttpError('El día está cerrado. Reábrelo con un motivo.', 409, 'DIA_CERRADO');
+    }
+    let items = (data.items ?? {}) as Record<string, CargaItem>;
+    if (Object.keys(items).length === 0) {
+      const productosSnap = await tx.get(ref.collection('productos'));
+      const cambios: Array<{ productoId: string; nombre: string; campo: 'cargado'; delta: number }> = [];
+      for (const doc of productosSnap.docs) {
+        const d = doc.data();
+        const cantidad = Number(d.cantidad) || 0;
+        if (cantidad > 0 && !isServiceProduct(d)) {
+          cambios.push({ productoId: doc.id, nombre: clean(d.nombre), campo: 'cargado', delta: cantidad });
+        }
+      }
+      if (cambios.length) items = ajustarCarga(tx, cargaSnap, actor, fecha, cambios);
+    }
+    const inicial = Object.fromEntries(Object.entries(items).map(([id, i]) => [id, i.cargado || 0]));
+    tx.set(cargaRef(actor.companyId, fecha, actor.uid), {
+      companyId: actor.companyId, fecha, uid: actor.uid, email: actor.email,
+      estadoDia: 'abierto', inicialDia: inicial,
+      aperturaAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    return { monto: 0, estadoDia: 'abierto', inicial, detalle: { inicial } };
+  });
+}
+
+export async function rutaReapertura(actor: RutaActor, body: Record<string, any>) {
+  const motivo = clean(body.motivo, 200);
+  if (!motivo) throw new HttpError('Reabrir el día necesita un motivo.', 400, 'MOTIVO_REQUERIDO');
+  return operacionSimple(actor, body, 'reapertura', async (tx, fecha) => {
+    tx.set(cargaRef(actor.companyId, fecha, actor.uid), {
+      estadoDia: 'abierto', motivoReapertura: motivo,
+      reaperturaAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    return { monto: 0, estadoDia: 'abierto', detalle: { motivo } };
+  });
+}
+
 export async function rutaCierre(actor: RutaActor, body: Record<string, any>) {
   const fecha = requireFecha(body);
-  const [carga, opsSnap] = await Promise.all([
+  const [carga, opsSnap, deudores] = await Promise.all([
     rutaCargaDia(actor, fecha),
     companyRef(actor.companyId).collection('ruta_operaciones').where('fecha', '==', fecha).where('uid', '==', actor.uid).get(),
+    saldosPorCliente(actor.companyId),
   ]);
+  const conteoFinal = (body.conteo_final ?? body.conteoFinal ?? null) as Record<string, number> | null;
   const ops = opsSnap.docs.map((d) => d.data());
   const suma = (tipo: string, campo: string) => roundMoney(ops.filter((o) => o.tipo === tipo)
     .reduce((s, o) => s + (Number(o.resultado?.[campo] ?? o.detalle?.[campo] ?? o.monto) || 0), 0));
@@ -766,18 +856,27 @@ export async function rutaCierre(actor: RutaActor, body: Record<string, any>) {
   const abonos = suma('abono', 'monto'); const gastos = suma('gasto', 'monto');
   const efectivoEsperado = efectivoEsperadoRuta(ops);
   const efectivoContado = body.efectivo_contado === undefined ? null : roundMoney(body.efectivo_contado);
+  const resumen = resumenDiaRuta({
+    fecha, carga: carga.items, inicial: carga.dia.inicial, ops,
+    deudores: deudores.map((d) => ({ clienteNombre: d.clienteNombre, saldo: d.saldo })),
+    conteoFinal, efectivoContado,
+  });
   const cierre = {
     fecha, uid: actor.uid, email: actor.email, ventas, cobradoVentas, abonos, gastos,
     efectivoEsperado, efectivoContado,
     diferencia: efectivoContado === null ? null : roundMoney(efectivoContado - efectivoEsperado),
     botellas: carga.items.map((i) => ({ productoId: i.productoId, nombre: i.nombre, cargado: i.cargado, vendido: i.vendido, consumo: i.consumo, merma: i.merma, restante: i.restante })),
-    operaciones: ops.length,
+    conteoFinal, resumen, operaciones: ops.length,
   };
   return operacionSimple(actor, body, 'cierre', async (tx) => {
     tx.set(companyRef(actor.companyId).collection('ruta_cierres').doc(`${fecha}_${actor.uid}`), {
       companyId: actor.companyId, ...cierre, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
-    return { monto: efectivoEsperado, cierre, detalle: { ...cierre } };
+    tx.set(cargaRef(actor.companyId, fecha, actor.uid), {
+      estadoDia: 'cerrado', conteoFinal, efectivoContado,
+      cierreAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    return { monto: efectivoEsperado, cierre, resumen, detalle: { ...cierre } };
   });
 }
 
