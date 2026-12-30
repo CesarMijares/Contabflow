@@ -16,7 +16,7 @@ import { fotoMostrable, validarImagenRuta } from '@/lib/ruta-imagen';
 import { resumenDiaRuta } from '@/lib/ruta-dia';
 import { loadUbicaciones, ubicacionDeCliente } from '@/lib/ubicaciones-admin';
 import {
-  agruparDeudores, cents, claveTransaccion, clean, decisionAnulacionVenta, decisionIdempotente, detalleItemsFactura, aplicarCambiosCarga, decisionStockRuta, efectivoEsperadoRuta, elegirCargaRuta, fechaAnteriorRuta, fechaValida, mensajeStockInsuficienteRuta, restanteCarga, saldoCargaMostrado,
+  agruparDeudores, cents, claveTransaccion, clean, decisionAnulacionVenta, decisionIdempotente, detalleItemsFactura, aplicarCambiosCarga, decisionStockRuta, efectivoEsperadoRuta, existenciaTrasCargaRuta, elegirCargaRuta, fechaAnteriorRuta, fechaValida, mensajeStockInsuficienteRuta, restanteCarga, saldoCargaMostrado,
   errorFiadoSinUbicacion, metodoRuta, money, parseItems, roundMoney, uuidValido, ventaMontos, type RutaTipo,
 } from '@/lib/ruta';
 
@@ -806,13 +806,38 @@ export async function rutaCarga(actor: RutaActor, body: Record<string, any>) {
   if ('error' in items) throw new HttpError(items.error, 400);
   const ref = companyRef(actor.companyId);
   return operacionSimple(actor, body, 'carga', async (tx, fecha) => {
-    const [cargaSnap, ...snaps] = await Promise.all([
+    const [kardex, cargaSnap, ...snaps] = await Promise.all([
+      readKardexConfigInTx(tx, ref),
       tx.get(cargaRef(actor.companyId, fecha, actor.uid)),
       ...items.map((i) => tx.get(ref.collection('productos').doc(i.productoId))),
     ]);
     const detalleItems = items.map((item, idx) => {
       if (!snaps[idx].exists) throw new HttpError(`El producto ${item.productoId} no existe en esta empresa.`, 400);
       return { productoId: item.productoId, nombre: clean(snaps[idx].data()?.nombre), cantidad: item.cantidad };
+    });
+    // Paso 1 del proceso: cargar en Ruta es como entra el stock (la otra
+    // vía es cargarlo en ContabFlow). La carga suma existencia una sola
+    // vez —operacionSimple es idempotente por UUID— y la venta descuenta
+    // solo lo vendido. Antes la carga no sumaba pero la venta sí
+    // descontaba productos.cantidad: el inventario se drenaba a cero
+    // aunque hubiera stock físico cargado (2026-12-30, todo en cero).
+    // La apertura que toma el inventario ya existente como carga no
+    // pasa por aquí, así que no se cuenta dos veces.
+    items.forEach((item, idx) => {
+      const snap = snaps[idx];
+      const p = snap.data() ?? {};
+      if (isServiceProduct(p) || !(item.cantidad > 0)) return;
+      if (kardex.activo) {
+        applyMovesInTx(tx, snap, [{
+          tipo: 'ajuste_entrada', cantidad: item.cantidad, fecha, documento: 'Ruta carga',
+          detalle: 'Carga del día en Ruta Mayorista', origen: { module: 'ruta', id: clean(body.operacion_uuid, 60) },
+        }], actor.uid);
+      } else {
+        tx.update(snap.ref, {
+          cantidad: existenciaTrasCargaRuta(Number(p.cantidad) || 0, item.cantidad),
+          updated_at: new Date().toISOString(),
+        });
+      }
     });
     ajustarCarga(tx, cargaSnap, actor, fecha,
       detalleItems.map((i) => ({ productoId: i.productoId, nombre: i.nombre, campo: 'cargado' as const, delta: i.cantidad })));
