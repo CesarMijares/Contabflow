@@ -16,7 +16,7 @@ import { fotoMostrable, validarImagenRuta } from '@/lib/ruta-imagen';
 import { resumenDiaRuta } from '@/lib/ruta-dia';
 import { loadUbicaciones, ubicacionDeCliente } from '@/lib/ubicaciones-admin';
 import {
-  agruparDeudores, cents, claveTransaccion, clean, decisionAnulacionVenta, decisionIdempotente, detalleItemsFactura, aplicarCambiosCarga, decisionStockRuta, efectivoEsperadoRuta, fechaValida, restanteCarga, saldoCargaMostrado,
+  agruparDeudores, cents, claveTransaccion, clean, decisionAnulacionVenta, decisionIdempotente, detalleItemsFactura, aplicarCambiosCarga, decisionStockRuta, efectivoEsperadoRuta, elegirCargaRuta, fechaAnteriorRuta, fechaValida, mensajeStockInsuficienteRuta, restanteCarga, saldoCargaMostrado,
   errorFiadoSinUbicacion, metodoRuta, money, parseItems, roundMoney, uuidValido, ventaMontos, type RutaTipo,
 } from '@/lib/ruta';
 
@@ -111,10 +111,53 @@ function ajustarCarga(tx: Transaction, snap: FirebaseFirestore.DocumentSnapshot,
 }
 
 
-/** Restante de la carga del día por producto, desde el snapshot ya leído. */
-function restantePorProducto(snap: FirebaseFirestore.DocumentSnapshot): Map<string, number> {
-  const items = (snap.exists ? snap.data()?.items ?? {} : {}) as Record<string, CargaItem>;
-  return new Map(Object.entries(items).map(([id, i]) => [id, restanteCarga(i) ?? 0]));
+/**
+ * Cargas candidatas para vender: hoy y ayer, de cualquier persona de la
+ * empresa. La carga se guarda por fecha+persona, pero Johanna puede
+ * cargar y César facturar con su sesión, o la venta puede entrar pasada
+ * la medianoche con fecha nueva: sin esto la venta no encontraba la
+ * carga, validaba contra inventario y rechazaba con stock en mano
+ * (venta $13 JAMAICA CON DULCE, 2026-12-30 00:05). La elección y su
+ * prioridad viven en elegirCargaRuta; el vendido se descuenta de la
+ * misma carga elegida, nunca de otra.
+ */
+async function leerCargasCandidatas(tx: Transaction, companyId: string, fecha: string) {
+  const col = companyRef(companyId).collection('ruta_carga_dia');
+  const [hoy, ayer] = await Promise.all([
+    tx.get(col.where('fecha', '==', fecha)),
+    tx.get(col.where('fecha', '==', fechaAnteriorRuta(fecha))),
+  ]);
+  return [...hoy.docs, ...ayer.docs];
+}
+function resolverCargaProducto(
+  snaps: FirebaseFirestore.DocumentSnapshot[], actor: RutaActor, fecha: string, productoId: string,
+) {
+  const candidatas = snaps.map((s) => {
+    const d = s.data() ?? {};
+    return {
+      docId: s.id, fecha: clean(d.fecha, 10), uid: clean(d.uid, 80),
+      estadoDia: clean(d.estadoDia, 20), items: (d.items ?? {}) as Record<string, CargaItem>,
+    };
+  });
+  const elegida = elegirCargaRuta(candidatas, { productoId, fecha, uid: actor.uid });
+  if (!elegida) return null;
+  const snap = snaps.find((s) => s.id === elegida.docId)!;
+  return { snap, fecha: elegida.fecha, restante: restanteCarga(elegida.items[productoId]) ?? 0 };
+}
+/** Descuenta vendido/consumo/merma de la carga elegida por producto, agrupando por documento. */
+function ajustarCargasElegidas(
+  tx: Transaction, actor: RutaActor,
+  lineas: Array<{ productoId: string; nombre: string; cantidad: number; cargaSnap: FirebaseFirestore.DocumentSnapshot; cargaFecha: string }>,
+  campo: 'vendido' | 'consumo' | 'merma',
+) {
+  const porDoc = new Map<string, typeof lineas>();
+  for (const l of lineas) porDoc.set(l.cargaSnap.id, [...(porDoc.get(l.cargaSnap.id) ?? []), l]);
+  for (const grupo of porDoc.values()) {
+    const snap = grupo[0].cargaSnap;
+    ajustarCarga(tx, snap, actor, grupo[0].cargaFecha,
+      grupo.map((l) => ({ productoId: l.productoId, nombre: l.nombre, campo, delta: l.cantidad })),
+      clean(snap.data()?.email, 120) || actor.email);
+  }
 }
 
 // ---------------------------------------------------------------- lectura
@@ -300,10 +343,11 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
     // entera y la venta quedaba atascada en la cola con error genérico
     // (venta fiada a cliente nuevo «las mochilas», 2026-12-27).
     const claveTxPrevia = numeroTx ? claveTransaccion(banco || metodo, numeroTx) : null;
-    const [clienteSnap, kardex, cargaSnap, counter, txSnapPrevia, ...productoSnaps] = await Promise.all([
+    const [clienteSnap, kardex, cargaSnap, cargasCandidatas, counter, txSnapPrevia, ...productoSnaps] = await Promise.all([
       clienteId ? tx.get(ref.collection('clientes').doc(clienteId)) : Promise.resolve(null),
       readKardexConfigInTx(tx, ref),
       tx.get(cargaRef(actor.companyId, fecha, actor.uid)),
+      leerCargasCandidatas(tx, actor.companyId, fecha),
       reserveCounter(tx, ref, INVOICE_DRAFT_COUNTER),
       claveTxPrevia ? tx.get(ref.collection('ruta_transacciones').doc(claveTxPrevia)) : Promise.resolve(null),
       ...items.map((i) => tx.get(ref.collection('productos').doc(i.productoId))),
@@ -315,24 +359,25 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
     // tarjeta de la cola: vale para el fiado y se guarda en el cliente.
     const cliente = clienteBase.ubicacion || !nuevaUbicacion
       ? clienteBase : { ...clienteBase, ubicacion: nuevaUbicacion };
-    const restanteCargaDia = restantePorProducto(cargaSnap);
     const lineas = items.map((item, idx) => {
       const snap = productoSnaps[idx];
       if (!snap.exists) throw new HttpError(`El producto ${item.productoId} no existe en esta empresa.`, 400);
       const p = snap.data() ?? {};
-      // Lo cargado hoy es lo que lleva y puede vender: si el producto está
-      // en su carga, manda el restante de la carga, no la existencia de
-      // inventario (la carga no mueve inventario al registrarse y puede
-      // superarla). Sin carga, manda inventario como siempre.
+      // Lo cargado es lo que lleva y puede vender: manda el restante de
+      // la carga elegida (hoy u ayer sin cerrar, suya o de otra persona
+      // de la empresa), no la existencia de inventario. Sin carga,
+      // manda inventario como siempre.
+      const cargaElegida = resolverCargaProducto(cargasCandidatas, actor, fecha, item.productoId);
       const stock = isServiceProduct(p) ? null : decisionStockRuta({
         stockInventario: Number(p.cantidad) || 0,
-        cargaRestante: restanteCargaDia.has(item.productoId) ? restanteCargaDia.get(item.productoId)! : null,
+        cargaRestante: cargaElegida ? cargaElegida.restante : null,
         cantidad: item.cantidad,
       });
       if (stock && !stock.alcanza && !kardex.permitirStockNegativo) {
-        throw new HttpError(stock.enCarga
-          ? `No hay stock suficiente de ${clean(p.nombre) || item.productoId} en tu carga de hoy: quedan ${stock.disponible}.`
-          : `No hay stock suficiente de ${clean(p.nombre) || item.productoId}.`, 400, 'STOCK_INSUFICIENTE');
+        throw new HttpError(mensajeStockInsuficienteRuta({
+          nombre: clean(p.nombre) || item.productoId,
+          disponible: stock.disponible, pedido: item.cantidad, enCarga: stock.enCarga,
+        }), 400, 'STOCK_INSUFICIENTE');
       }
       const precio = roundMoney(item.precioUnitario ?? p.precio_unitario);
       const tarifaIva = item.tarifaIva ?? (Number(p.tarifa_iva) || 0);
@@ -345,6 +390,8 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
         esServicio: isServiceProduct(p),
         descuentoInventario: stock?.descuentoInventario ?? 0,
         faltanteInventario: stock?.faltanteInventario ?? 0,
+        cargaSnap: cargaElegida?.snap ?? cargaSnap,
+        cargaFecha: cargaElegida?.fecha ?? fecha,
       };
     });
     const total = roundMoney(lineas.reduce((s, l) => s + l.total, 0));
@@ -429,11 +476,12 @@ export async function rutaVenta(actor: RutaActor, body: Record<string, any>) {
       companyId: actor.companyId, createdBy: actor.uid,
       createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
     });
-    ajustarCarga(tx, cargaSnap, actor, fecha,
-      lineas.map((l) => ({ productoId: l.productoId, nombre: l.descripcion, campo: 'vendido' as const, delta: l.cantidad })));
+    ajustarCargasElegidas(tx, actor,
+      lineas.map((l) => ({ productoId: l.productoId, nombre: l.descripcion, cantidad: l.cantidad, cargaSnap: l.cargaSnap, cargaFecha: l.cargaFecha })),
+      'vendido');
     const r = { facturaId: facturaRef.id, numero, total, pagado: montos.pagado, saldo: montos.saldo, monto: total };
     guardarOperacion(tx, actor, uuid, 'venta', fecha,
-      { clienteId, clienteNombre: clean(cliente.nombre), tipo, metodo, banco: banco || metodo, numeroTransaccion: numeroTx, items: lineas.map((l) => ({ productoId: l.productoId, nombre: l.descripcion, cantidad: l.cantidad, total: l.total })), ...(Object.keys(sinInventario).length ? { stockSinInventario: sinInventario } : {}) }, r);
+      { clienteId, clienteNombre: clean(cliente.nombre), tipo, metodo, banco: banco || metodo, numeroTransaccion: numeroTx, items: lineas.map((l) => ({ productoId: l.productoId, nombre: l.descripcion, cantidad: l.cantidad, total: l.total })), cargaDocs: Object.fromEntries(lineas.map((l) => [l.productoId, l.cargaSnap.id])), ...(Object.keys(sinInventario).length ? { stockSinInventario: sinInventario } : {}) }, r);
     return { duplicada: false, ...r };
   });
   if (!resultado.duplicada) {
@@ -547,6 +595,7 @@ export async function rutaAnularVenta(actor: RutaActor, body: Record<string, any
     const fechaVenta = fechaValida(op?.fecha) ?? fecha;
     const uidVenta = clean(op?.uid, 80);
     const claveTx = claveTransaccion(op?.detalle?.banco || op?.detalle?.metodo, op?.detalle?.numeroTransaccion);
+    const cargaDocsVenta = (op?.detalle?.cargaDocs ?? {}) as Record<string, unknown>;
     const [facturaSnap, cargaSnap, kardex, txSnap] = await Promise.all([
       facturaId ? tx.get(ref.collection('facturas').doc(facturaId)) : Promise.resolve(null),
       uidVenta ? tx.get(cargaRef(actor.companyId, fechaVenta, uidVenta)) : Promise.resolve(null),
@@ -563,6 +612,11 @@ export async function rutaAnularVenta(actor: RutaActor, body: Record<string, any
       .filter((i) => i.productoId && i.cantidad > 0);
     const productoSnaps = await Promise.all(
       items.map((i) => tx.get(ref.collection('productos').doc(i.productoId))));
+    // Carga exacta de donde salió cada ítem (puede ser de ayer o de otra
+    // persona); ventas anteriores a este registro usan la carga legacy.
+    const cargaDocIds = [...new Set(items.map((i) => clean(cargaDocsVenta[i.productoId], 120)).filter(Boolean))];
+    const cargaSnapsVenta = await Promise.all(
+      cargaDocIds.map((id) => tx.get(ref.collection('ruta_carga_dia').doc(id))));
 
     const decision = decisionAnulacionVenta({
       operacion: op, factura,
@@ -616,15 +670,18 @@ export async function rutaAnularVenta(actor: RutaActor, body: Record<string, any
       }
     });
 
-    // Carga del día de la venta (fecha/uid originales): vendido baja lo
-    // vendido; el restante mostrado nunca es negativo (saldoCargaMostrado).
-    // Solo ítems que están en esa carga: la venta los sumó ahí al registrarse.
-    if (cargaSnap?.exists) {
-      const enCarga = (cargaSnap.data()?.items ?? {}) as Record<string, unknown>;
-      const cambios = items.filter((i) => i.productoId in enCarga)
-        .map((i) => ({ productoId: i.productoId, nombre: i.nombre, campo: 'vendido' as const, delta: -i.cantidad }));
-      if (cambios.length) ajustarCarga(tx, cargaSnap, actor, fechaVenta, cambios, clean(op!.email, 120) || actor.email);
-    }
+    // Vendido baja en la misma carga de donde salió cada ítem; el
+    // restante mostrado nunca es negativo (saldoCargaMostrado).
+    const snapPorDoc = new Map(cargaSnapsVenta.filter((s) => s.exists).map((s) => [s.id, s]));
+    const reversas = items.flatMap((i) => {
+      const snap = snapPorDoc.get(clean(cargaDocsVenta[i.productoId], 120))
+        ?? (cargaSnap?.exists ? cargaSnap : null);
+      if (!snap) return [];
+      const enCarga = (snap.data()?.items ?? {}) as Record<string, unknown>;
+      if (!(i.productoId in enCarga)) return [];
+      return [{ productoId: i.productoId, nombre: i.nombre, cantidad: -i.cantidad, cargaSnap: snap, cargaFecha: clean(snap.data()?.fecha, 10) || fechaVenta }];
+    });
+    if (reversas.length) ajustarCargasElegidas(tx, actor, reversas, 'vendido');
 
     // La clave de transacción queda libre para registrar el número corregido
     // en la venta nueva, solo si era de esta venta.
@@ -703,24 +760,26 @@ export async function rutaConsumoMerma(actor: RutaActor, body: Record<string, an
   if ('error' in items) throw new HttpError(items.error, 400);
   const ref = companyRef(actor.companyId);
   return operacionSimple(actor, body, tipo, async (tx, fecha) => {
-    const [kardex, cargaSnap, ...snaps] = await Promise.all([
+    const [kardex, cargaSnap, cargasCandidatas, ...snaps] = await Promise.all([
       readKardexConfigInTx(tx, ref), tx.get(cargaRef(actor.companyId, fecha, actor.uid)),
+      leerCargasCandidatas(tx, actor.companyId, fecha),
       ...items.map((i) => tx.get(ref.collection('productos').doc(i.productoId))),
     ]);
-    const restanteCargaDia = restantePorProducto(cargaSnap);
     const detalleItems = items.map((item, idx) => {
       const snap = snaps[idx];
       if (!snap.exists) throw new HttpError(`El producto ${item.productoId} no existe en esta empresa.`, 400);
       const p = snap.data() ?? {};
+      const cargaElegida = resolverCargaProducto(cargasCandidatas, actor, fecha, item.productoId);
       const stock = isServiceProduct(p) ? null : decisionStockRuta({
         stockInventario: Number(p.cantidad) || 0,
-        cargaRestante: restanteCargaDia.has(item.productoId) ? restanteCargaDia.get(item.productoId)! : null,
+        cargaRestante: cargaElegida ? cargaElegida.restante : null,
         cantidad: item.cantidad,
       });
       if (stock && !stock.alcanza && !kardex.permitirStockNegativo) {
-        throw new HttpError(stock.enCarga
-          ? `No hay stock suficiente de ${clean(p.nombre) || item.productoId} en tu carga de hoy: quedan ${stock.disponible}.`
-          : `No hay stock suficiente de ${clean(p.nombre) || item.productoId}.`, 400, 'STOCK_INSUFICIENTE');
+        throw new HttpError(mensajeStockInsuficienteRuta({
+          nombre: clean(p.nombre) || item.productoId,
+          disponible: stock.disponible, pedido: item.cantidad, enCarga: stock.enCarga,
+        }), 400, 'STOCK_INSUFICIENTE');
       }
       if (stock && stock.descuentoInventario > 0) {
         if (kardex.activo) {
@@ -733,11 +792,11 @@ export async function rutaConsumoMerma(actor: RutaActor, body: Record<string, an
         }
       }
       return { productoId: item.productoId, nombre: clean(p.nombre), cantidad: item.cantidad,
+        cargaSnap: cargaElegida?.snap ?? cargaSnap, cargaFecha: cargaElegida?.fecha ?? fecha,
         ...(stock && stock.faltanteInventario > 0 ? { stockSinInventario: stock.faltanteInventario } : {}) };
     });
-    ajustarCarga(tx, cargaSnap, actor, fecha,
-      detalleItems.map((i) => ({ productoId: i.productoId, nombre: i.nombre, campo: tipo, delta: i.cantidad })));
-    return { monto: 0, detalle: { tipo, motivo: clean(body.motivo, 160), items: detalleItems } };
+    ajustarCargasElegidas(tx, actor, detalleItems, tipo);
+    return { monto: 0, detalle: { tipo, motivo: clean(body.motivo, 160), items: detalleItems.map(({ cargaSnap: _s, cargaFecha: _f, ...i }) => i) } };
   });
 }
 

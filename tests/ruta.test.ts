@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  agruparDeudores, claveTransaccion, decisionAnulacionVenta, decisionIdempotente, detalleItemsFactura, efectivoEsperadoRuta, aplicarCambiosCarga, decisionStockRuta, errorFiadoSinUbicacion, RUTA_TIPOS, saldoCargaMostrado, parseItems, restanteCarga, uuidValido, ventaMontos,
+  agruparDeudores, claveTransaccion, decisionAnulacionVenta, decisionIdempotente, detalleItemsFactura, efectivoEsperadoRuta, aplicarCambiosCarga, decisionStockRuta, elegirCargaRuta, fechaAnteriorRuta, mensajeStockInsuficienteRuta, errorFiadoSinUbicacion, RUTA_TIPOS, saldoCargaMostrado, parseItems, restanteCarga, uuidValido, ventaMontos,
 } from '../src/lib/ruta';
 import { invoiceBalanceCents } from '../src/lib/invoice-status';
 
@@ -303,7 +303,7 @@ test('anulación: todas las lecturas de la transacción van antes que las escrit
     fuente.indexOf('async function operacionSimple'));
   assert.ok(fn.length > 0, 'existe rutaAnularVenta');
   const primeraEscritura = Math.min(...[
-    'applyMovesInTx(tx', 'ajustarCarga(tx', 'tx.delete(', 'tx.update(', 'tx.set(',
+    'applyMovesInTx(tx', 'ajustarCargasElegidas(tx', 'tx.delete(', 'tx.update(', 'tx.set(',
   ].map((m) => { const p = fn.indexOf(m); assert.ok(p > 0, `escritura ${m}`); return p; }));
   for (const m of fn.matchAll(/tx\.get\(/g)) {
     assert.ok((m.index ?? 0) < primeraEscritura, 'ninguna lectura después de la primera escritura');
@@ -327,4 +327,49 @@ test('detalle de deudor: cantidad + descripción, máximo 3 ítems, viaja en agr
     { facturaId: 'f1', clienteId: 'c1', clienteNombre: 'Ana', saldo: 2, origen: 'ruta', detalle: '2 Jamaica' },
   ]);
   assert.equal(r[0].facturas[0].detalle, '2 Jamaica');
+});
+
+// ---- Carga cruzando medianoche / otra sesión (venta $13, 2026-12-30) ----
+
+const cargaDe = (fecha: string, uid: string, cargado: number, estadoDia = 'abierto') => ({
+  docId: `${fecha}_${uid}`, fecha, uid, estadoDia,
+  items: { jamaica: { nombre: 'JAMAICA CON DULCE', cargado, vendido: 0, consumo: 0, merma: 0, traspasoNeto: 0 } },
+});
+
+test('cargar 5 + 8 acumula 13 y vender 13 entra aunque inventario sea menor', () => {
+  let items = aplicarCambiosCarga({}, [{ productoId: 'jamaica', nombre: 'JAMAICA CON DULCE', campo: 'cargado', delta: 5 }]);
+  items = aplicarCambiosCarga(items, [{ productoId: 'jamaica', nombre: 'JAMAICA CON DULCE', campo: 'cargado', delta: 8 }]);
+  assert.equal(items.jamaica.cargado, 13);
+  const d = decisionStockRuta({ stockInventario: 2, cargaRestante: restanteCarga(items.jamaica), cantidad: 13 });
+  assert.deepEqual([d.alcanza, d.descuentoInventario, d.faltanteInventario], [true, 2, 11]);
+});
+
+test('venta pasada la medianoche encuentra la carga de ayer sin cerrar', () => {
+  const elegida = elegirCargaRuta([cargaDe('2026-12-29', 'cesar', 13)],
+    { productoId: 'jamaica', fecha: '2026-12-30', uid: 'cesar' });
+  assert.equal(elegida?.docId, '2026-12-29_cesar');
+  assert.equal(fechaAnteriorRuta('2026-12-30'), '2026-12-29');
+  assert.equal(fechaAnteriorRuta('2027-01-01'), '2026-12-31');
+});
+
+test('Johanna carga y César factura: la carga de hoy de otra persona manda', () => {
+  const elegida = elegirCargaRuta([cargaDe('2026-12-30', 'johanna', 13)],
+    { productoId: 'jamaica', fecha: '2026-12-30', uid: 'cesar' });
+  assert.equal(elegida?.uid, 'johanna');
+});
+
+test('prioridad: mi carga de hoy sobre la de ayer; día cerrado no presta carga', () => {
+  const elegida = elegirCargaRuta(
+    [cargaDe('2026-12-29', 'cesar', 13), cargaDe('2026-12-30', 'cesar', 4)],
+    { productoId: 'jamaica', fecha: '2026-12-30', uid: 'cesar' });
+  assert.equal(elegida?.fecha, '2026-12-30');
+  assert.equal(elegirCargaRuta([cargaDe('2026-12-29', 'cesar', 13, 'cerrado')],
+    { productoId: 'jamaica', fecha: '2026-12-30', uid: 'cesar' }), null);
+});
+
+test('vender 14 con 13 cargadas rechaza diciendo quedan 13 y se pidieron 14', () => {
+  const d = decisionStockRuta({ stockInventario: 0, cargaRestante: 13, cantidad: 14 });
+  assert.equal(d.alcanza, false);
+  const msg = mensajeStockInsuficienteRuta({ nombre: 'JAMAICA CON DULCE', disponible: d.disponible, pedido: 14, enCarga: d.enCarga });
+  assert.match(msg, /quedan 13 y se pidieron 14/);
 });
