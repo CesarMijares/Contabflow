@@ -226,3 +226,49 @@ export function aplicarCambiosCarga(
 export function saldoCargaMostrado(item: Record<string, any> | null | undefined): number {
   return Math.max(0, restanteCarga(item) ?? 0);
 }
+
+/** Fecha anterior (AAAA-MM-DD) sin depender de la zona del servidor. */
+export function fechaAnteriorRuta(fecha: string): string {
+  const [a, m, d] = fecha.split('-').map(Number);
+  const f = new Date(Date.UTC(a, (m || 1) - 1, d || 1));
+  f.setUTCDate(f.getUTCDate() - 1);
+  return f.toISOString().slice(0, 10);
+}
+
+export type CargaCandidataRuta = {
+  docId: string; fecha: string; uid: string; estadoDia?: string;
+  items: Record<string, CargaItemRuta>;
+};
+/**
+ * Qué carga manda para vender un producto. La carga se guarda por
+ * fecha+persona, pero el trabajo real cruza esos bordes: Johanna carga y
+ * César factura con su sesión, o se carga en la noche y la venta entra
+ * pasada la medianoche con fecha nueva. En ambos casos la carga existía
+ * y la venta validaba contra inventario, rechazando con stock físico
+ * en mano (venta $13 de JAMAICA CON DULCE, 2026-12-30 00:05). Prioridad:
+ * mi carga de hoy, carga de hoy de otra persona de la empresa, mi carga
+ * de ayer sin cerrar, carga de ayer sin cerrar de otra persona. Un día
+ * cerrado nunca presta su carga.
+ */
+export function elegirCargaRuta(
+  candidatas: CargaCandidataRuta[],
+  args: { productoId: string; fecha: string; uid: string },
+): CargaCandidataRuta | null {
+  const ayer = fechaAnteriorRuta(args.fecha);
+  const conProducto = candidatas.filter((c) =>
+    c.estadoDia !== 'cerrado' && c.items && args.productoId in c.items
+    && (c.fecha === args.fecha || c.fecha === ayer));
+  const prioridad = (c: CargaCandidataRuta) =>
+    c.fecha === args.fecha && c.uid === args.uid ? 0
+      : c.fecha === args.fecha ? 1
+        : c.uid === args.uid ? 2 : 3;
+  return conProducto.sort((a, b) => prioridad(a) - prioridad(b))[0] ?? null;
+}
+
+/** Error de stock accionable: cuánto hay y cuánto se pidió, siempre. */
+export function mensajeStockInsuficienteRuta(args: {
+  nombre: string; disponible: number; pedido: number; enCarga: boolean;
+}): string {
+  const donde = args.enCarga ? 'en tu carga' : 'en inventario';
+  return `No hay stock suficiente de ${args.nombre} ${donde}: quedan ${qty6(args.disponible)} y se pidieron ${qty6(args.pedido)}. Carga más en Hoy (paso 1) y reintenta; la venta queda en cola sin duplicarse.`;
+}
