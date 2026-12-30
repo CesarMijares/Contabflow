@@ -8,6 +8,7 @@ export type Ubicacion = {
   bloque: number | null;
   local: string;
   referencia: string;
+  fueraMayorista?: boolean;
 };
 
 export type Cliente = {
@@ -28,6 +29,9 @@ export type Producto = {
   nombre: string;
   precio: number;
   stock: number;
+  stockInventario?: number;
+  stockEnRuta?: number;
+  cargadoHoy?: number;
   unidad: string;
   tarifaIva: number;
   tipo: 'producto' | 'servicio';
@@ -65,6 +69,14 @@ export type CargaItem = {
   restante: number;
 };
 
+import type { ResumenDia } from './resumen-dia';
+export type DiaRuta = {
+  estado: 'sin_aperturar' | 'abierto' | 'cerrado';
+  inicial: Record<string, number> | null;
+  conteoFinal: Record<string, number> | null;
+  efectivoContado: number | null;
+  motivoReapertura?: string;
+};
 export type Bootstrap = {
   version: number;
   companyId: string;
@@ -75,6 +87,8 @@ export type Bootstrap = {
   deudores: Deudor[];
   cargaDia: { fecha: string; uid: string; email: string; items: CargaItem[] };
   qrDeuna?: string | null;
+  dia?: DiaRuta;
+  resumenDia?: ResumenDia;
 };
 
 export type Empresa = { id: string; nombre: string; plan?: string; rol?: string };

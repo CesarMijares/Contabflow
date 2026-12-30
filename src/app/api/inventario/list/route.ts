@@ -5,6 +5,7 @@ import { requireCompanyPlan, requireCompanyRole } from '@/lib/api-access';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { loadKardexConfig } from '@/lib/kardex-admin';
 import { readPresentaciones } from '@/lib/presentations';
+import { hoyEcuador } from '@/lib/fecha-ecuador';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 const numberValue = (value: unknown) => {
@@ -35,11 +36,23 @@ export async function GET(request: NextRequest) {
     await requireCompanyPlan(companyId, 'basic', 'Inventario', 'consultar inventario');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const [productosSnap, categoriasSnap, proveedoresSnap] = await Promise.all([
+    const [productosSnap, categoriasSnap, proveedoresSnap, cargaSnap] = await Promise.all([
       companyRef.collection('productos').orderBy('created_at', 'desc').get(),
       companyRef.collection('product_categories').orderBy('nombre').get(),
       companyRef.collection('proveedores').orderBy('nombre').get(),
+      // Stock cargado hoy en Ruta: vive en ruta_carga_dia y no mueve
+      // productos.cantidad al cargarse; sin esto era invisible aquí.
+      companyRef.collection('ruta_carga_dia').where('fecha', '==', hoyEcuador()).get(),
     ]);
+    const enRuta = new Map<string, number>();
+    for (const doc of cargaSnap.docs) {
+      const items = (doc.data().items ?? {}) as Record<string, any>;
+      for (const [productoId, i] of Object.entries(items)) {
+        const restante = Math.max(0, (Number(i.cargado) || 0) + (Number(i.traspasoNeto) || 0)
+          - (Number(i.vendido) || 0) - (Number(i.consumo) || 0) - (Number(i.merma) || 0));
+        enRuta.set(productoId, (enRuta.get(productoId) ?? 0) + restante);
+      }
+    }
 
     const categorias = categoriasSnap.docs.map((docSnap) => {
       const data = docSnap.data();
@@ -89,6 +102,7 @@ export async function GET(request: NextRequest) {
           unidad_medida: clean(data.unidad_medida) || 'unidad',
           presentaciones: readPresentaciones(data),
           cantidad: numberValue(data.cantidad),
+          enRutaHoy: enRuta.get(docSnap.id) ?? 0,
           stock_minimo: data.stock_minimo == null ? null : numberValue(data.stock_minimo),
           tipo: isServiceProduct(data) ? 'servicio' : 'producto',
           precio_unitario: numberValue(data.precio_unitario),
