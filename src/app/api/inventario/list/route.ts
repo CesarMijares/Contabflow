@@ -6,6 +6,7 @@ import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { loadKardexConfig } from '@/lib/kardex-admin';
 import { readPresentaciones } from '@/lib/presentations';
 import { hoyEcuador } from '@/lib/fecha-ecuador';
+import { fechaAnteriorRuta } from '@/lib/ruta';
 
 const clean = (value: unknown) => String(value ?? '').trim();
 const numberValue = (value: unknown) => {
@@ -36,16 +37,19 @@ export async function GET(request: NextRequest) {
     await requireCompanyPlan(companyId, 'basic', 'Inventario', 'consultar inventario');
 
     const companyRef = adminDb.collection('companies').doc(companyId);
-    const [productosSnap, categoriasSnap, proveedoresSnap, cargaSnap] = await Promise.all([
+    const hoy = hoyEcuador();
+    const [productosSnap, categoriasSnap, proveedoresSnap, cargaHoySnap, cargaAyerSnap] = await Promise.all([
       companyRef.collection('productos').orderBy('created_at', 'desc').get(),
       companyRef.collection('product_categories').orderBy('nombre').get(),
       companyRef.collection('proveedores').orderBy('nombre').get(),
-      // Stock cargado hoy en Ruta: vive en ruta_carga_dia y no mueve
-      // productos.cantidad al cargarse; sin esto era invisible aquí.
-      companyRef.collection('ruta_carga_dia').where('fecha', '==', hoyEcuador()).get(),
+      // Stock en ruta: la carga de hoy y la de ayer sin cerrar (el
+      // trabajo cruza la medianoche). Sin la de ayer, al día siguiente
+      // el inventario parecía en cero aunque el stock siguiera en ruta.
+      companyRef.collection('ruta_carga_dia').where('fecha', '==', hoy).get(),
+      companyRef.collection('ruta_carga_dia').where('fecha', '==', fechaAnteriorRuta(hoy)).get(),
     ]);
     const enRuta = new Map<string, number>();
-    for (const doc of cargaSnap.docs) {
+    for (const doc of [...cargaHoySnap.docs, ...cargaAyerSnap.docs.filter((d) => d.data().estadoDia !== 'cerrado')]) {
       const items = (doc.data().items ?? {}) as Record<string, any>;
       for (const [productoId, i] of Object.entries(items)) {
         const restante = Math.max(0, (Number(i.cargado) || 0) + (Number(i.traspasoNeto) || 0)

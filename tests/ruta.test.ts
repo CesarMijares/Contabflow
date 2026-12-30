@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  agruparDeudores, claveTransaccion, decisionAnulacionVenta, decisionIdempotente, detalleItemsFactura, efectivoEsperadoRuta, aplicarCambiosCarga, decisionStockRuta, elegirCargaRuta, fechaAnteriorRuta, mensajeStockInsuficienteRuta, errorFiadoSinUbicacion, RUTA_TIPOS, saldoCargaMostrado, parseItems, restanteCarga, uuidValido, ventaMontos,
+  agruparDeudores, claveTransaccion, decisionAnulacionVenta, decisionIdempotente, detalleItemsFactura, efectivoEsperadoRuta, aplicarCambiosCarga, decisionStockRuta, elegirCargaRuta, existenciaTrasCargaRuta, fechaAnteriorRuta, mensajeStockInsuficienteRuta, errorFiadoSinUbicacion, RUTA_TIPOS, saldoCargaMostrado, parseItems, restanteCarga, uuidValido, ventaMontos,
 } from '../src/lib/ruta';
 import { invoiceBalanceCents } from '../src/lib/invoice-status';
 
@@ -365,6 +365,18 @@ test('prioridad: mi carga de hoy sobre la de ayer; día cerrado no presta carga'
   assert.equal(elegida?.fecha, '2026-12-30');
   assert.equal(elegirCargaRuta([cargaDe('2026-12-29', 'cesar', 13, 'cerrado')],
     { productoId: 'jamaica', fecha: '2026-12-30', uid: 'cesar' }), null);
+});
+
+test('inventario 15, cargar 13, vender 13 y cerrar: no queda en cero, queda lo no vendido', () => {
+  // La carga suma existencia una sola vez (paso 1) y la venta descuenta
+  // solo lo vendido: 15 + 13 − 13 = 15. Antes la carga no sumaba y la
+  // venta drenaba productos.cantidad hasta cero con stock físico.
+  const trasCarga = existenciaTrasCargaRuta(15, 13);
+  assert.equal(trasCarga, 28);
+  const d = decisionStockRuta({ stockInventario: trasCarga, cargaRestante: 13, cantidad: 13 });
+  assert.deepEqual([d.alcanza, d.descuentoInventario, d.faltanteInventario], [true, 13, 0]);
+  assert.equal(trasCarga - d.descuentoInventario, 15);
+  assert.equal(existenciaTrasCargaRuta(0, 126), 126);
 });
 
 test('vender 14 con 13 cargadas rechaza diciendo quedan 13 y se pidieron 14', () => {

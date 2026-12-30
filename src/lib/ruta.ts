@@ -222,6 +222,16 @@ export function aplicarCambiosCarga(
   }
   return items;
 }
+/**
+ * Existencia tras registrar una carga del día: cargar en Ruta es la
+ * entrada del stock (paso 1), así que suma a productos.cantidad una
+ * sola vez; la venta descuenta después solo lo vendido. Sin esta suma
+ * el inventario se drenaba a cero con cada venta aunque el stock
+ * físico estuviera cargado.
+ */
+export function existenciaTrasCargaRuta(existencia: number, cargado: number): number {
+  return qty6((Number(existencia) || 0) + Math.max(0, Number(cargado) || 0));
+}
 /** Saldo mostrado de la carga: nunca negativo. */
 export function saldoCargaMostrado(item: Record<string, any> | null | undefined): number {
   return Math.max(0, restanteCarga(item) ?? 0);
